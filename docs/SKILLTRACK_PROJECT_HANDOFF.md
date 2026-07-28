@@ -355,7 +355,19 @@ Current backend implementation:
 - Complete 17-test accounts suite passed
 - Authentication milestone committed as `5eb8e21`
 
-Frontend token storage has not been implemented or finalised. Do not store tokens insecurely without an explicit design review. The older master specification allowed HTTP-only cookies or another secure token mechanism.
+Frontend authentication transport, fully implemented and verified:
+
+- Browser authentication calls use same-origin Next.js Route Handlers.
+- Next.js forwards authentication requests to Django server-to-server.
+- Access and refresh tokens are stored only in server-managed `HttpOnly` cookies.
+- Browser-visible responses never include tokens.
+- Mutation routes validate the configured application origin. A missing `Origin` is allowed for direct/non-browser tools only when `Sec-Fetch-Site` does not identify the request as cross-site.
+- Server-only configuration uses `DJANGO_API_BASE_URL=http://localhost:8000` and `APP_ORIGIN=http://localhost:3000` as development fallbacks; production requires both values explicitly.
+- Every browser-facing authentication response explicitly uses `Cache-Control: no-store`.
+- Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
+- Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
+
+The transport milestone is ready for Git review and commit. The visual login page, React authentication state, middleware, protected layouts, and general automatic refresh/retry behavior are not yet implemented.
 
 ### 3.6 AI
 
@@ -2441,24 +2453,73 @@ Recent Git history:
 71297f1 chore: initialize SkillTrack frontend and project docs
 ```
 
+### 12.10 Frontend authentication transport
+
+Implemented a same-origin Next.js Backend-for-Frontend authentication layer for login, refresh, current-user lookup, and logout. Access and refresh tokens remain in server-managed `HttpOnly` cookies and are never returned to browser JavaScript.
+
+Security behavior includes exact mutation-origin validation, explicit `Cache-Control: no-store` responses, refresh-token rotation, normal logout blacklisting, refresh-only logout invalidation when the access cookie is absent, and unconditional local cookie clearing.
+
+Verification completed:
+
+- Static security review passed.
+- Targeted authentication ESLint passed.
+- Production build and TypeScript compilation passed.
+- Production dependency audit returned zero vulnerabilities.
+- Negative-path Route Handler and cookie-clearing checks passed.
+- Positive-path login, `/api/auth/me`, refresh rotation, normal logout, and refresh-only logout passed end to end.
+- Login and `/api/auth/me` returned `200` with exactly `id`, `username`, `first_name`, `last_name`, and `role`; refresh and both logout paths returned empty `204` responses.
+- Access and refresh cookies used `HttpOnly`, `SameSite=Lax`, no explicit domain, the correct `/` and `/api/auth` paths, and `900`-second and `86400`-second lifetimes during local HTTP verification.
+- A temporary `TEACHER` user used an in-memory random password and was removed after testing.
+- All four outstanding refresh tokens created by the temporary flow were blacklisted, then all temporary user/token records were deleted.
+- No credentials, JWT values, complete cookie values, or environment secrets were printed or persisted.
+- Global user/token counts returned to the pre-test `0/0/0` state, PostgreSQL `CREATEDB` remained `false`, ports `8000` and `3000` had no remaining listeners, and no temporary logs or generated test artifacts remained.
+
+No frontend authentication transport defect remains. The milestone is fully implemented, fully verified, and ready for Git review and commit.
+
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Roadmap review and next-phase selection
+### 13.1 Frontend authentication transport Git review and commit readiness
 
 #### Current state
 
-JWT authentication and reusable role permissions are fully implemented, verified, and committed as `5eb8e21`.
+The Next.js Backend-for-Frontend authentication layer is fully implemented and verified:
 
-No new development phase has been selected yet. The current work is to review the updated roadmap and choose the next smallest complete milestone.
+```text
+Browser -> same-origin Next.js Route Handler -> Django authentication API
+```
 
-#### Decision required before coding
+Created:
 
-1. Review Sections 14, 16, 17, 22, and 25 against the current repository.
-2. Select one bounded next development phase.
-3. If frontend authentication is selected, review and explicitly decide the JWT token storage and transport strategy before implementation.
-4. Preserve the completed JWT backend instead of reopening or reimplementing it without a verified defect.
+- `frontend/src/app/api/auth/login/route.ts`
+- `frontend/src/app/api/auth/refresh/route.ts`
+- `frontend/src/app/api/auth/me/route.ts`
+- `frontend/src/app/api/auth/logout/route.ts`
+- `frontend/src/lib/auth/backend.ts`
+- `frontend/src/lib/auth/config.ts`
+- `frontend/src/lib/auth/cookies.ts`
+- `frontend/src/lib/auth/origin.ts`
+- `frontend/src/lib/auth/responses.ts`
+- `frontend/src/lib/auth/types.ts`
+
+Logout normally sends the existing access and refresh tokens to Django for refresh-token blacklisting. When the access cookie is missing but the refresh cookie remains, the BFF first refreshes server-side only to obtain authenticated logout credentials, then sends the latest rotated refresh token to Django for invalidation. Local authentication cookies are cleared regardless of refresh or logout outcome, so browser logout remains idempotent.
+
+Every browser-facing authentication response explicitly includes `Cache-Control: no-store`, including successful, validation, missing-cookie, origin-rejection, backend-error, and backend-unavailable responses.
+
+Validation:
+
+- Static security review passed.
+- Targeted ESLint for the new auth files passed.
+- `npm run build` and TypeScript compilation passed and emitted all four authentication routes as dynamic server routes.
+- `npm audit --omit=dev` found 0 vulnerabilities.
+- Negative-path runtime checks passed for missing cookies, malformed refresh-only logout, origin rejection, unconditional cookie clearing, explicit `no-store` headers, and absence of browser-visible token fields.
+- Positive-path end-to-end verification passed for successful login, safe current-user lookup, refresh rotation, normal logout, and refresh-only logout.
+- Cookie flags, paths, lifetimes, rotation, blacklisting, safe response fields, empty status responses, and explicit `no-store` behavior were verified at runtime.
+- The temporary `TEACHER` user and all related tokens were removed; global database counts returned to `0/0/0`, and `CREATEDB` remained `false`.
+- Repository-wide `npm run lint` remains blocked by the pre-existing `src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue; that unrelated file was not modified.
+
+No authentication transport defect remains. The milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit. The visual login page is intentionally not implemented in this milestone.
 
 #### Risks
 
@@ -2474,18 +2535,11 @@ No new development phase has been selected yet. The current work is to review th
 
 ### 14.1 Immediate next task
 
-#### A. Review the roadmap and select the next bounded phase
+#### A. Implement the visual login page against the same-origin BFF
 
-JWT verification is complete and is no longer the next task.
+After the fully verified authentication transport milestone is reviewed and committed, the next bounded development task should build only the login form and safe authentication feedback using `POST /api/auth/login` and `GET /api/auth/me`.
 
-Before implementing anything:
-
-1. Inspect the actual repository and recent Git history.
-2. Review the remaining work below and the latest decisions in Sections 16 and 17.
-3. Choose one small, complete next milestone rather than starting multiple modules.
-4. Confirm the selected milestone's models, API boundaries, permissions, tests, and explicit exclusions.
-
-Frontend authentication remains a candidate, not an automatic next step. Its JWT storage and transport strategy must be reviewed and explicitly decided before any frontend authentication code is written.
+Do not expose tokens to client code, call Django directly from the browser, or combine this task with React authentication state, middleware, dashboards, protected role layouts, registration, or general automatic refresh/retry behavior.
 
 ### 14.2 High priority
 
@@ -2835,6 +2889,14 @@ Current status:
 - `CREATEDB` was revoked after testing.
 - Verification returned `skilltrack_user` with `rolcreatedb = false`.
 - The milestone was committed as `5eb8e21`.
+
+### 15.11 Frontend authentication transport review findings (resolved)
+
+Static security review identified two medium findings during implementation: logout needed to invalidate a refresh token when the access cookie was absent, and every browser-facing authentication response needed explicit `Cache-Control: no-store` handling.
+
+Both findings were fixed and verified through negative-path and positive-path runtime checks. Normal logout, refresh-only logout, rotation, blacklisting, safe response fields, cookie security attributes, and cleanup all passed. No authentication transport defect remains.
+
+Repository-wide lint is still blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue. Targeted authentication lint passes, and the unrelated hook was not modified.
 
 ---
 
@@ -3562,6 +3624,20 @@ Future deployment must add:
 - `npm run build` passed
 - `npm audit --omit=dev` returned zero vulnerabilities after safe overrides
 
+#### Frontend authentication transport fully verified
+
+- Static security review passed.
+- Targeted ESLint for `src/app/api/auth` and `src/lib/auth` passed.
+- Production build and TypeScript compilation passed.
+- Production dependency audit returned zero vulnerabilities.
+- Negative-path authentication Route Handler verification passed.
+- Positive-path end-to-end login, `/api/auth/me`, refresh rotation, normal logout, and refresh-only logout passed.
+- Login and `/api/auth/me` returned exactly the five safe user fields and no credentials, tokens, or JWT-like values.
+- Access and refresh cookies passed `HttpOnly`, `SameSite=Lax`, path, lifetime, and no-domain checks for local HTTP development.
+- All browser-facing authentication responses used `Cache-Control: no-store`.
+- All four refresh tokens created by the temporary flow were blacklisted before cleanup.
+- The temporary `TEACHER` user and all related tokens were removed; global database counts returned to `0/0/0` and PostgreSQL `CREATEDB` remained `false`.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3594,30 +3670,30 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT or accounts tests are currently blocked. The earlier PostgreSQL test-database permission error was resolved by granting `CREATEDB` only for the isolated test run and revoking it immediately afterward.
+No JWT, accounts, or frontend authentication transport verification is currently blocked. The earlier PostgreSQL test-database permission error was resolved by granting `CREATEDB` only for the isolated test run and revoking it immediately afterward.
 
-Future feature suites remain unimplemented because their corresponding modules have not yet been selected or built.
+The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future visual-login, client-state, protected-layout, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
 ### 20.3 Test accounts
 
-No confirmed persistent test or demo accounts currently exist.
+No persistent test or demo accounts currently exist. Positive-path authentication verification used one temporary `TEACHER` account with an in-memory random password, then removed it and all related test tokens.
 
-Codex reported:
+The completed cleanup verification confirmed:
 
 - 0 users
 - 0 superusers
 - 0 outstanding tokens
 - 0 blacklisted tokens
 
-The new AI must verify current database state before relying on this.
+These counts describe the verified post-test state; future work should still recheck current database state before relying on it.
 
 ### 20.4 Tests still required
 
 For later milestones:
 
-- Frontend login
-- Role redirects
-- Token expiry/refresh
+- Visual login-form behavior and feedback
+- Role redirects and React authentication state
+- Session-expiry user experience and any future general refresh/retry behavior
 - Protected routes
 - Academic permissions
 - Assessment creation
@@ -3711,7 +3787,7 @@ Repository path:
 docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
-This handoff records the latest explicit project decisions and the verified JWT milestone state. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+This handoff records the latest explicit project decisions, the verified JWT backend milestone, and the fully verified frontend authentication transport milestone. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 
 ### 21.4 Documents still needed
 
@@ -3746,9 +3822,33 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex implemented JWT authentication and reusable role permissions.
+Codex implemented and fully verified the frontend authentication transport using same-origin Next.js Route Handlers and server-managed `HttpOnly` cookies.
 
-Implemented routes:
+Implemented Next.js routes:
+
+```text
+POST /api/auth/login
+POST /api/auth/refresh
+GET  /api/auth/me
+POST /api/auth/logout
+```
+
+The browser receives only safe user data or status responses. Tokens remain server-only. The backend JWT implementation below remains unchanged.
+
+Frontend transport verification completed:
+
+- Static security review passed.
+- Targeted authentication lint, production build, TypeScript compilation, and production dependency audit passed.
+- Negative-path authentication runtime verification passed.
+- Positive-path login, `/api/auth/me`, refresh rotation, normal logout, and refresh-only logout passed end to end.
+- Successful user responses contained exactly `id`, `username`, `first_name`, `last_name`, and `role`; no password, token field, or JWT-like value was exposed.
+- Access and refresh cookies passed runtime checks for `HttpOnly`, `SameSite=Lax`, correct paths and lifetimes, and no explicit domain.
+- Every browser-facing authentication response used `Cache-Control: no-store`.
+- Four temporary-flow refresh tokens were outstanding and all four were blacklisted before cleanup.
+- The temporary `TEACHER` user and related tokens were removed, global database counts returned to `0/0/0`, `CREATEDB` remained `false`, and temporary processes/logs were removed.
+- No authentication transport defect remains.
+
+Previously implemented Django routes:
 
 ```text
 POST /api/auth/login/
@@ -3782,13 +3882,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-Reviewing the updated roadmap and selecting the next bounded development phase. No new feature is currently confirmed as the next implementation task.
+The fully implemented and verified frontend authentication transport milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-Review the current repository, this updated handoff, and the remaining roadmap before selecting one small, complete next milestone.
-
-If frontend authentication is considered, first review and explicitly decide the JWT storage and transport strategy. Do not implement frontend authentication until that decision is confirmed.
+After Git review and commit of the transport milestone, implement the visual login page against the same-origin Next.js BFF without adding broader React authentication state, middleware, dashboards, or role layouts. General automatic refresh/retry remains a possible later bounded task.
 
 ### 22.4 Which file should be opened first?
 
@@ -3821,7 +3919,7 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 - Do not modify `.env`.
 - Do not expose secrets.
 - Do not add public registration.
-- Do not add frontend auth before reviewing token handling.
+- Do not reopen or replace the verified frontend token storage/transport design without a confirmed defect.
 - Do not add Groq/Ollama now.
 - Do not build a custom administrator frontend now.
 - Do not reopen the completed JWT milestone without a verified defect.
@@ -3841,7 +3939,6 @@ After inspection, review the roadmap and confirm the next milestone before runni
 
 ### 22.7 Which decisions are still pending?
 
-- Frontend JWT storage/transport strategy
 - Exact profile fields
 - Exact academic model fields
 - Production hosting
@@ -3895,7 +3992,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Inspect the completed JWT files only when they are relevant to the selected next milestone or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend and frontend authentication transport as completed milestones; inspect their files only for Git review, a relevant selected task, or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -3927,6 +4024,13 @@ CURRENT FOUNDATION
 - All 17 accounts tests passed
 - CREATEDB was revoked after testing and rolcreatedb is false
 - JWT milestone committed as 5eb8e21
+- Next.js BFF authentication transport is fully implemented using server-managed HttpOnly cookies
+- Static review, targeted auth lint, production build, TypeScript compilation, dependency audit, negative-path runtime checks, and positive-path runtime checks passed
+- Login, current-user lookup, refresh rotation, normal logout, and refresh-only logout passed end to end without exposing tokens
+- The temporary TEACHER verification user and all related tokens were removed; database counts returned to 0/0/0 and CREATEDB remained false
+- No authentication transport defect remains
+- The uncommitted frontend authentication transport milestone is ready for Git review and commit
+- Visual login, React authentication state, middleware, protected layouts, and general automatic refresh/retry are not implemented
 
 MOST RECENT FILES
 All files below were committed in `5eb8e21`.
@@ -3957,10 +4061,22 @@ CURRENT PERMISSIONS
 - IsParentRole
 - IsTeacherOrAdmin
 
-FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the remaining roadmap. Recommend one bounded next development phase without implementing it yet.
+CURRENT UNCOMMITTED FRONTEND AUTHENTICATION FILES
+- frontend/src/app/api/auth/login/route.ts
+- frontend/src/app/api/auth/refresh/route.ts
+- frontend/src/app/api/auth/me/route.ts
+- frontend/src/app/api/auth/logout/route.ts
+- frontend/src/lib/auth/backend.ts
+- frontend/src/lib/auth/config.ts
+- frontend/src/lib/auth/cookies.ts
+- frontend/src/lib/auth/origin.ts
+- frontend/src/lib/auth/responses.ts
+- frontend/src/lib/auth/types.ts
 
-If frontend authentication is a candidate, identify that its JWT token storage and transport strategy must be reviewed and explicitly decided first.
+FIRST TASK
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted authentication transport diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+
+After the developer reviews and commits that milestone, the next bounded development task is the visual login page. Keep React authentication state, middleware, protected layouts, dashboards, and general automatic refresh/retry out of that task.
 
 Do not modify files yet.
 Do not commit.
@@ -3971,9 +4087,9 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Remaining roadmap candidates
-4. Recommended next bounded milestone and rationale
-5. Decisions required before implementation
+3. Authentication transport diff scope
+4. Verification evidence and commit readiness
+5. Next bounded milestone after commit
 ```
 
 ---
@@ -4166,12 +4282,20 @@ C:\Users\dmin\Projects\SkillTrack
 - All 17 accounts tests passed
 - PostgreSQL `CREATEDB` revoked after testing (`rolcreatedb = false`)
 - JWT milestone committed as `5eb8e21`
+- Next.js BFF authentication transport fully implemented with server-managed `HttpOnly` cookies
+- Static security review and negative-path authentication runtime verification passed
+- Positive-path login, `/api/auth/me`, refresh rotation, normal logout, and refresh-only logout passed end to end
+- Targeted authentication lint, production build, TypeScript compilation, and production dependency audit passed
+- Temporary verification user/tokens were removed, counts returned to `0/0/0`, and PostgreSQL `CREATEDB` remained `false`
+- No authentication transport defect remains; the uncommitted milestone is ready for Git review and commit
+- Visual login page not yet implemented
+- React authentication state, middleware, protected layouts, and general automatic refresh/retry not yet implemented
 - No real application pages beyond scaffold
 - No academic/assessment models yet
 
 ### Immediate next step
 
-Review the updated roadmap and select one bounded next development phase. Review and decide the frontend JWT storage and transport strategy before implementing frontend authentication.
+Review and commit the fully verified frontend authentication transport milestone. After that, implement the visual login page against the same-origin BFF as a separate bounded task. Keep tokens inaccessible to browser JavaScript and defer React authentication state, general automatic refresh/retry, middleware, dashboards, and protected role layouts.
 
 ### Important files
 
@@ -4217,6 +4341,6 @@ Then review Sections 14, 16, 17, 22, and 25 before confirming the next milestone
 - Gemini plus mock/template fallback only for the current prototype.
 - Built-in Django admin only for initial administrator work.
 - MCQ first.
-- Review JWT storage and transport before frontend authentication.
+- Preserve the verified BFF JWT storage and transport design; do not expose tokens to browser JavaScript.
 - Finish one complete flow before adding broad features.
 - Do not use `npm audit fix --force`.
