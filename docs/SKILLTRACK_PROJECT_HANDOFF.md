@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone is ready for Git review and commit. The visual login page, React authentication state, middleware, protected layouts, and general automatic refresh/retry behavior are not yet implemented.
+The transport milestone was committed as `3c7b884`. The visual login page is fully implemented and verified but remains uncommitted. React authentication state, middleware, protected layouts, and general automatic refresh/retry behavior are not yet implemented.
 
 ### 3.6 AI
 
@@ -461,9 +461,8 @@ GitHub is planned for version control, but no remote repository URL was provided
 - Account creation through Django admin for the prototype
 - No public registration
 
-Still needed:
+Still needed beyond the completed visual login page:
 
-- Frontend login page
 - Frontend authentication state
 - Role-based redirect
 - Protected frontend routes
@@ -1620,8 +1619,8 @@ Purpose:
 
 Status:
 
-- Still the generated/default foundation unless changed after this handoff
-- No real SkillTrack dashboard was reported as implemented
+- Redirects to `/login`
+- No SkillTrack dashboard is implemented
 
 #### `frontend/src/app/layout.tsx`
 
@@ -1968,9 +1967,14 @@ Route names may be refined later while preserving REST clarity and role enforcem
 
 ### 10.4 Frontend routes
 
-No role pages or real navigation routes were reported as implemented.
+Implemented frontend routes:
 
-The frontend currently contains the root App Router files only.
+```text
+GET /       -> redirects to /login
+GET /login  -> responsive visual login page
+```
+
+No role pages or dashboard navigation routes are implemented.
 
 Planned route groups:
 
@@ -1986,6 +1990,10 @@ A custom `admin/` frontend route was in the older master specification but has b
 
 ### 10.5 Redirect behaviour
 
+Implemented:
+
+- Root route -> login
+
 Planned:
 
 - Successful teacher login → teacher dashboard
@@ -1996,7 +2004,7 @@ Planned:
 - Authenticated wrong role → unauthorised page or role-safe redirect
 - Unknown route → not-found page
 
-Not implemented yet.
+Role-based and protected-route redirects are not implemented yet.
 
 ### 10.6 Protected routes
 
@@ -2474,17 +2482,35 @@ Verification completed:
 - No credentials, JWT values, complete cookie values, or environment secrets were printed or persisted.
 - Global user/token counts returned to the pre-test `0/0/0` state, PostgreSQL `CREATEDB` remained `false`, ports `8000` and `3000` had no remaining listeners, and no temporary logs or generated test artifacts remained.
 
-No frontend authentication transport defect remains. The milestone is fully implemented, fully verified, and ready for Git review and commit.
+No frontend authentication transport defect remains. The milestone is fully implemented, fully verified, and committed as `3c7b884`.
+
+### 12.11 Visual login page
+
+Implemented a responsive visual login experience at `GET /login` and changed the frontend root route to redirect from `/` to `/login`.
+
+The page uses the confirmed Ocean Blue Serenity direction with a two-panel desktop layout and stacked mobile layout. It includes accessible username/password fields, password visibility controls, field and authentication feedback, duplicate-submit protection, and safe same-page success feedback. The browser submits only to the same-origin `POST /api/auth/login` BFF route; it does not receive, store, or render JWT values. The username is trimmed, the password is passed unchanged, and the password field is cleared after every submission.
+
+Verification completed:
+
+- Targeted ESLint for the login page, login component, and root redirect passed.
+- Production build and TypeScript compilation passed with `/` and `/login` emitted as static routes.
+- `npm audit --omit=dev` returned zero vulnerabilities.
+- Root redirect, desktop and mobile rendering, empty-field feedback, loading lock, password toggle, safe invalid-login feedback, and keyboard submission were verified at runtime.
+- A real temporary `TEACHER` login displayed safe user and role details in component state without a role selector, redirect, browser storage, password, token field, or JWT-like value.
+- Authentication cookies remained `HttpOnly`, `SameSite=Lax`, and correctly scoped for local HTTP development.
+- The temporary user and related tokens were deleted; cleanup returned temporary user/outstanding/blacklisted counts to `0/0/0`, `CREATEDB` remained `false`, and local test processes and artifacts were removed.
+
+The visual login milestone is fully implemented and verified but not yet committed. Broader React authentication state, middleware, protected layouts, dashboards, and general automatic refresh/retry remain outside this milestone.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Frontend authentication transport Git review and commit readiness
+### 13.1 Visual login Git review and commit readiness
 
 #### Current state
 
-The Next.js Backend-for-Frontend authentication layer is fully implemented and verified:
+The visual login page and root redirect are fully implemented and verified against the committed Next.js Backend-for-Frontend authentication layer.
 
 ```text
 Browser -> same-origin Next.js Route Handler -> Django authentication API
@@ -2492,20 +2518,14 @@ Browser -> same-origin Next.js Route Handler -> Django authentication API
 
 Created:
 
-- `frontend/src/app/api/auth/login/route.ts`
-- `frontend/src/app/api/auth/refresh/route.ts`
-- `frontend/src/app/api/auth/me/route.ts`
-- `frontend/src/app/api/auth/logout/route.ts`
-- `frontend/src/lib/auth/backend.ts`
-- `frontend/src/lib/auth/config.ts`
-- `frontend/src/lib/auth/cookies.ts`
-- `frontend/src/lib/auth/origin.ts`
-- `frontend/src/lib/auth/responses.ts`
-- `frontend/src/lib/auth/types.ts`
+- `frontend/src/app/(auth)/login/page.tsx`
+- `frontend/src/components/auth/login-form.tsx`
 
-Logout normally sends the existing access and refresh tokens to Django for refresh-token blacklisting. When the access cookie is missing but the refresh cookie remains, the BFF first refreshes server-side only to obtain authenticated logout credentials, then sends the latest rotated refresh token to Django for invalidation. Local authentication cookies are cleared regardless of refresh or logout outcome, so browser logout remains idempotent.
+Changed:
 
-Every browser-facing authentication response explicitly includes `Cache-Control: no-store`, including successful, validation, missing-cookie, origin-rejection, backend-error, and backend-unavailable responses.
+- `frontend/src/app/page.tsx`
+
+The page uses the committed same-origin BFF and does not change the transport handlers, cookie policy, backend, dependencies, global layout, or global styles.
 
 Validation:
 
@@ -2519,7 +2539,7 @@ Validation:
 - The temporary `TEACHER` user and all related tokens were removed; global database counts returned to `0/0/0`, and `CREATEDB` remained `false`.
 - Repository-wide `npm run lint` remains blocked by the pre-existing `src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue; that unrelated file was not modified.
 
-No authentication transport defect remains. The milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit. The visual login page is intentionally not implemented in this milestone.
+The authentication transport was committed as `3c7b884 feat: add secure frontend auth transport`. The visual login milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
 
 #### Risks
 
@@ -2535,11 +2555,9 @@ No authentication transport defect remains. The milestone is fully implemented a
 
 ### 14.1 Immediate next task
 
-#### A. Implement the visual login page against the same-origin BFF
+#### A. Review the roadmap and select the next bounded milestone
 
-After the fully verified authentication transport milestone is reviewed and committed, the next bounded development task should build only the login form and safe authentication feedback using `POST /api/auth/login` and `GET /api/auth/me`.
-
-Do not expose tokens to client code, call Django directly from the browser, or combine this task with React authentication state, middleware, dashboards, protected role layouts, registration, or general automatic refresh/retry behavior.
+The authentication transport is committed and the visual login page is complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain separate bounded tasks.
 
 ### 14.2 High priority
 
@@ -2562,11 +2580,8 @@ Later create:
 
 Use a management command or controlled seed fixture. Do not hard-code real passwords in Git.
 
-#### D. Implement frontend authentication
+#### D. Extend frontend authentication beyond the completed transport and login page
 
-- Login page
-- API client
-- Token strategy review
 - Session state
 - `/me` loading
 - Logout
@@ -3638,6 +3653,16 @@ Future deployment must add:
 - All four refresh tokens created by the temporary flow were blacklisted before cleanup.
 - The temporary `TEACHER` user and all related tokens were removed; global database counts returned to `0/0/0` and PostgreSQL `CREATEDB` remained `false`.
 
+#### Visual login page fully verified
+
+- Targeted ESLint passed for `src/app/(auth)/login/page.tsx`, `src/components/auth`, and `src/app/page.tsx`.
+- Production build and TypeScript compilation passed after the final source changes.
+- Production dependency audit returned zero vulnerabilities.
+- Runtime verification passed for root redirect, responsive desktop/mobile layout, no horizontal overflow, form rendering, empty-field feedback, loading lock, password visibility, safe invalid-login feedback, password clearing, and keyboard submission.
+- A real temporary `TEACHER` login displayed safe user and role feedback without a role selector, password, token field, or JWT-like value.
+- Authentication cookies remained inaccessible to browser JavaScript and retained their expected local attributes and paths.
+- Temporary user/token cleanup passed and PostgreSQL `CREATEDB` remained `false`.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3672,7 +3697,7 @@ Future deployment must add:
 
 No JWT, accounts, or frontend authentication transport verification is currently blocked. The earlier PostgreSQL test-database permission error was resolved by granting `CREATEDB` only for the isolated test run and revoking it immediately afterward.
 
-The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future visual-login, client-state, protected-layout, and feature suites remain unimplemented because their corresponding modules have not yet been built.
+The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future client-state, protected-layout, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
 ### 20.3 Test accounts
 
@@ -3691,7 +3716,6 @@ These counts describe the verified post-test state; future work should still rec
 
 For later milestones:
 
-- Visual login-form behavior and feedback
 - Role redirects and React authentication state
 - Session-expiry user experience and any future general refresh/retry behavior
 - Protected routes
@@ -3822,7 +3846,16 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex implemented and fully verified the frontend authentication transport using same-origin Next.js Route Handlers and server-managed `HttpOnly` cookies.
+Codex most recently implemented and fully verified the visual login page against the committed frontend authentication transport.
+
+Current visual-login behavior:
+
+- `/` redirects to `/login`.
+- `/login` provides a responsive Ocean Blue Serenity two-panel desktop and stacked mobile experience.
+- The form posts to the same-origin `POST /api/auth/login` route, trims the username, preserves the password value sent to the server, prevents duplicate submissions, and clears the password after submission.
+- Safe invalid-login feedback and safe same-page authenticated user/role feedback are implemented without storing or exposing tokens.
+- Targeted lint, production build, TypeScript compilation, dependency audit, desktop/mobile rendering, keyboard flow, real temporary-user login, cookie security, and cleanup verification passed.
+- The visual login files are uncommitted and ready for Git review and commit.
 
 Implemented Next.js routes:
 
@@ -3882,11 +3915,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified frontend authentication transport milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
+The fully implemented and verified visual login milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the transport milestone, implement the visual login page against the same-origin Next.js BFF without adding broader React authentication state, middleware, dashboards, or role layouts. General automatic refresh/retry remains a possible later bounded task.
+After Git review and commit of the visual login milestone, review the updated roadmap and explicitly select the next bounded development phase. React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain future tasks.
 
 ### 22.4 Which file should be opened first?
 
@@ -3992,7 +4025,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend and frontend authentication transport as completed milestones; inspect their files only for Git review, a relevant selected task, or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend and frontend authentication transport as committed milestones, and the visual login page as a fully verified uncommitted milestone; inspect them only for Git review, a relevant selected task, or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4029,8 +4062,9 @@ CURRENT FOUNDATION
 - Login, current-user lookup, refresh rotation, normal logout, and refresh-only logout passed end to end without exposing tokens
 - The temporary TEACHER verification user and all related tokens were removed; database counts returned to 0/0/0 and CREATEDB remained false
 - No authentication transport defect remains
-- The uncommitted frontend authentication transport milestone is ready for Git review and commit
-- Visual login, React authentication state, middleware, protected layouts, and general automatic refresh/retry are not implemented
+- Frontend authentication transport committed as 3c7b884
+- Visual login and root redirect are fully implemented and verified but not yet committed
+- React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry are not implemented
 
 MOST RECENT FILES
 All files below were committed in `5eb8e21`.
@@ -4061,22 +4095,15 @@ CURRENT PERMISSIONS
 - IsParentRole
 - IsTeacherOrAdmin
 
-CURRENT UNCOMMITTED FRONTEND AUTHENTICATION FILES
-- frontend/src/app/api/auth/login/route.ts
-- frontend/src/app/api/auth/refresh/route.ts
-- frontend/src/app/api/auth/me/route.ts
-- frontend/src/app/api/auth/logout/route.ts
-- frontend/src/lib/auth/backend.ts
-- frontend/src/lib/auth/config.ts
-- frontend/src/lib/auth/cookies.ts
-- frontend/src/lib/auth/origin.ts
-- frontend/src/lib/auth/responses.ts
-- frontend/src/lib/auth/types.ts
+CURRENT UNCOMMITTED VISUAL LOGIN FILES
+- frontend/src/app/(auth)/login/page.tsx
+- frontend/src/components/auth/login-form.tsx
+- frontend/src/app/page.tsx
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted authentication transport diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted visual login diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
 
-After the developer reviews and commits that milestone, the next bounded development task is the visual login page. Keep React authentication state, middleware, protected layouts, dashboards, and general automatic refresh/retry out of that task.
+After the developer reviews and commits that milestone, review the roadmap and select the next bounded development task. Keep React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry separate unless one is explicitly selected.
 
 Do not modify files yet.
 Do not commit.
@@ -4287,15 +4314,16 @@ C:\Users\dmin\Projects\SkillTrack
 - Positive-path login, `/api/auth/me`, refresh rotation, normal logout, and refresh-only logout passed end to end
 - Targeted authentication lint, production build, TypeScript compilation, and production dependency audit passed
 - Temporary verification user/tokens were removed, counts returned to `0/0/0`, and PostgreSQL `CREATEDB` remained `false`
-- No authentication transport defect remains; the uncommitted milestone is ready for Git review and commit
-- Visual login page not yet implemented
+- Authentication transport committed as `3c7b884`
+- No authentication transport defect remains
+- Visual login page and `/` to `/login` redirect fully implemented and verified; the uncommitted milestone is ready for Git review and commit
 - React authentication state, middleware, protected layouts, and general automatic refresh/retry not yet implemented
-- No real application pages beyond scaffold
+- No dashboards or role application pages yet
 - No academic/assessment models yet
 
 ### Immediate next step
 
-Review and commit the fully verified frontend authentication transport milestone. After that, implement the visual login page against the same-origin BFF as a separate bounded task. Keep tokens inaccessible to browser JavaScript and defer React authentication state, general automatic refresh/retry, middleware, dashboards, and protected role layouts.
+Review and commit the fully verified visual login milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat React authentication state, general automatic refresh/retry, middleware, dashboards, role redirects, and protected role layouts as separate future tasks.
 
 ### Important files
 
