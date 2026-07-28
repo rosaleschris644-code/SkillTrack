@@ -7,11 +7,14 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  LoaderCircle,
   LockKeyhole,
+  LogOut,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
 
+import { useAuth } from "@/components/auth/use-auth";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -53,13 +56,20 @@ function getAuthenticationError(status: number): string {
 }
 
 export function LoginForm() {
+  const {
+    status,
+    user: authenticatedUser,
+    sessionError,
+    isLoggingOut,
+    acceptUser,
+    logout,
+  } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [authenticationError, setAuthenticationError] = useState<string>();
-  const [authenticatedUser, setAuthenticatedUser] = useState<SafeUser>();
 
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -89,7 +99,6 @@ export function LoginForm() {
 
     setFieldErrors(nextErrors);
     setAuthenticationError(undefined);
-    setAuthenticatedUser(undefined);
 
     if (nextErrors.username || nextErrors.password) {
       setPassword("");
@@ -139,7 +148,7 @@ export function LoginForm() {
       }
 
       setUsername(trimmedUsername);
-      setAuthenticatedUser(safeUser);
+      acceptUser(safeUser);
       focusFeedback();
     } catch {
       setAuthenticationError(
@@ -153,7 +162,35 @@ export function LoginForm() {
     }
   }
 
-  if (authenticatedUser) {
+  if (status === "loading") {
+    return (
+      <Card className="w-full max-w-md gap-0 rounded-3xl border border-sky-100/80 bg-white py-0 shadow-[0_24px_60px_-32px_rgba(8,47,73,0.35)] ring-1 ring-sky-950/5">
+        <CardContent className="flex min-h-80 flex-col items-center justify-center px-6 py-10 text-center sm:px-8">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+            <LoaderCircle
+              aria-hidden="true"
+              className="size-6 animate-spin"
+            />
+          </span>
+          <div
+            role="status"
+            aria-live="polite"
+            data-session-loading
+            className="mt-5"
+          >
+            <h2 className="text-xl font-semibold tracking-tight text-slate-950">
+              Checking your session
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Please wait while SkillTrack securely restores your sign-in.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (status === "authenticated" && authenticatedUser) {
     const fullName = [
       authenticatedUser.first_name,
       authenticatedUser.last_name,
@@ -200,6 +237,29 @@ export function LoginForm() {
                 </dd>
               </div>
             </dl>
+
+            {sessionError ? (
+              <p
+                role="alert"
+                className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800"
+              >
+                {sessionError}
+              </p>
+            ) : null}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={isLoggingOut}
+              onClick={() => void logout()}
+              className="mt-6 h-12 w-full rounded-xl border-slate-200 text-slate-800 hover:bg-slate-100 focus-visible:ring-sky-600/30"
+            >
+              {isLoggingOut ? "Signing out…" : "Sign out"}
+              {!isLoggingOut ? (
+                <LogOut aria-hidden="true" className="size-4" />
+              ) : null}
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -221,7 +281,7 @@ export function LoginForm() {
       </CardHeader>
 
       <CardContent className="px-6 pb-7 sm:px-8 sm:pb-9">
-        {authenticationError ? (
+        {authenticationError || sessionError ? (
           <div
             ref={feedbackRef}
             tabIndex={-1}
@@ -229,7 +289,7 @@ export function LoginForm() {
             aria-live="assertive"
             className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 outline-none focus-visible:ring-2 focus-visible:ring-red-400"
           >
-            {authenticationError}
+            {authenticationError ?? sessionError}
           </div>
         ) : null}
 

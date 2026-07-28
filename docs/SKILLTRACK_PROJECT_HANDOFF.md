@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`. The visual login page is fully implemented and verified but remains uncommitted. React authentication state, middleware, protected layouts, and general automatic refresh/retry behavior are not yet implemented.
+The transport milestone was committed as `3c7b884`, and the visual login page was committed as `2988050`. Reusable in-memory React authentication/session state is fully implemented and verified but remains uncommitted. Middleware, protected layouts, role redirects, dashboards, and general automatic refresh/retry behavior are not yet implemented.
 
 ### 3.6 AI
 
@@ -2500,17 +2500,36 @@ Verification completed:
 - Authentication cookies remained `HttpOnly`, `SameSite=Lax`, and correctly scoped for local HTTP development.
 - The temporary user and related tokens were deleted; cleanup returned temporary user/outstanding/blacklisted counts to `0/0/0`, `CREATEDB` remained `false`, and local test processes and artifacts were removed.
 
-The visual login milestone is fully implemented and verified but not yet committed. Broader React authentication state, middleware, protected layouts, dashboards, and general automatic refresh/retry remain outside this milestone.
+The visual login milestone is fully implemented, verified, and committed as `2988050 feat: add SkillTrack login page`.
+
+### 12.12 React authentication/session foundation
+
+Implemented a reusable client-side `AuthProvider` while preserving the root layout as a Server Component. The shared state uses `loading`, `authenticated`, and `unauthenticated` statuses and keeps only the validated safe user object in memory.
+
+Session bootstrap calls `GET /api/auth/me`. A `401` triggers one bounded `POST /api/auth/refresh` followed by one `/api/auth/me` retry only when refresh succeeds. Abort and request-generation guards prevent stale bootstrap responses, unmounted updates, overlapping validation, and an older `/me` response from overwriting login or logout state.
+
+The login form now accepts the safe login response into shared state, restores cookie-based sessions after reload, hides editable fields during session checking and authenticated states, and provides an accessible sign-out action through `POST /api/auth/logout`. No JWT or user object is stored in browser storage, and no authentication cookie is read by client JavaScript.
+
+Validation completed:
+
+- Targeted authentication/session ESLint passed.
+- Production build and TypeScript compilation passed.
+- `npm audit --omit=dev` returned zero vulnerabilities.
+- Production-browser runtime checks passed for the no-flash loading state, bounded unauthenticated bootstrap, shared login state, reload restoration, access-expiry refresh/retry, logout, post-logout reload, storage absence, `HttpOnly` cookies, and mobile stability.
+- The final runtime pass completed 11 checks successfully.
+- Temporary user and related token cleanup returned to `0/0/0`; PostgreSQL `CREATEDB` remained `false`, and temporary processes and profiles were removed.
+
+This milestone is fully implemented and verified but not yet committed. Middleware, protected layouts, dashboards, role redirects, and refresh interception for general application requests remain separate future tasks.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Visual login Git review and commit readiness
+### 13.1 React authentication/session foundation Git review readiness
 
 #### Current state
 
-The visual login page and root redirect are fully implemented and verified against the committed Next.js Backend-for-Frontend authentication layer.
+The reusable React authentication/session foundation is fully implemented and verified against the committed login page and Next.js Backend-for-Frontend authentication layer.
 
 ```text
 Browser -> same-origin Next.js Route Handler -> Django authentication API
@@ -2518,28 +2537,26 @@ Browser -> same-origin Next.js Route Handler -> Django authentication API
 
 Created:
 
-- `frontend/src/app/(auth)/login/page.tsx`
-- `frontend/src/components/auth/login-form.tsx`
+- `frontend/src/components/auth/auth-provider.tsx`
+- `frontend/src/components/auth/use-auth.ts`
 
 Changed:
 
-- `frontend/src/app/page.tsx`
+- `frontend/src/app/layout.tsx`
+- `frontend/src/components/auth/login-form.tsx`
 
-The page uses the committed same-origin BFF and does not change the transport handlers, cookie policy, backend, dependencies, global layout, or global styles.
+The root layout remains a Server Component and wraps children with the client provider. Existing Route Handlers, cookie policy, backend, dependencies, root redirect, and global styles remain unchanged.
 
 Validation:
 
-- Static security review passed.
-- Targeted ESLint for the new auth files passed.
-- `npm run build` and TypeScript compilation passed and emitted all four authentication routes as dynamic server routes.
+- Targeted ESLint for the authentication components, login page, and root layout passed.
+- `npm run build` and TypeScript compilation passed.
 - `npm audit --omit=dev` found 0 vulnerabilities.
-- Negative-path runtime checks passed for missing cookies, malformed refresh-only logout, origin rejection, unconditional cookie clearing, explicit `no-store` headers, and absence of browser-visible token fields.
-- Positive-path end-to-end verification passed for successful login, safe current-user lookup, refresh rotation, normal logout, and refresh-only logout.
-- Cookie flags, paths, lifetimes, rotation, blacklisting, safe response fields, empty status responses, and explicit `no-store` behavior were verified at runtime.
-- The temporary `TEACHER` user and all related tokens were removed; global database counts returned to `0/0/0`, and `CREATEDB` remained `false`.
+- Production-browser verification passed 11 session lifecycle checks covering bootstrap, shared login state, reload restoration, one bounded refresh/retry, logout, post-logout behavior, storage absence, cookie isolation, and mobile stability.
+- The temporary `TEACHER` user and its related token records were removed; cleanup returned to `0/0/0`, and `CREATEDB` remained `false`.
 - Repository-wide `npm run lint` remains blocked by the pre-existing `src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue; that unrelated file was not modified.
 
-The authentication transport was committed as `3c7b884 feat: add secure frontend auth transport`. The visual login milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
+The visual login milestone was committed as `2988050 feat: add SkillTrack login page`. The session-state milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
 
 #### Risks
 
@@ -2557,7 +2574,7 @@ The authentication transport was committed as `3c7b884 feat: add secure frontend
 
 #### A. Review the roadmap and select the next bounded milestone
 
-The authentication transport is committed and the visual login page is complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain separate bounded tasks.
+The authentication transport and visual login are committed, and the React session foundation is complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. Middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain separate bounded tasks.
 
 ### 14.2 High priority
 
@@ -3663,6 +3680,20 @@ Future deployment must add:
 - Authentication cookies remained inaccessible to browser JavaScript and retained their expected local attributes and paths.
 - Temporary user/token cleanup passed and PostgreSQL `CREATEDB` remained `false`.
 
+#### React authentication/session foundation fully verified
+
+- Targeted ESLint passed for `src/components/auth`, the login page, and the root layout.
+- Production build and TypeScript compilation passed.
+- Production dependency audit returned zero vulnerabilities.
+- Runtime bootstrap showed the session-checking state without flashing the editable form.
+- Invalid or missing session credentials performed one `/me` request and one bounded refresh attempt without looping.
+- Login updated shared safe-user state without reloading or adding browser-storage keys.
+- Reload restored a valid session through `/api/auth/me`.
+- Removing only the access cookie restored the session through exactly one refresh and one `/me` retry.
+- Logout used one BFF request, returned to the login form, and remained unauthenticated after reload.
+- `HttpOnly` cookie behavior and mobile layout stability were preserved.
+- The final production-browser pass completed 11 checks, and temporary user/token cleanup returned to `0/0/0` with `CREATEDB = false`.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3697,7 +3728,7 @@ Future deployment must add:
 
 No JWT, accounts, or frontend authentication transport verification is currently blocked. The earlier PostgreSQL test-database permission error was resolved by granting `CREATEDB` only for the isolated test run and revoking it immediately afterward.
 
-The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future client-state, protected-layout, and feature suites remain unimplemented because their corresponding modules have not yet been built.
+The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future protected-layout and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
 ### 20.3 Test accounts
 
@@ -3716,8 +3747,8 @@ These counts describe the verified post-test state; future work should still rec
 
 For later milestones:
 
-- Role redirects and React authentication state
-- Session-expiry user experience and any future general refresh/retry behavior
+- Role redirects
+- Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
 - Protected routes
 - Academic permissions
 - Assessment creation
@@ -3846,7 +3877,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully verified the visual login page against the committed frontend authentication transport.
+Codex most recently implemented and fully verified the reusable React authentication/session foundation against the committed visual login page and frontend authentication transport.
 
 Current visual-login behavior:
 
@@ -3855,7 +3886,10 @@ Current visual-login behavior:
 - The form posts to the same-origin `POST /api/auth/login` route, trims the username, preserves the password value sent to the server, prevents duplicate submissions, and clears the password after submission.
 - Safe invalid-login feedback and safe same-page authenticated user/role feedback are implemented without storing or exposing tokens.
 - Targeted lint, production build, TypeScript compilation, dependency audit, desktop/mobile rendering, keyboard flow, real temporary-user login, cookie security, and cleanup verification passed.
-- The visual login files are uncommitted and ready for Git review and commit.
+- The visual login was committed as `2988050`.
+- Shared session state now restores users through `/api/auth/me`, performs one bounded refresh/retry when needed, accepts successful login state, and logs out through the BFF.
+- Only the validated safe user is kept in memory; no authentication data is persisted in browser storage.
+- The session foundation files are uncommitted and ready for Git review and commit.
 
 Implemented Next.js routes:
 
@@ -3915,11 +3949,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified visual login milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
+The fully implemented and verified React authentication/session milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the visual login milestone, review the updated roadmap and explicitly select the next bounded development phase. React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain future tasks.
+After Git review and commit of the session milestone, review the updated roadmap and explicitly select the next bounded development phase. Middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain future tasks.
 
 ### 22.4 Which file should be opened first?
 
@@ -4063,8 +4097,9 @@ CURRENT FOUNDATION
 - The temporary TEACHER verification user and all related tokens were removed; database counts returned to 0/0/0 and CREATEDB remained false
 - No authentication transport defect remains
 - Frontend authentication transport committed as 3c7b884
-- Visual login and root redirect are fully implemented and verified but not yet committed
-- React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry are not implemented
+- Visual login and root redirect committed as 2988050
+- Reusable React authentication/session state is fully implemented and verified but not yet committed
+- Middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry are not implemented
 
 MOST RECENT FILES
 All files below were committed in `5eb8e21`.
@@ -4095,13 +4130,14 @@ CURRENT PERMISSIONS
 - IsParentRole
 - IsTeacherOrAdmin
 
-CURRENT UNCOMMITTED VISUAL LOGIN FILES
-- frontend/src/app/(auth)/login/page.tsx
+CURRENT UNCOMMITTED SESSION FOUNDATION FILES
+- frontend/src/components/auth/auth-provider.tsx
+- frontend/src/components/auth/use-auth.ts
 - frontend/src/components/auth/login-form.tsx
-- frontend/src/app/page.tsx
+- frontend/src/app/layout.tsx
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted visual login diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted session-foundation diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
 
 After the developer reviews and commits that milestone, review the roadmap and select the next bounded development task. Keep React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry separate unless one is explicitly selected.
 
@@ -4316,14 +4352,15 @@ C:\Users\dmin\Projects\SkillTrack
 - Temporary verification user/tokens were removed, counts returned to `0/0/0`, and PostgreSQL `CREATEDB` remained `false`
 - Authentication transport committed as `3c7b884`
 - No authentication transport defect remains
-- Visual login page and `/` to `/login` redirect fully implemented and verified; the uncommitted milestone is ready for Git review and commit
-- React authentication state, middleware, protected layouts, and general automatic refresh/retry not yet implemented
+- Visual login page and `/` to `/login` redirect committed as `2988050`
+- React authentication/session foundation fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- Middleware, protected layouts, role redirects, dashboards, and general automatic refresh/retry not yet implemented
 - No dashboards or role application pages yet
 - No academic/assessment models yet
 
 ### Immediate next step
 
-Review and commit the fully verified visual login milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat React authentication state, general automatic refresh/retry, middleware, dashboards, role redirects, and protected role layouts as separate future tasks.
+Review and commit the fully verified React authentication/session milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat general automatic refresh/retry, middleware, dashboards, role redirects, and protected role layouts as separate future tasks.
 
 ### Important files
 
