@@ -1,0 +1,48 @@
+from django.urls import path
+
+from .views import AssessmentDetailView
+from .views import AssessmentListCreateView
+from .views import AssessmentValidationView
+from .views import ChoiceDetailView
+from .views import ChoiceListCreateView
+from .views import QuestionDetailView
+from .views import QuestionListCreateView
+
+app_name = "assessments"
+
+urlpatterns = [
+    path("", AssessmentListCreateView.as_view(), name="list-create"),
+    path(
+        "<int:assessment_id>/validate/",
+        AssessmentValidationView.as_view(),
+        name="validate",
+    ),
+    path(
+        "<int:assessment_id>/questions/",
+        QuestionListCreateView.as_view(),
+        name="question-list-create",
+    ),
+    path(
+        "<int:assessment_id>/questions/<int:question_id>/",
+        QuestionDetailView.as_view(),
+        name="question-detail",
+    ),
+    path(
+        "<int:assessment_id>/questions/<int:question_id>/choices/",
+        ChoiceListCreateView.as_view(),
+        name="choice-list-create",
+    ),
+    path(
+        (
+            "<int:assessment_id>/questions/<int:question_id>/choices/"
+            "<int:choice_id>/"
+        ),
+        ChoiceDetailView.as_view(),
+        name="choice-detail",
+    ),
+    path(
+        "<int:assessment_id>/",
+        AssessmentDetailView.as_view(),
+        name="detail",
+    ),
+]

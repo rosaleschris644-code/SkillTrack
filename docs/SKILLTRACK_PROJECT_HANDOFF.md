@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, and the role-aware workspace shell as `d1df0c7`. The MCQ assessment database/admin foundation is fully implemented and verified but remains uncommitted. Assessment APIs, frontend authoring, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
+The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, and the MCQ assessment database/admin foundation as `14ab08c`. The owned-draft assessment authoring REST API is fully implemented and verified but remains uncommitted. Frontend authoring, status transitions, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
 
 ### 3.6 AI
 
@@ -2587,44 +2587,72 @@ Validation completed:
 - Rollback-only Django/admin verification passed 15 checks and restored all development record counts.
 - The isolated pre-created test database was dropped afterward. Development counts remained `0/0/0/0` for users/assessments/questions/choices, and `skilltrack_user.rolcreatedb` remained `false` throughout.
 
-This database/admin milestone is fully implemented and verified but not yet committed. It is ready for Git review and commit.
+This database/admin milestone is fully implemented, verified, and committed as `14ab08c feat: add assessment authoring data foundation`.
+
+### 12.16 Owned-draft assessment authoring REST API
+
+Implemented a focused DRF authoring API for authenticated `TEACHER` and `ADMIN` users. Both roles remain strictly owner-scoped: every parent assessment lookup requires `created_by=request.user` and `status=DRAFT`. Another owner's record, an owned non-draft record, or a child outside the trusted URL hierarchy resolves as `404`; students and parents receive `403`, and unauthenticated requests receive `401`. Administrators do not receive global assessment access in this milestone.
+
+The server controls `created_by` and `status`, exposes safe read representations, and provides dedicated atomic CRUD endpoints for assessments, questions, and choices. Assessment detail returns ordered read-only nested questions and choices with computed total points. Predictable duplicate-position and second-correct-choice conflicts receive field-level `400` responses, while race-condition integrity failures are converted to a generic safe `400` without raw database details.
+
+Implemented routes:
+
+```text
+GET/POST              /api/assessments/
+GET/PUT/PATCH/DELETE  /api/assessments/<assessment_id>/
+POST                  /api/assessments/<assessment_id>/validate/
+GET/POST              /api/assessments/<assessment_id>/questions/
+GET/PUT/PATCH/DELETE  /api/assessments/<assessment_id>/questions/<question_id>/
+GET/POST              /api/assessments/<assessment_id>/questions/<question_id>/choices/
+GET/PUT/PATCH/DELETE  /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
+```
+
+The reusable non-mutating structural-validation service reports deterministic machine-readable errors. A complete MCQ draft requires a valid assessment title, subject, and duration; at least one question; contiguous question positions starting at 1; non-blank prompts; 1-100 points; at least two choices per question; contiguous choice positions starting at 1; non-blank choice text; and exactly one correct choice per question. The validation endpoint returns `200` for both valid and invalid reports and never changes assessment status.
+
+Validation completed:
+
+- Django system check passed with zero issues, the migration no-drift check reported no changes, and `showmigrations assessments` still reports only `[X] 0001_initial`.
+- The complete assessments suite discovered and passed 112 tests in 12.719 seconds. This includes the existing 29 foundation tests and 83 focused API/service tests.
+- Explicit URL reversing and resolution confirmed all seven required named route patterns.
+- Rollback-only API verification passed 17/17 checks covering the required role, ownership, nesting, safe-conflict, ordered-detail, structural-validation, cascade, response-safety, and cleanup behaviors.
+- The developer-pre-created `test_skilltrack_db`, owned by `skilltrack_user`, was reused with `--keepdb` and removed after successful verification.
+- Final development counts remained `0/0/0/0` for users/assessments/questions/choices, the isolated test database no longer exists, and `skilltrack_user.rolcreatedb` remains `false`.
+
+No assessment model, migration, admin, account/authentication, settings, dependency, environment, or frontend file changed in this milestone. No frontend assessment-authoring interface, status transition, review/publish workflow, assignment, attempt, scoring, AI, or recommendation behavior was added. The API milestone is ready for developer Git review and commit.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 MCQ assessment database/admin Git review readiness
+### 13.1 Owned-draft assessment authoring API Git review readiness
 
 #### Current state
 
-The MCQ-only assessment data and Django-admin foundation is fully implemented and verified against PostgreSQL and the committed custom user/role foundation.
+The teacher/admin owned-draft assessment authoring API and structural-validation service are fully implemented and verified against PostgreSQL and the committed assessment data foundation.
 
 Created:
 
-- `backend/assessments/__init__.py`
-- `backend/assessments/apps.py`
-- `backend/assessments/models.py`
-- `backend/assessments/admin.py`
-- `backend/assessments/tests.py`
-- `backend/assessments/test_admin.py`
-- `backend/assessments/migrations/__init__.py`
-- `backend/assessments/migrations/0001_initial.py`
+- `backend/assessments/serializers.py`
+- `backend/assessments/services.py`
+- `backend/assessments/urls.py`
+- `backend/assessments/views.py`
+- `backend/assessments/test_api.py`
+- `backend/assessments/test_services.py`
 
 Changed:
 
-- `backend/config/settings.py`
+- `backend/config/urls.py`
 
-Existing account models/migrations, authentication/permission code, URLs, dependencies, environment configuration, and all frontend files remain unchanged.
+Existing assessment models/migrations/admin, account/authentication code, settings, dependencies, environment configuration, and all frontend files remain unchanged.
 
 Validation:
 
-- Django check and migration no-drift validation passed.
-- `assessments.0001_initial` was generated, reviewed, applied, and confirmed by `showmigrations`.
-- All 29 focused model/admin tests passed in 7.435 seconds.
-- Rollback-only runtime/admin verification passed 15 checks.
-- The isolated test database and all temporary records were removed; development counts returned to their `0/0/0/0` baseline and `CREATEDB` remained `false`.
+- Django check, migration no-drift validation, migration status, and explicit URL resolution passed.
+- All 112 assessment tests passed in 12.719 seconds, including 83 focused API/service tests.
+- Rollback-only runtime API verification passed 17/17 checks.
+- The isolated test database and all temporary records were removed; development counts returned to their `0/0/0/0` baseline and `CREATEDB` remains `false`.
 
-The role-aware shell milestone was committed as `d1df0c7 feat: add role-aware workspace shell`. The assessment database/admin milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
+The assessment database/admin milestone was committed as `14ab08c feat: add assessment authoring data foundation`. The owned-draft REST API milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
 
 #### Risks
 
@@ -2642,7 +2670,7 @@ The role-aware shell milestone was committed as `d1df0c7 feat: add role-aware wo
 
 #### A. Review the roadmap and select the next bounded milestone
 
-The authentication/frontend foundations and role-aware workspace shell are committed. The MCQ assessment database/admin foundation is complete and ready for Git review and commit. After that review, the recommended next bounded milestone is a teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Keep frontend authoring, assignment, attempts, scoring, AI generation, and recommendations separate.
+Review and commit the fully verified owned-draft assessment authoring REST API. After that review, the recommended next bounded milestone is a server-only Next.js BFF transport for the assessment authoring routes, reusing the existing `HttpOnly` authentication cookies and bounded refresh behavior without building the visual editor yet. Keep frontend authoring UI, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 ### 14.2 High priority
 
@@ -2707,8 +2735,8 @@ Use Django admin for initial management.
 - Question-skill link
 - Assignment
 - Status transitions
-- Teacher ownership enforcement in future APIs
-- Full ready/publish structural validation
+- Teacher/admin owner-only draft API enforcement: complete
+- Full draft MCQ structural-validation service and report endpoint: complete
 
 #### H. Teacher assessment workflow
 
@@ -3791,6 +3819,17 @@ Future deployment must add:
 - The application role stayed `NOCREATEDB`; the isolated database pre-created by the developer was used with `--keepdb` and dropped immediately after the suite.
 - Final development counts were 0 users, 0 assessments, 0 questions, and 0 choices; the temporary test database no longer exists and `rolcreatedb = false`.
 
+#### Owned-draft assessment authoring API fully verified
+
+- Django system check passed with zero issues; `makemigrations --check --dry-run` reported no changes.
+- `showmigrations assessments` still reports only `[X] 0001_initial`; no model or migration changed.
+- The assessments suite discovered and passed all 112 tests in 12.719 seconds: 29 existing model/admin tests and 83 focused API/service tests.
+- Coverage includes unauthenticated/role denial, strict teacher/admin owner isolation, draft-only querysets, server-controlled creator/status, complete assessment/question/choice CRUD, nested relationship isolation, ordered read representations, computed counts/points, safe serializer and race-conflict errors, deterministic structural validation, validation non-mutation, and response-data safety.
+- All seven explicit named URL patterns reverse and resolve to the required trailing-slash routes.
+- Rollback-only development-database verification passed 17/17 API checks and restored all pre-verification counts.
+- The developer-pre-created `test_skilltrack_db` was owned by `skilltrack_user`, reused with `--keepdb`, then removed after the passing suite.
+- Final verification confirmed that the isolated database is absent, development counts are `0/0/0/0`, and `skilltrack_user.rolcreatedb = false`.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3823,7 +3862,7 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT, accounts, frontend authentication, or assessment-foundation verification is currently blocked. The assessment suite avoided a privilege change by using a developer-pre-created isolated database owned by `skilltrack_user`; it was dropped after all 29 tests passed.
+No JWT, accounts, frontend authentication, assessment-foundation, or assessment-authoring API verification is currently blocked. The complete 112-test assessment suite avoided a privilege change by reusing a developer-pre-created isolated database owned by `skilltrack_user`; it was removed after the suite passed.
 
 The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
@@ -3848,7 +3887,7 @@ For later milestones:
 - Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
 - Role-specific protected layouts and authorization behavior
 - Academic permissions
-- Assessment authoring API and frontend creation workflow
+- Assessment authoring frontend transport and creation workflow
 - Status transitions
 - Assignment
 - Submission
@@ -3939,7 +3978,7 @@ Repository path:
 docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
-This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, and role-aware workspace-shell milestones. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data-foundation, and owned-draft assessment API milestones. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 
 ### 21.4 Documents still needed
 
@@ -3974,7 +4013,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully verified the MCQ assessment database and Django-admin foundation against PostgreSQL and the committed custom user/role system.
+Codex most recently implemented and fully verified the teacher/admin owned-draft assessment authoring REST API and reusable MCQ structural-validation service against PostgreSQL and the committed assessment data foundation.
 
 Current visual-login behavior:
 
@@ -3995,9 +4034,24 @@ Current visual-login behavior:
 - The shared shell adapts its role label, heading, description, identity context, and exactly three visibly planned non-interactive modules without implementing real dashboards or feature data.
 - The role-aware workspace shell was committed as `d1df0c7`.
 - The new `assessments` app contains `Assessment`, `Question`, and `Choice` with MCQ-only constraints, deterministic ordering, protected teacher/admin creators, conditional one-correct-choice integrity, computed total points, and built-in admin integration.
-- `assessments.0001_initial` is applied; all 29 focused tests and 15 rollback-only verification checks passed.
-- No assessment API or frontend authoring interface exists yet.
-- The assessment database/admin files are uncommitted and ready for Git review and commit.
+- The database/admin foundation is committed as `14ab08c`; `assessments.0001_initial` remains applied and unchanged.
+- The authoring API provides owner-only draft assessment/question/choice CRUD, ordered nested read detail, safe validation errors, and a non-mutating structural-validation report endpoint.
+- All 112 assessment tests passed in 12.719 seconds and rollback-only API verification passed 17/17 checks.
+- The temporary test database was removed, development counts remain `0/0/0/0`, and `rolcreatedb = false`.
+- No frontend assessment-authoring interface, status transition, review/publish workflow, assignment, attempt, scoring, AI, or recommendation behavior exists yet.
+- The assessment API files are uncommitted and ready for Git review and commit.
+
+Implemented Django assessment routes:
+
+```text
+GET/POST              /api/assessments/
+GET/PUT/PATCH/DELETE  /api/assessments/<assessment_id>/
+POST                  /api/assessments/<assessment_id>/validate/
+GET/POST              /api/assessments/<assessment_id>/questions/
+GET/PUT/PATCH/DELETE  /api/assessments/<assessment_id>/questions/<question_id>/
+GET/POST              /api/assessments/<assessment_id>/questions/<question_id>/choices/
+GET/PUT/PATCH/DELETE  /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
+```
 
 Implemented Next.js routes:
 
@@ -4057,11 +4111,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified MCQ assessment database/admin milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
+The fully implemented and verified owned-draft assessment authoring REST API milestone is awaiting developer Git review and commit. No implementation, testing, runtime verification, database cleanup, or documentation work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the assessment foundation, implement a bounded teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Do not combine that milestone with frontend authoring, assignment, attempts, scoring, AI generation, or recommendations.
+After Git review and commit of the assessment API, implement a bounded server-only Next.js BFF transport for these authoring routes. Reuse the existing `HttpOnly` authentication-cookie design and bounded refresh behavior; do not combine transport work with the visual editor, status transitions, assignment, attempts, scoring, AI generation, or recommendations.
 
 ### 22.4 Which file should be opened first?
 
@@ -4167,7 +4221,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend and frontend authentication transport as committed milestones, and the visual login page as a fully verified uncommitted milestone; inspect them only for Git review, a relevant selected task, or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, and assessment data foundation as committed milestones. Treat the fully verified assessment authoring API as the current uncommitted milestone; inspect completed work only for Git review, a relevant selected task, or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4215,28 +4269,30 @@ CURRENT FOUNDATION
 - One exhaustive typed configuration covers ADMIN, TEACHER, STUDENT, and PARENT; all roles remain on /workspace
 - Role-specific headings, descriptions, identity context, and exactly three visibly planned non-interactive modules passed a 31-check production-browser run
 - The existing provider and logout flow are reused; no second auth context, /me fetch, cookie access, browser storage, or direct Django request was added
-- The assessments Django app and its Assessment, Question, and Choice models are fully implemented and verified but not yet committed
+- The assessments Django app and its Assessment, Question, and Choice models are fully implemented, verified, and committed as 14ab08c
 - assessments.0001_initial is applied; all 29 focused tests and 15 rollback-only checks passed
 - Assessment creators validate against ADMIN/TEACHER roles, required constraints and indexes are present, and all three models are integrated with built-in Django admin
-- No REST assessment API, frontend authoring, assignment, attempts, scoring, AI generation, or recommendations are implemented
+- The owned-draft assessment authoring REST API and reusable structural-validation service are fully implemented and verified but not yet committed
+- All 112 assessment tests passed in 12.719 seconds and rollback-only API verification passed 17/17 checks
+- Teachers and administrators are both restricted to their own DRAFT assessments; students/parents are denied and cross-owner/non-draft/nested mismatches return 404
+- Creator/status are server-controlled, nested detail is read-only, question/choice writes use dedicated routes, and validation reports do not mutate status
+- The isolated test database was removed, development counts are 0/0/0/0, and CREATEDB remains false
+- No frontend authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations are implemented
 
-MOST RECENT FILES
-All files below were committed in `5eb8e21`.
+CURRENT UNCOMMITTED ASSESSMENT API FILES
 
 Created:
-- backend/accounts/serializers.py
-- backend/accounts/views.py
-- backend/accounts/urls.py
-- backend/accounts/permissions.py
-- backend/accounts/test_authentication.py
-- backend/accounts/test_permissions.py
+- backend/assessments/serializers.py
+- backend/assessments/services.py
+- backend/assessments/urls.py
+- backend/assessments/views.py
+- backend/assessments/test_api.py
+- backend/assessments/test_services.py
 
 Changed:
-- backend/config/settings.py
 - backend/config/urls.py
-- backend/requirements.txt
 
-CURRENT ENDPOINTS
+CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
 - POST /api/auth/refresh/
 - GET /api/auth/me/
@@ -4249,21 +4305,19 @@ CURRENT PERMISSIONS
 - IsParentRole
 - IsTeacherOrAdmin
 
-CURRENT UNCOMMITTED ASSESSMENT FOUNDATION FILES
-- backend/config/settings.py
-- backend/assessments/__init__.py
-- backend/assessments/apps.py
-- backend/assessments/models.py
-- backend/assessments/admin.py
-- backend/assessments/tests.py
-- backend/assessments/test_admin.py
-- backend/assessments/migrations/__init__.py
-- backend/assessments/migrations/0001_initial.py
+CURRENT ASSESSMENT AUTHORING ENDPOINTS
+- GET/POST /api/assessments/
+- GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/
+- POST /api/assessments/<assessment_id>/validate/
+- GET/POST /api/assessments/<assessment_id>/questions/
+- GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/
+- GET/POST /api/assessments/<assessment_id>/questions/<question_id>/choices/
+- GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment-foundation diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment-authoring API diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
 
-After the developer reviews and commits that milestone, implement only a bounded teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Keep frontend authoring, assignment, attempts, scoring, AI generation, and recommendations separate.
+After the developer reviews and commits that milestone, implement only a bounded server-only Next.js BFF transport for the assessment authoring routes. Preserve the existing HttpOnly authentication-cookie design. Keep the visual editor, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 Do not modify files yet.
 Do not commit.
@@ -4274,7 +4328,7 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Assessment-foundation diff scope
+3. Assessment-authoring API diff scope
 4. Verification evidence and commit readiness
 5. Next bounded milestone after commit
 ```
@@ -4482,16 +4536,21 @@ C:\Users\dmin\Projects\SkillTrack
 - No-flash guarding, safe allowlisted login return, session reload/refresh restoration, accessible logout, clean redirect, protected Back behavior, and desktop/mobile stability passed runtime verification
 - Reusable role-aware `/workspace` shell fully implemented, verified, and committed as `d1df0c7`
 - Exhaustive role configuration, approved role content, exactly three visibly planned non-interactive modules per role, safe identity/initials, responsive behavior, and logout passed 31 production-browser checks
-- `assessments` app with MCQ-only `Assessment`, `Question`, and `Choice` models fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- `assessments` app with MCQ-only `Assessment`, `Question`, and `Choice` models fully implemented, verified, and committed as `14ab08c`
 - `assessments.0001_initial` applied; required constraints/indexes and built-in admin integration verified
 - All 29 focused tests and 15 rollback-only runtime/admin checks passed; isolated test database removed and `CREATEDB=false`
+- Owned-draft assessment authoring REST API and reusable MCQ structural-validation service fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- All 112 assessment tests passed in 12.719 seconds; rollback-only API verification passed 17/17 checks
+- Teacher/admin access is owner-only and draft-only; server controls creator/status; nested mismatch and cross-owner access return `404`
+- Explicit assessment/question/choice CRUD routes, read-only nested detail, safe conflict errors, and non-mutating validation reports are implemented
+- The reusable test database was removed after verification; development counts remain `0/0/0/0` and `CREATEDB=false`
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- No assessment REST API, frontend authoring, assignment, attempts, scoring, AI generation, or recommendations yet
+- No frontend assessment authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations yet
 
 ### Immediate next step
 
-Review and commit the fully verified assessment database/admin milestone. Next, implement a bounded teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Keep frontend authoring, assignment, attempts, scoring, AI generation, and recommendations separate.
+Review and commit the fully verified owned-draft assessment authoring API. Next, implement a bounded server-only Next.js BFF transport for the assessment authoring routes while preserving the existing `HttpOnly` authentication-cookie design. Keep the visual editor, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 ### Important files
 
@@ -4507,6 +4566,12 @@ backend/accounts/urls.py
 backend/accounts/permissions.py
 backend/accounts/test_authentication.py
 backend/accounts/test_permissions.py
+backend/assessments/serializers.py
+backend/assessments/services.py
+backend/assessments/urls.py
+backend/assessments/views.py
+backend/assessments/test_api.py
+backend/assessments/test_services.py
 backend/requirements.txt
 frontend/package.json
 ```

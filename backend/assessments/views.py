@@ -1,0 +1,291 @@
+from django.db import IntegrityError
+from django.db import transaction
+from django.db.models import Count
+from django.db.models import IntegerField
+from django.db.models import Sum
+from django.db.models import Value
+from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.permissions import IsTeacherOrAdmin
+
+from .models import Assessment
+from .models import Choice
+from .models import Question
+from .serializers import AssessmentDetailSerializer
+from .serializers import AssessmentListSerializer
+from .serializers import AssessmentWriteSerializer
+from .serializers import ChoiceReadSerializer
+from .serializers import ChoiceWriteSerializer
+from .serializers import QuestionReadSerializer
+from .serializers import QuestionWriteSerializer
+from .services import validate_assessment_structure
+
+
+SAFE_CONFLICT_MESSAGE = "The request conflicts with existing assessment data."
+
+
+def _owned_drafts(user):
+    return Assessment.objects.filter(
+        created_by=user,
+        status=Assessment.Status.DRAFT,
+    )
+
+
+def _save_safely(serializer, **trusted_values):
+    try:
+        with transaction.atomic():
+            return serializer.save(**trusted_values)
+    except IntegrityError as exc:
+        raise serializers.ValidationError(
+            {"non_field_errors": [SAFE_CONFLICT_MESSAGE]}
+        ) from exc
+
+
+class AuthoringAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get_assessment(self, assessment_id, *, nested=False):
+        queryset = _owned_drafts(self.request.user).select_related(
+            "created_by"
+        )
+        if nested:
+            queryset = queryset.prefetch_related("questions__choices")
+        return get_object_or_404(queryset, pk=assessment_id)
+
+    def get_question(self, assessment, question_id):
+        return get_object_or_404(
+            Question.objects.filter(assessment=assessment),
+            pk=question_id,
+        )
+
+    def get_choice(self, question, choice_id):
+        return get_object_or_404(
+            Choice.objects.filter(question=question),
+            pk=choice_id,
+        )
+
+
+class AssessmentListCreateView(AuthoringAPIView):
+    def get(self, request):
+        assessments = (
+            _owned_drafts(request.user)
+            .select_related("created_by")
+            .annotate(
+                question_count=Count("questions"),
+                api_total_points=Coalesce(
+                    Sum("questions__points"),
+                    Value(0),
+                    output_field=IntegerField(),
+                ),
+            )
+        )
+        return Response(AssessmentListSerializer(assessments, many=True).data)
+
+    def post(self, request):
+        serializer = AssessmentWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        assessment = _save_safely(
+            serializer,
+            created_by=request.user,
+            status=Assessment.Status.DRAFT,
+        )
+        assessment = self.get_assessment(assessment.pk, nested=True)
+        return Response(
+            AssessmentDetailSerializer(assessment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AssessmentDetailView(AuthoringAPIView):
+    def get(self, request, assessment_id):
+        assessment = self.get_assessment(assessment_id, nested=True)
+        return Response(AssessmentDetailSerializer(assessment).data)
+
+    def put(self, request, assessment_id):
+        return self._update(request, assessment_id, partial=False)
+
+    def patch(self, request, assessment_id):
+        return self._update(request, assessment_id, partial=True)
+
+    def _update(self, request, assessment_id, *, partial):
+        assessment = self.get_assessment(assessment_id)
+        serializer = AssessmentWriteSerializer(
+            assessment,
+            data=request.data,
+            partial=partial,
+        )
+        serializer.is_valid(raise_exception=True)
+        assessment = _save_safely(serializer)
+        assessment = self.get_assessment(assessment.pk, nested=True)
+        return Response(AssessmentDetailSerializer(assessment).data)
+
+    def delete(self, request, assessment_id):
+        assessment = self.get_assessment(assessment_id)
+        with transaction.atomic():
+            assessment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AssessmentValidationView(AuthoringAPIView):
+    def post(self, request, assessment_id):
+        assessment = self.get_assessment(assessment_id, nested=True)
+        result = validate_assessment_structure(assessment)
+        return Response(result.as_dict())
+
+
+class QuestionListCreateView(AuthoringAPIView):
+    def get(self, request, assessment_id):
+        assessment = self.get_assessment(assessment_id)
+        questions = assessment.questions.prefetch_related("choices").all()
+        return Response(QuestionReadSerializer(questions, many=True).data)
+
+    def post(self, request, assessment_id):
+        assessment = self.get_assessment(assessment_id)
+        serializer = QuestionWriteSerializer(
+            data=request.data,
+            context={"assessment": assessment},
+        )
+        serializer.is_valid(raise_exception=True)
+        question = _save_safely(serializer, assessment=assessment)
+        return Response(
+            QuestionReadSerializer(question).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class QuestionDetailView(AuthoringAPIView):
+    def get(self, request, assessment_id, question_id):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        question = Question.objects.prefetch_related("choices").get(
+            pk=question.pk
+        )
+        return Response(QuestionReadSerializer(question).data)
+
+    def put(self, request, assessment_id, question_id):
+        return self._update(
+            request,
+            assessment_id,
+            question_id,
+            partial=False,
+        )
+
+    def patch(self, request, assessment_id, question_id):
+        return self._update(
+            request,
+            assessment_id,
+            question_id,
+            partial=True,
+        )
+
+    def _update(
+        self,
+        request,
+        assessment_id,
+        question_id,
+        *,
+        partial,
+    ):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        serializer = QuestionWriteSerializer(
+            question,
+            data=request.data,
+            partial=partial,
+            context={"assessment": assessment},
+        )
+        serializer.is_valid(raise_exception=True)
+        question = _save_safely(serializer)
+        return Response(QuestionReadSerializer(question).data)
+
+    def delete(self, request, assessment_id, question_id):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        with transaction.atomic():
+            question.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ChoiceListCreateView(AuthoringAPIView):
+    def get(self, request, assessment_id, question_id):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        return Response(
+            ChoiceReadSerializer(question.choices.all(), many=True).data
+        )
+
+    def post(self, request, assessment_id, question_id):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        serializer = ChoiceWriteSerializer(
+            data=request.data,
+            context={"question": question},
+        )
+        serializer.is_valid(raise_exception=True)
+        choice = _save_safely(serializer, question=question)
+        return Response(
+            ChoiceReadSerializer(choice).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ChoiceDetailView(AuthoringAPIView):
+    def get(self, request, assessment_id, question_id, choice_id):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        choice = self.get_choice(question, choice_id)
+        return Response(ChoiceReadSerializer(choice).data)
+
+    def put(self, request, assessment_id, question_id, choice_id):
+        return self._update(
+            request,
+            assessment_id,
+            question_id,
+            choice_id,
+            partial=False,
+        )
+
+    def patch(self, request, assessment_id, question_id, choice_id):
+        return self._update(
+            request,
+            assessment_id,
+            question_id,
+            choice_id,
+            partial=True,
+        )
+
+    def _update(
+        self,
+        request,
+        assessment_id,
+        question_id,
+        choice_id,
+        *,
+        partial,
+    ):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        choice = self.get_choice(question, choice_id)
+        serializer = ChoiceWriteSerializer(
+            choice,
+            data=request.data,
+            partial=partial,
+            context={"question": question},
+        )
+        serializer.is_valid(raise_exception=True)
+        choice = _save_safely(serializer)
+        return Response(ChoiceReadSerializer(choice).data)
+
+    def delete(self, request, assessment_id, question_id, choice_id):
+        assessment = self.get_assessment(assessment_id)
+        question = self.get_question(assessment, question_id)
+        choice = self.get_choice(question, choice_id)
+        with transaction.atomic():
+            choice.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

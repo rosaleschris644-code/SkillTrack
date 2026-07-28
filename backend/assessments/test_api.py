@@ -1,0 +1,986 @@
+import json
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from .models import Assessment
+from .models import Choice
+from .models import Question
+
+
+class AssessmentAuthoringAPITests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.teacher = user_model.objects.create_user(
+            username="api-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.other_teacher = user_model.objects.create_user(
+            username="other-api-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.admin_user = user_model.objects.create_user(
+            username="api-admin",
+            password="test-password",
+            role=user_model.Role.ADMIN,
+        )
+        cls.student = user_model.objects.create_user(
+            username="api-student",
+            password="test-password",
+            role=user_model.Role.STUDENT,
+        )
+        cls.parent = user_model.objects.create_user(
+            username="api-parent",
+            password="test-password",
+            role=user_model.Role.PARENT,
+        )
+
+    def authenticate(self, user=None):
+        self.client.force_authenticate(user=user or self.teacher)
+
+    def make_assessment(self, *, owner=None, status_value=None, **overrides):
+        values = {
+            "created_by": owner or self.teacher,
+            "title": "API Assessment",
+            "subject": "Mathematics",
+            "status": status_value or Assessment.Status.DRAFT,
+            "duration_minutes": 30,
+        }
+        values.update(overrides)
+        return Assessment.objects.create(**values)
+
+    def make_question(self, assessment=None, **overrides):
+        values = {
+            "assessment": assessment or self.make_assessment(),
+            "prompt": "What is 1 + 1?",
+            "position": 1,
+            "points": 2,
+        }
+        values.update(overrides)
+        return Question.objects.create(**values)
+
+    def make_choice(self, question=None, **overrides):
+        values = {
+            "question": question or self.make_question(),
+            "text": "Two",
+            "position": 1,
+            "is_correct": False,
+        }
+        values.update(overrides)
+        return Choice.objects.create(**values)
+
+    def assessment_url(self, assessment):
+        return reverse(
+            "assessments:detail",
+            kwargs={"assessment_id": assessment.pk},
+        )
+
+    def question_collection_url(self, assessment):
+        return reverse(
+            "assessments:question-list-create",
+            kwargs={"assessment_id": assessment.pk},
+        )
+
+    def question_url(self, assessment, question):
+        return reverse(
+            "assessments:question-detail",
+            kwargs={
+                "assessment_id": assessment.pk,
+                "question_id": question.pk,
+            },
+        )
+
+    def choice_collection_url(self, assessment, question):
+        return reverse(
+            "assessments:choice-list-create",
+            kwargs={
+                "assessment_id": assessment.pk,
+                "question_id": question.pk,
+            },
+        )
+
+    def choice_url(self, assessment, question, choice):
+        return reverse(
+            "assessments:choice-detail",
+            kwargs={
+                "assessment_id": assessment.pk,
+                "question_id": question.pk,
+                "choice_id": choice.pk,
+            },
+        )
+
+    def validation_url(self, assessment):
+        return reverse(
+            "assessments:validate",
+            kwargs={"assessment_id": assessment.pk},
+        )
+
+    def test_unauthenticated_assessment_list_returns_401(self):
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_student_assessment_list_returns_403(self):
+        self.authenticate(self.student)
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_parent_assessment_list_returns_403(self):
+        self.authenticate(self.parent)
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_teacher_assessment_list_is_allowed(self):
+        self.authenticate()
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_administrator_assessment_list_is_allowed(self):
+        self.authenticate(self.admin_user)
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_teacher_sees_only_their_own_drafts(self):
+        own = self.make_assessment(title="Own draft")
+        self.make_assessment(owner=self.other_teacher, title="Other draft")
+        self.make_assessment(
+            title="Own published",
+            status_value=Assessment.Status.PUBLISHED,
+        )
+        self.authenticate()
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual([item["id"] for item in response.data], [own.pk])
+
+    def test_administrator_sees_only_their_own_drafts(self):
+        own = self.make_assessment(owner=self.admin_user, title="Admin draft")
+        self.make_assessment(title="Teacher draft")
+        self.authenticate(self.admin_user)
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual([item["id"] for item in response.data], [own.pk])
+
+    def test_another_users_draft_detail_returns_404(self):
+        assessment = self.make_assessment(owner=self.other_teacher)
+        self.authenticate()
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_owned_non_draft_detail_returns_404(self):
+        assessment = self.make_assessment(
+            status_value=Assessment.Status.FOR_REVIEW
+        )
+        self.authenticate()
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_client_cannot_choose_another_creator(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {
+                "title": "Trusted owner",
+                "subject": "Science",
+                "created_by": self.other_teacher.pk,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["created_by"], self.teacher.pk)
+
+    def test_client_cannot_choose_a_status(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {
+                "title": "Forced draft",
+                "subject": "Science",
+                "status": Assessment.Status.PUBLISHED,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["status"], Assessment.Status.DRAFT)
+
+    def test_created_assessment_is_owned_by_requester(self):
+        self.authenticate(self.admin_user)
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {"title": "Admin draft", "subject": "English"},
+            format="json",
+        )
+
+        assessment = Assessment.objects.get(pk=response.data["id"])
+        self.assertEqual(assessment.created_by, self.admin_user)
+
+    def test_created_assessment_is_always_draft(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {"title": "Draft", "subject": "English"},
+            format="json",
+        )
+
+        assessment = Assessment.objects.get(pk=response.data["id"])
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_teacher_can_create_a_draft(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {
+                "title": "New assessment",
+                "description": "Description",
+                "instructions": "Instructions",
+                "subject": "Mathematics",
+                "grade_level": "Grade 7",
+                "duration_minutes": 45,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(Assessment.objects.filter(pk=response.data["id"]).exists())
+
+    def test_teacher_can_retrieve_their_draft(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["id"], assessment.pk)
+
+    def test_teacher_can_update_allowed_draft_fields_with_put(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.put(
+            self.assessment_url(assessment),
+            {
+                "title": "Updated",
+                "description": "Updated description",
+                "instructions": "Updated instructions",
+                "subject": "Science",
+                "grade_level": "Grade 8",
+                "duration_minutes": 60,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.title, "Updated")
+        self.assertEqual(assessment.duration_minutes, 60)
+
+    def test_teacher_can_partially_update_allowed_draft_fields(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.patch(
+            self.assessment_url(assessment),
+            {"grade_level": "Grade 9"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.grade_level, "Grade 9")
+
+    def test_teacher_can_delete_their_draft(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.delete(self.assessment_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Assessment.objects.filter(pk=assessment.pk).exists())
+
+    def test_deleting_a_draft_cascades_to_questions_and_choices(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        choice = self.make_choice(question)
+        self.authenticate()
+
+        response = self.client.delete(self.assessment_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Question.objects.filter(pk=question.pk).exists())
+        self.assertFalse(Choice.objects.filter(pk=choice.pk).exists())
+
+    def test_duration_below_minimum_is_rejected(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {"title": "Invalid", "subject": "Math", "duration_minutes": 0},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"duration_minutes"})
+
+    def test_duration_above_maximum_is_rejected(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {
+                "title": "Invalid",
+                "subject": "Math",
+                "duration_minutes": 601,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"duration_minutes"})
+
+    def test_blank_title_is_rejected(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {"title": "   ", "subject": "Math"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"title"})
+
+    def test_blank_subject_is_rejected(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {"title": "Title", "subject": "   "},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"subject"})
+
+    def test_put_enforces_required_writable_fields(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.put(
+            self.assessment_url(assessment),
+            {"description": "Missing required fields"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"title", "subject"})
+
+    def test_assessment_create_does_not_accept_nested_questions(self):
+        self.authenticate()
+
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            {
+                "title": "No nested writes",
+                "subject": "Math",
+                "questions": [
+                    {"prompt": "Injected", "position": 1, "points": 1}
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Question.objects.count(), 0)
+
+    def test_assessment_update_ignores_read_only_fields(self):
+        assessment = self.make_assessment()
+        original_creator = assessment.created_by
+        self.authenticate()
+
+        response = self.client.patch(
+            self.assessment_url(assessment),
+            {
+                "created_by": self.other_teacher.pk,
+                "status": Assessment.Status.PUBLISHED,
+                "total_points": 999,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.created_by, original_creator)
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_owner_can_create_a_question_under_their_draft(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {"prompt": "Question", "position": 1, "points": 4},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(assessment.questions.count(), 1)
+
+    def test_question_receives_its_assessment_from_the_url(self):
+        assessment = self.make_assessment()
+        other = self.make_assessment(title="Other")
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {
+                "prompt": "Trusted parent",
+                "position": 1,
+                "assessment": other.pk,
+            },
+            format="json",
+        )
+
+        question = Question.objects.get(pk=response.data["id"])
+        self.assertEqual(question.assessment, assessment)
+
+    def test_duplicate_question_position_returns_safe_400(self):
+        assessment = self.make_assessment()
+        self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {"prompt": "Duplicate", "position": 1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"position"})
+
+    def test_invalid_question_position_is_rejected(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {"prompt": "Invalid", "position": 0},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"position"})
+
+    def test_question_points_below_minimum_are_rejected(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {"prompt": "Invalid", "position": 1, "points": 0},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"points"})
+
+    def test_question_points_above_maximum_are_rejected(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {"prompt": "Invalid", "position": 1, "points": 101},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"points"})
+
+    def test_question_from_another_assessment_returns_404(self):
+        assessment = self.make_assessment()
+        other = self.make_assessment(title="Other")
+        question = self.make_question(other)
+        self.authenticate()
+
+        response = self.client.get(self.question_url(assessment, question))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_owner_can_update_their_question(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.patch(
+            self.question_url(assessment, question),
+            {"prompt": "Updated prompt"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        question.refresh_from_db()
+        self.assertEqual(question.prompt, "Updated prompt")
+
+    def test_owner_can_delete_their_question(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.delete(self.question_url(assessment, question))
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Question.objects.filter(pk=question.pk).exists())
+
+    def test_blank_question_prompt_is_rejected(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {"prompt": "  ", "position": 1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"prompt"})
+
+    def test_question_write_does_not_accept_nested_choices(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {
+                "prompt": "No nested writes",
+                "position": 1,
+                "choices": [{"text": "Injected", "position": 1}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Choice.objects.count(), 0)
+
+    def test_owner_can_create_a_choice_under_their_question(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(
+            self.choice_collection_url(assessment, question),
+            {"text": "Choice", "position": 1, "is_correct": True},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(question.choices.count(), 1)
+
+    def test_choice_receives_its_question_from_the_url(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        other_question = self.make_question(assessment, position=2)
+        self.authenticate()
+
+        response = self.client.post(
+            self.choice_collection_url(assessment, question),
+            {
+                "text": "Trusted parent",
+                "position": 1,
+                "question": other_question.pk,
+            },
+            format="json",
+        )
+
+        choice = Choice.objects.get(pk=response.data["id"])
+        self.assertEqual(choice.question, question)
+
+    def test_duplicate_choice_position_returns_safe_400(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.make_choice(question)
+        self.authenticate()
+
+        response = self.client.post(
+            self.choice_collection_url(assessment, question),
+            {"text": "Duplicate", "position": 1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"position"})
+
+    def test_second_correct_choice_returns_safe_400(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.make_choice(question, is_correct=True)
+        self.authenticate()
+
+        response = self.client.post(
+            self.choice_collection_url(assessment, question),
+            {"text": "Also correct", "position": 2, "is_correct": True},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"is_correct"})
+
+    def test_choice_from_another_question_returns_404(self):
+        assessment = self.make_assessment()
+        first = self.make_question(assessment, position=1)
+        second = self.make_question(assessment, position=2)
+        choice = self.make_choice(second)
+        self.authenticate()
+
+        response = self.client.get(self.choice_url(assessment, first, choice))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_invalid_choice_position_is_rejected(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(
+            self.choice_collection_url(assessment, question),
+            {"text": "Invalid", "position": 0},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"position"})
+
+    def test_blank_choice_text_is_rejected(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(
+            self.choice_collection_url(assessment, question),
+            {"text": "  ", "position": 1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"text"})
+
+    def test_owner_can_update_their_choice(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        choice = self.make_choice(question)
+        self.authenticate()
+
+        response = self.client.patch(
+            self.choice_url(assessment, question, choice),
+            {"text": "Updated choice"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        choice.refresh_from_db()
+        self.assertEqual(choice.text, "Updated choice")
+
+    def test_owner_can_delete_their_choice(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        choice = self.make_choice(question)
+        self.authenticate()
+
+        response = self.client.delete(
+            self.choice_url(assessment, question, choice)
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Choice.objects.filter(pk=choice.pk).exists())
+
+    def test_assessment_detail_returns_ordered_nested_questions(self):
+        assessment = self.make_assessment()
+        self.make_question(assessment, prompt="Second", position=2)
+        self.make_question(assessment, prompt="First", position=1)
+        self.authenticate()
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(
+            [question["position"] for question in response.data["questions"]],
+            [1, 2],
+        )
+
+    def test_assessment_detail_returns_ordered_nested_choices(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.make_choice(question, text="Second", position=2)
+        self.make_choice(question, text="First", position=1)
+        self.authenticate()
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        choices = response.data["questions"][0]["choices"]
+        self.assertEqual([choice["position"] for choice in choices], [1, 2])
+
+    def test_nested_data_is_read_only_through_assessment_endpoint(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment, prompt="Original")
+        self.authenticate()
+
+        response = self.client.patch(
+            self.assessment_url(assessment),
+            {
+                "questions": [
+                    {
+                        "id": question.pk,
+                        "prompt": "Injected",
+                        "position": 1,
+                        "points": 99,
+                    }
+                ]
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        question.refresh_from_db()
+        self.assertEqual(question.prompt, "Original")
+
+    def test_assessment_detail_total_points_is_correct(self):
+        assessment = self.make_assessment()
+        self.make_question(assessment, position=1, points=2)
+        self.make_question(assessment, position=2, points=3)
+        self.authenticate()
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(response.data["total_points"], 5)
+
+    def test_assessment_list_question_count_is_correct(self):
+        assessment = self.make_assessment()
+        self.make_question(assessment, position=1)
+        self.make_question(assessment, position=2)
+        self.authenticate()
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual(response.data[0]["question_count"], 2)
+
+    def test_assessment_list_total_points_is_correct(self):
+        assessment = self.make_assessment()
+        self.make_question(assessment, position=1, points=4)
+        self.make_question(assessment, position=2, points=6)
+        self.authenticate()
+
+        response = self.client.get(reverse("assessments:list-create"))
+
+        self.assertEqual(response.data[0]["total_points"], 10)
+
+    def test_owner_can_validate_their_draft(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_valid_structure_returns_valid_true(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.make_choice(question, text="Two", position=1, is_correct=True)
+        self.make_choice(question, text="Three", position=2)
+        self.authenticate()
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertEqual(response.data, {"valid": True, "errors": []})
+
+    def test_invalid_structure_returns_safe_errors(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertFalse(response.data["valid"])
+        self.assertEqual(
+            response.data["errors"][0]["code"],
+            "assessment.no_questions",
+        )
+        self.assertNotIn("sql", json.dumps(response.data).lower())
+
+    def test_validation_endpoint_does_not_change_status(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        self.client.post(self.validation_url(assessment))
+
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_another_user_cannot_validate_assessment(self):
+        assessment = self.make_assessment(owner=self.other_teacher)
+        self.authenticate()
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_non_draft_validation_returns_404(self):
+        assessment = self.make_assessment(
+            status_value=Assessment.Status.PUBLISHED
+        )
+        self.authenticate()
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_student_cannot_use_validation_endpoint(self):
+        assessment = self.make_assessment()
+        self.authenticate(self.student)
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_parent_cannot_use_validation_endpoint(self):
+        assessment = self.make_assessment()
+        self.authenticate(self.parent)
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_database_integrity_errors_are_returned_as_safe_400(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        with patch(
+            "assessments.serializers.QuestionWriteSerializer.save",
+            side_effect=IntegrityError("raw secret database detail"),
+        ):
+            response = self.client.post(
+                self.question_collection_url(assessment),
+                {"prompt": "Race", "position": 1},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        body = json.dumps(response.data).lower()
+        self.assertNotIn("raw secret", body)
+        self.assertNotIn("integrityerror", body)
+
+    def test_authoring_responses_do_not_expose_sensitive_fields(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        responses = [
+            self.client.get(reverse("assessments:list-create")),
+            self.client.get(self.assessment_url(assessment)),
+            self.client.post(self.validation_url(assessment)),
+        ]
+
+        for response in responses:
+            with self.subTest(response=response.data):
+                body = json.dumps(response.data).lower()
+                for forbidden in (
+                    "password",
+                    "token",
+                    "refresh",
+                    "cookie",
+                    "email",
+                    "username",
+                ):
+                    self.assertNotIn(forbidden, body)
+
+    def test_no_cross_owner_child_is_accessible_by_guessed_ids(self):
+        other_assessment = self.make_assessment(owner=self.other_teacher)
+        question = self.make_question(other_assessment)
+        choice = self.make_choice(question)
+        self.authenticate()
+
+        question_response = self.client.get(
+            self.question_url(other_assessment, question)
+        )
+        choice_response = self.client.get(
+            self.choice_url(other_assessment, question, choice)
+        )
+
+        self.assertEqual(
+            question_response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(choice_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_non_draft_nested_routes_return_404(self):
+        assessment = self.make_assessment(
+            status_value=Assessment.Status.APPROVED
+        )
+        question = self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.get(self.question_url(assessment, question))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_choice_cannot_be_reached_through_wrong_assessment(self):
+        assessment = self.make_assessment()
+        other = self.make_assessment(title="Other")
+        question = self.make_question(other)
+        choice = self.make_choice(question)
+        self.authenticate()
+
+        response = self.client.get(self.choice_url(assessment, question, choice))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_validation_route_rejects_get(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.get(self.validation_url(assessment))
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def test_administrator_cannot_read_another_owners_draft(self):
+        assessment = self.make_assessment()
+        self.authenticate(self.admin_user)
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_deleting_one_draft_does_not_affect_another_owner(self):
+        own = self.make_assessment()
+        other = self.make_assessment(owner=self.other_teacher)
+        self.authenticate()
+
+        response = self.client.delete(self.assessment_url(own))
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertTrue(Assessment.objects.filter(pk=other.pk).exists())
