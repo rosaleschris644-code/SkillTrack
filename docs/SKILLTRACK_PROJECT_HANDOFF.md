@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, and the MCQ assessment database/admin foundation as `14ab08c`. The owned-draft assessment authoring REST API is fully implemented and verified but remains uncommitted. Frontend authoring, status transitions, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
+The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, the MCQ assessment database/admin foundation as `14ab08c`, and the owned-draft assessment API as `dcaa277`. The assessment-authoring BFF and refresh-cookie migration are fully implemented and verified but remain uncommitted. The visual authoring interface, status transitions, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
 
 ### 3.6 AI
 
@@ -2479,7 +2479,7 @@ Verification completed:
 - Negative-path Route Handler and cookie-clearing checks passed.
 - Positive-path login, `/api/auth/me`, refresh rotation, normal logout, and refresh-only logout passed end to end.
 - Login and `/api/auth/me` returned `200` with exactly `id`, `username`, `first_name`, `last_name`, and `role`; refresh and both logout paths returned empty `204` responses.
-- Access and refresh cookies used `HttpOnly`, `SameSite=Lax`, no explicit domain, the correct `/` and `/api/auth` paths, and `900`-second and `86400`-second lifetimes during local HTTP verification.
+- At that milestone, access and refresh cookies used `HttpOnly`, `SameSite=Lax`, no explicit domain, `/` and `/api/auth` paths, and `900`-second and `86400`-second lifetimes. The refresh path was later intentionally superseded by the API-scoped `/api` contract documented in Section 12.17.
 - A temporary `TEACHER` user used an in-memory random password and was removed after testing.
 - All four outstanding refresh tokens created by the temporary flow were blacklisted, then all temporary user/token records were deleted.
 - No credentials, JWT values, complete cookie values, or environment secrets were printed or persisted.
@@ -2618,41 +2618,80 @@ Validation completed:
 - The developer-pre-created `test_skilltrack_db`, owned by `skilltrack_user`, was reused with `--keepdb` and removed after successful verification.
 - Final development counts remained `0/0/0/0` for users/assessments/questions/choices, the isolated test database no longer exists, and `skilltrack_user.rolcreatedb` remains `false`.
 
-No assessment model, migration, admin, account/authentication, settings, dependency, environment, or frontend file changed in this milestone. No frontend assessment-authoring interface, status transition, review/publish workflow, assignment, attempt, scoring, AI, or recommendation behavior was added. The API milestone is ready for developer Git review and commit.
+No assessment model, migration, admin, account/authentication, settings, dependency, environment, or frontend file changed in this milestone. No frontend assessment-authoring interface, status transition, review/publish workflow, assignment, attempt, scoring, AI, or recommendation behavior was added. The API milestone was committed as `dcaa277 feat: add assessment authoring REST API`.
+
+### 12.17 Assessment-authoring BFF and refresh-cookie path migration
+
+Implemented seven explicit same-origin Next.js Route Handler groups covering every committed assessment, question, choice, and structural-validation endpoint. Browser code calls only `/api/assessments/*`; server-only helpers read `HttpOnly` authentication cookies, add the bearer access token for fixed Django paths, perform at most one refresh and one retry, validate successful response contracts, and return only sanitized JSON or empty `204` responses with `Cache-Control: no-store`.
+
+The active refresh-cookie path changed from `/api/auth` to `/api` so both authentication and assessment Route Handlers receive it. The cookie remains `HttpOnly`, `SameSite=Lax`, API-scoped, domainless, and `Secure` in production. Login and successful rotation issue one active `/api` refresh cookie and an expired same-name `/api/auth` deletion cookie. Logout and failed authentication recovery clear access `/`, refresh `/api`, and legacy refresh `/api/auth`, preventing duplicate active path contracts.
+
+Browser-facing routes:
+
+```text
+GET/POST              /api/assessments
+GET/PUT/PATCH/DELETE  /api/assessments/<assessmentId>
+POST                  /api/assessments/<assessmentId>/validate
+GET/POST              /api/assessments/<assessmentId>/questions
+GET/PUT/PATCH/DELETE  /api/assessments/<assessmentId>/questions/<questionId>
+GET/POST              /api/assessments/<assessmentId>/questions/<questionId>/choices
+GET/PUT/PATCH/DELETE  /api/assessments/<assessmentId>/questions/<questionId>/choices/<choiceId>
+```
+
+All mutations reuse the established trusted-origin check before body parsing or Django contact. Dynamic IDs must be positive base-10 integers. JSON writes accept only top-level objects up to 64 KiB. Fixed templates construct Django URLs; browser Authorization headers, cookies, arbitrary paths, and upstream headers are never forwarded. Runtime parsers rebuild successful list/detail/question/choice/validation payloads from expected fields, while safe DRF `400` errors remain usable.
+
+Validation completed:
+
+- Targeted ESLint passed for authentication and assessment Route Handlers and both server-only libraries.
+- The production build and TypeScript compilation passed with all seven assessment route groups present.
+- `npm audit --omit=dev` returned zero vulnerabilities.
+- A controlled production runtime pass completed 94 checks covering cookie migration, authentication regressions, roles, owner/draft isolation, complete assessment/question/choice transport, ordering, validation reports, origin rejection, bounded refresh/retry, malformed input, upstream failures, response sanitization, and workspace availability.
+- Login, `/api/auth/me`, refresh rotation, previous-token rejection, normal logout, refresh-only logout, all-path cookie clearing, no-store behavior, and origin rejection remained correct.
+- Temporary users, assessment records, outstanding tokens, and blacklisted tokens were removed. Final counts returned to `0/0/0/0/0/0`, `rolcreatedb = false`, and no verification listener or script remained.
+
+No backend, client component, workspace UI, package, lockfile, environment, global style, or middleware file changed. No visual assessment editor or client-side refresh orchestration was added. This BFF milestone is ready for developer Git review and commit.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Owned-draft assessment authoring API Git review readiness
+### 13.1 Assessment-authoring BFF Git review readiness
 
 #### Current state
 
-The teacher/admin owned-draft assessment authoring API and structural-validation service are fully implemented and verified against PostgreSQL and the committed assessment data foundation.
+The server-only assessment-authoring BFF and refresh-cookie path migration are fully implemented and verified against the committed Django API and existing authentication transport.
 
 Created:
 
-- `backend/assessments/serializers.py`
-- `backend/assessments/services.py`
-- `backend/assessments/urls.py`
-- `backend/assessments/views.py`
-- `backend/assessments/test_api.py`
-- `backend/assessments/test_services.py`
+- `frontend/src/app/api/assessments/route.ts`
+- `frontend/src/app/api/assessments/[assessmentId]/route.ts`
+- `frontend/src/app/api/assessments/[assessmentId]/validate/route.ts`
+- `frontend/src/app/api/assessments/[assessmentId]/questions/route.ts`
+- `frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/route.ts`
+- `frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/route.ts`
+- `frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/[choiceId]/route.ts`
+- `frontend/src/lib/assessments/backend.ts`
+- `frontend/src/lib/assessments/handlers.ts`
+- `frontend/src/lib/assessments/types.ts`
+- `frontend/src/lib/assessments/validation.ts`
 
 Changed:
 
-- `backend/config/urls.py`
+- `frontend/src/app/api/auth/login/route.ts`
+- `frontend/src/app/api/auth/refresh/route.ts`
+- `frontend/src/app/api/auth/logout/route.ts`
+- `frontend/src/lib/auth/backend.ts`
+- `frontend/src/lib/auth/cookies.ts`
 
-Existing assessment models/migrations/admin, account/authentication code, settings, dependencies, environment configuration, and all frontend files remain unchanged.
+All backend files, client UI, workspace files, package/lock files, environment configuration, global styles, and middleware remain unchanged.
 
 Validation:
 
-- Django check, migration no-drift validation, migration status, and explicit URL resolution passed.
-- All 112 assessment tests passed in 12.719 seconds, including 83 focused API/service tests.
-- Rollback-only runtime API verification passed 17/17 checks.
-- The isolated test database and all temporary records were removed; development counts returned to their `0/0/0/0` baseline and `CREATEDB` remains `false`.
+- Targeted authentication/assessment ESLint, production build, TypeScript compilation, and production dependency audit passed.
+- Production runtime verification passed 94 checks, including full CRUD transport, authentication regressions, refresh rotation/retry, legacy-cookie migration, origin and identifier blocking, safe upstream failures, and sanitization.
+- All temporary records/tokens and processes were removed; counts returned to `0/0/0/0/0/0` and `CREATEDB` remains `false`.
 
-The assessment database/admin milestone was committed as `14ab08c feat: add assessment authoring data foundation`. The owned-draft REST API milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
+The owned-draft Django REST API was committed as `dcaa277 feat: add assessment authoring REST API`. The assessment BFF and cookie-path migration are fully implemented and verified but not yet committed; they are ready for Git review and commit.
 
 #### Risks
 
@@ -2670,7 +2709,7 @@ The assessment database/admin milestone was committed as `14ab08c feat: add asse
 
 #### A. Review the roadmap and select the next bounded milestone
 
-Review and commit the fully verified owned-draft assessment authoring REST API. After that review, the recommended next bounded milestone is a server-only Next.js BFF transport for the assessment authoring routes, reusing the existing `HttpOnly` authentication cookies and bounded refresh behavior without building the visual editor yet. Keep frontend authoring UI, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
+Review and commit the fully verified assessment-authoring BFF and refresh-cookie migration. After that review, the recommended next bounded milestone is the first visual teacher/admin authoring slice: an owned-draft assessment list plus assessment-metadata create/edit form using only the BFF. Keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 ### 14.2 High priority
 
@@ -3830,6 +3869,17 @@ Future deployment must add:
 - The developer-pre-created `test_skilltrack_db` was owned by `skilltrack_user`, reused with `--keepdb`, then removed after the passing suite.
 - Final verification confirmed that the isolated database is absent, development counts are `0/0/0/0`, and `skilltrack_user.rolcreatedb = false`.
 
+#### Assessment-authoring BFF and cookie migration fully verified
+
+- Targeted ESLint passed across `src/app/api/auth`, `src/app/api/assessments`, `src/lib/auth`, and `src/lib/assessments`.
+- Production build and TypeScript compilation passed; all seven explicit assessment Route Handler groups were included.
+- The production dependency audit returned zero vulnerabilities.
+- Production runtime verification passed 94 checks across authentication, cookie paths, legacy cleanup, role/ownership isolation, complete CRUD transport, structural validation, safe errors, origin checks, fixed IDs/paths, bounded refresh/retry, malformed upstream handling, header filtering, and cleanup.
+- A clean login issued access at `/`, active refresh at `/api`, and an expired legacy refresh at `/api/auth`; all retained `HttpOnly`, `SameSite=Lax`, domainless, production-`Secure` behavior and unchanged lifetimes.
+- Login, current-user lookup, refresh rotation, previous-refresh rejection, normal logout, refresh-only logout, post-logout authentication, origin rejection, and workspace route availability passed regression checks.
+- Missing access and Django `401` each produced at most one refresh; `400`, `403`, and `404` did not refresh. Invalid refresh cleared access, current refresh, and legacy refresh paths.
+- Final database/token counts were `0/0/0/0/0/0`, no verification listeners or scripts remained, and `rolcreatedb = false`.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3862,7 +3912,7 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT, accounts, frontend authentication, assessment-foundation, or assessment-authoring API verification is currently blocked. The complete 112-test assessment suite avoided a privilege change by reusing a developer-pre-created isolated database owned by `skilltrack_user`; it was removed after the suite passed.
+No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, or assessment-BFF verification is currently blocked. The frontend transport runtime verification required no test database or privilege change.
 
 The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
@@ -3887,7 +3937,7 @@ For later milestones:
 - Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
 - Role-specific protected layouts and authorization behavior
 - Academic permissions
-- Assessment authoring frontend transport and creation workflow
+- Visual assessment authoring list/create/edit workflow
 - Status transitions
 - Assignment
 - Submission
@@ -4013,7 +4063,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully verified the teacher/admin owned-draft assessment authoring REST API and reusable MCQ structural-validation service against PostgreSQL and the committed assessment data foundation.
+Codex most recently implemented and fully verified the server-only Next.js assessment-authoring BFF and the approved refresh-cookie path migration against the committed Django assessment API.
 
 Current visual-login behavior:
 
@@ -4039,7 +4089,12 @@ Current visual-login behavior:
 - All 112 assessment tests passed in 12.719 seconds and rollback-only API verification passed 17/17 checks.
 - The temporary test database was removed, development counts remain `0/0/0/0`, and `rolcreatedb = false`.
 - No frontend assessment-authoring interface, status transition, review/publish workflow, assignment, attempt, scoring, AI, or recommendation behavior exists yet.
-- The assessment API files are uncommitted and ready for Git review and commit.
+- The assessment API was committed as `dcaa277 feat: add assessment authoring REST API`.
+- Seven clean browser-facing `/api/assessments/*` Route Handler groups now cover every assessment, question, choice, and validation method without exposing Django or JWTs.
+- The active refresh cookie is API-scoped at `/api`; login/rotation expire the superseded `/api/auth` cookie, while logout and failed recovery clear both refresh paths plus access `/`.
+- Assessment transport performs at most one server-only refresh and one retry, validates origin/IDs/JSON, rebuilds successful payloads from expected fields, preserves safe DRF errors, and uses `Cache-Control: no-store` everywhere.
+- Targeted lint, production build/TypeScript, dependency audit, and 94 runtime checks passed. Temporary database/token counts returned to `0/0/0/0/0/0`, no listeners remain, and `rolcreatedb = false`.
+- The BFF files are uncommitted and ready for Git review and commit.
 
 Implemented Django assessment routes:
 
@@ -4060,6 +4115,13 @@ POST /api/auth/login
 POST /api/auth/refresh
 GET  /api/auth/me
 POST /api/auth/logout
+GET/POST              /api/assessments
+GET/PUT/PATCH/DELETE  /api/assessments/<assessmentId>
+POST                  /api/assessments/<assessmentId>/validate
+GET/POST              /api/assessments/<assessmentId>/questions
+GET/PUT/PATCH/DELETE  /api/assessments/<assessmentId>/questions/<questionId>
+GET/POST              /api/assessments/<assessmentId>/questions/<questionId>/choices
+GET/PUT/PATCH/DELETE  /api/assessments/<assessmentId>/questions/<questionId>/choices/<choiceId>
 ```
 
 The browser receives only safe user data or status responses. Tokens remain server-only. The backend JWT implementation below remains unchanged.
@@ -4111,11 +4173,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified owned-draft assessment authoring REST API milestone is awaiting developer Git review and commit. No implementation, testing, runtime verification, database cleanup, or documentation work remains for this milestone.
+The fully implemented and verified assessment-authoring BFF and refresh-cookie migration are awaiting developer Git review and commit. No implementation, testing, runtime verification, cleanup, or documentation work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the assessment API, implement a bounded server-only Next.js BFF transport for these authoring routes. Reuse the existing `HttpOnly` authentication-cookie design and bounded refresh behavior; do not combine transport work with the visual editor, status transitions, assignment, attempts, scoring, AI generation, or recommendations.
+After Git review and commit of the BFF, implement a bounded teacher/admin visual slice containing only the owned-draft assessment list and assessment-metadata create/edit form. Consume the same-origin BFF exclusively; keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 ### 22.4 Which file should be opened first?
 
@@ -4272,25 +4334,38 @@ CURRENT FOUNDATION
 - The assessments Django app and its Assessment, Question, and Choice models are fully implemented, verified, and committed as 14ab08c
 - assessments.0001_initial is applied; all 29 focused tests and 15 rollback-only checks passed
 - Assessment creators validate against ADMIN/TEACHER roles, required constraints and indexes are present, and all three models are integrated with built-in Django admin
-- The owned-draft assessment authoring REST API and reusable structural-validation service are fully implemented and verified but not yet committed
+- The owned-draft assessment authoring REST API and reusable structural-validation service are fully implemented, verified, and committed as dcaa277
 - All 112 assessment tests passed in 12.719 seconds and rollback-only API verification passed 17/17 checks
 - Teachers and administrators are both restricted to their own DRAFT assessments; students/parents are denied and cross-owner/non-draft/nested mismatches return 404
 - Creator/status are server-controlled, nested detail is read-only, question/choice writes use dedicated routes, and validation reports do not mutate status
 - The isolated test database was removed, development counts are 0/0/0/0, and CREATEDB remains false
-- No frontend authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations are implemented
+- The server-only assessment-authoring BFF and refresh-cookie migration are fully implemented and verified but not yet committed
+- The active refresh cookie uses /api; login/rotation expire legacy /api/auth, and logout/failed recovery clear both refresh paths
+- All seven browser-facing assessment route groups use fixed Django paths, runtime response validation, no-store responses, trusted mutation origins, and at most one refresh/retry
+- Targeted lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
+- No visual frontend authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations are implemented
 
-CURRENT UNCOMMITTED ASSESSMENT API FILES
+CURRENT UNCOMMITTED ASSESSMENT BFF FILES
 
 Created:
-- backend/assessments/serializers.py
-- backend/assessments/services.py
-- backend/assessments/urls.py
-- backend/assessments/views.py
-- backend/assessments/test_api.py
-- backend/assessments/test_services.py
+- frontend/src/app/api/assessments/route.ts
+- frontend/src/app/api/assessments/[assessmentId]/route.ts
+- frontend/src/app/api/assessments/[assessmentId]/validate/route.ts
+- frontend/src/app/api/assessments/[assessmentId]/questions/route.ts
+- frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/route.ts
+- frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/route.ts
+- frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/[choiceId]/route.ts
+- frontend/src/lib/assessments/backend.ts
+- frontend/src/lib/assessments/handlers.ts
+- frontend/src/lib/assessments/types.ts
+- frontend/src/lib/assessments/validation.ts
 
 Changed:
-- backend/config/urls.py
+- frontend/src/app/api/auth/login/route.ts
+- frontend/src/app/api/auth/refresh/route.ts
+- frontend/src/app/api/auth/logout/route.ts
+- frontend/src/lib/auth/backend.ts
+- frontend/src/lib/auth/cookies.ts
 
 CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
@@ -4315,9 +4390,9 @@ CURRENT ASSESSMENT AUTHORING ENDPOINTS
 - GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment-authoring API diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment-BFF/cookie-migration diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
 
-After the developer reviews and commits that milestone, implement only a bounded server-only Next.js BFF transport for the assessment authoring routes. Preserve the existing HttpOnly authentication-cookie design. Keep the visual editor, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
+After the developer reviews and commits that milestone, implement only the bounded owned-draft assessment list and assessment-metadata create/edit UI for teachers and administrators. Consume the same-origin BFF only. Keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 Do not modify files yet.
 Do not commit.
@@ -4328,7 +4403,7 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Assessment-authoring API diff scope
+3. Assessment-BFF and cookie-migration diff scope
 4. Verification evidence and commit readiness
 5. Next bounded milestone after commit
 ```
@@ -4539,18 +4614,23 @@ C:\Users\dmin\Projects\SkillTrack
 - `assessments` app with MCQ-only `Assessment`, `Question`, and `Choice` models fully implemented, verified, and committed as `14ab08c`
 - `assessments.0001_initial` applied; required constraints/indexes and built-in admin integration verified
 - All 29 focused tests and 15 rollback-only runtime/admin checks passed; isolated test database removed and `CREATEDB=false`
-- Owned-draft assessment authoring REST API and reusable MCQ structural-validation service fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- Owned-draft assessment authoring REST API and reusable MCQ structural-validation service fully implemented, verified, and committed as `dcaa277`
 - All 112 assessment tests passed in 12.719 seconds; rollback-only API verification passed 17/17 checks
 - Teacher/admin access is owner-only and draft-only; server controls creator/status; nested mismatch and cross-owner access return `404`
 - Explicit assessment/question/choice CRUD routes, read-only nested detail, safe conflict errors, and non-mutating validation reports are implemented
 - The reusable test database was removed after verification; development counts remain `0/0/0/0` and `CREATEDB=false`
+- Server-only assessment-authoring BFF and approved refresh-cookie migration fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- Active refresh cookie uses `/api`; successful login/rotation expire legacy `/api/auth`, and logout/failed recovery clear both paths
+- Seven explicit same-origin assessment route groups use server-only bearer forwarding, one bounded refresh/retry, trusted mutation origins, fixed positive IDs, safe JSON handling, runtime response sanitization, and `no-store`
+- Targeted authentication/assessment lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
+- Temporary users, assessment records, and token rows were removed; counts returned to `0/0/0/0/0/0`, no listeners remained, and `CREATEDB=false`
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- No frontend assessment authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations yet
+- No visual frontend assessment authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations yet
 
 ### Immediate next step
 
-Review and commit the fully verified owned-draft assessment authoring API. Next, implement a bounded server-only Next.js BFF transport for the assessment authoring routes while preserving the existing `HttpOnly` authentication-cookie design. Keep the visual editor, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
+Review and commit the fully verified assessment BFF and refresh-cookie migration. Next, implement only the teacher/admin owned-draft assessment list and assessment-metadata create/edit UI through the same-origin BFF. Keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 ### Important files
 
@@ -4566,6 +4646,11 @@ backend/accounts/urls.py
 backend/accounts/permissions.py
 backend/accounts/test_authentication.py
 backend/accounts/test_permissions.py
+frontend/src/lib/auth/cookies.ts
+frontend/src/lib/assessments/backend.ts
+frontend/src/lib/assessments/handlers.ts
+frontend/src/lib/assessments/types.ts
+frontend/src/lib/assessments/validation.ts
 backend/assessments/serializers.py
 backend/assessments/services.py
 backend/assessments/urls.py

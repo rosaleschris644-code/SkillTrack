@@ -7,24 +7,60 @@ export const REFRESH_COOKIE_NAME = "skilltrack_refresh";
 
 const ACCESS_MAX_AGE_SECONDS = 15 * 60;
 const REFRESH_MAX_AGE_SECONDS = 24 * 60 * 60;
+const ACCESS_COOKIE_PATH = "/";
+const REFRESH_COOKIE_PATH = "/api";
+const LEGACY_REFRESH_COOKIE_PATH = "/api/auth";
 
-const sharedCookieOptions = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax" as const,
-};
+function cookieSecurityAttributes(): string[] {
+  return [
+    ...(process.env.NODE_ENV === "production" ? ["Secure"] : []),
+    "HttpOnly",
+    "SameSite=Lax",
+  ];
+}
 
-const accessCookieOptions = {
-  ...sharedCookieOptions,
-  maxAge: ACCESS_MAX_AGE_SECONDS,
-  path: "/",
-};
+function appendCookie(
+  response: Response,
+  name: string,
+  value: string,
+  path: string,
+  maxAge: number,
+): void {
+  response.headers.append(
+    "Set-Cookie",
+    [
+      `${name}=${encodeURIComponent(value)}`,
+      `Path=${path}`,
+      `Max-Age=${maxAge}`,
+      ...cookieSecurityAttributes(),
+    ].join("; "),
+  );
+}
 
-const refreshCookieOptions = {
-  ...sharedCookieOptions,
-  maxAge: REFRESH_MAX_AGE_SECONDS,
-  path: "/api/auth",
-};
+function appendExpiredCookie(
+  response: Response,
+  name: string,
+  path: string,
+): void {
+  response.headers.append(
+    "Set-Cookie",
+    [
+      `${name}=`,
+      `Path=${path}`,
+      "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+      "Max-Age=0",
+      ...cookieSecurityAttributes(),
+    ].join("; "),
+  );
+}
+
+function appendLegacyRefreshCookieDeletion(response: Response): void {
+  appendExpiredCookie(
+    response,
+    REFRESH_COOKIE_NAME,
+    LEGACY_REFRESH_COOKIE_PATH,
+  );
+}
 
 export interface AuthCookieValues {
   access?: string;
@@ -40,39 +76,57 @@ export async function readAuthCookies(): Promise<AuthCookieValues> {
   };
 }
 
-export async function setLoginCookies(
+export function setLoginCookies<T extends Response>(
+  response: T,
   accessToken: string,
   refreshToken: string,
-): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.set(ACCESS_COOKIE_NAME, accessToken, accessCookieOptions);
-  cookieStore.set(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions);
+): T {
+  appendCookie(
+    response,
+    ACCESS_COOKIE_NAME,
+    accessToken,
+    ACCESS_COOKIE_PATH,
+    ACCESS_MAX_AGE_SECONDS,
+  );
+  appendCookie(
+    response,
+    REFRESH_COOKIE_NAME,
+    refreshToken,
+    REFRESH_COOKIE_PATH,
+    REFRESH_MAX_AGE_SECONDS,
+  );
+  appendLegacyRefreshCookieDeletion(response);
+  return response;
 }
 
-export async function replaceRefreshedCookies(
+export function replaceRefreshedCookies<T extends Response>(
+  response: T,
   accessToken: string,
   refreshToken?: string,
-): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.set(ACCESS_COOKIE_NAME, accessToken, accessCookieOptions);
-
+): T {
+  appendCookie(
+    response,
+    ACCESS_COOKIE_NAME,
+    accessToken,
+    ACCESS_COOKIE_PATH,
+    ACCESS_MAX_AGE_SECONDS,
+  );
   if (refreshToken) {
-    cookieStore.set(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions);
+    appendCookie(
+      response,
+      REFRESH_COOKIE_NAME,
+      refreshToken,
+      REFRESH_COOKIE_PATH,
+      REFRESH_MAX_AGE_SECONDS,
+    );
+    appendLegacyRefreshCookieDeletion(response);
   }
+  return response;
 }
 
-export async function clearAuthCookies(): Promise<void> {
-  const cookieStore = await cookies();
-  const expiredAt = new Date(0);
-
-  cookieStore.set(ACCESS_COOKIE_NAME, "", {
-    ...accessCookieOptions,
-    expires: expiredAt,
-    maxAge: 0,
-  });
-  cookieStore.set(REFRESH_COOKIE_NAME, "", {
-    ...refreshCookieOptions,
-    expires: expiredAt,
-    maxAge: 0,
-  });
+export function clearAuthCookies<T extends Response>(response: T): T {
+  appendExpiredCookie(response, ACCESS_COOKIE_NAME, ACCESS_COOKIE_PATH);
+  appendExpiredCookie(response, REFRESH_COOKIE_NAME, REFRESH_COOKIE_PATH);
+  appendLegacyRefreshCookieDeletion(response);
+  return response;
 }

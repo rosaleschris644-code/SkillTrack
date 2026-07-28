@@ -1,0 +1,76 @@
+import "server-only";
+
+import { requestAssessmentBackend } from "@/lib/assessments/backend";
+import type {
+  SuccessParser,
+} from "@/lib/assessments/types";
+import { readJsonObject } from "@/lib/assessments/validation";
+import { validateMutationOrigin } from "@/lib/auth/origin";
+
+export async function handleAssessmentGet<T>(
+  path: string,
+  parser: SuccessParser<T>,
+): Promise<Response> {
+  return requestAssessmentBackend({
+    path,
+    method: "GET",
+    parseSuccess: parser,
+  });
+}
+
+export async function handleAssessmentMutation<T>(
+  request: Request,
+  path: string,
+  method: "POST" | "PUT" | "PATCH",
+  parser: SuccessParser<T>,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
+  const parsedBody = await readJsonObject(request);
+  if (parsedBody.error) {
+    return parsedBody.error;
+  }
+
+  return requestAssessmentBackend({
+    path,
+    method,
+    body: parsedBody.body,
+    parseSuccess: parser,
+  });
+}
+
+export async function handleAssessmentDelete(
+  request: Request,
+  path: string,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
+  return requestAssessmentBackend({
+    path,
+    method: "DELETE",
+    expectsEmpty: true,
+  });
+}
+
+export async function handleAssessmentAction<T>(
+  request: Request,
+  path: string,
+  parser: SuccessParser<T>,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
+  return requestAssessmentBackend({
+    path,
+    method: "POST",
+    parseSuccess: parser,
+  });
+}

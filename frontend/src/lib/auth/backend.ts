@@ -7,7 +7,7 @@ import { apiError } from "@/lib/auth/responses";
 import type { SafeApiError } from "@/lib/auth/types";
 
 interface DjangoRequestOptions {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   accessToken?: string;
 }

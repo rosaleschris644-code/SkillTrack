@@ -1,5 +1,8 @@
 import { requestDjango } from "@/lib/auth/backend";
-import { clearAuthCookies, readAuthCookies } from "@/lib/auth/cookies";
+import {
+  clearAuthCookies,
+  readAuthCookies,
+} from "@/lib/auth/cookies";
 import { validateMutationOrigin } from "@/lib/auth/origin";
 import { authEmptyResponse } from "@/lib/auth/responses";
 import { parseBackendRefreshResponse } from "@/lib/auth/types";
@@ -20,6 +23,8 @@ export async function POST(request: Request) {
   if (originError) {
     return originError;
   }
+
+  const response = authEmptyResponse();
 
   try {
     const { access, refresh } = await readAuthCookies();
@@ -61,9 +66,11 @@ export async function POST(request: Request) {
         logUnexpectedLogoutFailure("invalidation", logoutResponse.status);
       }
     }
+  } catch {
+    console.error("Unexpected logout processing failure.");
   } finally {
-    await clearAuthCookies();
+    clearAuthCookies(response);
   }
 
-  return authEmptyResponse();
+  return response;
 }

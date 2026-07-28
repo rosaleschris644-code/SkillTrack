@@ -30,8 +30,9 @@ export async function POST(request: Request) {
 
   if (!backendResponse.ok) {
     if ([400, 401, 403].includes(backendResponse.status)) {
-      await clearAuthCookies();
-      return apiError("Your session could not be refreshed.", 401);
+      return clearAuthCookies(
+        apiError("Your session could not be refreshed.", 401),
+      );
     }
 
     return backendFailureResponse(
@@ -45,10 +46,9 @@ export async function POST(request: Request) {
     return unexpectedBackendResponse("POST /api/auth/refresh/");
   }
 
-  await replaceRefreshedCookies(
+  return replaceRefreshedCookies(
+    authEmptyResponse(),
     refreshResponse.access,
     refreshResponse.refresh,
   );
-
-  return authEmptyResponse();
 }

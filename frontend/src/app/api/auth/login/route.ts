@@ -59,7 +59,9 @@ export async function POST(request: Request) {
     return unexpectedBackendResponse("POST /api/auth/login/");
   }
 
-  await setLoginCookies(loginResponse.access, loginResponse.refresh);
-
-  return authJsonResponse(loginResponse.user);
+  return setLoginCookies(
+    authJsonResponse(loginResponse.user),
+    loginResponse.access,
+    loginResponse.refresh,
+  );
 }
