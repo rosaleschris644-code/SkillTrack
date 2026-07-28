@@ -1,0 +1,4222 @@
+# Project Handoff
+
+**Project:** SkillTrack
+**Full name:** SkillTrack: A Teacher-Led AI-Assisted Student Skills Assessment and Recommendation Platform
+**Handoff date:** 28 July 2026
+**Local project root:** `C:\Users\dmin\Projects\SkillTrack`
+**Current Git branch:** `main`
+**Authoritative source-of-truth hierarchy:**
+1. Actual current repository and Git history
+2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
+3. `docs/SKILLTRACK_MASTER_PROJECT_SPEC.md`
+4. Older discussions and deprecated decisions
+**Purpose of this handoff:** Transfer the complete known project context to another ChatGPT/Codex/Claude account without restarting or overwriting existing work.
+
+> **Critical precedence rule:** Inspect the actual repository and Git history before making changes. When the repository conflicts with this handoff, the repository and Git history take precedence. Later explicit decisions in this handoff supersede the older master specification, which remains a reference rather than the sole or highest source of truth.
+
+---
+
+## 1. Project Overview
+
+### 1.1 Project name
+
+**SkillTrack: A Teacher-Led AI-Assisted Student Skills Assessment and Recommendation Platform**
+
+### 1.2 Main purpose
+
+SkillTrack is a school assessment platform in which teachers remain the final academic decision-makers while AI assists with repetitive or analytical work.
+
+The system is intended to:
+
+- Help teachers create assessments manually.
+- Let teachers request AI-generated assessment drafts.
+- Require teacher review before AI-generated content is approved or published.
+- Let students answer assigned assessments online.
+- Automatically score supported objective question types using deterministic Python logic.
+- Analyse results by skill tags instead of using only a total score.
+- Identify strengths, weaknesses, skill gaps, and common errors.
+- Produce recommendations that remain pending until teacher review.
+- Let parents request a controlled copy of a linked child's result.
+- Require teacher approval before a parent can receive or download a report.
+
+### 1.3 Problem being solved
+
+The project addresses several school assessment problems:
+
+- Teachers spend significant time creating questions, preparing answer guides, checking responses, recording results, and analysing performance.
+- Total scores alone do not clearly show which specific skills a student understands or struggles with.
+- AI-generated educational content can be unsafe or inaccurate when published without teacher review.
+- Sharing student results with parents must be controlled to protect student privacy.
+- A presentation prototype must remain usable even when a cloud AI provider is unavailable.
+
+### 1.4 Target organisation or client
+
+The target domain is **schools and educational institutions**.
+
+No specific school, department, client organisation, or production owner has been confirmed in the available conversation. Do not invent one.
+
+### 1.5 Intended users
+
+The confirmed roles are:
+
+1. **Administrator**
+2. **Teacher**
+3. **Student**
+4. **Parent**
+
+The teacher is the main controller of the assessment workflow.
+
+### 1.6 Expected number of users
+
+No production user count, concurrency target, or school population has been confirmed.
+
+The presentation/demo dataset described in the master specification contains:
+
+- 1 administrator
+- 1 teacher
+- 3 students
+- 1 parent
+- 1 verified parent-student relationship
+
+These are demo records only and must not be treated as a production capacity requirement.
+
+### 1.7 Target devices
+
+The system is a responsive web application.
+
+Current UX direction by role:
+
+- **Teacher:** desktop-first management and analytics experience
+- **Student:** focused assessment-taking experience, responsive across common screen sizes
+- **Parent:** mobile-first simplified request and report experience
+- **Administrator:** initial prototype uses Django's built-in admin rather than a custom administrator dashboard
+
+A native Android or iOS mobile application is not in the initial scope.
+
+### 1.8 Local, LAN, offline, online, or cloud setup
+
+Current confirmed state:
+
+- Development is running locally on a Windows computer.
+- Next.js has been tested at `http://localhost:3000`.
+- Django is intended to run locally, normally at `http://127.0.0.1:8000`.
+- PostgreSQL runs locally on port `5432`.
+- Frontend and backend are separate applications in one repository.
+
+Not yet finalised:
+
+- Production hosting
+- Cloud provider
+- LAN server computer
+- Public domain
+- HTTPS setup
+- Production email provider
+- Production file storage
+
+Offline assessment mode is explicitly out of scope for the initial version. The system must, however, continue to work without a cloud AI provider by using mock/template/manual fallbacks.
+
+---
+
+## 2. Developer Background and Working Preferences
+
+### 2.1 Developer skill level
+
+The primary developer is a beginner who recently installed and configured VS Code and needs literal, sequential instructions.
+
+Do not assume familiarity with:
+
+- Changing directories
+- Activating Python virtual environments
+- Knowing which terminal to use
+- Distinguishing commands from sample output
+- Git staging and commits
+- Django migrations
+- PostgreSQL permissions
+- Environment variables
+- Frontend/backend separation
+
+### 2.2 Preferred explanation style
+
+Instructions should be:
+
+- Calm and beginner-friendly
+- Literal and step-by-step
+- Broken into small checkpoints
+- Clear about exactly where each command must be run
+- Clear about expected output
+- Clear about which sample text must not be pasted as a command
+- Limited to one manageable task at a time
+
+For every terminal instruction, specify the expected directory, for example:
+
+```text
+(.venv) C:\Users\dmin\Projects\SkillTrack\backend>
+```
+
+### 2.3 Preferred language
+
+- User-facing explanations: **conversational Taglish**
+- Code, documentation, filenames, API contracts, Git messages, and all prompts intended for Codex, Claude, ChatGPT, or other AI agents: **English**
+- This handoff is intentionally written in English for the new AI account.
+
+### 2.4 Required level of detail
+
+The developer prefers exact instructions such as:
+
+1. Open VS Code.
+2. Open **Terminal → New Terminal**.
+3. Confirm the terminal is Command Prompt.
+4. Run an exact `cd /d ...` command.
+5. Activate `.venv`.
+6. Run one validation command.
+7. Paste the output before continuing.
+
+Avoid giving a large uncontrolled batch of steps when the current state has not been verified.
+
+### 2.5 Multi-AI workflow
+
+The agreed workflow is:
+
+- **ChatGPT:** plans the project, explains steps, controls scope, writes complete Codex-ready prompts, and reviews outputs.
+- **Codex:** performs substantial code implementation inside the existing repository.
+- **Claude:** verifies actual diffs and implementation against the specification before commits.
+- **Developer:** runs local commands, grants temporary database permissions when needed, and reports outputs.
+
+The project is now being transferred to another ChatGPT account. The local repository remains on the same computer and must not be reinitialised.
+
+### 2.6 Rules for Codex-ready prompts
+
+Every Codex prompt should be self-contained and include:
+
+- Exact repository root
+- Authoritative source-of-truth hierarchy
+- Current implemented state
+- Exact files to inspect first
+- Exact feature goal
+- Detailed requirements
+- Explicit exclusions
+- Security rules
+- Commands to run
+- What not to modify
+- Required final report format
+- Instruction not to trust the summary without inspecting source
+- Instruction not to commit until verification, unless specifically requested
+
+Codex must be told to:
+
+- Inspect `git status` and `git diff`.
+- Preserve existing working code.
+- Avoid changing unrelated files.
+- Avoid creating duplicate nested projects.
+- Never modify or reveal `.env`.
+- Never reset Git.
+- Never recreate the frontend/backend.
+- Report blocked tests honestly.
+- Implement the smallest complete feature rather than the entire system at once.
+
+---
+
+## 3. Final Technology Stack
+
+This section separates **installed/current** technologies from **planned** technologies.
+
+### 3.1 Frontend
+
+#### Installed/current
+
+- **Next.js:** `16.2.12`
+- **React:** `19.2.4`
+- **React DOM:** `19.2.4`
+- **TypeScript**
+- **Tailwind CSS:** version 4 setup generated by current Next.js tooling
+- **shadcn/ui CLI:** `4.16.0`
+- **ESLint**
+- **Prettier extension**
+- **App Router**
+- **`src/` directory structure**
+- **Default alias:** `@/*`
+
+Current Next.js setup choices:
+
+- TypeScript: Yes
+- ESLint: Yes
+- Tailwind CSS: Yes
+- `src/` directory: Yes
+- App Router: Yes
+- React Compiler: No
+- Import alias: default `@/*`
+
+Installed shadcn components:
+
+- `button`
+- `card`
+- `badge`
+- `input`
+- `label`
+- `sidebar`
+- `dropdown-menu`
+- `avatar`
+- `separator`
+- `skeleton`
+- `sonner`
+- `tooltip`
+- `sheet`
+
+Additional generated frontend files:
+
+- `src/hooks/use-mobile.ts`
+- `src/lib/utils.ts`
+
+The app still needs to be wrapped in `TooltipProvider` when the application shell is implemented.
+
+#### Planned but not confirmed as installed
+
+The master specification recommends:
+
+- Lucide React
+- Recharts
+- React Hook Form
+- Zod
+
+The new AI must check `frontend/package.json` before claiming these packages are installed.
+
+#### Why this frontend was chosen
+
+- Next.js provides routing, layouts, server/client rendering options, and a maintainable app structure.
+- TypeScript reduces runtime mistakes and supports clear API contracts.
+- Tailwind CSS enables rapid responsive styling.
+- shadcn/ui provides accessible, editable components without locking the project into a rigid visual framework.
+- The stack is suitable for a modern educational SaaS interface.
+
+### 3.2 Backend
+
+#### Installed/current
+
+- **Python:** `3.13.14`
+- **Django:** `5.2.16`
+- **Django REST Framework:** `3.17.1`
+- **django-cors-headers:** `4.9.0`
+- **psycopg:** `3.3.4`
+- **psycopg-binary:** `3.3.4`
+- **python-dotenv:** `1.2.2`
+- **djangorestframework-simplejwt:** `5.5.1`
+- **PyJWT:** `2.13.0`
+- **asgiref:** `3.12.1`
+- **sqlparse:** `0.5.5`
+- **tzdata:** `2026.3`
+
+#### Why this backend was chosen
+
+- Django includes mature authentication, ORM, migrations, admin tools, and security features.
+- Django REST Framework is used to expose APIs to the separate Next.js frontend.
+- Django's built-in admin reduces the prototype workload for administrator operations.
+- Python is appropriate for deterministic scoring, analytics, PDF generation, and AI service integration.
+
+### 3.3 Database
+
+- **PostgreSQL:** `18.4`
+- Database name: `skilltrack_db`
+- Application database role: `skilltrack_user`
+- Host: `localhost`
+- Port: `5432`
+
+The database connection has been tested successfully from Django.
+
+PostgreSQL was chosen because:
+
+- The project requires durable relational persistence.
+- The system has many linked entities and permission-sensitive records.
+- The prototype must retain data after refresh.
+- SQLite is not the main development database.
+
+### 3.4 UI framework and design tooling
+
+- Tailwind CSS
+- shadcn/ui
+- Planned charting: Recharts
+- Planned icons: Lucide React
+- Planned form stack: React Hook Form + Zod
+
+### 3.5 Authentication
+
+Current backend implementation:
+
+- Django custom user model
+- Username/password authentication preserved
+- Django password hashing
+- JWT authentication using Simple JWT
+- Access token lifetime: **15 minutes**
+- Refresh token lifetime: **1 day**
+- Refresh-token rotation: enabled
+- Old refresh-token blacklisting: enabled
+- Simple JWT blacklist app migrations applied through `0013`
+- DRF default authentication: JWT
+- DRF secure default permission: authenticated users
+- Complete 17-test accounts suite passed
+- Authentication milestone committed as `5eb8e21`
+
+Frontend token storage has not been implemented or finalised. Do not store tokens insecurely without an explicit design review. The older master specification allowed HTTP-only cookies or another secure token mechanism.
+
+### 3.6 AI
+
+#### Current final prototype decision
+
+- **Primary live provider:** Google Gemini API
+- **Fallback:** mock/cached/template outputs
+- **Last-resort mode:** manual teacher creation and rule-based recommendations
+
+Do not add Groq or Ollama during the current prototype unless the user explicitly reverses the latest scope cut.
+
+Reason:
+
+- The deadline and beginner workflow require a smaller reliable prototype.
+- AI must not block the core application.
+- Mock/template fallback makes demonstrations reliable when quotas, connectivity, or provider availability fail.
+
+### 3.7 PDF and email
+
+Planned, not implemented:
+
+- **PDF:** WeasyPrint
+- **Email:** Resend or Gmail SMTP
+
+The final provider and credentials are not yet decided.
+
+### 3.8 File storage
+
+No production file-storage design has been implemented.
+
+Potential future items include:
+
+- Generated PDF reports
+- Secure report download
+- `media/` for development storage
+
+The current `.gitignore` excludes `media/` and `staticfiles/`.
+
+### 3.9 Development tools
+
+Installed and known versions:
+
+- **Git:** `2.55.0.windows.3`
+- **Node.js:** `v24.18.0`
+- **npm:** `11.16.0`
+- **npx:** available through npm
+- **VS Code:** `1.130.0`
+
+Important VS Code extensions installed:
+
+- `ms-python.python`
+- `ms-python.vscode-pylance`
+- `charliermarsh.ruff`
+- `dbaeumer.vscode-eslint`
+- `esbenp.prettier-vscode`
+- `bradlc.vscode-tailwindcss`
+- `humao.rest-client`
+- A PostgreSQL extension is also installed
+
+Other unrelated extensions exist but were not removed. They can be disabled per workspace later if they cause noise.
+
+### 3.10 Operating system
+
+```text
+Microsoft Windows [Version 10.0.26200.8875]
+```
+
+Commands have been written for **Windows Command Prompt**, not PowerShell.
+
+### 3.11 Server and deployment tools
+
+No production server or deployment platform has been finalised.
+
+GitHub is planned for version control, but no remote repository URL was provided in the available conversation.
+
+---
+
+## 4. Final Scope and Features
+
+### 4.1 Confirmed prototype modules
+
+#### A. Accounts and authentication
+
+- Custom Django user model
+- Roles: ADMIN, TEACHER, STUDENT, PARENT
+- Login
+- JWT refresh
+- Current-user endpoint
+- Logout with refresh-token blacklist
+- Backend role permission classes
+- Account creation through Django admin for the prototype
+- No public registration
+
+Still needed:
+
+- Frontend login page
+- Frontend authentication state
+- Role-based redirect
+- Protected frontend routes
+- Profiles
+- Account activation/deactivation workflow
+- Demo users
+
+#### B. Academic management
+
+Planned:
+
+- Grade levels
+- Sections
+- Classes
+- Subjects
+- Skills
+- Teacher-class assignment
+- Student enrolment
+- Verified parent-student links
+
+For the initial prototype, administrator management is intended to use Django's built-in admin rather than a custom administrator frontend.
+
+#### C. Assessment management
+
+Confirmed:
+
+- Manual creation
+- AI-assisted draft generation
+- Draft saving
+- Question editor
+- Answer choices and keys
+- Points
+- Difficulty
+- Skill tags
+- Preview
+- Teacher approval
+- Assignment
+- Publication
+- Closing
+- Archiving
+
+Latest prototype priority:
+
+- Implement **multiple-choice questions first** as the first complete end-to-end question type.
+
+#### D. Assessment delivery
+
+Planned:
+
+- Student assigned-assessment list
+- Instructions
+- Start assessment
+- Optional timer
+- Previous/next navigation
+- Auto-save
+- Progress indicator
+- Final submission confirmation
+- Submission lock
+
+#### E. Scoring and results
+
+Planned:
+
+- Deterministic Python scoring
+- Total earned score
+- Total possible score
+- Percentage
+- Correct/incorrect counts
+- Score per skill
+- Teacher review support
+- Result publication
+- Teacher remarks
+- Student feedback
+
+#### F. Analytics
+
+Planned individual analytics:
+
+- Overall score
+- Skill performance
+- Strongest skill
+- Weakest skill
+- Incorrect answers
+- Previous-result comparison
+
+Planned class analytics:
+
+- Average score
+- Completion rate
+- Score distribution
+- Strongest class skill
+- Weakest class skill
+- Frequently missed questions
+- Students needing intervention
+
+#### G. Recommendations
+
+Planned:
+
+- AI-generated recommendations
+- Rule-based/template fallback
+- Teacher approval
+- Teacher revision
+- Teacher rejection
+- Student visibility only after approval
+
+#### H. Parent portal
+
+Planned:
+
+- Linked children
+- Submit result request
+- Request history
+- Status tracking
+- Approved report download
+- Email notification
+
+#### I. Reports
+
+Planned:
+
+- Result report preview
+- PDF generation
+- Secure file access
+- Report reference number
+- Email delivery status
+- Retry failed email
+
+#### J. Notifications and audit
+
+Prototype:
+
+- Basic audit records only
+
+Later:
+
+- Full notification system
+- Full audit logs
+
+### 4.2 Features excluded from the initial version
+
+- Native mobile app
+- Facial recognition
+- Online proctoring
+- Webcam monitoring
+- Plagiarism detection
+- Image recognition
+- MobileNetV2
+- TensorFlow image classification
+- Keras-based transfer learning
+- Fully automated essay grading
+- Learning disability diagnosis
+- Medical or behavioural diagnosis
+- DepEd LIS integration
+- Multi-school tenancy
+- Complex predictive analytics
+- Blockchain
+- Microservices
+- WebSockets
+- Redis
+- Celery
+- Offline assessment mode
+- Public account registration
+- Social login
+- Email verification during the current authentication milestone
+- Password reset during the current authentication milestone
+- Custom administrator dashboard during the initial prototype
+
+### 4.3 Optional future features
+
+- True/false questions
+- Identification
+- Short answer
+- Matching type
+- Essay questions with AI-suggested scoring and teacher confirmation
+- Assessment versioning
+- Retake management
+- Production AI hardening
+- Additional AI providers
+- Complete PDF/email delivery
+- Password reset
+- Full notifications
+- Full audit logs
+- More analytics
+- Production deployment
+- Security hardening
+- Formal user acceptance testing
+- Data-privacy documentation
+
+### 4.4 Features discussed but removed or deferred
+
+See Section 17 for the complete old-versus-new decision list.
+
+---
+
+## 5. Users, Roles, and Permissions
+
+### 5.1 Administrator
+
+#### Current prototype interface
+
+Use Django's built-in admin.
+
+No custom Next.js administrator dashboard is required for the initial prototype.
+
+#### Allowed actions
+
+- Create and manage teacher, student, and parent accounts
+- Activate or deactivate accounts
+- Manage academic reference data
+- Assign teachers to classes
+- Enrol students
+- Verify parent-student relationships
+- Manage skills and future proficiency thresholds
+- Inspect administrative records
+- View future audit logs
+
+#### Restricted actions
+
+The administrator does not normally create, approve, or grade assessments.
+
+#### Security rules
+
+- Backend permission may allow users whose `role` is `ADMIN`.
+- The implemented `IsAdminRole` may also allow Django superusers.
+- Frontend role values must never be trusted.
+- Administrator capabilities must be enforced in Django.
+
+### 5.2 Teacher
+
+#### Expected pages
+
+- Dashboard
+- Classes
+- Assessment list
+- Create assessment
+- AI draft generator
+- Assessment editor
+- Assessment preview
+- Assignment
+- Published-assessment monitoring
+- Submission list
+- Individual results
+- Class analytics
+- Skill analytics
+- Recommendation review
+- Parent-request list/details
+- Report preview
+- Notifications
+- Settings
+
+#### Allowed actions
+
+- Create assessments manually
+- Request AI-generated drafts
+- Review, edit, approve, or reject AI-generated content
+- Configure questions, choices, answer keys, points, difficulty, and skill tags
+- Assign assessments
+- Publish, close, and archive assessments
+- View submissions
+- Review subjective answers in future question types
+- Confirm or modify suggested subjective scores
+- Review analytics
+- Approve, revise, or reject recommendations
+- Publish results
+- Review parent report requests
+- Approve or reject parent requests
+- Generate reports
+- Send/retry email
+- Add teacher remarks
+
+#### Restricted actions
+
+- A teacher must not manage unrelated classes unless authorised.
+- A teacher must not publish AI output without review.
+- A teacher must not change computed objective scores without an auditable authorised workflow.
+- A teacher must not expose one student's data to another student or unrelated parent.
+
+### 5.3 Student
+
+#### Expected pages
+
+- Dashboard
+- Assigned assessments
+- Instructions
+- Answering page
+- Submission confirmation
+- Result
+- Skill performance
+- Recommendations
+- Assessment history
+- Profile
+
+#### Allowed actions
+
+- Log in
+- View assigned assessments
+- Start an assessment within schedule
+- Save answers while in progress
+- Submit once
+- View only teacher-published results
+- View own approved feedback, skills, and recommendations
+- View own history
+
+#### Restricted actions
+
+- Access only their own data
+- Access only assigned assessments
+- Cannot edit scores
+- Cannot modify submitted answers unless teacher authorises reopening/retake
+- Cannot access teacher or parent routes
+- Cannot see unapproved recommendations or unpublished results
+
+### 5.4 Parent
+
+#### Expected pages
+
+- Dashboard
+- Linked children
+- Submit result request
+- Request history
+- Request status
+- Approved reports
+- Report download
+- Notifications
+- Profile
+
+#### Allowed actions
+
+- Log in
+- View verified linked children
+- Request a result report for a linked child
+- Track status
+- Download an approved report
+- Receive an email notification or report copy
+
+#### Restricted actions
+
+- Cannot automatically access all child records
+- Cannot access unrelated students
+- Must have a verified parent-student link
+- Cannot download an unapproved report
+- Cannot generate a report before teacher approval
+- Cannot alter assessment data, scores, recommendations, or teacher remarks
+
+### 5.5 Cross-role security rules
+
+- Backend permissions are the source of truth.
+- Unauthenticated users must be rejected from protected endpoints.
+- Never accept a role sent by the frontend as authority.
+- No role may access unauthorised records.
+- AI output cannot bypass teacher approval.
+- Parent access is request-based, not automatic.
+- Sensitive student data must not be sent to AI providers unless strictly necessary and anonymised.
+
+
+---
+
+## 6. Functional Requirements
+
+### 6.1 Authentication
+
+#### Login
+
+Current endpoint:
+
+```http
+POST /api/auth/login/
+```
+
+Request:
+
+- `username`
+- `password`
+
+Success response must contain:
+
+- `access`
+- `refresh`
+- `user`
+
+Allowed `user` fields only:
+
+- `id`
+- `username`
+- `first_name`
+- `last_name`
+- `role`
+
+Must not expose:
+
+- Password
+- Password hash
+- Permission lists
+- Unnecessary private fields
+
+Invalid credentials must return a safe authentication error.
+
+No public registration route must exist.
+
+#### Refresh
+
+```http
+POST /api/auth/refresh/
+```
+
+- Accept a refresh token.
+- Return a new access token.
+- Return a rotated refresh token when rotation applies.
+- Blacklist the replaced refresh token.
+
+#### Current user
+
+```http
+GET /api/auth/me/
+```
+
+- Requires authentication.
+- Returns only:
+  - `id`
+  - `username`
+  - `first_name`
+  - `last_name`
+  - `role`
+
+#### Logout
+
+```http
+POST /api/auth/logout/
+```
+
+- Requires authentication.
+- Accepts a refresh token.
+- Blacklists the token.
+- Returns HTTP `204` on success.
+- Invalid or missing refresh token must return a safe validation response.
+
+### 6.2 Account creation
+
+Current prototype:
+
+- Accounts are created through Django admin or future controlled teacher/admin workflows.
+- Public self-registration is excluded.
+- The custom user manager rejects missing or empty roles.
+- Role is required for normal user creation.
+
+### 6.3 Academic setup
+
+The administrator prepares:
+
+- Users
+- Grades
+- Sections
+- Classes
+- Subjects
+- Skills
+- Teacher-class assignments
+- Student enrolment
+- Verified parent-student relationships
+
+Validation must prevent:
+
+- Duplicate or invalid links
+- Unauthorised teacher access
+- Parent links without verification
+- Student enrolment in records the acting user cannot manage
+
+Exact model fields have not yet been finalised.
+
+### 6.4 Assessment creation
+
+Teacher can:
+
+- Create manually or request an AI draft.
+- Define title/topic/subject/grade/class.
+- Add multiple-choice questions first.
+- Define choices, one approved correct answer, points, difficulty, and at least one skill tag.
+- Save as draft.
+- Preview.
+- Submit for review.
+- Approve.
+- Assign and publish.
+
+Rules:
+
+- AI-generated assessments start as `DRAFT`.
+- AI-generated content must never publish automatically.
+- Only a teacher can approve.
+- Draft assessment cannot be published.
+- Published assessments with submissions should not be directly mutated.
+- Major edits after submissions should use a new version or duplication later.
+
+### 6.5 Assessment status workflow
+
+```text
+DRAFT
+→ FOR_REVIEW
+→ APPROVED
+→ PUBLISHED
+→ CLOSED
+→ ARCHIVED
+```
+
+Rules:
+
+- Closed assessments reject new submissions.
+- Archived assessments remain available for historical reports.
+- Status transitions must be enforced by backend business logic.
+
+### 6.6 Student assessment workflow
+
+```text
+NOT_STARTED
+→ IN_PROGRESS
+→ SUBMITTED
+→ SCORED
+→ RESULT_PUBLISHED
+```
+
+Rules:
+
+- Student can start only within allowed schedule.
+- Record start and submission timestamps.
+- Periodically save answers.
+- Prevent duplicate submissions by default.
+- Lock answers after submission.
+- Teacher-authorised retake/reopen is a later feature.
+
+### 6.7 Scoring
+
+Scoring must be deterministic Python logic, not AI.
+
+For multiple choice:
+
+```python
+if submitted_answer == approved_correct_answer:
+    awarded_score = question.points
+else:
+    awarded_score = 0
+```
+
+The backend calculates:
+
+- Earned points
+- Total possible points
+- Percentage
+- Correct/incorrect counts
+- Earned/possible points per skill
+
+AI must never alter computed scores.
+
+### 6.8 Skill analysis
+
+Every question must have at least one skill tag.
+
+Skill percentage:
+
+```text
+skill earned points / skill possible points × 100
+```
+
+Initial default levels:
+
+- `80–100%`: Proficient
+- `60–79%`: Developing
+- `<60%`: Needs Improvement
+
+Thresholds should later become configurable rather than hard-coded across the codebase.
+
+### 6.9 AI assessment generation
+
+Teacher provides structured inputs such as:
+
+- Subject
+- Grade level
+- Topic
+- Learning competency
+- Number of questions
+- Question type
+- Difficulty distribution
+- Skills
+
+AI returns strict structured JSON containing:
+
+- Questions
+- Choices
+- Correct answers
+- Suggested points
+- Difficulty
+- Skill tags
+- Short explanations
+
+Validation must reject:
+
+- Invalid JSON
+- Missing fields
+- Wrong question count
+- Duplicate questions
+- Invalid answer keys
+- Missing skill tags
+
+Teacher must review and approve the result.
+
+### 6.10 AI result analysis and recommendations
+
+The backend first computes all objective values.
+
+Only anonymised, minimal structured academic data may be sent to AI.
+
+AI may generate:
+
+- Strengths
+- Weaknesses
+- Skill gaps
+- Common-error explanations
+- Remedial activities
+- Practice tasks
+- Improvement tips
+- Follow-up assessment suggestions
+- Guided exercises
+- Teacher interventions
+- Class-wide review activities
+
+Recommendation workflow:
+
+```text
+AI_GENERATED
+→ PENDING_TEACHER_REVIEW
+→ APPROVED / REVISED / REJECTED
+```
+
+Only approved or teacher-revised recommendations are visible to students or parents.
+
+### 6.11 AI fallback behaviour
+
+Current prototype chain:
+
+```text
+Gemini
+→ mock/cached/template output
+→ rule-based recommendation
+→ manual teacher creation
+```
+
+Requirements:
+
+- The application must remain usable if Gemini is unavailable.
+- The UI must identify the source honestly.
+- Cached/template content must not be labelled as live Gemini output.
+- Prevent duplicate generation requests.
+- Disable generation controls while processing.
+- Limit question count.
+- Log provider/source and failures where possible.
+
+### 6.12 Result publication
+
+- Computed result can exist before student visibility.
+- Teacher reviews recommendations and remarks.
+- Teacher publishes the result.
+- Student can see result only after publication.
+- Parent report can include only approved/published information.
+
+### 6.13 Parent report request
+
+Status flow:
+
+```text
+PENDING
+→ APPROVED or REJECTED
+→ GENERATING
+→ AVAILABLE
+→ SENT
+```
+
+Optional failure state:
+
+```text
+FAILED
+```
+
+Rules:
+
+- Only a verified linked parent can request.
+- Teacher approval is mandatory.
+- Rejection may include an optional reason.
+- PDF generation starts only after approval.
+- Failed email must not delete the downloadable PDF.
+- Teacher may retry email delivery.
+
+### 6.14 Error behaviour
+
+All modules should provide:
+
+- Clear validation messages
+- Safe permission errors
+- Not-found responses that do not leak unrelated records
+- Retry guidance for temporary AI/provider errors
+- No silent failure
+- Loading, empty, error, and success states in the UI
+- Confirmation for destructive actions
+
+---
+
+## 7. Non-Functional Requirements
+
+### 7.1 Security
+
+- Use the custom Django user model.
+- Use Django password hashing.
+- Protect APIs with authentication and role permissions.
+- Use backend object-level filtering.
+- Keep secrets in `.env`.
+- Do not commit `.env`.
+- Do not expose AI keys to the frontend.
+- Validate serializer payloads.
+- Blacklist refresh tokens on logout and rotation.
+- Prevent score editing by students.
+- Prevent unrelated parent access.
+- Secure generated-report downloads.
+- Log sensitive operations.
+- Add login and AI-generation rate limiting later.
+- Use CSRF protection where applicable.
+- Validate future file uploads.
+- Do not rely on frontend-only role guards.
+
+### 7.2 Privacy
+
+- Use sample accounts during prototype/testing.
+- Do not send real student names, emails, or full student numbers to AI.
+- Use anonymous references such as `STUDENT_001`.
+- Send only required academic data.
+- Do not diagnose disabilities, behaviour, or medical conditions.
+- Use cautious language in AI explanations.
+- Parent access must be linked, verified, requested, and teacher-approved.
+
+### 7.3 Reliability
+
+- Core workflows must function without live AI.
+- PostgreSQL must persist application data.
+- Scoring must be reproducible and deterministic.
+- Multi-step operations should use database transactions.
+- Failed email must not remove an already generated report.
+- Each completed development phase should remain functional.
+
+### 7.4 Performance
+
+No numeric performance target has been confirmed.
+
+Practical expectations:
+
+- Avoid repeated duplicate AI requests.
+- Cache identical generation requests later.
+- Use paginated list APIs when data grows.
+- Avoid loading unrelated student/class data.
+- Keep frontend bundles and components maintainable.
+- Use responsive charts only where they add value.
+
+### 7.5 Backup
+
+No implemented backup system exists.
+
+A production backup policy remains pending. At minimum, a future deployment should include:
+
+- Scheduled PostgreSQL backups
+- Backup of generated reports/media
+- Restore testing
+- Protected backup credentials
+- Retention policy
+
+### 7.6 Accessibility
+
+Required UI behaviour:
+
+- Accessible labels
+- Keyboard-friendly controls
+- Visible focus states
+- Do not rely on colour alone
+- Readable contrast
+- Responsive text and layouts
+- Clear validation errors
+- Usable loading and empty states
+
+No formal WCAG target has been confirmed.
+
+### 7.7 Usability
+
+- Clean and uncluttered
+- Professional but not intimidating
+- Teacher desktop-first
+- Student task-focused
+- Parent mobile-first
+- Consistent role-specific navigation
+- Clear status labels
+- Confirmation before irreversible actions
+
+### 7.8 Browser and device compatibility
+
+No final browser matrix has been confirmed.
+
+The system should target current desktop and mobile versions of mainstream browsers. Exact supported versions must be decided before deployment.
+
+### 7.9 Local-network requirements
+
+No LAN architecture is final.
+
+If a later LAN deployment is selected, it will require:
+
+- A stable host computer
+- Static LAN IP or local DNS
+- Django `ALLOWED_HOSTS`
+- Frontend API base URL
+- Firewall access to frontend/backend ports
+- PostgreSQL access restricted to the host unless remote DB access is explicitly required
+
+---
+
+## 8. Database Design
+
+### 8.1 Implemented models
+
+#### `accounts.User`
+
+Actual database table confirmed by Codex verification:
+
+```text
+accounts_user
+```
+
+Model:
+
+- Class: `User`
+- Extends: `django.contrib.auth.models.AbstractUser`
+- Preserves Django username/password authentication
+- Includes inherited AbstractUser fields
+- Adds:
+  - `role`: `CharField` using `User.Role` choices
+
+Role values are exactly:
+
+- `ADMIN`
+- `TEACHER`
+- `STUDENT`
+- `PARENT`
+
+Known role rules:
+
+- Required for normal user creation
+- No default
+- Non-blank
+- Custom `UserManager` rejects missing or empty role
+- `REQUIRED_FIELDS` includes the role
+- Synchronous and asynchronous creation paths were addressed by the custom manager
+
+The exact `max_length`, manager function names, and full inherited field definitions must be read from `backend/accounts/models.py`. They were not preserved verbatim in the conversation and must not be guessed.
+
+#### Django/Simple JWT tables
+
+Applied migrations include:
+
+- Standard Django authentication/admin/content types/sessions tables
+- `accounts.0001_initial`
+- Simple JWT `token_blacklist` migrations through `0013`
+
+The exact physical blacklist table names should be confirmed from PostgreSQL or Django metadata before documenting them as exact schema names.
+
+### 8.2 Implemented migration
+
+```text
+backend/accounts/migrations/0001_initial.py
+```
+
+Status:
+
+```text
+accounts
+ [X] 0001_initial
+```
+
+Important:
+
+- It creates the custom user table.
+- Codex regenerated it before the project proceeded, to include the custom manager.
+- It must not now be casually edited or regenerated.
+- The development database contains `accounts_user`, not `auth_user`.
+
+### 8.3 Planned entities not yet implemented
+
+These are design entities from the master specification, not current database tables.
+
+#### Authentication and profiles
+
+- users
+- roles
+- teacher_profiles
+- student_profiles
+- parent_profiles
+
+Note: roles are currently implemented as `TextChoices` on `accounts.User`, not as a separate confirmed `roles` table.
+
+#### Academic structure
+
+- grade_levels
+- sections
+- classes
+- subjects
+- skills
+- teacher_classes
+- class_students
+- parent_student_links
+
+#### Assessments
+
+- assessments
+- assessment_versions
+- questions
+- question_options
+- question_skills
+- assessment_assignments
+
+#### Submissions and scoring
+
+- submissions
+- student_answers
+- skill_results
+- assessment_results
+
+#### AI
+
+- ai_requests
+- ai_generation_logs
+- ai_analysis_results
+- recommendations
+- ai_cached_outputs
+
+#### Parent and reports
+
+- parent_requests
+- generated_reports
+- email_logs
+
+#### System
+
+- notifications
+- audit_logs
+
+### 8.4 Planned relationships
+
+```text
+User
+ ├── Teacher Profile
+ ├── Student Profile
+ └── Parent Profile
+
+Teacher
+ ├── manages Classes
+ └── creates Assessments
+
+Class
+ ├── contains Students
+ └── receives Assessments
+
+Assessment
+ ├── contains Questions
+ ├── connects Questions to Skills
+ ├── is assigned to Students
+ └── receives Submissions
+
+Submission
+ ├── contains Student Answers
+ ├── produces Skill Results
+ ├── receives AI Analysis
+ └── receives Recommendations
+
+Parent
+ └── connects to Student through a verified Parent-Student Link
+
+Parent Request
+ └── produces a Generated Report
+```
+
+### 8.5 Planned constraints and important rules
+
+Exact fields are not yet finalised, but future models must enforce:
+
+- Unique or controlled parent-student links
+- At least one skill tag per question
+- One appropriate student submission per assignment unless retake is authorised
+- Locked submitted answers
+- Status transition validity
+- Teacher ownership/authorisation
+- Parent access only to linked children
+- Recommendation visibility only after approval
+- Report creation only after request approval
+- Deterministic score integrity
+- No cascade behaviour that silently deletes historical results without review
+
+### 8.6 Status values
+
+#### Assessment
+
+- `DRAFT`
+- `FOR_REVIEW`
+- `APPROVED`
+- `PUBLISHED`
+- `CLOSED`
+- `ARCHIVED`
+
+#### Student assessment/submission
+
+- `NOT_STARTED`
+- `IN_PROGRESS`
+- `SUBMITTED`
+- `SCORED`
+- `RESULT_PUBLISHED`
+
+#### Recommendation
+
+- `AI_GENERATED`
+- `PENDING_TEACHER_REVIEW`
+- `APPROVED`
+- `REVISED`
+- `REJECTED`
+
+#### Parent request/report process
+
+- `PENDING`
+- `APPROVED`
+- `REJECTED`
+- `GENERATING`
+- `AVAILABLE`
+- `SENT`
+- optional `FAILED`
+
+---
+
+## 9. Current Folder and File Structure
+
+### 9.1 Known current repository structure
+
+```text
+C:\Users\dmin\Projects\SkillTrack
+├── .git\
+├── docs\
+│   └── SKILLTRACK_MASTER_PROJECT_SPEC.md
+├── frontend\
+│   ├── .gitignore
+│   ├── README.md
+│   ├── components.json
+│   ├── eslint.config.mjs
+│   ├── next.config.ts
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── postcss.config.mjs
+│   ├── public\
+│   │   ├── file.svg
+│   │   ├── globe.svg
+│   │   ├── next.svg
+│   │   ├── vercel.svg
+│   │   └── window.svg
+│   ├── src\
+│   │   ├── app\
+│   │   │   ├── favicon.ico
+│   │   │   ├── globals.css
+│   │   │   ├── layout.tsx
+│   │   │   └── page.tsx
+│   │   ├── components\
+│   │   │   └── ui\
+│   │   │       ├── avatar.tsx
+│   │   │       ├── badge.tsx
+│   │   │       ├── button.tsx
+│   │   │       ├── card.tsx
+│   │   │       ├── dropdown-menu.tsx
+│   │   │       ├── input.tsx
+│   │   │       ├── label.tsx
+│   │   │       ├── separator.tsx
+│   │   │       ├── sheet.tsx
+│   │   │       ├── sidebar.tsx
+│   │   │       ├── skeleton.tsx
+│   │   │       ├── sonner.tsx
+│   │   │       └── tooltip.tsx
+│   │   ├── hooks\
+│   │   │   └── use-mobile.ts
+│   │   └── lib\
+│   │       └── utils.ts
+│   └── tsconfig.json
+└── backend\
+    ├── .env
+    ├── .env.example
+    ├── .gitignore
+    ├── .venv\
+    ├── manage.py
+    ├── requirements.txt
+    ├── config\
+    │   ├── __init__.py
+    │   ├── asgi.py
+    │   ├── settings.py
+    │   ├── urls.py
+    │   └── wsgi.py
+    └── accounts\
+        ├── __init__.py
+        ├── admin.py
+        ├── apps.py
+        ├── models.py
+        ├── permissions.py
+        ├── serializers.py
+        ├── tests.py
+        ├── test_authentication.py
+        ├── test_permissions.py
+        ├── urls.py
+        ├── views.py
+        └── migrations\
+            ├── __init__.py
+            └── 0001_initial.py
+```
+
+Always inspect the repository to confirm this structure. The JWT milestone files were committed in `5eb8e21`.
+
+### 9.2 Important files
+
+#### `docs/SKILLTRACK_MASTER_PROJECT_SPEC.md`
+
+Purpose:
+
+- Original comprehensive project specification
+- Core feature and workflow source
+- Development order
+- Non-negotiable rules
+
+Status:
+
+- Complete as an original specification
+- Contains some decisions later narrowed by the conversation
+- Must be read together with Section 17 of this handoff
+
+#### `frontend/package.json`
+
+Purpose:
+
+- Frontend dependencies and scripts
+- Includes safe overrides for:
+  - `postcss` `8.5.23`
+  - `sharp` `0.35.3`
+
+Status:
+
+- Frontend scaffold builds successfully
+- Must be inspected before adding packages
+
+#### `frontend/src/app/page.tsx`
+
+Purpose:
+
+- Current root page
+
+Status:
+
+- Still the generated/default foundation unless changed after this handoff
+- No real SkillTrack dashboard was reported as implemented
+
+#### `frontend/src/app/layout.tsx`
+
+Purpose:
+
+- Root Next.js layout
+
+Status:
+
+- Needs future application providers and design shell
+- shadcn noted that `TooltipProvider` should wrap the app when appropriate
+
+#### `frontend/src/app/globals.css`
+
+Purpose:
+
+- Tailwind/shadcn global styles
+
+Status:
+
+- Generated and updated by shadcn
+- Needs final Ocean Blue Serenity design tokens later
+
+#### `backend/.env`
+
+Purpose:
+
+- Real secrets and local database configuration
+
+Status:
+
+- Exists locally
+- Must remain ignored
+- Must never be displayed, copied into prompts, committed, or uploaded
+
+Expected variables:
+
+```env
+DJANGO_SECRET_KEY=<private generated value>
+DJANGO_DEBUG=True
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+
+DB_NAME=skilltrack_db
+DB_USER=skilltrack_user
+DB_PASSWORD=<private value>
+DB_HOST=localhost
+DB_PORT=5432
+```
+
+#### `backend/.env.example`
+
+Purpose:
+
+- Safe template without secrets
+
+Status:
+
+- Intended for Git
+
+#### `backend/.gitignore`
+
+Known rules:
+
+```text
+.venv/
+__pycache__/
+*.py[cod]
+.env
+*.sqlite3
+media/
+staticfiles/
+```
+
+#### `backend/config/settings.py`
+
+Purpose:
+
+- Django settings
+- Loads `.env`
+- PostgreSQL connection
+- CORS
+- DRF
+- JWT
+- Custom user model
+- Time zone
+
+Known configuration:
+
+- `load_dotenv(BASE_DIR / ".env")`
+- `AUTH_USER_MODEL = "accounts.User"`
+- PostgreSQL backend
+- `TIME_ZONE = "Asia/Manila"`
+- CORS origins for `localhost:3000` and `127.0.0.1:3000`
+- `rest_framework`
+- `corsheaders`
+- `accounts`
+- `rest_framework_simplejwt.token_blacklist`
+- JWT authentication and secure default permission
+- Access/refresh lifetimes and rotation
+
+Status:
+
+- JWT configuration committed in `5eb8e21`
+- Fully verified with the complete accounts test suite
+
+#### `backend/config/urls.py`
+
+Purpose:
+
+- Root Django URL configuration
+
+Known route include:
+
+```python
+path("api/auth/", include("accounts.urls"))
+```
+
+Status:
+
+- Authentication route inclusion committed in `5eb8e21`
+- Fully verified with the complete accounts test suite
+
+#### `backend/accounts/models.py`
+
+Purpose:
+
+- Custom `User`
+- `Role` choices
+- Custom manager enforcing role
+
+Status:
+
+- Previously reviewed and verified
+- Do not alter casually
+
+#### `backend/accounts/admin.py`
+
+Purpose:
+
+- Registers custom user in Django admin
+- Extends `UserAdmin`
+- Shows and edits role
+- Includes role during user creation
+
+Status:
+
+- Previously verified
+
+#### `backend/accounts/permissions.py`
+
+Purpose:
+
+Reusable role permissions:
+
+- `IsAdminRole`
+- `IsTeacherRole`
+- `IsStudentRole`
+- `IsParentRole`
+- `IsTeacherOrAdmin`
+
+Status:
+
+- Implemented and committed in `5eb8e21`
+- Covered by the complete 17-test accounts suite
+- All permission tests passed
+
+#### `backend/accounts/serializers.py`
+
+Purpose:
+
+- JWT login/user response/logout validation support
+
+Status:
+
+- Implemented, verified, and committed in `5eb8e21`
+- Provides safe user fields plus login and logout token handling
+
+#### `backend/accounts/views.py`
+
+Purpose:
+
+- Login
+- Refresh
+- Current user
+- Logout
+- Simple JWT view integration
+
+Status:
+
+- Implemented, verified, and committed in `5eb8e21`
+
+#### `backend/accounts/urls.py`
+
+Purpose:
+
+- Maps authentication endpoints
+
+Status:
+
+- Implemented, verified, and committed in `5eb8e21`
+- Maps the four confirmed authentication endpoints
+
+#### `backend/accounts/tests.py`
+
+Purpose:
+
+- Custom user model tests
+
+Status:
+
+- Four tests discovered after the custom manager regression test was added
+- All four passed as part of the complete 17-test accounts suite
+
+#### `backend/accounts/test_authentication.py`
+
+Purpose:
+
+- Authentication API tests
+
+Status:
+
+- Implemented and committed in `5eb8e21`
+- All authentication API tests passed as part of the 17-test accounts suite
+
+#### `backend/accounts/test_permissions.py`
+
+Purpose:
+
+- Permission-class tests
+
+Status:
+
+- Implemented and committed in `5eb8e21`
+- All four database-free permission tests passed
+
+#### `backend/accounts/migrations/0001_initial.py`
+
+Purpose:
+
+- Initial custom-user migration
+
+Status:
+
+- Applied
+- Previously verified
+- Must not be edited or regenerated during later milestones
+
+#### `backend/requirements.txt`
+
+Purpose:
+
+- Exact backend package versions
+
+Status:
+
+- Includes Simple JWT and PyJWT
+- JWT dependency update committed in `5eb8e21`
+
+
+---
+
+## 10. Routes, URLs, APIs, and Navigation
+
+### 10.1 Current implemented backend API routes
+
+```http
+POST /api/auth/login/
+POST /api/auth/refresh/
+GET  /api/auth/me/
+POST /api/auth/logout/
+```
+
+No registration endpoint should exist.
+
+### 10.2 Current root backend inclusion
+
+```python
+path("api/auth/", include("accounts.urls"))
+```
+
+### 10.3 Planned backend routes
+
+These are proposed resource groups from the master specification and are not yet implemented.
+
+#### Users and academics
+
+```http
+GET  /api/users/
+POST /api/users/
+GET  /api/classes/
+POST /api/classes/
+GET  /api/subjects/
+GET  /api/skills/
+```
+
+#### Assessments
+
+```http
+GET   /api/assessments/
+POST  /api/assessments/
+GET   /api/assessments/{id}/
+PATCH /api/assessments/{id}/
+POST  /api/assessments/{id}/approve/
+POST  /api/assessments/{id}/publish/
+POST  /api/assessments/{id}/close/
+POST  /api/assessments/generate/
+```
+
+#### Assignments and submissions
+
+```http
+POST  /api/assessments/{id}/assign/
+GET   /api/student/assigned-assessments/
+POST  /api/submissions/start/
+PATCH /api/submissions/{id}/answers/
+POST  /api/submissions/{id}/submit/
+```
+
+#### Results and analytics
+
+```http
+GET  /api/results/{id}/
+GET  /api/results/{id}/skills/
+GET  /api/teacher/analytics/
+POST /api/results/{id}/analyse/
+POST /api/recommendations/{id}/approve/
+POST /api/results/{id}/publish/
+```
+
+#### Parent requests and reports
+
+```http
+GET   /api/parent/children/
+POST  /api/parent/requests/
+GET   /api/parent/requests/
+PATCH /api/parent-requests/{id}/approve/
+PATCH /api/parent-requests/{id}/reject/
+POST  /api/parent-requests/{id}/generate-report/
+POST  /api/reports/{id}/send-email/
+GET   /api/reports/{id}/download/
+```
+
+Route names may be refined later while preserving REST clarity and role enforcement.
+
+### 10.4 Frontend routes
+
+No role pages or real navigation routes were reported as implemented.
+
+The frontend currently contains the root App Router files only.
+
+Planned route groups:
+
+```text
+src/app/
+├── (auth)/
+├── teacher/
+├── student/
+└── parent/
+```
+
+A custom `admin/` frontend route was in the older master specification but has been removed from the initial prototype in favour of Django admin.
+
+### 10.5 Redirect behaviour
+
+Planned:
+
+- Successful teacher login → teacher dashboard
+- Successful student login → student dashboard
+- Successful parent login → parent dashboard
+- Administrator → Django admin for the prototype
+- Unauthenticated protected route → login
+- Authenticated wrong role → unauthorised page or role-safe redirect
+- Unknown route → not-found page
+
+Not implemented yet.
+
+### 10.6 Protected routes
+
+Frontend protection is not implemented yet.
+
+Backend protection is implemented through:
+
+- JWT authentication
+- Default `IsAuthenticated`
+- Reusable role permissions
+
+### 10.7 Sidebar and menu items
+
+Not implemented.
+
+Planned teacher menu:
+
+- Dashboard
+- Classes
+- Assessments
+- Results
+- Analytics
+- Recommendations
+- Parent Requests
+- Settings
+
+Planned student menu:
+
+- Dashboard
+- Assigned Assessments
+- Results
+- Skill Performance
+- Recommendations
+- History
+- Profile
+
+Planned parent menu:
+
+- Dashboard
+- Children
+- Requests
+- Reports
+- Notifications
+- Profile
+
+---
+
+## 11. UI and UX Decisions
+
+### 11.1 Current final visual direction
+
+Latest decision:
+
+- **Ocean Blue Serenity** colour direction
+- Modern educational SaaS
+- Subtle claymorphism
+- Approximate balance: **70% clean SaaS / 30% soft claymorphism**
+- Calm, professional, approachable
+- Soft but not childish
+- Role-specific layouts
+
+Do not revert to a generic template without considering this direction.
+
+### 11.2 Outdated older palette
+
+The original specification suggested:
+
+- Indigo or royal blue
+- Violet
+- Emerald
+- Amber
+- Red
+- Soft neutral grey
+- White
+- Slate
+
+This is superseded as the main brand direction by Ocean Blue Serenity. Semantic success/warning/error colours may still be used accessibly.
+
+No final hex codes were confirmed. Do not invent permanent colour values without design review.
+
+### 11.3 Layout
+
+Planned:
+
+- Desktop sidebar for teacher
+- Responsive/mobile drawer when needed
+- Top header
+- Breadcrumbs where useful
+- Main content cards
+- Tables for management
+- Focused full-width student assessment layout
+- Mobile-first simplified parent layout
+
+### 11.4 Typography
+
+No font family has been finalised.
+
+Use clear, accessible typography. Do not claim a named font is approved until confirmed.
+
+### 11.5 Components
+
+Expected:
+
+- Rounded cards
+- Subtle borders
+- Soft shadows
+- Spacious layout
+- Status badges with text/icons, not colour alone
+- Search
+- Filters
+- Tables
+- Confirmation dialogs
+- Toasts
+- Skeletons
+- Empty states
+- Error states
+- Responsive charts
+- Accessible form controls
+
+### 11.6 Forms
+
+Use:
+
+- Clear labels
+- Inline validation
+- Helpful error text
+- Disabled/loading submit state
+- Confirmation for destructive actions
+- React Hook Form and Zod when installed
+
+### 11.7 Tables
+
+Teacher/management tables should support as needed:
+
+- Search
+- Filters
+- Sorting
+- Pagination
+- Status badges
+- Contextual actions
+- Responsive fallback for narrow screens
+
+### 11.8 Modals and dialogs
+
+Use confirmation dialogs for:
+
+- Publishing
+- Closing
+- Archiving
+- Final submission
+- Rejecting recommendations
+- Approving/rejecting parent requests
+- Destructive actions
+
+### 11.9 Empty states
+
+Examples:
+
+- No assessments assigned
+- No submissions yet
+- No linked child
+- No parent requests
+- No report available
+- No analytics until submissions exist
+
+Each state should explain the next action without blaming the user.
+
+### 11.10 Error states
+
+Handle:
+
+- Invalid credentials
+- Expired access token
+- Invalid/blacklisted refresh token
+- Permission denied
+- API unavailable
+- AI unavailable
+- Validation errors
+- Network failure
+- Empty/malformed AI output
+- Report/email failure
+
+### 11.11 Responsive behaviour
+
+- Teacher: desktop-first but usable on tablet
+- Student: distraction-free and responsive
+- Parent: mobile-first
+- Sidebar becomes a sheet/drawer on small screens
+- Charts resize
+- Tables may become cards or horizontal scroll where necessary
+
+### 11.12 Reference designs
+
+No external reference screenshot, Figma file, or final visual mock-up was preserved in the available SkillTrack conversation.
+
+### 11.13 Decisions that must not be changed without approval
+
+- No Bootstrap
+- Use Next.js + TypeScript + Tailwind + shadcn/ui
+- Modern SaaS with subtle claymorphism
+- Ocean Blue Serenity direction
+- Teacher desktop-first
+- Parent mobile-first
+- Do not create a custom administrator frontend in the initial prototype
+- Do not replace the real app with static mock-up pages
+
+---
+
+## 12. Completed Work
+
+### 12.1 Local tool installation and verification
+
+Completed:
+
+- Git installed and available
+- Node/npm/npx installed
+- Python/pip installed
+- PostgreSQL/psql installed and in PATH
+- VS Code installed
+- Essential extensions installed
+
+Known versions are listed in Section 3.
+
+### 12.2 PostgreSQL setup
+
+Completed:
+
+- Database created: `skilltrack_db`
+- Role created: `skilltrack_user`
+- PostgreSQL port: `5432`
+- Django connection tested successfully
+
+Successful output:
+
+```text
+Connected to: postgresql skilltrack_db
+```
+
+Known limitation:
+
+- `skilltrack_user` intentionally has `NOCREATEDB` during normal operation.
+- Django test runner needs temporary `CREATEDB`.
+
+### 12.3 Repository initialisation
+
+Completed:
+
+- Repository root created:
+  - `C:\Users\dmin\Projects\SkillTrack`
+- Git initialised
+- Branch renamed to `main`
+- Git identity is configured locally.
+- Verify it using `git config user.name` and `git config user.email`.
+- Do not copy personal contact information into AI prompts or public documentation.
+
+Known first commit:
+
+```text
+71297f1 chore: initialize SkillTrack frontend and project docs
+```
+
+Custom-user milestone commit:
+
+```text
+685dc7e feat: add custom user roles and accounts app
+```
+
+### 12.4 Frontend scaffold
+
+Completed:
+
+- Next.js scaffold created under `frontend/`
+- Build tested successfully
+- Development server returned HTTP 200 at localhost
+- shadcn/ui initialised
+- Listed UI components installed
+
+Testing completed:
+
+```text
+npm run build
+```
+
+passed.
+
+### 12.5 Frontend dependency vulnerability correction
+
+Initial `npm audit` reported vulnerabilities in nested `postcss`/`sharp`.
+
+A dangerous suggestion from `npm audit fix --force` would have downgraded Next.js to `9.3.3`; it was explicitly rejected.
+
+Safe package overrides added:
+
+- `postcss` → `8.5.23`
+- `sharp` → `0.35.3`
+
+Validation:
+
+```text
+npm audit --omit=dev
+found 0 vulnerabilities
+```
+
+Build also passed after the overrides.
+
+### 12.6 Backend scaffold
+
+Completed under `backend/`:
+
+- Python virtual environment `.venv`
+- Django project `config`
+- Django REST Framework
+- CORS
+- PostgreSQL
+- `.env`
+- `.env.example`
+- `.gitignore`
+- `requirements.txt`
+
+Validation:
+
+```text
+Django 5.2.16
+System check identified no issues (0 silenced).
+```
+
+### 12.7 Environment configuration
+
+Completed:
+
+- `.env` loaded using `python-dotenv`
+- Secret key read from environment
+- Debug read from environment
+- Allowed hosts read from environment
+- PostgreSQL settings read from environment
+- Time zone set to `Asia/Manila`
+- CORS origins include:
+  - `http://localhost:3000`
+  - `http://127.0.0.1:3000`
+
+Security:
+
+- `.env` ignored
+- `.venv` ignored
+
+### 12.8 Custom user model
+
+Completed:
+
+- `accounts` app
+- `User` extends `AbstractUser`
+- Roles exactly:
+  - ADMIN
+  - TEACHER
+  - STUDENT
+  - PARENT
+- Custom manager rejects missing/empty role
+- Admin integration includes role
+- `AUTH_USER_MODEL = "accounts.User"`
+- `accounts.0001_initial` generated and applied
+- Database confirmed to contain `accounts_user`, not `auth_user`
+
+Tests:
+
+- Initially 3 tests passed.
+- Claude/Codex verification added one manager regression test.
+- Updated 4-test suite passed with temporary test DB permission.
+
+Successful output:
+
+```text
+Found 4 test(s).
+Ran 4 tests
+OK
+```
+
+### 12.9 JWT authentication implementation
+
+Most recently implemented:
+
+Dependencies:
+
+- `djangorestframework-simplejwt==5.5.1`
+- `PyJWT==2.13.0`
+
+Created:
+
+- `backend/accounts/serializers.py`
+- `backend/accounts/views.py`
+- `backend/accounts/urls.py`
+- `backend/accounts/permissions.py`
+- `backend/accounts/test_authentication.py`
+- `backend/accounts/test_permissions.py`
+
+Changed:
+
+- `backend/config/settings.py`
+- `backend/config/urls.py`
+- `backend/requirements.txt`
+
+Endpoints:
+
+- Login
+- Refresh
+- Me
+- Logout
+
+Permissions:
+
+- `IsAdminRole`
+- `IsTeacherRole`
+- `IsStudentRole`
+- `IsParentRole`
+- `IsTeacherOrAdmin`
+
+Configuration:
+
+- Access token: 15 minutes
+- Refresh token: 1 day
+- Refresh rotation enabled
+- Old refresh-token blacklist enabled
+- Blacklist migrations through `0013` applied
+
+Verified checks:
+
+- `makemigrations --check --dry-run`: no changes
+- `migrate`: blacklist migrations applied
+- `manage.py check`: 0 issues
+- `pip check`: no broken requirements
+- Four database-free permission tests passed
+- Rollback-only PostgreSQL API smoke verification passed
+- No persistent users, outstanding tokens, or blacklisted tokens remained
+
+Final verification:
+
+- The complete accounts suite discovered and executed 17 tests.
+- All 17 tests passed in approximately 8.754 seconds.
+- The isolated Django test database was destroyed successfully.
+- PostgreSQL `CREATEDB` was revoked after testing.
+- Verification confirmed `skilltrack_user` has `rolcreatedb = false`.
+
+Commit:
+
+```text
+5eb8e21 feat: add JWT authentication and role permissions
+```
+
+Recent Git history:
+
+```text
+5eb8e21 feat: add JWT authentication and role permissions
+685dc7e feat: add custom user roles and accounts app
+2998d2b chore: initialize Django backend and PostgreSQL configuration
+71297f1 chore: initialize SkillTrack frontend and project docs
+```
+
+---
+
+## 13. Work Currently in Progress
+
+### 13.1 Roadmap review and next-phase selection
+
+#### Current state
+
+JWT authentication and reusable role permissions are fully implemented, verified, and committed as `5eb8e21`.
+
+No new development phase has been selected yet. The current work is to review the updated roadmap and choose the next smallest complete milestone.
+
+#### Decision required before coding
+
+1. Review Sections 14, 16, 17, 22, and 25 against the current repository.
+2. Select one bounded next development phase.
+3. If frontend authentication is selected, review and explicitly decide the JWT token storage and transport strategy before implementation.
+4. Preserve the completed JWT backend instead of reopening or reimplementing it without a verified defect.
+
+#### Risks
+
+- Accidentally committing `.env`
+- New AI reimplementing the completed authentication milestone without a verified defect
+- Changing `accounts.0001_initial`
+- Storing JWT tokens insecurely in future frontend code
+- Creating duplicate files/routes
+
+---
+
+## 14. Remaining Tasks
+
+### 14.1 Immediate next task
+
+#### A. Review the roadmap and select the next bounded phase
+
+JWT verification is complete and is no longer the next task.
+
+Before implementing anything:
+
+1. Inspect the actual repository and recent Git history.
+2. Review the remaining work below and the latest decisions in Sections 16 and 17.
+3. Choose one small, complete next milestone rather than starting multiple modules.
+4. Confirm the selected milestone's models, API boundaries, permissions, tests, and explicit exclusions.
+
+Frontend authentication remains a candidate, not an automatic next step. Its JWT storage and transport strategy must be reviewed and explicitly decided before any frontend authentication code is written.
+
+### 14.2 High priority
+
+#### B. Complete accounts phase
+
+- Inspect whether profile models are truly needed for the first complete flow.
+- Add teacher/student/parent profile models only with fields required by the current prototype.
+- Avoid speculative fields.
+- Add admin management.
+- Add tests.
+
+#### C. Add demo accounts safely
+
+Later create:
+
+- 1 admin
+- 1 teacher
+- 3 students
+- 1 parent
+
+Use a management command or controlled seed fixture. Do not hard-code real passwords in Git.
+
+#### D. Implement frontend authentication
+
+- Login page
+- API client
+- Token strategy review
+- Session state
+- `/me` loading
+- Logout
+- Expiry handling
+- Role-based redirect
+- Protected role layouts
+- Unauthorised page
+- No registration UI
+
+The token storage approach must be reviewed before implementation.
+
+#### E. Build role-specific application shell
+
+- Ocean Blue Serenity tokens
+- Tooltip provider
+- Sidebar
+- Header
+- Responsive drawer
+- Role-specific menu
+- Loading/empty/error states
+
+#### F. Academic structure
+
+Implement only required fields for:
+
+- GradeLevel
+- Section
+- Subject
+- Skill
+- Class
+- Teacher-class assignment
+- Student enrolment
+- Parent-student verified link
+
+Use Django admin for initial management.
+
+### 14.3 Medium priority
+
+#### G. Multiple-choice assessment models
+
+- Assessment
+- Question
+- Choice
+- Question-skill link
+- Assignment
+- Status transitions
+- Teacher ownership
+- Validation
+- Tests
+
+#### H. Teacher assessment workflow
+
+- List
+- Manual create
+- Edit
+- Approve
+- Assign
+- Publish
+- Close
+- Archive
+
+#### I. Student flow
+
+- Assigned list
+- Start
+- Save
+- Submit
+- Lock
+- Deterministic score
+- Skill calculation
+
+#### J. Result and recommendation flow
+
+- Result record
+- Strength/weakness summary
+- Gemini provider interface
+- Mock/template fallback
+- Teacher review
+- Publish result
+
+#### K. Parent request and sample report
+
+- Verified child
+- Submit request
+- Teacher approval/rejection
+- Sample PDF/report generation
+- Secure download
+
+### 14.4 Optional or future
+
+- Additional question types
+- Full PDF/email production integration
+- Password reset
+- Notifications
+- Full audit logs
+- Retakes
+- Versioning
+- Extended analytics
+- Additional AI providers
+- Production deployment
+- Formal backup automation
+- Full security audit
+- Formal accessibility review
+
+---
+
+## 15. Known Bugs and Errors
+
+### 15.1 Accidental nested Next.js project
+
+#### Description
+
+`npx shadcn@latest init -d` was accidentally run from the repository root instead of `frontend/`.
+
+#### Actual result
+
+It started creating:
+
+```text
+C:\Users\dmin\Projects\SkillTrack\SkillTrack
+```
+
+The process was cancelled, but a partial nested project remained.
+
+#### Deletion error
+
+```text
+The directory is not empty.
+The process cannot access the file because it is being used by another process.
+```
+
+#### Cause
+
+A Node process held files inside nested `node_modules`.
+
+#### Fix
+
+- Close VS Code
+- Terminate Node processes
+- Delete the exact nested directory
+
+The folder was successfully removed.
+
+#### Current status
+
+Resolved.
+
+Correct root then contained only `docs/` and `frontend/`; `backend/` was later added.
+
+### 15.2 Command prompt sample output pasted as a command
+
+#### Error
+
+```text
+'[main' is not recognized as an internal or external command,
+operable program or batch file.
+```
+
+#### Cause
+
+Sample output beginning with `[main ...]` was pasted into Command Prompt.
+
+#### Status
+
+Harmless and resolved.
+
+### 15.3 Terminal prompt pasted as a command
+
+#### Error
+
+```text
+C:\Users\dmin\Projects\SkillTrack\backend was unexpected at this time.
+```
+
+#### Cause
+
+The full terminal prompt:
+
+```text
+(.venv) C:\Users\dmin\Projects\SkillTrack\backend>
+```
+
+was pasted instead of only the command.
+
+#### Status
+
+Harmless.
+
+Future instructions must visually separate commands from expected prompt/output.
+
+### 15.4 Django secret displayed
+
+A generated Django secret key was shown in terminal output/screenshots/chat.
+
+#### Fix
+
+The developer was instructed to generate and replace it.
+
+#### Current status
+
+A replacement was reported, but the new AI must never request or display the real value.
+
+### 15.5 Database password displayed
+
+The PostgreSQL application password was shown in a screenshot earlier.
+
+#### Fix
+
+The password was changed.
+
+#### Current status
+
+Resolved, but credentials remain sensitive.
+
+### 15.6 Django test database permission error (resolved procedure)
+
+#### Exact error
+
+```text
+Got an error creating the test database: permission denied to create database
+```
+
+#### Expected behaviour
+
+Django creates an isolated temporary PostgreSQL database for tests.
+
+#### Cause
+
+`skilltrack_user` has `NOCREATEDB`, which is correct for normal operation.
+
+#### Resolution
+
+The first full JWT-suite attempt was blocked because `CREATEDB` was not enabled. The privilege was then granted temporarily:
+
+```sql
+ALTER ROLE skilltrack_user CREATEDB;
+```
+
+The complete accounts suite then discovered and executed 17 tests, and all 17 passed.
+
+After testing:
+
+```sql
+ALTER ROLE skilltrack_user NOCREATEDB;
+```
+
+#### Current status
+
+Not a code bug. It is an intentional environment permission procedure.
+
+The isolated test database was destroyed successfully, `CREATEDB` was revoked, and verification confirmed `skilltrack_user` has `rolcreatedb = false`.
+
+### 15.7 Earlier re-run after permission revocation
+
+Earlier in the custom-user milestone, after 3/4 tests passed, the test command was run again after `NOCREATEDB`.
+
+Result:
+
+```text
+permission denied to create database
+```
+
+Status:
+
+Resolved historical event. Do not treat that earlier re-run as evidence that the successful tests failed. The later complete 17-test JWT suite passed using the documented temporary-permission procedure.
+
+### 15.8 LF to CRLF warnings
+
+During `git add`, Git printed warnings such as:
+
+```text
+LF will be replaced by CRLF the next time Git touches it
+```
+
+Cause:
+
+Windows line-ending behaviour.
+
+Status:
+
+No functional failure.
+
+A `.gitattributes` policy may be considered later, but it is not urgent.
+
+### 15.9 npm audit vulnerabilities
+
+Initial audit found nested vulnerabilities involving `postcss`/`sharp`.
+
+Unsafe automated fix:
+
+- `npm audit fix --force` proposed downgrading Next.js to `9.3.3`
+
+Fix used:
+
+- Package overrides for safe current versions
+
+Status:
+
+Resolved.
+
+```text
+npm audit --omit=dev
+found 0 vulnerabilities
+```
+
+### 15.10 JWT full test suite initially blocked (resolved)
+
+Earlier state:
+
+- 17 tests discovered
+- 0 executed because test DB could not be created
+
+Four database-free permission tests passed.
+
+Current status:
+
+- Temporary `CREATEDB` was granted for the isolated test run.
+- All 17 accounts tests executed and passed in approximately 8.754 seconds.
+- The test database was destroyed successfully.
+- `CREATEDB` was revoked after testing.
+- Verification returned `skilltrack_user` with `rolcreatedb = false`.
+- The milestone was committed as `5eb8e21`.
+
+---
+
+## 16. Important Technical Decisions
+
+### 16.1 Real coded prototype
+
+#### Final decision
+
+The prototype must use actual authentication, PostgreSQL records, forms, permissions, statuses, scoring, and skill calculations.
+
+#### Rejected alternative
+
+Static frontend-only mock-up.
+
+#### Reason
+
+The same codebase must continue after the presentation.
+
+### 16.2 Separate frontend and backend
+
+#### Final decision
+
+- `frontend/`: Next.js
+- `backend/`: Django API
+
+#### Reason
+
+Clear responsibilities, maintainability, independent testing, and future deployment flexibility.
+
+### 16.3 PostgreSQL as main database
+
+#### Final decision
+
+Use PostgreSQL in development and the main application.
+
+#### Rejected alternative
+
+SQLite as the main database.
+
+#### Reason
+
+Relational complexity, durable persistence, and production continuity.
+
+### 16.4 Custom user model before initial migration
+
+#### Final decision
+
+`accounts.User` extends `AbstractUser`.
+
+#### Reason
+
+Roles and future profile integration require an extensible user model.
+
+#### Consequence
+
+`accounts.0001_initial` is foundational and must not be casually replaced.
+
+### 16.5 Roles as model choices
+
+#### Final decision
+
+Roles are exact `TextChoices` values on `User`:
+
+- ADMIN
+- TEACHER
+- STUDENT
+- PARENT
+
+#### Alternative
+
+Separate roles table.
+
+#### Reason
+
+The prototype needs a small fixed role set. A separate role-management system is unnecessary.
+
+### 16.6 Built-in Django admin for administrators
+
+#### Final decision
+
+Use Django admin for initial administrator workflows.
+
+#### Rejected alternative
+
+Build a full custom Next.js administrator module now.
+
+#### Reason
+
+Saves time and preserves focus on the teacher-student-parent end-to-end demonstration.
+
+### 16.7 JWT authentication with refresh blacklist
+
+#### Final decision
+
+Simple JWT with:
+
+- 15-minute access
+- 1-day refresh
+- Rotation
+- Blacklisting
+
+#### Reason
+
+Separate frontend/backend architecture needs API authentication and logout invalidation.
+
+#### Limitation
+
+Frontend storage and transport security still require explicit implementation decisions.
+
+### 16.8 Backend-enforced permissions
+
+#### Final decision
+
+Django/DRF is the permission source of truth.
+
+#### Rejected alternative
+
+Frontend-only role checks.
+
+#### Reason
+
+Frontend checks are bypassable.
+
+### 16.9 Deterministic scoring
+
+#### Final decision
+
+Python logic computes objective scores.
+
+#### Rejected alternative
+
+AI scoring for objective questions.
+
+#### Reason
+
+Accuracy, reproducibility, auditability, and teacher trust.
+
+### 16.10 Skill-tagged questions
+
+#### Final decision
+
+Every assessment question must have at least one skill tag.
+
+#### Reason
+
+Skill analytics are the main product distinction from a basic quiz system.
+
+### 16.11 Human-in-the-loop AI
+
+#### Final decision
+
+Teacher review is mandatory for:
+
+- AI assessment drafts
+- Answer keys
+- Skill tags
+- Difficulty
+- Subjective score suggestions
+- Recommendations
+- Result publication
+- Parent report approval
+
+#### Reason
+
+AI is an assistant, not an academic authority.
+
+### 16.12 Simplified AI provider strategy
+
+#### Final decision
+
+Gemini plus mock/template/manual fallbacks for the prototype.
+
+#### Reason
+
+Deadline, reliability, scope control, and quota risk.
+
+### 16.13 Multiple-choice first
+
+#### Final decision
+
+Implement MCQ as the first complete end-to-end assessment type.
+
+#### Reason
+
+It supports deterministic scoring and demonstrates the full workflow with lower implementation risk.
+
+### 16.14 Temporary PostgreSQL CREATEDB for tests
+
+#### Final decision
+
+Grant `CREATEDB` only around test execution, then revoke it.
+
+#### Reason
+
+Django requires a test database, while the normal application role should remain least-privileged.
+
+---
+
+## 17. Changed or Deprecated Decisions
+
+### 17.1 AI provider chain
+
+#### Old decision
+
+The master specification proposed:
+
+```text
+Gemini
+→ Groq
+→ Ollama
+→ cached output
+→ templates
+→ rule-based recommendations
+→ manual creation
+```
+
+#### New decision
+
+For the current prototype:
+
+```text
+Gemini
+→ mock/cached/template fallback
+→ rule-based/manual mode
+```
+
+#### Reason
+
+Reduce complexity and finish the full workflow reliably.
+
+#### Affected future module
+
+`ai_services`
+
+Do not implement Groq/Ollama now unless the user explicitly reopens scope.
+
+### 17.2 Administrator frontend
+
+#### Old decision
+
+A full custom admin dashboard and administrator pages in Next.js.
+
+#### New decision
+
+Use built-in Django admin for the initial prototype.
+
+#### Reason
+
+The essential capstone value is in teacher-led assessment, skill analysis, and parent-controlled reports.
+
+#### Affected areas
+
+- Frontend routes
+- Sidebar
+- Admin pages
+- Development order
+
+### 17.3 Initial question types
+
+#### Old decision
+
+Prioritise MCQ, true/false, identification, short answer, and optional matching.
+
+#### New decision
+
+Build MCQ first as the first end-to-end implementation.
+
+Other question types are deferred.
+
+### 17.4 UI palette
+
+#### Old decision
+
+Indigo/royal blue plus violet.
+
+#### New decision
+
+Ocean Blue Serenity with subtle claymorphism and modern SaaS structure.
+
+#### Reason
+
+Latest preferred visual identity.
+
+### 17.5 AI/image recognition
+
+#### Old or discussed technology
+
+MobileNetV2, TensorFlow, Keras, transfer learning/image recognition.
+
+#### New decision
+
+Completely removed from current scope.
+
+#### Reason
+
+SkillTrack's AI work is text-based and does not require image classification.
+
+### 17.6 Password reset timing
+
+#### Older broad module
+
+Password reset appeared in the complete module list.
+
+#### Current decision
+
+Not part of the current JWT milestone and deferred until after the core prototype flow.
+
+### 17.7 Full production AI and reports
+
+#### Older broad goal
+
+Complete AI provider chain, real PDF and email immediately.
+
+#### Current decision
+
+Prototype can use Gemini/mock and a sample approved report. Production hardening follows after the initial presentation.
+
+
+---
+
+## 18. Setup and Installation
+
+These instructions are for the existing Windows project. Do not recreate the project if the folders already exist.
+
+### 18.1 Open the repository
+
+In Command Prompt:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack
+code .
+```
+
+### 18.2 Frontend requirements
+
+Confirm:
+
+```cmd
+node --version
+npm --version
+```
+
+Known working versions:
+
+```text
+Node v24.18.0
+npm 11.16.0
+```
+
+Install from existing lockfile:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack\frontend
+npm ci
+```
+
+Do not run `create-next-app` again.
+
+Validate:
+
+```cmd
+npm audit --omit=dev
+npm run build
+```
+
+Start:
+
+```cmd
+npm run dev
+```
+
+Open:
+
+```text
+http://localhost:3000
+```
+
+### 18.3 Backend virtual environment
+
+Go to backend:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack\backend
+```
+
+Activate:
+
+```cmd
+.venv\Scripts\activate
+```
+
+Expected prompt:
+
+```text
+(.venv) C:\Users\dmin\Projects\SkillTrack\backend>
+```
+
+If `.venv` does not exist on a different machine:
+
+```cmd
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Do not commit `.venv`.
+
+### 18.4 Environment variables
+
+Create `backend/.env` from `.env.example`.
+
+Use placeholders, not real values in documentation:
+
+```env
+DJANGO_SECRET_KEY=<generated private key>
+DJANGO_DEBUG=True
+DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+
+DB_NAME=skilltrack_db
+DB_USER=skilltrack_user
+DB_PASSWORD=<private database password>
+DB_HOST=localhost
+DB_PORT=5432
+```
+
+Generate a secret:
+
+```cmd
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+Do not paste the output into chat, screenshots, Git, or documentation.
+
+### 18.5 Database setup
+
+Open psql as PostgreSQL administrator:
+
+```cmd
+psql -U postgres -h localhost
+```
+
+A clean setup requires SQL equivalent to:
+
+```sql
+CREATE DATABASE skilltrack_db;
+CREATE USER skilltrack_user WITH PASSWORD '<private-password>';
+GRANT ALL PRIVILEGES ON DATABASE skilltrack_db TO skilltrack_user;
+```
+
+Because PostgreSQL privilege details can vary by version and database ownership, inspect the existing working database before changing grants.
+
+The current local database already exists and connects successfully. Do not recreate it during handoff.
+
+### 18.6 Migrations
+
+From active backend environment:
+
+```cmd
+python manage.py check
+python manage.py showmigrations
+python manage.py migrate
+```
+
+Current migrations are already applied. Do not delete the database or migration history.
+
+### 18.7 Create administrator account
+
+No real superuser was created during the verified setup.
+
+When the project is ready for demo account creation:
+
+```cmd
+python manage.py createsuperuser
+```
+
+Because the custom model requires a role, verify that the command prompts for or correctly assigns `ADMIN`.
+
+Do not put demo credentials in committed files.
+
+### 18.8 Start backend
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack\backend
+.venv\Scripts\activate
+python manage.py runserver
+```
+
+Expected local URL:
+
+```text
+http://127.0.0.1:8000
+```
+
+Django admin:
+
+```text
+http://127.0.0.1:8000/admin/
+```
+
+### 18.9 Test database permission procedure
+
+Grant:
+
+```cmd
+psql -U postgres -h localhost
+```
+
+```sql
+ALTER ROLE skilltrack_user CREATEDB;
+\q
+```
+
+Run tests:
+
+```cmd
+python manage.py test accounts
+```
+
+Revoke immediately after:
+
+```cmd
+psql -U postgres -h localhost
+```
+
+```sql
+ALTER ROLE skilltrack_user NOCREATEDB;
+\q
+```
+
+### 18.10 Common setup errors
+
+#### `python manage.py` cannot find file
+
+Cause: wrong directory.
+
+Fix:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack\backend
+```
+
+#### Missing packages
+
+Cause: `.venv` not active.
+
+Fix:
+
+```cmd
+.venv\Scripts\activate
+```
+
+#### Database permission denied during tests
+
+Use the temporary `CREATEDB` procedure above.
+
+#### Database connection error
+
+Check:
+
+- PostgreSQL service is running
+- `.env` values
+- host `localhost`
+- port `5432`
+- database/role exist
+- password was changed correctly
+
+#### Frontend package issue
+
+Use:
+
+```cmd
+npm ci
+```
+
+Do not use `npm audit fix --force`.
+
+---
+
+## 19. Deployment Plan
+
+### 19.1 Confirmed deployment state
+
+No production deployment has been selected or implemented.
+
+Current operation is local development only.
+
+### 19.2 Proposed presentation setup
+
+This is a recommended plan, not a confirmed final decision:
+
+- Run PostgreSQL, Django, and Next.js on the developer's Windows computer.
+- Use local browser tabs for the presentation.
+- Seed predictable demo data.
+- Use Gemini when available and a labelled mock/template fallback when unavailable.
+
+### 19.3 Possible LAN setup
+
+Pending approval:
+
+- Host the system on one school/office computer.
+- Bind frontend/backend to LAN-accessible interfaces.
+- Configure Windows Firewall.
+- Use a stable local IP.
+- Set `ALLOWED_HOSTS`.
+- Configure the frontend API base URL.
+- Keep PostgreSQL local to the host unless remote DB access is necessary.
+
+### 19.4 Database location
+
+Current:
+
+- Local PostgreSQL on the development computer
+
+Future:
+
+- Could remain on a LAN server or move to managed PostgreSQL
+- Not yet decided
+
+### 19.5 Uploaded/generated file location
+
+Not implemented.
+
+Future options:
+
+- Local protected media directory for LAN
+- Object storage for cloud deployment
+
+No provider is approved.
+
+### 19.6 Client access method
+
+Current:
+
+- Browser on the same machine
+
+Future possibilities:
+
+- Browser via LAN IP
+- Public HTTPS domain
+
+Not decided.
+
+### 19.7 Required software for current local demo
+
+- PostgreSQL 18.4
+- Python 3.13
+- Node 24
+- npm
+- Git
+- VS Code for development
+- Modern browser
+
+### 19.8 Startup process
+
+Current manual process:
+
+Terminal 1:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack\backend
+.venv\Scripts\activate
+python manage.py runserver
+```
+
+Terminal 2:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack\frontend
+npm run dev
+```
+
+PostgreSQL service must be running.
+
+### 19.9 Desktop shortcut or app-like access
+
+Not implemented.
+
+Possible future options:
+
+- Windows shortcuts/scripts to start backend/frontend
+- Browser shortcut to the local URL
+- Production service manager/reverse proxy
+- PWA later, if explicitly approved
+
+### 19.10 Backup and restore
+
+Not implemented.
+
+Future minimum plan:
+
+- `pg_dump` scheduled backups
+- Secure media/report backup
+- Documented `pg_restore`
+- Test restore before deployment
+- Never store backups in public repositories
+
+### 19.11 Deployment security
+
+Future deployment must add:
+
+- `DJANGO_DEBUG=False`
+- Strong allowed hosts
+- HTTPS
+- Secure token/cookie handling
+- Secret management
+- CORS restrictions
+- CSRF review
+- Rate limiting
+- Secure report URLs
+- Database least privilege
+- Backup encryption/access control
+- Logging without secret leakage
+
+---
+
+## 20. Testing Status
+
+### 20.1 Tests already passed
+
+#### Frontend
+
+- Development server returned `GET / 200`
+- `npm run build` passed
+- `npm audit --omit=dev` returned zero vulnerabilities after safe overrides
+
+#### Backend foundation
+
+- `python manage.py check` passed
+- PostgreSQL connection passed
+
+#### Custom user
+
+- Initial 3 tests passed
+- Updated 4 tests passed after custom manager regression coverage
+- Migration applied
+- No pending model changes at that time
+- `accounts_user` exists
+- No `auth_user` table for the project user model
+- No real users/superusers created during the task
+
+#### JWT implementation fully verified
+
+- `python manage.py check` passed
+- `pip check` passed
+- `makemigrations --check --dry-run` passed
+- Blacklist migrations through `0013` applied
+- Four database-free permission tests passed
+- Rollback-only smoke checks passed
+- The complete accounts suite discovered and executed 17 tests
+- All 17 tests passed in approximately 8.754 seconds
+- The isolated Django test database was destroyed successfully
+- PostgreSQL `CREATEDB` was revoked after testing
+- Verification returned `skilltrack_user` with `rolcreatedb = false`
+- JWT milestone committed as `5eb8e21`
+
+### 20.2 Tests currently blocked or incomplete
+
+No JWT or accounts tests are currently blocked. The earlier PostgreSQL test-database permission error was resolved by granting `CREATEDB` only for the isolated test run and revoking it immediately afterward.
+
+Future feature suites remain unimplemented because their corresponding modules have not yet been selected or built.
+
+### 20.3 Test accounts
+
+No confirmed persistent test or demo accounts currently exist.
+
+Codex reported:
+
+- 0 users
+- 0 superusers
+- 0 outstanding tokens
+- 0 blacklisted tokens
+
+The new AI must verify current database state before relying on this.
+
+### 20.4 Tests still required
+
+For later milestones:
+
+- Frontend login
+- Role redirects
+- Token expiry/refresh
+- Protected routes
+- Academic permissions
+- Assessment creation
+- Status transitions
+- Assignment
+- Submission
+- Scoring
+- Skill calculations
+- AI invalid JSON/fallback
+- Recommendation approval
+- Parent link/request/report security
+- Responsive UI
+- Keyboard navigation
+- End-to-end demo flow
+
+### 20.5 Recommended final testing checklist
+
+- [ ] Admin can manage users in Django admin
+- [ ] Teacher login redirects correctly
+- [ ] Student login redirects correctly
+- [ ] Parent login redirects correctly
+- [ ] Wrong role cannot access another role's API/page
+- [ ] Teacher creates MCQ assessment
+- [ ] Every question has a skill
+- [ ] Teacher approves/publishes
+- [ ] Assigned student sees assessment
+- [ ] Student submits once
+- [ ] Answers lock
+- [ ] Score is correct
+- [ ] Skill percentages are correct
+- [ ] AI unavailable fallback works
+- [ ] Recommendation remains hidden until approved
+- [ ] Result remains hidden until published
+- [ ] Unlinked parent cannot request
+- [ ] Linked parent can request
+- [ ] Teacher can approve/reject
+- [ ] Approved report downloads securely
+- [ ] PostgreSQL data survives refresh/restart
+- [ ] No `.env` or secret is committed
+- [ ] Mobile parent layout works
+- [ ] Keyboard focus and labels work
+- [ ] Presentation flow works without internet AI
+
+---
+
+## 21. Documentation Status
+
+### 21.1 Existing repository documentation
+
+#### `docs/SKILLTRACK_MASTER_PROJECT_SPEC.md`
+
+Purpose:
+
+- Comprehensive original specification
+- Core system concept
+- Roles
+- Modules
+- Workflows
+- Design direction
+- Development order
+- Non-negotiable rules
+
+Status:
+
+- Original comprehensive reference specification
+- Third in the authoritative hierarchy, after the actual repository/Git history and the latest explicit decisions in this handoff
+- Must be read with this handoff because later scope decisions changed AI providers, administrator UI, first question type, and visual direction
+
+#### `frontend/README.md`
+
+Purpose:
+
+- Generated Next.js README
+
+Status:
+
+- Likely generic scaffold documentation
+- Needs replacement or extension with SkillTrack-specific frontend setup
+
+### 21.2 Related external document
+
+A file named `Chapter-1.docx` exists in the user's file library and contains the academic project context, objectives, scope, and limitations.
+
+It is not confirmed to be inside the local Git repository.
+
+### 21.3 Current handoff document
+
+Repository path:
+
+```text
+docs/SKILLTRACK_PROJECT_HANDOFF.md
+```
+
+This handoff records the latest explicit project decisions and the verified JWT milestone state. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+
+### 21.4 Documents still needed
+
+- Root `README.md`
+- Backend setup guide
+- Frontend setup guide
+- API documentation
+- Environment-variable reference
+- Database/data dictionary
+- Demo account/seed guide
+- User manual
+- Teacher workflow manual
+- Student workflow manual
+- Parent workflow manual
+- Deployment guide
+- Backup/restore guide
+- Testing log
+- Data privacy/security documentation
+- Development changelog
+
+### 21.5 User manual status
+
+Not started.
+
+### 21.6 Technical documentation status
+
+Partially covered by the master specification and this handoff. No generated API schema or deployment manual exists yet.
+
+---
+
+## 22. Exact Current State
+
+### 22.1 What was completed most recently?
+
+Codex implemented JWT authentication and reusable role permissions.
+
+Implemented routes:
+
+```text
+POST /api/auth/login/
+POST /api/auth/refresh/
+GET  /api/auth/me/
+POST /api/auth/logout/
+```
+
+Implemented permissions:
+
+```text
+IsAdminRole
+IsTeacherRole
+IsStudentRole
+IsParentRole
+IsTeacherOrAdmin
+```
+
+Simple JWT dependencies and blacklist migrations were added.
+
+Verification completed:
+
+- `python manage.py check` passed with 0 issues.
+- `python manage.py makemigrations --check --dry-run` reported no changes.
+- Simple JWT blacklist migrations are applied through `0013`.
+- All 17 accounts tests passed in approximately 8.754 seconds.
+- The isolated test database was destroyed successfully.
+- PostgreSQL `CREATEDB` was revoked after testing.
+- Verification returned `skilltrack_user` with `rolcreatedb = false`.
+- The milestone was committed as `5eb8e21 feat: add JWT authentication and role permissions`.
+
+### 22.2 What is currently being worked on?
+
+Reviewing the updated roadmap and selecting the next bounded development phase. No new feature is currently confirmed as the next implementation task.
+
+### 22.3 What is the exact next task?
+
+Review the current repository, this updated handoff, and the remaining roadmap before selecting one small, complete next milestone.
+
+If frontend authentication is considered, first review and explicitly decide the JWT storage and transport strategy. Do not implement frontend authentication until that decision is confirmed.
+
+### 22.4 Which file should be opened first?
+
+First inspect the current repository state:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack
+git status --short
+git log --oneline -5
+```
+
+Then:
+
+```text
+docs\SKILLTRACK_PROJECT_HANDOFF.md
+docs\SKILLTRACK_MASTER_PROJECT_SPEC.md
+```
+
+Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 before choosing the next phase.
+
+### 22.5 What should not be changed?
+
+- Do not reinitialise Git.
+- Do not recreate Next.js.
+- Do not recreate Django.
+- Do not create another nested `SkillTrack` folder.
+- Do not delete migrations.
+- Do not edit `accounts/migrations/0001_initial.py`.
+- Do not change role names.
+- Do not modify `.env`.
+- Do not expose secrets.
+- Do not add public registration.
+- Do not add frontend auth before reviewing token handling.
+- Do not add Groq/Ollama now.
+- Do not build a custom administrator frontend now.
+- Do not reopen the completed JWT milestone without a verified defect.
+- Do not begin a new phase until it is selected from the reviewed roadmap.
+- Do not use `npm audit fix --force`.
+
+### 22.6 Which commands must be executed now?
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack
+git status --short
+git log --oneline -5
+git diff
+```
+
+After inspection, review the roadmap and confirm the next milestone before running feature-specific commands.
+
+### 22.7 Which decisions are still pending?
+
+- Frontend JWT storage/transport strategy
+- Exact profile fields
+- Exact academic model fields
+- Production hosting
+- LAN versus cloud deployment
+- Domain/HTTPS
+- Production email provider
+- PDF storage
+- Backup schedule
+- Final colour hex values
+- Font
+- Browser support matrix
+- Exact AI quota limits
+- Final report template
+- Production capacity targets
+
+---
+
+## 23. Instructions for the New AI
+
+### 23.1 Mandatory working rules
+
+- Review the actual source code before recommending changes.
+- Apply the authoritative hierarchy: actual repository and Git history; latest explicit decisions in this handoff; master specification; then older or deprecated discussions.
+- Treat later confirmed decisions in this handoff as superseding older master-specification or planning text.
+- Do not overwrite completed features.
+- Specify exact file paths.
+- Specify the exact class, function, component, or settings section to modify.
+- Explain where code must be inserted, replaced, or removed.
+- Use beginner-friendly explanations.
+- Use conversational Taglish for user-facing explanations and English for code, documentation, Git messages, API contracts, and AI-agent prompts.
+- Produce clean, production-style solutions.
+- Make Codex prompts fully self-contained.
+- Update project documentation after every completed task.
+- Do not claim a feature exists without verifying it.
+- Do not assume a test passed because Codex said so; run or inspect evidence.
+- Keep tasks small and sequential.
+- Preserve working code and Git history.
+- Do not commit until the developer has reviewed or a verifier has approved the task.
+- Never expose `.env` values or passwords.
+
+### 23.2 First response behaviour
+
+The new AI should not immediately propose a new module.
+
+It should first ask the developer to run or provide:
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack
+git status
+git log --oneline -5
+git diff
+```
+
+Then inspect this handoff and the roadmap. Inspect the completed JWT files only when they are relevant to the selected next milestone or a reported regression.
+
+### 23.3 Recommended inspection prompt for a new Codex session
+
+```text
+You are continuing an existing SkillTrack project.
+
+PROJECT ROOT
+C:\Users\dmin\Projects\SkillTrack
+
+AUTHORITATIVE PRECEDENCE
+1. Actual current repository and Git history
+2. Latest explicit decisions in docs/SKILLTRACK_PROJECT_HANDOFF.md
+3. docs/SKILLTRACK_MASTER_PROJECT_SPEC.md
+4. Older discussions and deprecated decisions
+
+IMPORTANT
+This is an existing repository. Do not initialise a new project, recreate folders, reinstall everything, reset Git, delete migrations, or overwrite working files.
+
+CURRENT FOUNDATION
+- Frontend: Next.js 16.2.12, React 19.2.4, TypeScript, Tailwind v4, shadcn/ui
+- Backend: Django 5.2.16, Django REST Framework, PostgreSQL
+- Custom user: accounts.User
+- Roles: ADMIN, TEACHER, STUDENT, PARENT
+- PostgreSQL: skilltrack_db
+- Application role: skilltrack_user
+- CREATEDB is intentionally revoked during normal operation
+- accounts.0001_initial is applied and must not be edited
+- JWT authentication and reusable role permissions are fully implemented
+- All 17 accounts tests passed
+- CREATEDB was revoked after testing and rolcreatedb is false
+- JWT milestone committed as 5eb8e21
+
+MOST RECENT FILES
+All files below were committed in `5eb8e21`.
+
+Created:
+- backend/accounts/serializers.py
+- backend/accounts/views.py
+- backend/accounts/urls.py
+- backend/accounts/permissions.py
+- backend/accounts/test_authentication.py
+- backend/accounts/test_permissions.py
+
+Changed:
+- backend/config/settings.py
+- backend/config/urls.py
+- backend/requirements.txt
+
+CURRENT ENDPOINTS
+- POST /api/auth/login/
+- POST /api/auth/refresh/
+- GET /api/auth/me/
+- POST /api/auth/logout/
+
+CURRENT PERMISSIONS
+- IsAdminRole
+- IsTeacherRole
+- IsStudentRole
+- IsParentRole
+- IsTeacherOrAdmin
+
+FIRST TASK
+Inspect the actual repository, recent Git history, this updated handoff, and the remaining roadmap. Recommend one bounded next development phase without implementing it yet.
+
+If frontend authentication is a candidate, identify that its JWT token storage and transport strategy must be reviewed and explicitly decided first.
+
+Do not modify files yet.
+Do not commit.
+Do not grant database permissions.
+Do not rerun migrations.
+Do not start a new feature.
+
+Report:
+1. Current Git status
+2. Current committed checkpoint
+3. Remaining roadmap candidates
+4. Recommended next bounded milestone and rationale
+5. Decisions required before implementation
+```
+
+---
+
+## 24. Glossary
+
+### SkillTrack
+
+The project name and platform being developed.
+
+### AI-assisted
+
+AI helps generate drafts or explanations but does not make final academic decisions.
+
+### Human-in-the-loop
+
+A teacher must review and control AI-supported decisions.
+
+### Administrator / ADMIN
+
+System setup role. Initial prototype uses Django admin.
+
+### Teacher / TEACHER
+
+Main controller of assessments, results, recommendations, and parent requests.
+
+### Student / STUDENT
+
+User who answers assigned assessments and views only own published results.
+
+### Parent / PARENT
+
+User who may request an approved report for a verified linked child.
+
+### DRF
+
+Django REST Framework, used to implement the backend API.
+
+### JWT
+
+JSON Web Token, used for API authentication.
+
+### Access token
+
+Short-lived JWT used to access protected endpoints. Current lifetime: 15 minutes.
+
+### Refresh token
+
+Longer-lived token used to obtain a new access token. Current lifetime: 1 day.
+
+### Rotation
+
+Issuing a new refresh token when an old one is used.
+
+### Blacklist
+
+A record that prevents a refresh token from being reused.
+
+### CORS
+
+Cross-Origin Resource Sharing. Allows the local Next.js frontend to call the local Django API.
+
+### `.env`
+
+Ignored local file containing secrets and environment-specific settings.
+
+### Migration
+
+Django's versioned database schema change.
+
+### `accounts.0001_initial`
+
+The foundational migration that creates the custom user model.
+
+### MCQ
+
+Multiple-choice question. The first assessment type to implement end-to-end.
+
+### Skill tag
+
+A link between a question and the competency it measures.
+
+### Deterministic scoring
+
+Score calculation using fixed backend rules, not AI judgement.
+
+### Assessment statuses
+
+`DRAFT`, `FOR_REVIEW`, `APPROVED`, `PUBLISHED`, `CLOSED`, `ARCHIVED`
+
+### Submission statuses
+
+`NOT_STARTED`, `IN_PROGRESS`, `SUBMITTED`, `SCORED`, `RESULT_PUBLISHED`
+
+### Recommendation statuses
+
+`AI_GENERATED`, `PENDING_TEACHER_REVIEW`, `APPROVED`, `REVISED`, `REJECTED`
+
+### Parent request statuses
+
+`PENDING`, `APPROVED`, `REJECTED`, `GENERATING`, `AVAILABLE`, `SENT`, optional `FAILED`
+
+### Ocean Blue Serenity
+
+Latest visual colour direction for the SkillTrack frontend. Exact hex values are pending.
+
+### Claymorphism
+
+Soft depth, rounded surfaces, and subtle shadows. SkillTrack should use it lightly, not as an excessive visual effect.
+
+### Django admin
+
+Django's built-in management interface, used for administrator workflows in the initial prototype.
+
+### Gemini
+
+The primary live AI provider for the prototype.
+
+### Mock/template fallback
+
+A non-live AI fallback used to keep the demo reliable and functional.
+
+### `CREATEDB`
+
+PostgreSQL role privilege required by Django to create an isolated test database.
+
+### Source of truth
+
+The authoritative evidence used for implementation. In order:
+
+1. Actual current repository and Git history
+2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
+3. `docs/SKILLTRACK_MASTER_PROJECT_SPEC.md`
+4. Older discussions and deprecated decisions
+
+---
+
+## 25. Quick Reference
+
+### Project
+
+**SkillTrack: A Teacher-Led AI-Assisted Student Skills Assessment and Recommendation Platform**
+
+### Local path
+
+```text
+C:\Users\dmin\Projects\SkillTrack
+```
+
+### Final current stack
+
+- Next.js `16.2.12`
+- React `19.2.4`
+- TypeScript
+- Tailwind CSS v4
+- shadcn/ui
+- Python `3.13.14`
+- Django `5.2.16`
+- DRF `3.17.1`
+- PostgreSQL `18.4`
+- Simple JWT `5.5.1`
+
+### Roles
+
+- ADMIN
+- TEACHER
+- STUDENT
+- PARENT
+
+### Main modules
+
+- Accounts/authentication
+- Academic setup
+- Assessments
+- Student delivery
+- Deterministic scoring
+- Skill analytics
+- AI drafts/recommendations
+- Teacher review/publication
+- Parent requests/reports
+- Basic audit
+
+### Current status
+
+- Foundation complete
+- Frontend scaffold complete
+- PostgreSQL connected
+- Custom user complete
+- JWT authentication and reusable role permissions fully implemented
+- All 17 accounts tests passed
+- PostgreSQL `CREATEDB` revoked after testing (`rolcreatedb = false`)
+- JWT milestone committed as `5eb8e21`
+- No real application pages beyond scaffold
+- No academic/assessment models yet
+
+### Immediate next step
+
+Review the updated roadmap and select one bounded next development phase. Review and decide the frontend JWT storage and transport strategy before implementing frontend authentication.
+
+### Important files
+
+```text
+docs/SKILLTRACK_PROJECT_HANDOFF.md
+docs/SKILLTRACK_MASTER_PROJECT_SPEC.md
+backend/config/settings.py
+backend/config/urls.py
+backend/accounts/models.py
+backend/accounts/serializers.py
+backend/accounts/views.py
+backend/accounts/urls.py
+backend/accounts/permissions.py
+backend/accounts/test_authentication.py
+backend/accounts/test_permissions.py
+backend/requirements.txt
+frontend/package.json
+```
+
+### Immediate commands
+
+```cmd
+cd /d C:\Users\dmin\Projects\SkillTrack
+git status --short
+git log --oneline -5
+git diff
+```
+
+Then review Sections 14, 16, 17, 22, and 25 before confirming the next milestone.
+
+### Critical rules
+
+- Inspect source before coding.
+- Follow the authoritative source-of-truth hierarchy.
+- Do not restart or recreate the project.
+- Do not edit `accounts.0001_initial`.
+- Never expose or commit `.env`.
+- Do not change role names.
+- Teacher controls AI output and publication.
+- Scoring is deterministic Python.
+- Every question needs a skill tag.
+- Parent access is request-based.
+- Gemini plus mock/template fallback only for the current prototype.
+- Built-in Django admin only for initial administrator work.
+- MCQ first.
+- Review JWT storage and transport before frontend authentication.
+- Finish one complete flow before adding broad features.
+- Do not use `npm audit fix --force`.
