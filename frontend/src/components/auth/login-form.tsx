@@ -13,7 +13,9 @@ import {
   ShieldCheck,
   UserRound,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 
+import type { AllowedReturnPath } from "@/components/auth/return-path";
 import { useAuth } from "@/components/auth/use-auth";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,7 +57,12 @@ function getAuthenticationError(status: number): string {
   return "We could not sign you in. Please try again.";
 }
 
-export function LoginForm() {
+export function LoginForm({
+  returnPath = null,
+}: {
+  returnPath?: AllowedReturnPath | null;
+}) {
+  const router = useRouter();
   const {
     status,
     user: authenticatedUser,
@@ -149,6 +156,9 @@ export function LoginForm() {
 
       setUsername(trimmedUsername);
       acceptUser(safeUser);
+      if (returnPath) {
+        router.replace(returnPath);
+      }
       focusFeedback();
     } catch {
       setAuthenticationError(
@@ -247,13 +257,25 @@ export function LoginForm() {
               </p>
             ) : null}
 
+            {returnPath ? (
+              <Button
+                type="button"
+                size="lg"
+                onClick={() => router.replace(returnPath)}
+                className="mt-6 h-12 w-full rounded-xl bg-sky-800 text-white hover:bg-sky-700 focus-visible:ring-sky-600/30"
+              >
+                Continue to workspace
+                <ArrowRight aria-hidden="true" className="size-4" />
+              </Button>
+            ) : null}
+
             <Button
               type="button"
               variant="outline"
               size="lg"
               disabled={isLoggingOut}
               onClick={() => void logout()}
-              className="mt-6 h-12 w-full rounded-xl border-slate-200 text-slate-800 hover:bg-slate-100 focus-visible:ring-sky-600/30"
+              className={`${returnPath ? "mt-3" : "mt-6"} h-12 w-full rounded-xl border-slate-200 text-slate-800 hover:bg-slate-100 focus-visible:ring-sky-600/30`}
             >
               {isLoggingOut ? "Signing out…" : "Sign out"}
               {!isLoggingOut ? (

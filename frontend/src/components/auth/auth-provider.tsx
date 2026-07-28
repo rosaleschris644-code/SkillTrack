@@ -20,7 +20,7 @@ export interface AuthContextValue {
   isLoggingOut: boolean;
   acceptUser: (user: SafeUser) => void;
   reloadSession: () => Promise<void>;
-  logout: () => Promise<void>;
+  logout: () => Promise<boolean>;
 }
 
 export const AuthContext = createContext<AuthContextValue | undefined>(
@@ -171,7 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     if (logoutInProgressRef.current) {
-      return;
+      return false;
     }
 
     logoutInProgressRef.current = true;
@@ -188,13 +188,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
       if (!mountedRef.current || requestGenerationRef.current !== generation) {
-        return;
+        return false;
       }
 
       if (response.status === 204) {
         setUser(null);
         setStatus("unauthenticated");
         setSessionError(null);
+        return true;
       } else {
         setSessionError(LOGOUT_ERROR);
       }
@@ -208,6 +209,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsLoggingOut(false);
       }
     }
+
+    return false;
   }, [cancelActiveRequest]);
 
   useEffect(() => {

@@ -2,13 +2,20 @@ import type { Metadata } from "next";
 import { BookOpenCheck, BrainCircuit, ShieldCheck } from "lucide-react";
 
 import { LoginForm } from "@/components/auth/login-form";
+import { getAllowedReturnPath } from "@/components/auth/return-path";
 
 export const metadata: Metadata = {
   title: "Sign in | SkillTrack",
   description: "Sign in to the SkillTrack assessment workspace.",
 };
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  const returnPath = getAllowedReturnPath((await searchParams).next);
+
   return (
     <main
       className="relative min-h-svh overflow-hidden bg-sky-50 px-3 py-3 text-slate-950 sm:px-6 sm:py-6 lg:px-8 lg:py-8"
@@ -92,7 +99,7 @@ export default function LoginPage() {
         </section>
 
         <section className="flex items-center justify-center px-5 py-8 sm:px-10 sm:py-12 lg:px-14">
-          <LoginForm />
+          <LoginForm returnPath={returnPath} />
         </section>
       </div>
     </main>

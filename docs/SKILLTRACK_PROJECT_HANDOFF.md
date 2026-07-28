@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, and the visual login page was committed as `2988050`. Reusable in-memory React authentication/session state is fully implemented and verified but remains uncommitted. Middleware, protected layouts, role redirects, dashboards, and general automatic refresh/retry behavior are not yet implemented.
+The transport milestone was committed as `3c7b884`, the visual login page was committed as `2988050`, and the reusable in-memory React authentication/session foundation was committed as `dc49f42`. A reusable client-side protected-route guard and generic `/workspace` placeholder are fully implemented and verified but remain uncommitted. Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry behavior are not yet implemented.
 
 ### 3.6 AI
 
@@ -1993,6 +1993,8 @@ A custom `admin/` frontend route was in the older master specification but has b
 Implemented:
 
 - Root route -> login
+- Unauthenticated `/workspace` -> `/login?next=/workspace`
+- Successful login with the exact allowlisted `/workspace` return path -> `/workspace`
 
 Planned:
 
@@ -2000,15 +2002,14 @@ Planned:
 - Successful student login → student dashboard
 - Successful parent login → parent dashboard
 - Administrator → Django admin for the prototype
-- Unauthenticated protected route → login
 - Authenticated wrong role → unauthorised page or role-safe redirect
 - Unknown route → not-found page
 
-Role-based and protected-route redirects are not implemented yet.
+Generic protected-route redirection is implemented for `/workspace`. Role-based redirects are not implemented yet.
 
 ### 10.6 Protected routes
 
-Frontend protection is not implemented yet.
+Frontend navigation and visibility protection is implemented for the generic `/workspace` route through a reusable client guard. It prevents protected child rendering while session state is loading or unauthenticated, but it is not an authorization boundary. Role-specific frontend protection is not implemented yet.
 
 Backend protection is implemented through:
 
@@ -2519,17 +2520,38 @@ Validation completed:
 - The final runtime pass completed 11 checks successfully.
 - Temporary user and related token cleanup returned to `0/0/0`; PostgreSQL `CREATEDB` remained `false`, and temporary processes and profiles were removed.
 
-This milestone is fully implemented and verified but not yet committed. Middleware, protected layouts, dashboards, role redirects, and refresh interception for general application requests remain separate future tasks.
+This milestone is fully implemented, verified, and committed as `dc49f42 feat: add React auth session foundation`. Middleware, role-specific layouts, dashboards, role redirects, and refresh interception for general application requests remain separate future tasks.
+
+### 12.13 Protected-route architecture and generic workspace
+
+Implemented a reusable client-side `ProtectedRoute` guard inside a Server Component route-group layout. The new `/workspace` route waits for authentication bootstrap, renders no protected child content while loading or redirecting, and sends unauthenticated users to `/login?next=/workspace` using history replacement.
+
+The login page validates `next` through an explicit exact-match allowlist. Only `/workspace` is accepted; external URLs, protocol-relative URLs, encoded alternatives, query variants, and unsupported internal paths are rejected. A successful login with a valid return path navigates to the clean `/workspace` URL. Already-authenticated users visiting `/login?next=/workspace` receive an explicit continue action, while direct login and invalid `next` values retain the existing safe same-page success state.
+
+The generic Ocean Blue workspace placeholder displays only the validated in-memory user name, username, and role. It includes an accessible logout action with duplicate-submit protection, safe failure feedback, correct loading behavior, and a clean `/login` redirect. The guard distinguishes an intentional logout from an ordinary unauthenticated route visit so logout cannot race into `/login?next=/workspace`; browser Back cannot reveal protected content afterward.
+
+This route guard is a frontend navigation and visibility boundary only. Django remains authoritative for authentication, role permissions, and access to protected data. No middleware, role-specific application shell, role redirect, dashboard, automatic request retry, or new backend endpoint was added.
+
+Validation completed:
+
+- Targeted ESLint for the protected route group, login page, and authentication components passed.
+- Production build and TypeScript compilation passed.
+- `npm audit --omit=dev` returned zero vulnerabilities.
+- Production-browser checks passed for the no-flash guard state, bounded unauthenticated redirect, history replacement, login return, safe/unsafe `next` handling, reload restoration, one bounded access-expiry refresh/retry, desktop and mobile workspace stability, accessible logout failure and pending states, one-request successful logout, clean redirect, and protected Back navigation.
+- No authentication data was added to browser storage, and no JWT or cookie value was exposed to client JavaScript.
+- Temporary verification users and related tokens were removed, database counts returned to `0/0/0`, PostgreSQL `CREATEDB` remained `false`, and temporary processes and browser profiles were removed.
+
+This milestone is fully implemented and verified but not yet committed. It is ready for Git review and commit.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 React authentication/session foundation Git review readiness
+### 13.1 Protected-route architecture Git review readiness
 
 #### Current state
 
-The reusable React authentication/session foundation is fully implemented and verified against the committed login page and Next.js Backend-for-Frontend authentication layer.
+The reusable protected-route guard and generic `/workspace` placeholder are fully implemented and verified against the committed React authentication/session foundation, login page, and Next.js Backend-for-Frontend authentication layer.
 
 ```text
 Browser -> same-origin Next.js Route Handler -> Django authentication API
@@ -2537,26 +2559,31 @@ Browser -> same-origin Next.js Route Handler -> Django authentication API
 
 Created:
 
-- `frontend/src/components/auth/auth-provider.tsx`
-- `frontend/src/components/auth/use-auth.ts`
+- `frontend/src/app/(protected)/layout.tsx`
+- `frontend/src/app/(protected)/workspace/page.tsx`
+- `frontend/src/components/auth/protected-route.tsx`
+- `frontend/src/components/auth/return-path.ts`
+- `frontend/src/components/auth/workspace-placeholder.tsx`
 
 Changed:
 
-- `frontend/src/app/layout.tsx`
+- `frontend/src/app/(auth)/login/page.tsx`
+- `frontend/src/components/auth/auth-provider.tsx`
 - `frontend/src/components/auth/login-form.tsx`
 
-The root layout remains a Server Component and wraps children with the client provider. Existing Route Handlers, cookie policy, backend, dependencies, root redirect, and global styles remain unchanged.
+The protected route-group layout remains a Server Component and delegates only authentication-dependent rendering and navigation to the client guard. Existing Route Handlers, cookie policy, backend, dependencies, root layout, root redirect, and global styles remain unchanged.
 
 Validation:
 
-- Targeted ESLint for the authentication components, login page, and root layout passed.
+- Targeted ESLint for the protected route group, login page, and authentication components passed.
 - `npm run build` and TypeScript compilation passed.
 - `npm audit --omit=dev` found 0 vulnerabilities.
-- Production-browser verification passed 11 session lifecycle checks covering bootstrap, shared login state, reload restoration, one bounded refresh/retry, logout, post-logout behavior, storage absence, cookie isolation, and mobile stability.
-- The temporary `TEACHER` user and its related token records were removed; cleanup returned to `0/0/0`, and `CREATEDB` remained `false`.
+- Production-browser verification passed the protected-route, safe-return, session restoration, bounded refresh/retry, accessible logout, clean redirect, protected Back navigation, storage absence, and desktop/mobile stability checks.
+- The final focused logout pass completed all 4 checks after correcting a redirect race between successful logout and the route guard.
+- Temporary verification users and related token records were removed; cleanup returned to `0/0/0`, `CREATEDB` remained `false`, and no local verification listener or browser profile remained.
 - Repository-wide `npm run lint` remains blocked by the pre-existing `src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue; that unrelated file was not modified.
 
-The visual login milestone was committed as `2988050 feat: add SkillTrack login page`. The session-state milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
+The session-state milestone was committed as `dc49f42 feat: add React auth session foundation`. The protected-route architecture milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
 
 #### Risks
 
@@ -2574,7 +2601,7 @@ The visual login milestone was committed as `2988050 feat: add SkillTrack login 
 
 #### A. Review the roadmap and select the next bounded milestone
 
-The authentication transport and visual login are committed, and the React session foundation is complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. Middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain separate bounded tasks.
+The authentication transport, visual login, and React session foundation are committed. The protected-route architecture and generic workspace are complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry remain separate bounded tasks.
 
 ### 14.2 High priority
 
@@ -2597,18 +2624,13 @@ Later create:
 
 Use a management command or controlled seed fixture. Do not hard-code real passwords in Git.
 
-#### D. Extend frontend authentication beyond the completed transport and login page
+#### D. Extend frontend authentication beyond the completed transport, login, session, and generic protected route
 
-- Session state
-- `/me` loading
-- Logout
-- Expiry handling
 - Role-based redirect
 - Protected role layouts
 - Unauthorised page
+- General automatic refresh/retry for application requests
 - No registration UI
-
-The token storage approach must be reviewed before implementation.
 
 #### E. Build role-specific application shell
 
@@ -3694,6 +3716,19 @@ Future deployment must add:
 - `HttpOnly` cookie behavior and mobile layout stability were preserved.
 - The final production-browser pass completed 11 checks, and temporary user/token cleanup returned to `0/0/0` with `CREATEDB = false`.
 
+#### Protected-route architecture fully verified
+
+- Targeted ESLint passed for the protected route group, login page, and authentication components.
+- Production build and TypeScript compilation passed.
+- Production dependency audit returned zero vulnerabilities.
+- `/workspace` showed a stable session-checking screen without flashing protected content, then used a bounded history-replacing redirect to `/login?next=/workspace` for unauthenticated users.
+- Only the explicitly allowlisted `/workspace` return path was accepted; external, protocol-relative, encoded, query-variant, and unsupported internal destinations were rejected.
+- Successful login returned to the clean `/workspace` URL, reload restored the session, and access-cookie removal triggered exactly one refresh and one `/me` retry.
+- The workspace rendered only safe in-memory user fields, exposed no token or browser-storage authentication data, and remained stable without horizontal overflow on desktop and mobile viewports.
+- Logout passed safe failure, keyboard activation, pending-state lock, exactly-one-request success, clean `/login` redirect, and protected browser-Back checks.
+- A logout/guard redirect race found during runtime testing was corrected and the final focused pass completed all 4 checks.
+- Temporary users and related tokens were removed, database counts returned to `0/0/0`, `CREATEDB` remained `false`, and no temporary listener or browser profile remained.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3728,7 +3763,7 @@ Future deployment must add:
 
 No JWT, accounts, or frontend authentication transport verification is currently blocked. The earlier PostgreSQL test-database permission error was resolved by granting `CREATEDB` only for the isolated test run and revoking it immediately afterward.
 
-The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future protected-layout and feature suites remain unimplemented because their corresponding modules have not yet been built.
+The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
 ### 20.3 Test accounts
 
@@ -3749,7 +3784,7 @@ For later milestones:
 
 - Role redirects
 - Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
-- Protected routes
+- Role-specific protected layouts and authorization behavior
 - Academic permissions
 - Assessment creation
 - Status transitions
@@ -3842,7 +3877,7 @@ Repository path:
 docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
-This handoff records the latest explicit project decisions, the verified JWT backend milestone, and the fully verified frontend authentication transport milestone. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, and protected-route milestones. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 
 ### 21.4 Documents still needed
 
@@ -3877,7 +3912,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully verified the reusable React authentication/session foundation against the committed visual login page and frontend authentication transport.
+Codex most recently implemented and fully verified the reusable protected-route architecture and generic `/workspace` placeholder against the committed React authentication/session foundation, visual login page, and frontend authentication transport.
 
 Current visual-login behavior:
 
@@ -3889,7 +3924,11 @@ Current visual-login behavior:
 - The visual login was committed as `2988050`.
 - Shared session state now restores users through `/api/auth/me`, performs one bounded refresh/retry when needed, accepts successful login state, and logs out through the BFF.
 - Only the validated safe user is kept in memory; no authentication data is persisted in browser storage.
-- The session foundation files are uncommitted and ready for Git review and commit.
+- The session foundation was committed as `dc49f42`.
+- `/workspace` is guarded without flashing protected content and returns unauthenticated users to `/login?next=/workspace`.
+- Only the exact allowlisted `/workspace` return path is accepted, and successful login returns to the clean workspace URL.
+- The generic workspace displays safe in-memory identity fields and supports accessible logout with duplicate-submit protection and a clean `/login` redirect.
+- The protected-route architecture files are uncommitted and ready for Git review and commit.
 
 Implemented Next.js routes:
 
@@ -3949,11 +3988,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified React authentication/session milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
+The fully implemented and verified protected-route architecture milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the session milestone, review the updated roadmap and explicitly select the next bounded development phase. Middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry remain future tasks.
+After Git review and commit of the protected-route milestone, review the updated roadmap and explicitly select the next bounded development phase. Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry remain future tasks.
 
 ### 22.4 Which file should be opened first?
 
@@ -4098,8 +4137,12 @@ CURRENT FOUNDATION
 - No authentication transport defect remains
 - Frontend authentication transport committed as 3c7b884
 - Visual login and root redirect committed as 2988050
-- Reusable React authentication/session state is fully implemented and verified but not yet committed
-- Middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry are not implemented
+- Reusable React authentication/session state is fully implemented, verified, and committed as dc49f42
+- A reusable client-side protected-route guard and generic /workspace placeholder are fully implemented and verified but not yet committed
+- The guard renders no protected child content while session state is loading or unauthenticated and uses a bounded replacement redirect to /login?next=/workspace
+- Only the exact allowlisted /workspace return path is accepted; successful login returns to the clean workspace URL
+- Accessible logout uses one BFF request, clears the shared session, redirects cleanly to /login, and prevents browser Back from exposing protected content
+- Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry are not implemented
 
 MOST RECENT FILES
 All files below were committed in `5eb8e21`.
@@ -4130,16 +4173,20 @@ CURRENT PERMISSIONS
 - IsParentRole
 - IsTeacherOrAdmin
 
-CURRENT UNCOMMITTED SESSION FOUNDATION FILES
+CURRENT UNCOMMITTED PROTECTED-ROUTE FILES
+- frontend/src/app/(protected)/layout.tsx
+- frontend/src/app/(protected)/workspace/page.tsx
+- frontend/src/components/auth/protected-route.tsx
+- frontend/src/components/auth/return-path.ts
+- frontend/src/components/auth/workspace-placeholder.tsx
 - frontend/src/components/auth/auth-provider.tsx
-- frontend/src/components/auth/use-auth.ts
 - frontend/src/components/auth/login-form.tsx
-- frontend/src/app/layout.tsx
+- frontend/src/app/(auth)/login/page.tsx
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted session-foundation diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted protected-route diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
 
-After the developer reviews and commits that milestone, review the roadmap and select the next bounded development task. Keep React authentication state, middleware, protected layouts, dashboards, role redirects, and general automatic refresh/retry separate unless one is explicitly selected.
+After the developer reviews and commits that milestone, review the roadmap and select the next bounded development task. Keep middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry separate unless one is explicitly selected.
 
 Do not modify files yet.
 Do not commit.
@@ -4150,7 +4197,7 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Authentication transport diff scope
+3. Protected-route diff scope
 4. Verification evidence and commit readiness
 5. Next bounded milestone after commit
 ```
@@ -4353,14 +4400,16 @@ C:\Users\dmin\Projects\SkillTrack
 - Authentication transport committed as `3c7b884`
 - No authentication transport defect remains
 - Visual login page and `/` to `/login` redirect committed as `2988050`
-- React authentication/session foundation fully implemented and verified; the uncommitted milestone is ready for Git review and commit
-- Middleware, protected layouts, role redirects, dashboards, and general automatic refresh/retry not yet implemented
+- React authentication/session foundation fully implemented, verified, and committed as `dc49f42`
+- Reusable protected-route guard and generic `/workspace` placeholder fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- No-flash guarding, safe allowlisted login return, session reload/refresh restoration, accessible logout, clean redirect, protected Back behavior, and desktop/mobile stability passed runtime verification
+- Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry not yet implemented
 - No dashboards or role application pages yet
 - No academic/assessment models yet
 
 ### Immediate next step
 
-Review and commit the fully verified React authentication/session milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat general automatic refresh/retry, middleware, dashboards, role redirects, and protected role layouts as separate future tasks.
+Review and commit the fully verified protected-route architecture milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat general automatic refresh/retry, middleware, dashboards, role redirects, and protected role layouts as separate future tasks.
 
 ### Important files
 
