@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, the visual login page was committed as `2988050`, and the reusable in-memory React authentication/session foundation was committed as `dc49f42`. A reusable client-side protected-route guard and generic `/workspace` placeholder are fully implemented and verified but remain uncommitted. Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry behavior are not yet implemented.
+The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, and the protected workspace foundation as `65ee3ea`. A reusable role-aware `/workspace` shell for all four authenticated roles is fully implemented and verified but remains uncommitted. Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry behavior are not yet implemented.
 
 ### 3.6 AI
 
@@ -2541,17 +2541,37 @@ Validation completed:
 - No authentication data was added to browser storage, and no JWT or cookie value was exposed to client JavaScript.
 - Temporary verification users and related tokens were removed, database counts returned to `0/0/0`, PostgreSQL `CREATEDB` remained `false`, and temporary processes and browser profiles were removed.
 
-This milestone is fully implemented and verified but not yet committed. It is ready for Git review and commit.
+This milestone is fully implemented, verified, and committed as `65ee3ea feat: add protected workspace foundation`.
+
+### 12.14 Role-aware workspace shell foundation
+
+Replaced the generic workspace placeholder with one reusable role-aware application shell. An exhaustive typed configuration covers exactly `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT`; every role continues to use `/workspace` and receives its approved label, eyebrow, heading, description, and exactly three planned modules.
+
+The shell provides a semantic authenticated header, safe in-memory identity context, initials fallback, one current Workspace navigation item, a foundation-status notice, and responsive desktop/mobile presentation. Every planned module is visibly labelled `Planned`, is intentionally non-interactive, and makes no claim that feature functionality or data already exists.
+
+The existing provider user and logout method are reused without another `/me` fetch, auth context, cookie access, browser storage, direct Django call, or role value from the URL. Frontend role-aware rendering remains presentation architecture only; Django APIs remain responsible for authentication and authorization. The administrator view contains no custom working controls, Django admin link, or admin-session bridge; built-in Django admin remains the prototype administration tool outside this frontend milestone.
+
+Validation completed:
+
+- Targeted ESLint for the workspace page and workspace components passed.
+- Production build and TypeScript compilation passed.
+- `npm audit --omit=dev` returned zero vulnerabilities.
+- A controlled production-browser pass completed all 31 required checks across `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT`.
+- Every role stayed on `/workspace`, showed the correct content and exactly three non-interactive planned modules, restored the same role after reload, remained stable on desktop/mobile, sent exactly one BFF logout request, returned to `/login`, and did not expose protected content through browser Back.
+- Full-name initials and username fallback initials passed. No role selector, role-specific URL, direct Django request, browser authentication storage, token field, JWT-like value, complete cookie value, or sensitive browser evidence appeared.
+- Temporary users and all test token rows were removed; global database counts returned to `0/0/0`, PostgreSQL `CREATEDB` remained `false`, and temporary servers, browser processes, profiles, logs, and harness files were removed.
+
+This presentation milestone is fully implemented and verified but not yet committed. It is ready for Git review and commit.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Protected-route architecture Git review readiness
+### 13.1 Role-aware workspace shell Git review readiness
 
 #### Current state
 
-The reusable protected-route guard and generic `/workspace` placeholder are fully implemented and verified against the committed React authentication/session foundation, login page, and Next.js Backend-for-Frontend authentication layer.
+The generic placeholder has been replaced by a reusable, role-aware `/workspace` shell verified against the committed protected-route, React session, login, and Next.js Backend-for-Frontend authentication foundations.
 
 ```text
 Browser -> same-origin Next.js Route Handler -> Django authentication API
@@ -2559,31 +2579,29 @@ Browser -> same-origin Next.js Route Handler -> Django authentication API
 
 Created:
 
-- `frontend/src/app/(protected)/layout.tsx`
-- `frontend/src/app/(protected)/workspace/page.tsx`
-- `frontend/src/components/auth/protected-route.tsx`
-- `frontend/src/components/auth/return-path.ts`
-- `frontend/src/components/auth/workspace-placeholder.tsx`
+- `frontend/src/components/workspace/role-workspace-config.ts`
+- `frontend/src/components/workspace/workspace-shell.tsx`
 
 Changed:
 
-- `frontend/src/app/(auth)/login/page.tsx`
-- `frontend/src/components/auth/auth-provider.tsx`
-- `frontend/src/components/auth/login-form.tsx`
+- `frontend/src/app/(protected)/workspace/page.tsx`
 
-The protected route-group layout remains a Server Component and delegates only authentication-dependent rendering and navigation to the client guard. Existing Route Handlers, cookie policy, backend, dependencies, root layout, root redirect, and global styles remain unchanged.
+Deleted after replacement:
+
+- `frontend/src/components/auth/workspace-placeholder.tsx`
+
+The existing protected route-group layout, guard, provider, login flow, Route Handlers, cookie policy, backend, dependencies, root files, and global styles remain unchanged.
 
 Validation:
 
-- Targeted ESLint for the protected route group, login page, and authentication components passed.
+- Targeted ESLint for the workspace page and workspace components passed.
 - `npm run build` and TypeScript compilation passed.
 - `npm audit --omit=dev` found 0 vulnerabilities.
-- Production-browser verification passed the protected-route, safe-return, session restoration, bounded refresh/retry, accessible logout, clean redirect, protected Back navigation, storage absence, and desktop/mobile stability checks.
-- The final focused logout pass completed all 4 checks after correcting a redirect race between successful logout and the route guard.
-- Temporary verification users and related token records were removed; cleanup returned to `0/0/0`, `CREATEDB` remained `false`, and no local verification listener or browser profile remained.
+- Production-browser verification passed all 31 checks across the four supported roles, including exact role content, planned-module behavior, safe identity/initials, reload restoration, desktop/mobile stability, keyboard navigation, same-origin-only requests, one-request logout, clean redirect, and protected Back behavior.
+- Temporary users and all related test token records were removed; cleanup returned to `0/0/0`, `CREATEDB` remained `false`, and no local listener, profile, log, or harness remained.
 - Repository-wide `npm run lint` remains blocked by the pre-existing `src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue; that unrelated file was not modified.
 
-The session-state milestone was committed as `dc49f42 feat: add React auth session foundation`. The protected-route architecture milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
+The protected workspace foundation was committed as `65ee3ea feat: add protected workspace foundation`. The role-aware shell milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
 
 #### Risks
 
@@ -2601,7 +2619,7 @@ The session-state milestone was committed as `dc49f42 feat: add React auth sessi
 
 #### A. Review the roadmap and select the next bounded milestone
 
-The authentication transport, visual login, and React session foundation are committed. The protected-route architecture and generic workspace are complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry remain separate bounded tasks.
+The authentication transport, visual login, React session, and protected workspace foundations are committed. The role-aware workspace shell is complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. Middleware, role-specific routes and redirects, functional modules, and general automatic refresh/retry remain separate bounded tasks.
 
 ### 14.2 High priority
 
@@ -3729,6 +3747,18 @@ Future deployment must add:
 - A logout/guard redirect race found during runtime testing was corrected and the final focused pass completed all 4 checks.
 - Temporary users and related tokens were removed, database counts returned to `0/0/0`, `CREATEDB` remained `false`, and no temporary listener or browser profile remained.
 
+#### Role-aware workspace shell fully verified
+
+- Targeted workspace ESLint, production build, TypeScript compilation, and production dependency audit passed.
+- One exhaustive typed configuration rendered exactly `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT` through the shared shell.
+- A controlled production-browser pass completed all 31 required assertions.
+- All four roles remained on `/workspace`, showed the approved role label, heading, description, and exactly three visibly planned non-interactive modules.
+- Administrator presentation exposed no custom working admin controls, Django admin link, or session bridge. Teacher, student, and parent wording preserved teacher control/review where required.
+- Safe full name, username, role, two-name initials, and username fallback initials rendered correctly without a role selector or browser-persisted authentication state.
+- Reload restored each role through the existing provider. Desktop and mobile layouts remained stable without horizontal overflow, keyboard navigation reached Sign out, each logout sent exactly one BFF request, and browser Back did not reveal protected content.
+- Browser requests remained same-origin. No password, token field, JWT-like value, complete cookie value, direct Django request, or sensitive browser evidence appeared.
+- Temporary users and all test token rows were removed; global counts returned to `0/0/0`, `CREATEDB` remained `false`, and all temporary processes and artifacts were removed.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3877,7 +3907,7 @@ Repository path:
 docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
-This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, and protected-route milestones. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, and role-aware workspace-shell milestones. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 
 ### 21.4 Documents still needed
 
@@ -3912,7 +3942,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully verified the reusable protected-route architecture and generic `/workspace` placeholder against the committed React authentication/session foundation, visual login page, and frontend authentication transport.
+Codex most recently replaced the generic placeholder with a reusable role-aware `/workspace` shell and fully verified it against the committed protected-route, React session, visual login, and frontend authentication transport foundations.
 
 Current visual-login behavior:
 
@@ -3928,7 +3958,10 @@ Current visual-login behavior:
 - `/workspace` is guarded without flashing protected content and returns unauthenticated users to `/login?next=/workspace`.
 - Only the exact allowlisted `/workspace` return path is accepted, and successful login returns to the clean workspace URL.
 - The generic workspace displays safe in-memory identity fields and supports accessible logout with duplicate-submit protection and a clean `/login` redirect.
-- The protected-route architecture files are uncommitted and ready for Git review and commit.
+- The protected workspace foundation was committed as `65ee3ea`.
+- One exhaustive typed configuration covers `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT`; every role remains on `/workspace`.
+- The shared shell adapts its role label, heading, description, identity context, and exactly three visibly planned non-interactive modules without implementing real dashboards or feature data.
+- The role-aware workspace shell files are uncommitted and ready for Git review and commit.
 
 Implemented Next.js routes:
 
@@ -3988,11 +4021,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified protected-route architecture milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
+The fully implemented and verified role-aware workspace shell milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the protected-route milestone, review the updated roadmap and explicitly select the next bounded development phase. Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry remain future tasks.
+After Git review and commit of the role-aware shell milestone, review the updated roadmap and explicitly select the next bounded development phase. Middleware, role-specific routes and redirects, functional modules, and general automatic refresh/retry remain future tasks.
 
 ### 22.4 Which file should be opened first?
 
@@ -4138,11 +4171,15 @@ CURRENT FOUNDATION
 - Frontend authentication transport committed as 3c7b884
 - Visual login and root redirect committed as 2988050
 - Reusable React authentication/session state is fully implemented, verified, and committed as dc49f42
-- A reusable client-side protected-route guard and generic /workspace placeholder are fully implemented and verified but not yet committed
+- A reusable client-side protected-route guard and generic /workspace foundation are fully implemented, verified, and committed as 65ee3ea
 - The guard renders no protected child content while session state is loading or unauthenticated and uses a bounded replacement redirect to /login?next=/workspace
 - Only the exact allowlisted /workspace return path is accepted; successful login returns to the clean workspace URL
 - Accessible logout uses one BFF request, clears the shared session, redirects cleanly to /login, and prevents browser Back from exposing protected content
-- Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry are not implemented
+- A reusable role-aware /workspace shell is fully implemented and verified but not yet committed
+- One exhaustive typed configuration covers ADMIN, TEACHER, STUDENT, and PARENT; all roles remain on /workspace
+- Role-specific headings, descriptions, identity context, and exactly three visibly planned non-interactive modules passed a 31-check production-browser run
+- The existing provider and logout flow are reused; no second auth context, /me fetch, cookie access, browser storage, or direct Django request was added
+- Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry are not implemented
 
 MOST RECENT FILES
 All files below were committed in `5eb8e21`.
@@ -4173,20 +4210,16 @@ CURRENT PERMISSIONS
 - IsParentRole
 - IsTeacherOrAdmin
 
-CURRENT UNCOMMITTED PROTECTED-ROUTE FILES
-- frontend/src/app/(protected)/layout.tsx
+CURRENT UNCOMMITTED ROLE-AWARE SHELL FILES
 - frontend/src/app/(protected)/workspace/page.tsx
-- frontend/src/components/auth/protected-route.tsx
-- frontend/src/components/auth/return-path.ts
-- frontend/src/components/auth/workspace-placeholder.tsx
-- frontend/src/components/auth/auth-provider.tsx
-- frontend/src/components/auth/login-form.tsx
-- frontend/src/app/(auth)/login/page.tsx
+- frontend/src/components/workspace/role-workspace-config.ts
+- frontend/src/components/workspace/workspace-shell.tsx
+- frontend/src/components/auth/workspace-placeholder.tsx (deleted after replacement)
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted protected-route diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted role-aware shell diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
 
-After the developer reviews and commits that milestone, review the roadmap and select the next bounded development task. Keep middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry separate unless one is explicitly selected.
+After the developer reviews and commits that milestone, review the roadmap and select the next bounded development task. Keep middleware, role-specific routes and redirects, functional modules, and general automatic refresh/retry separate unless one is explicitly selected.
 
 Do not modify files yet.
 Do not commit.
@@ -4197,7 +4230,7 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Protected-route diff scope
+3. Role-aware workspace-shell diff scope
 4. Verification evidence and commit readiness
 5. Next bounded milestone after commit
 ```
@@ -4401,15 +4434,17 @@ C:\Users\dmin\Projects\SkillTrack
 - No authentication transport defect remains
 - Visual login page and `/` to `/login` redirect committed as `2988050`
 - React authentication/session foundation fully implemented, verified, and committed as `dc49f42`
-- Reusable protected-route guard and generic `/workspace` placeholder fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- Reusable protected-route guard and generic `/workspace` foundation fully implemented, verified, and committed as `65ee3ea`
 - No-flash guarding, safe allowlisted login return, session reload/refresh restoration, accessible logout, clean redirect, protected Back behavior, and desktop/mobile stability passed runtime verification
-- Middleware, role-specific layouts and redirects, dashboards, and general automatic refresh/retry not yet implemented
-- No dashboards or role application pages yet
+- Reusable role-aware `/workspace` shell fully implemented and verified for all four roles; the uncommitted milestone is ready for Git review and commit
+- Exhaustive role configuration, approved role content, exactly three visibly planned non-interactive modules per role, safe identity/initials, responsive behavior, and logout passed 31 production-browser checks
+- Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
+- No working dashboard modules or academic data pages yet
 - No academic/assessment models yet
 
 ### Immediate next step
 
-Review and commit the fully verified protected-route architecture milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat general automatic refresh/retry, middleware, dashboards, role redirects, and protected role layouts as separate future tasks.
+Review and commit the fully verified role-aware workspace shell milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat functional modules, general automatic refresh/retry, middleware, and role-specific routes or redirects as separate future tasks.
 
 ### Important files
 

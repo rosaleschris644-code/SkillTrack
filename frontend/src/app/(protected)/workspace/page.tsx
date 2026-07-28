@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 
-import { WorkspacePlaceholder } from "@/components/auth/workspace-placeholder";
+import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 
 export const metadata: Metadata = {
   title: "Workspace | SkillTrack",
-  description: "Protected SkillTrack workspace foundation.",
+  description: "Role-aware SkillTrack workspace foundation.",
 };
 
 export default function WorkspacePage() {
-  return <WorkspacePlaceholder />;
+  return <WorkspaceShell />;
 }

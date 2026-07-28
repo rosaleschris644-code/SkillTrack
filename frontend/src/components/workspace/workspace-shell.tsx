@@ -1,0 +1,355 @@
+"use client";
+
+import { useRef, useState } from "react";
+import {
+  BookOpenCheck,
+  CircleDashed,
+  LayoutDashboard,
+  LogOut,
+  ShieldCheck,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+
+import { useAuth } from "@/components/auth/use-auth";
+import {
+  ROLE_WORKSPACE_CONFIG,
+  type RoleWorkspaceConfig,
+} from "@/components/workspace/role-workspace-config";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import type { SafeUser } from "@/lib/auth/types";
+
+function getDisplayName(user: SafeUser): string {
+  const fullName = [user.first_name.trim(), user.last_name.trim()]
+    .filter(Boolean)
+    .join(" ");
+
+  return fullName || user.username;
+}
+
+function getInitials(user: SafeUser): string {
+  const firstName = user.first_name.trim();
+  const lastName = user.last_name.trim();
+
+  if (firstName && lastName) {
+    return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase();
+  }
+
+  return user.username.trim().charAt(0).toUpperCase() || "U";
+}
+
+function PlannedModules({
+  modules,
+}: {
+  modules: RoleWorkspaceConfig["plannedModules"];
+}) {
+  return (
+    <section aria-labelledby="planned-modules-heading" className="mt-8">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-sky-800">Looking ahead</p>
+          <h2
+            id="planned-modules-heading"
+            className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl"
+          >
+            Planned workspace modules
+          </h2>
+        </div>
+        <p className="max-w-md text-sm leading-6 text-slate-600">
+          These areas are previews only and will be connected through separate,
+          tested milestones.
+        </p>
+      </div>
+
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
+        {modules.map((module) => (
+          <Card
+            key={module.name}
+            data-planned-module
+            className="gap-0 rounded-2xl border border-sky-100 bg-white py-0 shadow-[0_18px_42px_-32px_rgba(8,47,73,0.45)] ring-0"
+          >
+            <CardHeader className="gap-4 px-5 pt-5 pb-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-800 ring-1 ring-sky-100">
+                  <CircleDashed aria-hidden="true" className="size-5" />
+                </span>
+                <Badge
+                  variant="outline"
+                  className="border-sky-200 bg-sky-50 text-sky-800"
+                >
+                  Planned
+                </Badge>
+              </div>
+              <CardTitle className="text-base font-semibold text-slate-950">
+                <h3>{module.name}</h3>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-5 pb-5">
+              <CardDescription className="leading-6 text-slate-600">
+                {module.description}
+              </CardDescription>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function WorkspaceShell() {
+  const router = useRouter();
+  const { user, sessionError, isLoggingOut, logout } = useAuth();
+  const [isLeaving, setIsLeaving] = useState(false);
+  const logoutStartedRef = useRef(false);
+
+  if (!user) {
+    return (
+      <main className="flex min-h-svh items-center justify-center bg-sky-50 px-5 text-slate-950">
+        <p role="status" className="max-w-md text-center text-sm text-slate-600">
+          Verified workspace identity is unavailable. Please return to sign in.
+        </p>
+      </main>
+    );
+  }
+
+  const config = ROLE_WORKSPACE_CONFIG[user.role];
+  const displayName = getDisplayName(user);
+  const fullName = [user.first_name.trim(), user.last_name.trim()]
+    .filter(Boolean)
+    .join(" ");
+  const initials = getInitials(user);
+  const logoutPending = isLoggingOut || isLeaving;
+
+  async function handleLogout() {
+    if (logoutStartedRef.current) {
+      return;
+    }
+
+    logoutStartedRef.current = true;
+    const succeeded = await logout();
+
+    if (succeeded) {
+      setIsLeaving(true);
+      router.replace("/login");
+      return;
+    }
+
+    logoutStartedRef.current = false;
+  }
+
+  return (
+    <div
+      data-workspace-shell
+      data-workspace-role={user.role}
+      className="min-h-svh overflow-x-hidden bg-sky-50 text-slate-950"
+      style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+    >
+      <header className="border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur">
+        <div className="mx-auto flex min-h-16 max-w-[90rem] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-sky-900 text-white shadow-sm">
+              <BookOpenCheck aria-hidden="true" className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold tracking-tight">SkillTrack</p>
+              <p className="truncate text-xs text-slate-500">
+                {config.roleLabel} workspace
+              </p>
+            </div>
+          </div>
+
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <div className="hidden min-w-0 text-right sm:block">
+              <p className="truncate text-sm font-semibold text-slate-900">
+                {displayName}
+              </p>
+              <p className="truncate text-xs text-slate-500">
+                @{user.username} · {config.roleLabel}
+              </p>
+            </div>
+            <Avatar
+              size="lg"
+              aria-label={`Initials for ${displayName}`}
+              className="bg-sky-100 text-sky-900 after:border-sky-200"
+            >
+              <AvatarFallback
+                data-user-initials={initials}
+                aria-hidden="true"
+                className="bg-sky-100 font-semibold text-sky-900"
+              >
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <Button
+              data-sign-out
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={logoutPending}
+              onClick={() => void handleLogout()}
+              className="h-11 rounded-xl border-slate-200 px-3 text-slate-800 hover:bg-slate-100 focus-visible:ring-sky-600/30 sm:min-w-31 sm:px-4"
+            >
+              <LogOut aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">
+                {logoutPending ? "Signing out…" : "Sign out"}
+              </span>
+              <span className="sr-only sm:hidden">
+                {logoutPending ? "Signing out" : "Sign out"}
+              </span>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-[90rem] lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <aside className="border-b border-sky-100 bg-white/70 px-4 py-3 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7">
+          <nav aria-label="Workspace navigation">
+            <p className="hidden px-3 text-xs font-semibold tracking-[0.14em] text-slate-500 uppercase lg:block">
+              {config.eyebrow}
+            </p>
+            <span
+              data-workspace-nav-current
+              aria-current="page"
+              className="flex min-h-11 items-center gap-3 rounded-xl bg-sky-100 px-3 text-sm font-semibold text-sky-950 ring-1 ring-sky-200 lg:mt-3"
+            >
+              <LayoutDashboard aria-hidden="true" className="size-4" />
+              Workspace
+              <span className="ml-auto text-xs font-medium text-sky-700 lg:hidden">
+                {config.roleLabel}
+              </span>
+            </span>
+          </nav>
+        </aside>
+
+        <main className="min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
+          <div className="mx-auto max-w-6xl">
+            <section className="relative overflow-hidden rounded-[2rem] border border-white/90 bg-white px-6 py-8 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-10 lg:px-10">
+              <div
+                aria-hidden="true"
+                className="absolute -top-24 right-0 size-72 rounded-full bg-cyan-100/70 blur-3xl"
+              />
+              <div className="relative max-w-3xl">
+                <Badge
+                  variant="outline"
+                  className="border-sky-200 bg-sky-50 text-sky-800"
+                >
+                  {config.eyebrow}
+                </Badge>
+                <h1 className="mt-5 text-3xl font-semibold tracking-[-0.035em] text-balance sm:text-4xl lg:text-5xl">
+                  {config.heading}
+                </h1>
+                <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base sm:leading-7">
+                  {config.description}
+                </p>
+              </div>
+            </section>
+
+            <section
+              aria-labelledby="foundation-status-heading"
+              className="mt-5 grid gap-5 rounded-2xl border border-sky-200 bg-sky-100/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6"
+            >
+              <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-sky-800 shadow-sm ring-1 ring-sky-200">
+                <ShieldCheck aria-hidden="true" className="size-5" />
+              </span>
+              <div>
+                <h2
+                  id="foundation-status-heading"
+                  className="font-semibold text-sky-950"
+                >
+                  Workspace foundation ready
+                </h2>
+                <p className="mt-1 text-sm leading-6 text-sky-900/80">
+                  This workspace shell is ready. Functional modules will be
+                  connected through separate, tested development milestones.
+                </p>
+              </div>
+            </section>
+
+            <PlannedModules modules={config.plannedModules} />
+
+            <section
+              aria-labelledby="identity-heading"
+              className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-6"
+            >
+              <div className="flex items-center gap-3">
+                <Avatar
+                  size="lg"
+                  aria-label={`Initials for ${displayName}`}
+                  className="bg-sky-100 text-sky-900 after:border-sky-200"
+                >
+                  <AvatarFallback
+                    aria-hidden="true"
+                    className="bg-sky-100 font-semibold text-sky-900"
+                  >
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0">
+                  <h2 id="identity-heading" className="font-semibold">
+                    Signed-in identity
+                  </h2>
+                  <p className="text-sm text-slate-500">
+                    Verified by the existing SkillTrack session provider
+                  </p>
+                </div>
+              </div>
+
+              <dl className="mt-5 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-3">
+                {fullName ? (
+                  <div>
+                    <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                      Full name
+                    </dt>
+                    <dd className="mt-1 break-words text-sm font-medium text-slate-900">
+                      {fullName}
+                    </dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                    Username
+                  </dt>
+                  <dd className="mt-1 break-all text-sm font-medium text-slate-900">
+                    {user.username}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                    Role
+                  </dt>
+                  <dd className="mt-1 text-sm font-medium text-slate-900">
+                    {config.roleLabel}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            {sessionError ? (
+              <p
+                role="alert"
+                aria-live="assertive"
+                className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800"
+              >
+                {sessionError}
+              </p>
+            ) : null}
+
+            <p className="mt-6 text-xs leading-5 text-slate-500">
+              Workspace presentation supports navigation and orientation only.
+              Backend APIs remain responsible for authentication and
+              authorization.
+            </p>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
