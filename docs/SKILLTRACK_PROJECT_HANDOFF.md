@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, and the protected workspace foundation as `65ee3ea`. A reusable role-aware `/workspace` shell for all four authenticated roles is fully implemented and verified but remains uncommitted. Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry behavior are not yet implemented.
+The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, and the role-aware workspace shell as `d1df0c7`. The MCQ assessment database/admin foundation is fully implemented and verified but remains uncommitted. Assessment APIs, frontend authoring, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
 
 ### 3.6 AI
 
@@ -1375,12 +1375,14 @@ Note: roles are currently implemented as `TextChoices` on `accounts.User`, not a
 
 #### Assessments
 
-- assessments
+- assessments (`Assessment`, implemented)
 - assessment_versions
-- questions
-- question_options
+- questions (`Question`, implemented for MCQ)
+- choices (`Choice`, implemented; replaces the older `question_options` planning label)
 - question_skills
 - assessment_assignments
+
+The current bounded foundation contains only teacher/admin-authored MCQ assessment records. Versions, skill links, assignment, delivery, scoring, and API workflows remain future work.
 
 #### Submissions and scoring
 
@@ -2561,47 +2563,68 @@ Validation completed:
 - Full-name initials and username fallback initials passed. No role selector, role-specific URL, direct Django request, browser authentication storage, token field, JWT-like value, complete cookie value, or sensitive browser evidence appeared.
 - Temporary users and all test token rows were removed; global database counts returned to `0/0/0`, PostgreSQL `CREATEDB` remained `false`, and temporary servers, browser processes, profiles, logs, and harness files were removed.
 
-This presentation milestone is fully implemented and verified but not yet committed. It is ready for Git review and commit.
+This presentation milestone is fully implemented, verified, and committed as `d1df0c7 feat: add role-aware workspace shell`.
+
+### 12.15 MCQ assessment database and admin foundation
+
+Created the `assessments` Django application with the primary `Assessment`, `Question`, and `Choice` models. The scope is multiple-choice authoring data only; no REST API, serializer, frontend authoring page, assignment, attempt, scoring, AI, recommendation, analytics, notification, or file-upload behavior was added.
+
+`Assessment` stores its protected creator relationship through `settings.AUTH_USER_MODEL`, title, optional description/instructions, subject, optional grade level and duration, the authoritative six-state status choices, and timestamps. Model validation accepts only `User.Role.TEACHER` and `User.Role.ADMIN` creators. This validation is defense-in-depth; future APIs must still enforce authenticated ownership and role permissions. Total points is computed from persisted question points and is not duplicated in the database.
+
+`Question` and `Choice` provide ordered MCQ content with stable fallbacks, bounded positive positions/points, cascade ownership, unique positions within their parent, and useful safe string representations. A PostgreSQL-compatible conditional unique constraint enforces at most one correct choice per question.
+
+Draft authoring may remain structurally incomplete. Cross-row rules such as at least two choices and exactly one correct choice cannot be cleanly guaranteed by the bounded relational constraints; a future authoring service/API must enforce full structure before a record moves to a usable status.
+
+Django admin registers all three models. Assessment admin offers search, filters, timestamps, ordering, role-limited creator choices, and question inlines. Question admin provides prompt previews and choice inlines; Choice admin provides concise text previews. Built-in Django admin remains the only assessment-management interface in this milestone.
+
+Validation completed:
+
+- `python manage.py check` passed with zero issues.
+- `python manage.py makemigrations --check --dry-run` reported no changes after generation.
+- `assessments.0001_initial` uses `swappable_dependency(settings.AUTH_USER_MODEL)` and contains only the three models, required constraints, and two assessment query indexes.
+- The migration was applied successfully and `showmigrations assessments` reports `[X] 0001_initial`.
+- All 29 focused model/admin tests passed in 7.435 seconds on PostgreSQL.
+- Rollback-only Django/admin verification passed 15 checks and restored all development record counts.
+- The isolated pre-created test database was dropped afterward. Development counts remained `0/0/0/0` for users/assessments/questions/choices, and `skilltrack_user.rolcreatedb` remained `false` throughout.
+
+This database/admin milestone is fully implemented and verified but not yet committed. It is ready for Git review and commit.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Role-aware workspace shell Git review readiness
+### 13.1 MCQ assessment database/admin Git review readiness
 
 #### Current state
 
-The generic placeholder has been replaced by a reusable, role-aware `/workspace` shell verified against the committed protected-route, React session, login, and Next.js Backend-for-Frontend authentication foundations.
-
-```text
-Browser -> same-origin Next.js Route Handler -> Django authentication API
-```
+The MCQ-only assessment data and Django-admin foundation is fully implemented and verified against PostgreSQL and the committed custom user/role foundation.
 
 Created:
 
-- `frontend/src/components/workspace/role-workspace-config.ts`
-- `frontend/src/components/workspace/workspace-shell.tsx`
+- `backend/assessments/__init__.py`
+- `backend/assessments/apps.py`
+- `backend/assessments/models.py`
+- `backend/assessments/admin.py`
+- `backend/assessments/tests.py`
+- `backend/assessments/test_admin.py`
+- `backend/assessments/migrations/__init__.py`
+- `backend/assessments/migrations/0001_initial.py`
 
 Changed:
 
-- `frontend/src/app/(protected)/workspace/page.tsx`
+- `backend/config/settings.py`
 
-Deleted after replacement:
-
-- `frontend/src/components/auth/workspace-placeholder.tsx`
-
-The existing protected route-group layout, guard, provider, login flow, Route Handlers, cookie policy, backend, dependencies, root files, and global styles remain unchanged.
+Existing account models/migrations, authentication/permission code, URLs, dependencies, environment configuration, and all frontend files remain unchanged.
 
 Validation:
 
-- Targeted ESLint for the workspace page and workspace components passed.
-- `npm run build` and TypeScript compilation passed.
-- `npm audit --omit=dev` found 0 vulnerabilities.
-- Production-browser verification passed all 31 checks across the four supported roles, including exact role content, planned-module behavior, safe identity/initials, reload restoration, desktop/mobile stability, keyboard navigation, same-origin-only requests, one-request logout, clean redirect, and protected Back behavior.
-- Temporary users and all related test token records were removed; cleanup returned to `0/0/0`, `CREATEDB` remained `false`, and no local listener, profile, log, or harness remained.
-- Repository-wide `npm run lint` remains blocked by the pre-existing `src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue; that unrelated file was not modified.
+- Django check and migration no-drift validation passed.
+- `assessments.0001_initial` was generated, reviewed, applied, and confirmed by `showmigrations`.
+- All 29 focused model/admin tests passed in 7.435 seconds.
+- Rollback-only runtime/admin verification passed 15 checks.
+- The isolated test database and all temporary records were removed; development counts returned to their `0/0/0/0` baseline and `CREATEDB` remained `false`.
 
-The protected workspace foundation was committed as `65ee3ea feat: add protected workspace foundation`. The role-aware shell milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
+The role-aware shell milestone was committed as `d1df0c7 feat: add role-aware workspace shell`. The assessment database/admin milestone is fully implemented and verified but not yet committed; it is ready for Git review and commit.
 
 #### Risks
 
@@ -2619,7 +2642,7 @@ The protected workspace foundation was committed as `65ee3ea feat: add protected
 
 #### A. Review the roadmap and select the next bounded milestone
 
-The authentication transport, visual login, React session, and protected workspace foundations are committed. The role-aware workspace shell is complete and ready for Git review and commit. After that review, select the next development phase only after reviewing the updated roadmap. Middleware, role-specific routes and redirects, functional modules, and general automatic refresh/retry remain separate bounded tasks.
+The authentication/frontend foundations and role-aware workspace shell are committed. The MCQ assessment database/admin foundation is complete and ready for Git review and commit. After that review, the recommended next bounded milestone is a teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Keep frontend authoring, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 ### 14.2 High priority
 
@@ -2677,17 +2700,15 @@ Use Django admin for initial management.
 
 ### 14.3 Medium priority
 
-#### G. Multiple-choice assessment models
+#### G. Extend the completed multiple-choice assessment foundation
 
-- Assessment
-- Question
-- Choice
+- Assessment, Question, and Choice models: complete
+- Database constraints, indexes, admin, migration, and tests: complete
 - Question-skill link
 - Assignment
 - Status transitions
-- Teacher ownership
-- Validation
-- Tests
+- Teacher ownership enforcement in future APIs
+- Full ready/publish structural validation
 
 #### H. Teacher assessment workflow
 
@@ -3759,6 +3780,17 @@ Future deployment must add:
 - Browser requests remained same-origin. No password, token field, JWT-like value, complete cookie value, direct Django request, or sensitive browser evidence appeared.
 - Temporary users and all test token rows were removed; global counts returned to `0/0/0`, `CREATEDB` remained `false`, and all temporary processes and artifacts were removed.
 
+#### MCQ assessment database/admin foundation fully verified
+
+- Django system check passed with zero issues.
+- Migration generation produced only `assessments.0001_initial`; the subsequent no-drift check reported no changes.
+- The migration uses the custom-user swappable dependency, was applied successfully, and appears as `[X] 0001_initial`.
+- All 29 focused assessment model/admin tests passed in 7.435 seconds.
+- Tests cover creator roles, status/duration validation, strings, computed total points, ordering, unique/check/conditional constraints, independent parent scopes, cascades, creator protection, admin registrations, creator query filtering, read-only timestamps, and inlines.
+- Rollback-only runtime/admin verification passed 15 checks without altering pre-existing records.
+- The application role stayed `NOCREATEDB`; the isolated database pre-created by the developer was used with `--keepdb` and dropped immediately after the suite.
+- Final development counts were 0 users, 0 assessments, 0 questions, and 0 choices; the temporary test database no longer exists and `rolcreatedb = false`.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3791,7 +3823,7 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT, accounts, or frontend authentication transport verification is currently blocked. The earlier PostgreSQL test-database permission error was resolved by granting `CREATEDB` only for the isolated test run and revoking it immediately afterward.
+No JWT, accounts, frontend authentication, or assessment-foundation verification is currently blocked. The assessment suite avoided a privilege change by using a developer-pre-created isolated database owned by `skilltrack_user`; it was dropped after all 29 tests passed.
 
 The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
@@ -3816,7 +3848,7 @@ For later milestones:
 - Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
 - Role-specific protected layouts and authorization behavior
 - Academic permissions
-- Assessment creation
+- Assessment authoring API and frontend creation workflow
 - Status transitions
 - Assignment
 - Submission
@@ -3942,7 +3974,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently replaced the generic placeholder with a reusable role-aware `/workspace` shell and fully verified it against the committed protected-route, React session, visual login, and frontend authentication transport foundations.
+Codex most recently implemented and fully verified the MCQ assessment database and Django-admin foundation against PostgreSQL and the committed custom user/role system.
 
 Current visual-login behavior:
 
@@ -3961,7 +3993,11 @@ Current visual-login behavior:
 - The protected workspace foundation was committed as `65ee3ea`.
 - One exhaustive typed configuration covers `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT`; every role remains on `/workspace`.
 - The shared shell adapts its role label, heading, description, identity context, and exactly three visibly planned non-interactive modules without implementing real dashboards or feature data.
-- The role-aware workspace shell files are uncommitted and ready for Git review and commit.
+- The role-aware workspace shell was committed as `d1df0c7`.
+- The new `assessments` app contains `Assessment`, `Question`, and `Choice` with MCQ-only constraints, deterministic ordering, protected teacher/admin creators, conditional one-correct-choice integrity, computed total points, and built-in admin integration.
+- `assessments.0001_initial` is applied; all 29 focused tests and 15 rollback-only verification checks passed.
+- No assessment API or frontend authoring interface exists yet.
+- The assessment database/admin files are uncommitted and ready for Git review and commit.
 
 Implemented Next.js routes:
 
@@ -4021,11 +4057,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified role-aware workspace shell milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
+The fully implemented and verified MCQ assessment database/admin milestone is awaiting Git review and commit. No implementation or verification work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the role-aware shell milestone, review the updated roadmap and explicitly select the next bounded development phase. Middleware, role-specific routes and redirects, functional modules, and general automatic refresh/retry remain future tasks.
+After Git review and commit of the assessment foundation, implement a bounded teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Do not combine that milestone with frontend authoring, assignment, attempts, scoring, AI generation, or recommendations.
 
 ### 22.4 Which file should be opened first?
 
@@ -4175,11 +4211,14 @@ CURRENT FOUNDATION
 - The guard renders no protected child content while session state is loading or unauthenticated and uses a bounded replacement redirect to /login?next=/workspace
 - Only the exact allowlisted /workspace return path is accepted; successful login returns to the clean workspace URL
 - Accessible logout uses one BFF request, clears the shared session, redirects cleanly to /login, and prevents browser Back from exposing protected content
-- A reusable role-aware /workspace shell is fully implemented and verified but not yet committed
+- A reusable role-aware /workspace shell is fully implemented, verified, and committed as d1df0c7
 - One exhaustive typed configuration covers ADMIN, TEACHER, STUDENT, and PARENT; all roles remain on /workspace
 - Role-specific headings, descriptions, identity context, and exactly three visibly planned non-interactive modules passed a 31-check production-browser run
 - The existing provider and logout flow are reused; no second auth context, /me fetch, cookie access, browser storage, or direct Django request was added
-- Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry are not implemented
+- The assessments Django app and its Assessment, Question, and Choice models are fully implemented and verified but not yet committed
+- assessments.0001_initial is applied; all 29 focused tests and 15 rollback-only checks passed
+- Assessment creators validate against ADMIN/TEACHER roles, required constraints and indexes are present, and all three models are integrated with built-in Django admin
+- No REST assessment API, frontend authoring, assignment, attempts, scoring, AI generation, or recommendations are implemented
 
 MOST RECENT FILES
 All files below were committed in `5eb8e21`.
@@ -4210,16 +4249,21 @@ CURRENT PERMISSIONS
 - IsParentRole
 - IsTeacherOrAdmin
 
-CURRENT UNCOMMITTED ROLE-AWARE SHELL FILES
-- frontend/src/app/(protected)/workspace/page.tsx
-- frontend/src/components/workspace/role-workspace-config.ts
-- frontend/src/components/workspace/workspace-shell.tsx
-- frontend/src/components/auth/workspace-placeholder.tsx (deleted after replacement)
+CURRENT UNCOMMITTED ASSESSMENT FOUNDATION FILES
+- backend/config/settings.py
+- backend/assessments/__init__.py
+- backend/assessments/apps.py
+- backend/assessments/models.py
+- backend/assessments/admin.py
+- backend/assessments/tests.py
+- backend/assessments/test_admin.py
+- backend/assessments/migrations/__init__.py
+- backend/assessments/migrations/0001_initial.py
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted role-aware shell diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment-foundation diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
 
-After the developer reviews and commits that milestone, review the roadmap and select the next bounded development task. Keep middleware, role-specific routes and redirects, functional modules, and general automatic refresh/retry separate unless one is explicitly selected.
+After the developer reviews and commits that milestone, implement only a bounded teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Keep frontend authoring, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 Do not modify files yet.
 Do not commit.
@@ -4230,7 +4274,7 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Role-aware workspace-shell diff scope
+3. Assessment-foundation diff scope
 4. Verification evidence and commit readiness
 5. Next bounded milestone after commit
 ```
@@ -4436,15 +4480,18 @@ C:\Users\dmin\Projects\SkillTrack
 - React authentication/session foundation fully implemented, verified, and committed as `dc49f42`
 - Reusable protected-route guard and generic `/workspace` foundation fully implemented, verified, and committed as `65ee3ea`
 - No-flash guarding, safe allowlisted login return, session reload/refresh restoration, accessible logout, clean redirect, protected Back behavior, and desktop/mobile stability passed runtime verification
-- Reusable role-aware `/workspace` shell fully implemented and verified for all four roles; the uncommitted milestone is ready for Git review and commit
+- Reusable role-aware `/workspace` shell fully implemented, verified, and committed as `d1df0c7`
 - Exhaustive role configuration, approved role content, exactly three visibly planned non-interactive modules per role, safe identity/initials, responsive behavior, and logout passed 31 production-browser checks
+- `assessments` app with MCQ-only `Assessment`, `Question`, and `Choice` models fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- `assessments.0001_initial` applied; required constraints/indexes and built-in admin integration verified
+- All 29 focused tests and 15 rollback-only runtime/admin checks passed; isolated test database removed and `CREATEDB=false`
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- No academic/assessment models yet
+- No assessment REST API, frontend authoring, assignment, attempts, scoring, AI generation, or recommendations yet
 
 ### Immediate next step
 
-Review and commit the fully verified role-aware workspace shell milestone. After that, review the updated roadmap and explicitly select the next bounded phase. Keep tokens inaccessible to browser JavaScript and continue to treat functional modules, general automatic refresh/retry, middleware, and role-specific routes or redirects as separate future tasks.
+Review and commit the fully verified assessment database/admin milestone. Next, implement a bounded teacher/admin assessment-authoring service and REST API for owned draft CRUD and full MCQ structural validation. Keep frontend authoring, assignment, attempts, scoring, AI generation, and recommendations separate.
 
 ### Important files
 

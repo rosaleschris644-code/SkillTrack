@@ -1,0 +1,176 @@
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.db.models import Q
+from django.db.models import Sum
+
+
+class Assessment(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        FOR_REVIEW = "FOR_REVIEW", "For review"
+        APPROVED = "APPROVED", "Approved"
+        PUBLISHED = "PUBLISHED", "Published"
+        CLOSED = "CLOSED", "Closed"
+        ARCHIVED = "ARCHIVED", "Archived"
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_assessments",
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    instructions = models.TextField(blank=True)
+    subject = models.CharField(max_length=100)
+    grade_level = models.CharField(max_length=50, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.DRAFT,
+    )
+    duration_minutes = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(600)],
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-updated_at", "-id")
+        indexes = [
+            models.Index(
+                fields=("created_by", "status"),
+                name="assess_creator_status_idx",
+            ),
+            models.Index(
+                fields=("status", "-updated_at"),
+                name="assess_status_updated_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(duration_minutes__isnull=True)
+                    | Q(
+                        duration_minutes__gte=1,
+                        duration_minutes__lte=600,
+                    )
+                ),
+                name="assessment_duration_range",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if not self.created_by_id:
+            return
+
+        try:
+            creator = self.created_by
+        except ObjectDoesNotExist:
+            return
+
+        user_model = get_user_model()
+        allowed_roles = {
+            user_model.Role.ADMIN,
+            user_model.Role.TEACHER,
+        }
+        if creator.role not in allowed_roles:
+            raise ValidationError(
+                {
+                    "created_by": (
+                        "Assessment creators must be teachers or "
+                        "administrators."
+                    )
+                }
+            )
+
+    @property
+    def total_points(self):
+        return self.questions.aggregate(total=Sum("points"))["total"] or 0
+
+    def __str__(self):
+        return f"{self.title} ({self.get_status_display()})"
+
+
+class Question(models.Model):
+    assessment = models.ForeignKey(
+        Assessment,
+        on_delete=models.CASCADE,
+        related_name="questions",
+    )
+    prompt = models.TextField()
+    position = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)],
+    )
+    points = models.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+    )
+    explanation = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ("position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("assessment", "position"),
+                name="question_assessment_position_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(position__gte=1),
+                name="question_position_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(points__gte=1),
+                name="question_points_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(points__lte=100),
+                name="question_points_lte_100",
+            ),
+        ]
+
+    def __str__(self):
+        prompt_preview = self.prompt[:60]
+        return f"Question {self.position}: {prompt_preview}"
+
+
+class Choice(models.Model):
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.CASCADE,
+        related_name="choices",
+    )
+    text = models.TextField()
+    position = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)],
+    )
+    is_correct = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("question", "position"),
+                name="choice_question_position_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(position__gte=1),
+                name="choice_position_gte_1",
+            ),
+            models.UniqueConstraint(
+                fields=("question",),
+                condition=Q(is_correct=True),
+                name="choice_one_correct_per_question",
+            ),
+        ]
+
+    def __str__(self):
+        text_preview = self.text[:60]
+        return f"Choice {self.position}: {text_preview}"
