@@ -156,9 +156,7 @@ export function LoginForm({
 
       setUsername(trimmedUsername);
       acceptUser(safeUser);
-      if (returnPath) {
-        router.replace(returnPath);
-      }
+      router.replace(returnPath ?? "/workspace");
       focusFeedback();
     } catch {
       setAuthenticationError(
