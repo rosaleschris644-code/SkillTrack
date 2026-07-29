@@ -1,0 +1,215 @@
+"use client";
+
+import { CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
+import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
+import { Button } from "@/components/ui/button";
+import {
+  loadAssessment,
+  parseAssessmentRouteId,
+} from "@/lib/assessments/client";
+import type { AssessmentDetail } from "@/lib/assessments/types";
+
+function editLoadError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Assessment authoring is available only to teachers and administrators.";
+  }
+  if (status === 404) {
+    return "This draft assessment is unavailable or no longer editable.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not load this assessment draft. Please try again.";
+}
+
+interface AssessmentEditPageProps {
+  assessmentId: string;
+  created: boolean;
+}
+
+export function AssessmentEditPage({
+  assessmentId: rawAssessmentId,
+  created,
+}: AssessmentEditPageProps) {
+  const assessmentId = parseAssessmentRouteId(rawAssessmentId);
+  const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(Boolean(assessmentId));
+  const [requestVersion, setRequestVersion] = useState(0);
+  const [successMessage, setSuccessMessage] = useState<string | null>(
+    created ? "Assessment draft created." : null,
+  );
+  const generationRef = useRef(0);
+
+  useEffect(() => {
+    if (!assessmentId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const generation = generationRef.current + 1;
+    generationRef.current = generation;
+    void loadAssessment(assessmentId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || generationRef.current !== generation) {
+          return;
+        }
+        if (result.ok && result.data.status === "DRAFT") {
+          setAssessment(result.data);
+        } else {
+          setLoadError(editLoadError(result.ok ? 404 : result.status));
+        }
+      })
+      .catch((reason: unknown) => {
+        if (
+          controller.signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError") ||
+          generationRef.current !== generation
+        ) {
+          return;
+        }
+        setLoadError(editLoadError(0));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && generationRef.current === generation) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [assessmentId, requestVersion]);
+
+  let content: React.ReactNode;
+  if (isLoading) {
+    content = (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+      >
+        <LoaderCircle
+          aria-hidden="true"
+          className="mr-2 size-5 animate-spin text-sky-700"
+        />
+        Loading assessment details.
+      </div>
+    );
+  } else if (loadError || !assessment) {
+    content = (
+      <section
+        data-assessment-unavailable
+        role="alert"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <h2 className="font-semibold">Draft unavailable</h2>
+            <p className="mt-1 text-sm leading-6">
+              {loadError ??
+                "This draft assessment is unavailable or no longer editable."}
+            </p>
+          </div>
+        </div>
+        {assessmentId ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={() => {
+              setAssessment(null);
+              setLoadError(null);
+              setIsLoading(true);
+              setRequestVersion((value) => value + 1);
+            }}
+            className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+          >
+            <RotateCw aria-hidden="true" className="size-4" />
+            Try again
+          </Button>
+        ) : null}
+      </section>
+    );
+  } else {
+    content = (
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+        <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
+          {successMessage ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+            >
+              <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
+              {successMessage}
+            </div>
+          ) : null}
+          <h2 className="text-xl font-semibold text-slate-950">
+            Assessment metadata
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Update the approved metadata fields for this draft.
+          </p>
+          <div className="mt-6">
+            <AssessmentMetadataForm
+              key={assessment.id}
+              mode="edit"
+              assessmentId={assessment.id}
+              initialAssessment={assessment}
+              onSaved={(updated) => {
+                setAssessment(updated);
+                setSuccessMessage("Assessment details saved.");
+              }}
+            />
+          </div>
+        </section>
+
+        <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-semibold">Draft foundation</h2>
+            <AssessmentStatusBadge />
+          </div>
+          <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1">
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
+                Questions
+              </dt>
+              <dd className="mt-1 text-lg font-semibold">
+                {assessment.questions.length}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
+                Total points
+              </dt>
+              <dd className="mt-1 text-lg font-semibold">
+                {assessment.total_points}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-5 border-t border-sky-200 pt-5 text-sm leading-6 text-sky-900/80">
+            Question and answer-choice editing will be added in the next
+            authoring milestone.
+          </p>
+        </aside>
+      </div>
+    );
+  }
+
+  return (
+    <AssessmentPageShell
+      eyebrow="Draft metadata"
+      title="Edit assessment details"
+      description="Maintain the safe metadata for this owned draft. Ownership and Draft status remain server-controlled."
+      backHref="/workspace/assessments"
+      backLabel="Back to assessment drafts"
+    >
+      {content}
+    </AssessmentPageShell>
+  );
+}

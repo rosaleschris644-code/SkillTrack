@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, the MCQ assessment database/admin foundation as `14ab08c`, and the owned-draft assessment API as `dcaa277`. The assessment-authoring BFF and refresh-cookie migration are fully implemented and verified but remain uncommitted. The visual authoring interface, status transitions, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
+The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, the MCQ assessment database/admin foundation as `14ab08c`, and the owned-draft assessment API as `dcaa277`. The assessment-authoring BFF, refresh-cookie migration, and assessment metadata list/create/edit UI are fully implemented and verified but remain uncommitted. Question/choice authoring, assessment deletion, structural-validation UI, status transitions, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
 
 ### 3.6 AI
 
@@ -1972,11 +1972,15 @@ Route names may be refined later while preserving REST clarity and role enforcem
 Implemented frontend routes:
 
 ```text
-GET /       -> redirects to /login
-GET /login  -> responsive visual login page
+GET /                                          -> redirects to /login
+GET /login                                     -> responsive visual login page
+GET /workspace                                 -> protected role-aware workspace
+GET /workspace/assessments                     -> owned-draft assessment list
+GET /workspace/assessments/new                 -> assessment metadata creation
+GET /workspace/assessments/<assessment_id>/edit -> owned-draft metadata editing
 ```
 
-No role pages or dashboard navigation routes are implemented.
+Teachers and administrators can use the assessment metadata routes. Students and parents do not see the Assessments navigation item; direct access renders an intentional unavailable state without mounting the assessment list or requesting `/api/assessments`. This frontend gate is only a navigation and presentation boundary. Django and the same-origin BFF remain the authorization boundaries.
 
 Planned route groups:
 
@@ -2011,7 +2015,7 @@ Generic protected-route redirection is implemented for `/workspace`. Role-based 
 
 ### 10.6 Protected routes
 
-Frontend navigation and visibility protection is implemented for the generic `/workspace` route through a reusable client guard. It prevents protected child rendering while session state is loading or unauthenticated, but it is not an authorization boundary. Role-specific frontend protection is not implemented yet.
+Frontend navigation and visibility protection is implemented for `/workspace` and the assessment metadata routes through the reusable client guard and assessment-authoring gate. Protected content does not render while session state is loading or unauthenticated. Teacher/admin assessment navigation is role-aware, while Student/Parent direct access produces a safe unavailable state without mounting data-fetching children. These frontend checks are not authorization boundaries.
 
 Backend protection is implemented through:
 
@@ -2021,7 +2025,7 @@ Backend protection is implemented through:
 
 ### 10.7 Sidebar and menu items
 
-Not implemented.
+The reusable workspace navigation is implemented. The Assessments item is functional for teachers and administrators and is omitted for students and parents. Other role modules remain planned/non-interactive where noted by the shell.
 
 Planned teacher menu:
 
@@ -2651,47 +2655,65 @@ Validation completed:
 
 No backend, client component, workspace UI, package, lockfile, environment, global style, or middleware file changed. No visual assessment editor or client-side refresh orchestration was added. This BFF milestone is ready for developer Git review and commit.
 
+### 12.18 Assessment metadata authoring UI
+
+Implemented the first visual teacher/admin assessment-authoring phase through the existing same-origin BFF:
+
+- `/workspace/assessments` lists only the authenticated teacher's or administrator's owned `DRAFT` assessments and preserves server ordering.
+- `/workspace/assessments/new` creates assessment metadata and navigates successful `201` responses to the edit route with `Assessment draft created.` feedback.
+- `/workspace/assessments/<assessment_id>/edit` loads an owned draft, saves metadata with `PATCH`, remains on the page, and shows `Assessment details saved.`
+
+The list presents title, subject, optional grade level and duration, draft status, question count, total points, and updated date. It includes loading, empty, safe-error, and manual-retry states. The empty state was verified with a teacher account that owned no assessments.
+
+Create/edit forms are intentionally limited to title, subject, grade level, duration, description, and instructions. They never expose or submit creator, user ID, role, status, questions, or choices; the server remains authoritative for ownership and `DRAFT` status. The edit view shows question count and total points as read-only context and contains no question editor, choice editor, delete action, creator selector, or status selector. Cross-owner and non-draft detail access share the same safe unavailable message without disclosing ownership or status.
+
+Teachers and administrators can access this UI. Students and parents do not see its navigation item, and direct access shows an intentional unavailable state without mounting the assessment list or sending `/api/assessments` requests. Frontend gating is presentation/navigation only; authorization remains enforced by the BFF and Django.
+
+Validation completed:
+
+- Targeted ESLint, TypeScript compilation, production build, production dependency audit with zero vulnerabilities, `git diff --check`, and same-origin BFF/PostgreSQL runtime checks passed.
+- Manual browser QA passed teacher/admin owned-draft isolation, list totals, empty state, cross-owner/non-draft safe states, metadata creation, and metadata editing/saving.
+- Form QA passed empty title, empty subject, duration `0`, `601`, and `30.5`, valid creation, preservation of valid data after invalid submission, and safe summary plus field-level errors.
+- Student/Parent QA confirmed no Assessments navigation item, safe direct-access behavior, and no `/api/assessments` network request.
+- Responsive/accessibility QA passed at approximately `390 x 844`: no visible horizontal overflow, correctly stacked fields, usable buttons, readable forms/empty state, visible focus, logical keyboard order, and clearly associated required-field errors.
+- The automated hydrated-browser harness was blocked by local Chrome/Edge DevTools transport policy, so the required browser interaction checks were completed manually and passed.
+- Cleanup removed every temporary QA user, assessment, question, choice, outstanding token, blacklisted token, server, credential, log, and manifest. Counts returned to `0/0/0/0/0/0`; ports `3000` and `8000` had no listeners; `skilltrack_user.rolcreatedb = false`; and `test_skilltrack_db` was absent.
+
+This metadata list/create/edit milestone is fully implemented and manually verified. It remains unstaged and uncommitted. Question/choice authoring, assessment deletion, structural-validation UI, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented.
+
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Assessment-authoring BFF Git review readiness
+### 13.1 Assessment metadata UI Git review readiness
 
 #### Current state
 
-The server-only assessment-authoring BFF and refresh-cookie path migration are fully implemented and verified against the committed Django API and existing authentication transport.
+The assessment metadata list/create/edit UI is fully implemented and manually verified against the existing same-origin BFF. Its source changes remain unstaged and uncommitted and are ready for developer Git review.
 
-Created:
+Current UI routes and components include:
 
-- `frontend/src/app/api/assessments/route.ts`
-- `frontend/src/app/api/assessments/[assessmentId]/route.ts`
-- `frontend/src/app/api/assessments/[assessmentId]/validate/route.ts`
-- `frontend/src/app/api/assessments/[assessmentId]/questions/route.ts`
-- `frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/route.ts`
-- `frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/route.ts`
-- `frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/[choiceId]/route.ts`
-- `frontend/src/lib/assessments/backend.ts`
-- `frontend/src/lib/assessments/handlers.ts`
+- `frontend/src/app/(protected)/workspace/assessments/page.tsx`
+- `frontend/src/app/(protected)/workspace/assessments/new/page.tsx`
+- `frontend/src/app/(protected)/workspace/assessments/[assessmentId]/edit/page.tsx`
+- `frontend/src/components/assessments/*`
+- `frontend/src/lib/assessments/client.ts`
 - `frontend/src/lib/assessments/types.ts`
-- `frontend/src/lib/assessments/validation.ts`
 
-Changed:
+Workspace integration changes include:
 
-- `frontend/src/app/api/auth/login/route.ts`
-- `frontend/src/app/api/auth/refresh/route.ts`
-- `frontend/src/app/api/auth/logout/route.ts`
-- `frontend/src/lib/auth/backend.ts`
-- `frontend/src/lib/auth/cookies.ts`
+- `frontend/src/components/workspace/role-workspace-config.ts`
+- `frontend/src/components/workspace/workspace-shell.tsx`
 
-All backend files, client UI, workspace files, package/lock files, environment configuration, global styles, and middleware remain unchanged.
+Backend, BFF Route Handlers, authentication, package/lock files, environment configuration, migrations, global styles, and middleware remain unchanged by this UI milestone.
 
 Validation:
 
-- Targeted authentication/assessment ESLint, production build, TypeScript compilation, and production dependency audit passed.
-- Production runtime verification passed 94 checks, including full CRUD transport, authentication regressions, refresh rotation/retry, legacy-cookie migration, origin and identifier blocking, safe upstream failures, and sanitization.
-- All temporary records/tokens and processes were removed; counts returned to `0/0/0/0/0/0` and `CREATEDB` remains `false`.
+- Targeted ESLint, TypeScript compilation, production build, zero-vulnerability production dependency audit, `git diff --check`, and same-origin BFF/PostgreSQL runtime checks passed.
+- Manual browser QA passed the required teacher/admin isolation, list/create/edit, validation, Student/Parent gating, network, mobile, and keyboard/accessibility checks.
+- All temporary QA data and artifacts were removed; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The owned-draft Django REST API was committed as `dcaa277 feat: add assessment authoring REST API`. The assessment BFF and cookie-path migration are fully implemented and verified but not yet committed; they are ready for Git review and commit.
+The metadata UI is complete and ready for Git review. Question/choice authoring and later workflow phases have not started.
 
 #### Risks
 
@@ -2707,9 +2729,9 @@ The owned-draft Django REST API was committed as `dcaa277 feat: add assessment a
 
 ### 14.1 Immediate next task
 
-#### A. Review the roadmap and select the next bounded milestone
+#### A. Implement question and answer-choice authoring UI
 
-Review and commit the fully verified assessment-authoring BFF and refresh-cookie migration. After that review, the recommended next bounded milestone is the first visual teacher/admin authoring slice: an owned-draft assessment list plus assessment-metadata create/edit form using only the BFF. Keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
+Implement teacher/admin question and answer-choice authoring UI for owned draft assessments, using the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside this bounded milestone.
 
 ### 14.2 High priority
 
@@ -2771,6 +2793,10 @@ Use Django admin for initial management.
 
 - Assessment, Question, and Choice models: complete
 - Database constraints, indexes, admin, migration, and tests: complete
+- Assessment metadata list/create/edit UI: complete and manually verified
+- Question and answer-choice authoring UI: pending
+- Assessment deletion UI: pending
+- Structural-validation UI: pending
 - Question-skill link
 - Assignment
 - Status transitions
@@ -2779,9 +2805,10 @@ Use Django admin for initial management.
 
 #### H. Teacher assessment workflow
 
-- List
-- Manual create
-- Edit
+- Owned-draft metadata list: complete
+- Metadata create/edit: complete
+- Question and choice editing: pending
+- Delete: pending
 - Approve
 - Assign
 - Publish
@@ -3880,6 +3907,17 @@ Future deployment must add:
 - Missing access and Django `401` each produced at most one refresh; `400`, `403`, and `404` did not refresh. Invalid refresh cleared access, current refresh, and legacy refresh paths.
 - Final database/token counts were `0/0/0/0/0/0`, no verification listeners or scripts remained, and `rolcreatedb = false`.
 
+#### Assessment metadata UI fully verified
+
+- Targeted ESLint, TypeScript compilation, production build, production dependency audit with zero vulnerabilities, `git diff --check`, and same-origin BFF/PostgreSQL runtime checks passed.
+- Manual browser QA passed teacher and administrator owned-draft isolation. The teacher list showed an empty draft with 0 questions/0 points and a populated draft with 2 questions/8 points; the administrator list showed only its owned draft.
+- Cross-owner and non-draft edit access produced the same safe unavailable state. Metadata creation returned `201`, navigated to edit, and showed `Assessment draft created.` Metadata editing used `PATCH`, stayed on the page, and showed `Assessment details saved.`
+- Empty title, empty subject, duration `0`, `601`, and `30.5` were rejected safely. Valid duration/creation passed; valid fields remained populated after invalid submission; error summary and field-level errors rendered.
+- Students and parents had no Assessments navigation item. Direct access showed the unavailable state, and filtered Network inspection confirmed no `/api/assessments` request.
+- At approximately `390 x 844`, no visible horizontal overflow appeared; fields stacked correctly; buttons, empty state, and forms remained usable/readable; focus was visible; keyboard order was logical; and required-field errors were clearly associated.
+- The automated hydrated-browser harness was blocked by local Chrome/Edge DevTools transport policy. Manual browser interaction verification replaced only that blocked harness and passed all required checks.
+- Final cleanup restored users/assessments/questions/choices/outstanding tokens/blacklisted tokens to `0/0/0/0/0/0`, removed all QA artifacts, left ports `3000` and `8000` without listeners, preserved `rolcreatedb = false`, and confirmed `test_skilltrack_db` is absent.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3912,18 +3950,20 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, or assessment-BFF verification is currently blocked. The frontend transport runtime verification required no test database or privilege change.
+No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, assessment-BFF, or assessment-metadata UI verification is currently blocked. The hydrated-browser automation limitation was resolved for this milestone through completed manual browser QA; it is not pending verification.
 
 The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
 ### 20.3 Test accounts
 
-No persistent test or demo accounts currently exist. Positive-path authentication verification used one temporary `TEACHER` account with an in-memory random password, then removed it and all related test tokens.
+No persistent test or demo accounts currently exist. The metadata UI QA accounts and all related application/token data were removed after verification.
 
 The completed cleanup verification confirmed:
 
 - 0 users
-- 0 superusers
+- 0 assessments
+- 0 questions
+- 0 choices
 - 0 outstanding tokens
 - 0 blacklisted tokens
 
@@ -3937,7 +3977,9 @@ For later milestones:
 - Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
 - Role-specific protected layouts and authorization behavior
 - Academic permissions
-- Visual assessment authoring list/create/edit workflow
+- Question and answer-choice authoring UI
+- Assessment deletion UI
+- Structural-validation UI
 - Status transitions
 - Assignment
 - Submission
@@ -4028,7 +4070,7 @@ Repository path:
 docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
-This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data-foundation, and owned-draft assessment API milestones. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, and assessment metadata list/create/edit UI milestone with completed manual browser QA. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 
 ### 21.4 Documents still needed
 
@@ -4063,7 +4105,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully verified the server-only Next.js assessment-authoring BFF and the approved refresh-cookie path migration against the committed Django assessment API.
+Codex most recently implemented and fully verified the teacher/admin assessment metadata list/create/edit UI through the existing same-origin assessment BFF.
 
 Current visual-login behavior:
 
@@ -4088,13 +4130,16 @@ Current visual-login behavior:
 - The authoring API provides owner-only draft assessment/question/choice CRUD, ordered nested read detail, safe validation errors, and a non-mutating structural-validation report endpoint.
 - All 112 assessment tests passed in 12.719 seconds and rollback-only API verification passed 17/17 checks.
 - The temporary test database was removed, development counts remain `0/0/0/0`, and `rolcreatedb = false`.
-- No frontend assessment-authoring interface, status transition, review/publish workflow, assignment, attempt, scoring, AI, or recommendation behavior exists yet.
+- Assessment metadata list/create/edit is implemented for teachers and administrators. Question/choice authoring, deletion, structural-validation UI, status transition, review/publish workflow, assignment, attempt, scoring, AI, and recommendation behavior do not exist yet.
 - The assessment API was committed as `dcaa277 feat: add assessment authoring REST API`.
 - Seven clean browser-facing `/api/assessments/*` Route Handler groups now cover every assessment, question, choice, and validation method without exposing Django or JWTs.
 - The active refresh cookie is API-scoped at `/api`; login/rotation expire the superseded `/api/auth` cookie, while logout and failed recovery clear both refresh paths plus access `/`.
 - Assessment transport performs at most one server-only refresh and one retry, validates origin/IDs/JSON, rebuilds successful payloads from expected fields, preserves safe DRF errors, and uses `Cache-Control: no-store` everywhere.
 - Targeted lint, production build/TypeScript, dependency audit, and 94 runtime checks passed. Temporary database/token counts returned to `0/0/0/0/0/0`, no listeners remain, and `rolcreatedb = false`.
 - The BFF files are uncommitted and ready for Git review and commit.
+- The assessment metadata UI routes are `/workspace/assessments`, `/workspace/assessments/new`, and `/workspace/assessments/<assessment_id>/edit`.
+- Owned `DRAFT` list isolation, metadata creation/editing, safe cross-owner/non-draft handling, Student/Parent no-fetch gating, validation, mobile responsiveness, and keyboard/accessibility behavior passed manual browser QA.
+- Cleanup returned temporary users, assessments, questions, choices, outstanding tokens, and blacklisted tokens to `0/0/0/0/0/0`; removed all QA artifacts; left ports `3000` and `8000` clear; preserved `rolcreatedb = false`; and confirmed `test_skilltrack_db` is absent.
 
 Implemented Django assessment routes:
 
@@ -4173,11 +4218,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and verified assessment-authoring BFF and refresh-cookie migration are awaiting developer Git review and commit. No implementation, testing, runtime verification, cleanup, or documentation work remains for this milestone.
+The fully implemented and manually verified assessment metadata UI remains unstaged and uncommitted and is awaiting developer Git review. No implementation, browser verification, or cleanup work remains for this milestone.
 
 ### 22.3 What is the exact next task?
 
-After Git review and commit of the BFF, implement a bounded teacher/admin visual slice containing only the owned-draft assessment list and assessment-metadata create/edit form. Consume the same-origin BFF exclusively; keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
+Implement teacher/admin question and answer-choice authoring UI for owned draft assessments through the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside this bounded milestone.
 
 ### 22.4 Which file should be opened first?
 
@@ -4283,7 +4328,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, and assessment data foundation as committed milestones. Treat the fully verified assessment authoring API as the current uncommitted milestone; inspect completed work only for Git review, a relevant selected task, or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation, and assessment authoring API as committed milestones. Treat the fully verified assessment BFF/cookie migration and assessment metadata UI as the current uncommitted work; inspect completed work only for Git review, a relevant selected task, or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4343,29 +4388,21 @@ CURRENT FOUNDATION
 - The active refresh cookie uses /api; login/rotation expire legacy /api/auth, and logout/failed recovery clear both refresh paths
 - All seven browser-facing assessment route groups use fixed Django paths, runtime response validation, no-store responses, trusted mutation origins, and at most one refresh/retry
 - Targeted lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
-- No visual frontend authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations are implemented
+- Assessment metadata list/create/edit UI is fully implemented and manually verified for teachers and administrators
+- Question/choice authoring, assessment deletion, structural-validation UI, status transitions, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations are not implemented
+- Student/Parent presentation gating prevents the assessment data components from mounting or sending `/api/assessments` requests; Django/BFF authorization remains authoritative
+- All metadata UI QA data, tokens, servers, credentials, logs, and manifests were removed; counts are 0/0/0/0/0/0, ports 3000/8000 are clear, `rolcreatedb = false`, and `test_skilltrack_db` is absent
 
-CURRENT UNCOMMITTED ASSESSMENT BFF FILES
+CURRENT UNCOMMITTED ASSESSMENT METADATA UI FILES
 
-Created:
-- frontend/src/app/api/assessments/route.ts
-- frontend/src/app/api/assessments/[assessmentId]/route.ts
-- frontend/src/app/api/assessments/[assessmentId]/validate/route.ts
-- frontend/src/app/api/assessments/[assessmentId]/questions/route.ts
-- frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/route.ts
-- frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/route.ts
-- frontend/src/app/api/assessments/[assessmentId]/questions/[questionId]/choices/[choiceId]/route.ts
-- frontend/src/lib/assessments/backend.ts
-- frontend/src/lib/assessments/handlers.ts
+- frontend/src/app/(protected)/workspace/assessments/page.tsx
+- frontend/src/app/(protected)/workspace/assessments/new/page.tsx
+- frontend/src/app/(protected)/workspace/assessments/[assessmentId]/edit/page.tsx
+- frontend/src/components/assessments/*
+- frontend/src/lib/assessments/client.ts
 - frontend/src/lib/assessments/types.ts
-- frontend/src/lib/assessments/validation.ts
-
-Changed:
-- frontend/src/app/api/auth/login/route.ts
-- frontend/src/app/api/auth/refresh/route.ts
-- frontend/src/app/api/auth/logout/route.ts
-- frontend/src/lib/auth/backend.ts
-- frontend/src/lib/auth/cookies.ts
+- frontend/src/components/workspace/role-workspace-config.ts
+- frontend/src/components/workspace/workspace-shell.tsx
 
 CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
@@ -4390,9 +4427,9 @@ CURRENT ASSESSMENT AUTHORING ENDPOINTS
 - GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment-BFF/cookie-migration diff. Confirm that the fully verified milestone is ready for developer Git review and commit without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment metadata UI diff. Confirm that the fully verified milestone is ready for developer Git review without reimplementing it.
 
-After the developer reviews and commits that milestone, implement only the bounded owned-draft assessment list and assessment-metadata create/edit UI for teachers and administrators. Consume the same-origin BFF only. Keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
+After review, the next bounded milestone is teacher/admin question and answer-choice authoring UI for owned draft assessments through the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations separate.
 
 Do not modify files yet.
 Do not commit.
@@ -4403,9 +4440,9 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Assessment-BFF and cookie-migration diff scope
+3. Assessment metadata UI diff scope
 4. Verification evidence and commit readiness
-5. Next bounded milestone after commit
+5. Recommended question/choice authoring milestone
 ```
 
 ---
@@ -4624,13 +4661,17 @@ C:\Users\dmin\Projects\SkillTrack
 - Seven explicit same-origin assessment route groups use server-only bearer forwarding, one bounded refresh/retry, trusted mutation origins, fixed positive IDs, safe JSON handling, runtime response sanitization, and `no-store`
 - Targeted authentication/assessment lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
 - Temporary users, assessment records, and token rows were removed; counts returned to `0/0/0/0/0/0`, no listeners remained, and `CREATEDB=false`
+- Teacher/admin assessment metadata list/create/edit UI fully implemented and manually browser-verified through the same-origin BFF
+- Lists preserve server ordering and show owned `DRAFT` metadata, question counts, and total points; create/edit forms expose only allowed metadata fields
+- Cross-owner/non-draft access shares a safe unavailable state; Student/Parent direct access mounts no assessment data UI and sends no `/api/assessments` request
+- Validation, approximately `390 x 844` responsive behavior, visible focus, keyboard order, field-error association, and final QA cleanup passed
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- No visual frontend assessment authoring, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, or recommendations yet
+- Question/choice authoring, assessment deletion, structural-validation UI, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented
 
 ### Immediate next step
 
-Review and commit the fully verified assessment BFF and refresh-cookie migration. Next, implement only the teacher/admin owned-draft assessment list and assessment-metadata create/edit UI through the same-origin BFF. Keep question/choice editing, status transitions, assignment, attempts, scoring, AI generation, and recommendations separate.
+Implement teacher/admin question and answer-choice authoring UI for owned draft assessments through the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside that milestone.
 
 ### Important files
 

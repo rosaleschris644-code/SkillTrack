@@ -1,0 +1,414 @@
+"use client";
+
+import { LoaderCircle, Save } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  createAssessment,
+  updateAssessment,
+} from "@/lib/assessments/client";
+import {
+  ASSESSMENT_METADATA_LIMITS,
+  type AssessmentDetail,
+  type AssessmentFieldErrors,
+  type AssessmentMetadataField,
+  type AssessmentMetadataInput,
+} from "@/lib/assessments/types";
+
+interface FormValues {
+  title: string;
+  description: string;
+  instructions: string;
+  subject: string;
+  grade_level: string;
+  duration_minutes: string;
+}
+
+interface AssessmentMetadataFormProps {
+  mode: "create" | "edit";
+  assessmentId?: number;
+  initialAssessment?: AssessmentDetail;
+  onSaved: (assessment: AssessmentDetail) => void;
+}
+
+const EMPTY_VALUES: FormValues = {
+  title: "",
+  description: "",
+  instructions: "",
+  subject: "",
+  grade_level: "",
+  duration_minutes: "",
+};
+
+function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
+  if (!assessment) return EMPTY_VALUES;
+  return {
+    title: assessment.title,
+    description: assessment.description,
+    instructions: assessment.instructions,
+    subject: assessment.subject,
+    grade_level: assessment.grade_level,
+    duration_minutes: assessment.duration_minutes?.toString() ?? "",
+  };
+}
+
+function validateMetadata(values: FormValues): AssessmentFieldErrors {
+  const errors: AssessmentFieldErrors = {};
+  const title = values.title.trim();
+  const subject = values.subject.trim();
+  const gradeLevel = values.grade_level.trim();
+  const duration = values.duration_minutes.trim();
+
+  if (!title) errors.title = "Enter an assessment title.";
+  else if (title.length > ASSESSMENT_METADATA_LIMITS.title) {
+    errors.title = `Use ${ASSESSMENT_METADATA_LIMITS.title} characters or fewer.`;
+  }
+
+  if (!subject) errors.subject = "Enter a subject.";
+  else if (subject.length > ASSESSMENT_METADATA_LIMITS.subject) {
+    errors.subject = `Use ${ASSESSMENT_METADATA_LIMITS.subject} characters or fewer.`;
+  }
+
+  if (gradeLevel.length > ASSESSMENT_METADATA_LIMITS.grade_level) {
+    errors.grade_level = `Use ${ASSESSMENT_METADATA_LIMITS.grade_level} characters or fewer.`;
+  }
+
+  if (duration) {
+    const parsed = Number(duration);
+    if (
+      !/^\d+$/.test(duration) ||
+      !Number.isInteger(parsed) ||
+      parsed < 1 ||
+      parsed > ASSESSMENT_METADATA_LIMITS.duration_minutes
+    ) {
+      errors.duration_minutes = "Enter a whole number from 1 through 600.";
+    }
+  }
+
+  return errors;
+}
+
+function metadataFromValues(values: FormValues): AssessmentMetadataInput {
+  const duration = values.duration_minutes.trim();
+  return {
+    title: values.title.trim(),
+    description: values.description.trim(),
+    instructions: values.instructions.trim(),
+    subject: values.subject.trim(),
+    grade_level: values.grade_level.trim(),
+    duration_minutes: duration ? Number(duration) : null,
+  };
+}
+
+function formErrorForStatus(status: number, mode: "create" | "edit") {
+  if (status === 400) return "Please correct the highlighted fields.";
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Assessment authoring is available only to teachers and administrators.";
+  }
+  if (status === 404) {
+    return "This draft assessment is unavailable or no longer editable.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return mode === "create"
+    ? "We could not create the assessment draft. Please try again."
+    : "We could not save the assessment details. Please try again.";
+}
+
+export function AssessmentMetadataForm({
+  mode,
+  assessmentId,
+  initialAssessment,
+  onSaved,
+}: AssessmentMetadataFormProps) {
+  const [values, setValues] = useState<FormValues>(() =>
+    valuesFromAssessment(initialAssessment),
+  );
+  const [fieldErrors, setFieldErrors] = useState<AssessmentFieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isPending, setIsPending] = useState(false);
+  const mountedRef = useRef(true);
+  const pendingRef = useRef(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  const requestGenerationRef = useRef(0);
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      controllerRef.current?.abort();
+    };
+  }, []);
+
+  function focusSummary() {
+    window.requestAnimationFrame(() => summaryRef.current?.focus());
+  }
+
+  function updateField(field: AssessmentMetadataField, value: string) {
+    setValues((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+    setFormError(null);
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pendingRef.current) return;
+
+    const validationErrors = validateMetadata(values);
+    if (Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors);
+      setFormError("Please correct the highlighted fields.");
+      focusSummary();
+      return;
+    }
+
+    if (mode === "edit" && !assessmentId) {
+      setFormError("This draft assessment is unavailable or no longer editable.");
+      focusSummary();
+      return;
+    }
+
+    pendingRef.current = true;
+    setIsPending(true);
+    setFieldErrors({});
+    setFormError(null);
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const generation = requestGenerationRef.current + 1;
+    requestGenerationRef.current = generation;
+
+    try {
+      const metadata = metadataFromValues(values);
+      const result =
+        mode === "create"
+          ? await createAssessment(metadata, controller.signal)
+          : await updateAssessment(
+              assessmentId as number,
+              metadata,
+              controller.signal,
+            );
+
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        requestGenerationRef.current !== generation
+      ) {
+        return;
+      }
+
+      const expectedStatus = mode === "create" ? 201 : 200;
+      if (result.ok && result.status === expectedStatus) {
+        setValues(valuesFromAssessment(result.data));
+        onSaved(result.data);
+        return;
+      }
+
+      const status = result.ok ? 502 : result.status;
+      setFieldErrors(result.ok ? {} : result.fieldErrors);
+      setFormError(formErrorForStatus(status, mode));
+      focusSummary();
+    } catch (reason: unknown) {
+      if (
+        controller.signal.aborted ||
+        (reason instanceof DOMException && reason.name === "AbortError")
+      ) {
+        return;
+      }
+      if (mountedRef.current && requestGenerationRef.current === generation) {
+        setFormError(formErrorForStatus(0, mode));
+        focusSummary();
+      }
+    } finally {
+      if (requestGenerationRef.current === generation) {
+        pendingRef.current = false;
+        if (mountedRef.current) setIsPending(false);
+      }
+    }
+  }
+
+  const fieldError = (field: AssessmentMetadataField) => fieldErrors[field];
+  const descriptionClass =
+    "min-h-28 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-950 outline-none transition placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200";
+
+  return (
+    <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+      {formError ? (
+        <div
+          ref={summaryRef}
+          role="alert"
+          aria-live="assertive"
+          tabIndex={-1}
+          className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+        >
+          <p className="font-semibold">We could not submit the form.</p>
+          <p>{formError}</p>
+        </div>
+      ) : null}
+
+      <div className="grid gap-6">
+        <div>
+          <Label htmlFor="assessment-title">Title</Label>
+          <Input
+            id="assessment-title"
+            name="title"
+            value={values.title}
+            maxLength={ASSESSMENT_METADATA_LIMITS.title}
+            required
+            disabled={isPending}
+            aria-invalid={Boolean(fieldError("title"))}
+            aria-describedby={fieldError("title") ? "title-error" : undefined}
+            onChange={(event) => updateField("title", event.target.value)}
+            className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+          />
+          {fieldError("title") ? (
+            <p id="title-error" className="mt-2 text-sm text-red-700">
+              {fieldError("title")}
+            </p>
+          ) : null}
+        </div>
+
+        <div>
+          <Label htmlFor="assessment-subject">Subject</Label>
+          <Input
+            id="assessment-subject"
+            name="subject"
+            value={values.subject}
+            maxLength={ASSESSMENT_METADATA_LIMITS.subject}
+            required
+            disabled={isPending}
+            aria-invalid={Boolean(fieldError("subject"))}
+            aria-describedby={
+              fieldError("subject") ? "subject-error" : undefined
+            }
+            onChange={(event) => updateField("subject", event.target.value)}
+            className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+          />
+          {fieldError("subject") ? (
+            <p id="subject-error" className="mt-2 text-sm text-red-700">
+              {fieldError("subject")}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="assessment-grade-level">Grade level</Label>
+            <Input
+              id="assessment-grade-level"
+              name="grade_level"
+              value={values.grade_level}
+              maxLength={ASSESSMENT_METADATA_LIMITS.grade_level}
+              disabled={isPending}
+              aria-invalid={Boolean(fieldError("grade_level"))}
+              aria-describedby={
+                fieldError("grade_level") ? "grade-level-error" : undefined
+              }
+              onChange={(event) =>
+                updateField("grade_level", event.target.value)
+              }
+              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+            />
+            {fieldError("grade_level") ? (
+              <p id="grade-level-error" className="mt-2 text-sm text-red-700">
+                {fieldError("grade_level")}
+              </p>
+            ) : null}
+          </div>
+
+          <div>
+            <Label htmlFor="assessment-duration">Duration in minutes</Label>
+            <Input
+              id="assessment-duration"
+              name="duration_minutes"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={ASSESSMENT_METADATA_LIMITS.duration_minutes}
+              step={1}
+              value={values.duration_minutes}
+              disabled={isPending}
+              aria-invalid={Boolean(fieldError("duration_minutes"))}
+              aria-describedby={`duration-help${
+                fieldError("duration_minutes") ? " duration-error" : ""
+              }`}
+              onChange={(event) =>
+                updateField("duration_minutes", event.target.value)
+              }
+              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+            />
+            <p id="duration-help" className="mt-2 text-xs text-slate-500">
+              Optional. Enter a whole number from 1 through 600.
+            </p>
+            {fieldError("duration_minutes") ? (
+              <p id="duration-error" className="mt-1 text-sm text-red-700">
+                {fieldError("duration_minutes")}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div>
+          <Label htmlFor="assessment-description">Description</Label>
+          <textarea
+            id="assessment-description"
+            name="description"
+            value={values.description}
+            disabled={isPending}
+            onChange={(event) =>
+              updateField("description", event.target.value)
+            }
+            className={descriptionClass}
+          />
+        </div>
+
+        <div>
+          <Label htmlFor="assessment-instructions">Instructions</Label>
+          <textarea
+            id="assessment-instructions"
+            name="instructions"
+            value={values.instructions}
+            disabled={isPending}
+            onChange={(event) =>
+              updateField("instructions", event.target.value)
+            }
+            className={descriptionClass}
+          />
+        </div>
+      </div>
+
+      <div className="mt-8 flex flex-col-reverse gap-3 border-t border-slate-100 pt-6 sm:flex-row sm:items-center sm:justify-end">
+        <Button
+          type="submit"
+          size="lg"
+          disabled={isPending}
+          className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30"
+        >
+          {isPending ? (
+            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+          ) : (
+            <Save aria-hidden="true" className="size-4" />
+          )}
+          {isPending
+            ? mode === "create"
+              ? "Creating draft…"
+              : "Saving details…"
+            : mode === "create"
+              ? "Create draft"
+              : "Save details"}
+        </Button>
+      </div>
+    </form>
+  );
+}

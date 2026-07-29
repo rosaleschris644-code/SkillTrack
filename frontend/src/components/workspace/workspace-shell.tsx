@@ -4,11 +4,13 @@ import { useRef, useState } from "react";
 import {
   BookOpenCheck,
   CircleDashed,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
   ShieldCheck,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 
 import { useAuth } from "@/components/auth/use-auth";
 import {
@@ -104,7 +106,8 @@ function PlannedModules({
   );
 }
 
-export function WorkspaceShell() {
+export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
+  const pathname = usePathname();
   const router = useRouter();
   const { user, sessionError, isLoggingOut, logout } = useAuth();
   const [isLeaving, setIsLeaving] = useState(false);
@@ -127,6 +130,12 @@ export function WorkspaceShell() {
     .join(" ");
   const initials = getInitials(user);
   const logoutPending = isLoggingOut || isLeaving;
+  const canAuthorAssessments =
+    user.role === "TEACHER" || user.role === "ADMIN";
+  const workspaceIsCurrent = pathname === "/workspace";
+  const assessmentsAreCurrent = pathname.startsWith(
+    "/workspace/assessments",
+  );
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -215,22 +224,44 @@ export function WorkspaceShell() {
             <p className="hidden px-3 text-xs font-semibold tracking-[0.14em] text-slate-500 uppercase lg:block">
               {config.eyebrow}
             </p>
-            <span
+            <Link
+              href="/workspace"
               data-workspace-nav-current
-              aria-current="page"
-              className="flex min-h-11 items-center gap-3 rounded-xl bg-sky-100 px-3 text-sm font-semibold text-sky-950 ring-1 ring-sky-200 lg:mt-3"
+              aria-current={workspaceIsCurrent ? "page" : undefined}
+              className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 lg:mt-3 ${
+                workspaceIsCurrent
+                  ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
+                  : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+              }`}
             >
               <LayoutDashboard aria-hidden="true" className="size-4" />
               Workspace
               <span className="ml-auto text-xs font-medium text-sky-700 lg:hidden">
                 {config.roleLabel}
               </span>
-            </span>
+            </Link>
+            {canAuthorAssessments ? (
+              <Link
+                href="/workspace/assessments"
+                data-assessments-nav
+                aria-current={assessmentsAreCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  assessmentsAreCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
+                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                }`}
+              >
+                <ClipboardList aria-hidden="true" className="size-4" />
+                Assessments
+              </Link>
+            ) : null}
           </nav>
         </aside>
 
         <main className="min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
           <div className="mx-auto max-w-6xl">
+            {children === undefined ? (
+              <>
             <section className="relative overflow-hidden rounded-[2rem] border border-white/90 bg-white px-6 py-8 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-10 lg:px-10">
               <div
                 aria-hidden="true"
@@ -347,6 +378,10 @@ export function WorkspaceShell() {
               Backend APIs remain responsible for authentication and
               authorization.
             </p>
+              </>
+            ) : (
+              children
+            )}
           </div>
         </main>
       </div>

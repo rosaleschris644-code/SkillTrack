@@ -9,6 +9,28 @@ export const ASSESSMENT_STATUSES = [
 
 export type AssessmentStatus = (typeof ASSESSMENT_STATUSES)[number];
 
+export const ASSESSMENT_METADATA_LIMITS = {
+  title: 200,
+  subject: 100,
+  grade_level: 50,
+  duration_minutes: 600,
+} as const;
+
+export interface AssessmentMetadataInput {
+  title: string;
+  description: string;
+  instructions: string;
+  subject: string;
+  grade_level: string;
+  duration_minutes: number | null;
+}
+
+export type AssessmentMetadataField = keyof AssessmentMetadataInput;
+
+export type AssessmentFieldErrors = Partial<
+  Record<AssessmentMetadataField, string>
+>;
+
 export interface ChoiceRecord {
   id: number;
   text: string;

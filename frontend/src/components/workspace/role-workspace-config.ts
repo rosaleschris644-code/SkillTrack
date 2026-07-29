@@ -45,7 +45,8 @@ export const ROLE_WORKSPACE_CONFIG = {
     plannedModules: [
       {
         name: "Assessment authoring",
-        description: "Create and review teacher-led assessments.",
+        description:
+          "Draft metadata is available now; question editing will follow.",
       },
       {
         name: "Student skill progress",
