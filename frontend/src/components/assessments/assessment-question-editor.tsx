@@ -1,0 +1,591 @@
+"use client";
+
+import {
+  Check,
+  CircleAlert,
+  CircleCheck,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Save,
+  X,
+} from "lucide-react";
+import { useRef, useState } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  QUESTION_LIMITS,
+  type AssessmentValidationError,
+  type ChoiceInputField,
+  type ChoiceRecord,
+  type QuestionInputField,
+  type QuestionRecord,
+} from "@/lib/assessments/types";
+
+export type ActiveContentEditor =
+  | { kind: "new-question" }
+  | { kind: "question"; questionId: number }
+  | { kind: "new-choice"; questionId: number }
+  | { kind: "choice"; questionId: number; choiceId: number }
+  | null;
+
+export interface EditorSubmitResult<TField extends string> {
+  ok: boolean;
+  fieldErrors: Partial<Record<TField, string>>;
+  message: string | null;
+}
+
+interface QuestionValues {
+  prompt: string;
+  points: string;
+}
+
+interface QuestionFormProps {
+  idPrefix: string;
+  initialValues: QuestionValues;
+  isPending: boolean;
+  submitLabel: string;
+  pendingLabel: string;
+  onCancel: () => void;
+  onSubmit: (values: {
+    prompt: string;
+    points: number;
+  }) => Promise<EditorSubmitResult<QuestionInputField>>;
+}
+
+function QuestionForm({
+  idPrefix,
+  initialValues,
+  isPending,
+  submitLabel,
+  pendingLabel,
+  onCancel,
+  onSubmit,
+}: QuestionFormProps) {
+  const [values, setValues] = useState(initialValues);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<QuestionInputField, string>>
+  >({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  function focusSummary() {
+    window.requestAnimationFrame(() => summaryRef.current?.focus());
+  }
+
+  function updateValue(field: keyof QuestionValues, value: string) {
+    setValues((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+    setFormError(null);
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isPending) return;
+
+    const errors: Partial<Record<QuestionInputField, string>> = {};
+    const prompt = values.prompt.trim();
+    const pointsText = values.points.trim();
+    const points = Number(pointsText);
+    if (!prompt) errors.prompt = "Enter a question prompt.";
+    if (
+      !/^\d+$/.test(pointsText) ||
+      !Number.isInteger(points) ||
+      points < QUESTION_LIMITS.minimum_points ||
+      points > QUESTION_LIMITS.maximum_points
+    ) {
+      errors.points = "Enter a whole number from 1 through 100.";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setFormError("Please correct the highlighted fields.");
+      focusSummary();
+      return;
+    }
+
+    const result = await onSubmit({ prompt, points });
+    if (!result.ok) {
+      setFieldErrors(result.fieldErrors);
+      setFormError(result.message);
+      focusSummary();
+    }
+  }
+
+  const promptError = fieldErrors.prompt;
+  const pointsError = fieldErrors.points;
+
+  return (
+    <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+      {formError ? (
+        <div
+          ref={summaryRef}
+          role="alert"
+          aria-live="assertive"
+          tabIndex={-1}
+          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+        >
+          <p className="font-semibold">We could not save the question.</p>
+          <p>{formError}</p>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-start">
+        <div>
+          <Label htmlFor={`${idPrefix}-prompt`}>Question prompt</Label>
+          <textarea
+            id={`${idPrefix}-prompt`}
+            value={values.prompt}
+            required
+            disabled={isPending}
+            aria-invalid={Boolean(promptError)}
+            aria-describedby={promptError ? `${idPrefix}-prompt-error` : undefined}
+            onChange={(event) => updateValue("prompt", event.target.value)}
+            className="mt-2 min-h-24 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-950 outline-none transition placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200"
+          />
+          {promptError ? (
+            <p id={`${idPrefix}-prompt-error`} className="mt-2 text-sm text-red-700">
+              {promptError}
+            </p>
+          ) : null}
+        </div>
+
+        <div>
+          <Label htmlFor={`${idPrefix}-points`}>Points</Label>
+          <Input
+            id={`${idPrefix}-points`}
+            type="number"
+            inputMode="numeric"
+            min={QUESTION_LIMITS.minimum_points}
+            max={QUESTION_LIMITS.maximum_points}
+            step={1}
+            value={values.points}
+            required
+            disabled={isPending}
+            aria-invalid={Boolean(pointsError)}
+            aria-describedby={pointsError ? `${idPrefix}-points-error` : undefined}
+            onChange={(event) => updateValue("points", event.target.value)}
+            className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+          />
+          {pointsError ? (
+            <p id={`${idPrefix}-points-error`} className="mt-2 text-sm text-red-700">
+              {pointsError}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isPending}
+          onClick={onCancel}
+          className="h-11 rounded-xl"
+        >
+          <X aria-hidden="true" className="size-4" />
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={isPending}
+          className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800"
+        >
+          {isPending ? (
+            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+          ) : (
+            <Save aria-hidden="true" className="size-4" />
+          )}
+          {isPending ? pendingLabel : submitLabel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+interface ChoiceFormProps {
+  idPrefix: string;
+  initialText: string;
+  isPending: boolean;
+  submitLabel: string;
+  pendingLabel: string;
+  onCancel: () => void;
+  onSubmit: (
+    text: string,
+  ) => Promise<EditorSubmitResult<ChoiceInputField>>;
+}
+
+function ChoiceForm({
+  idPrefix,
+  initialText,
+  isPending,
+  submitLabel,
+  pendingLabel,
+  onCancel,
+  onSubmit,
+}: ChoiceFormProps) {
+  const [text, setText] = useState(initialText);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  function focusSummary() {
+    window.requestAnimationFrame(() => summaryRef.current?.focus());
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isPending) return;
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setFieldError("Enter answer-choice text.");
+      setFormError("Please correct the highlighted field.");
+      focusSummary();
+      return;
+    }
+
+    const result = await onSubmit(trimmed);
+    if (!result.ok) {
+      setFieldError(result.fieldErrors.text ?? null);
+      setFormError(result.message);
+      focusSummary();
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+      {formError ? (
+        <div
+          ref={summaryRef}
+          role="alert"
+          aria-live="assertive"
+          tabIndex={-1}
+          className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+        >
+          <p className="font-semibold">We could not save the choice.</p>
+          <p>{formError}</p>
+        </div>
+      ) : null}
+      <Label htmlFor={`${idPrefix}-text`}>Answer-choice text</Label>
+      <Input
+        id={`${idPrefix}-text`}
+        value={text}
+        required
+        disabled={isPending}
+        aria-invalid={Boolean(fieldError)}
+        aria-describedby={fieldError ? `${idPrefix}-text-error` : undefined}
+        onChange={(event) => {
+          setText(event.target.value);
+          setFieldError(null);
+          setFormError(null);
+        }}
+        className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+      />
+      {fieldError ? (
+        <p id={`${idPrefix}-text-error`} className="mt-2 text-sm text-red-700">
+          {fieldError}
+        </p>
+      ) : null}
+      <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isPending}
+          onClick={onCancel}
+          className="h-11 rounded-xl"
+        >
+          <X aria-hidden="true" className="size-4" />
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={isPending}
+          className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800"
+        >
+          {isPending ? (
+            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+          ) : (
+            <Save aria-hidden="true" className="size-4" />
+          )}
+          {isPending ? pendingLabel : submitLabel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+interface NewQuestionEditorProps {
+  isPending: boolean;
+  onCancel: () => void;
+  onSave: (values: {
+    prompt: string;
+    points: number;
+  }) => Promise<EditorSubmitResult<QuestionInputField>>;
+}
+
+export function NewQuestionEditor({
+  isPending,
+  onCancel,
+  onSave,
+}: NewQuestionEditorProps) {
+  return (
+    <section className="rounded-2xl border border-sky-200 bg-white p-5 shadow-sm sm:p-6">
+      <h3 className="text-lg font-semibold text-slate-950">Add question</h3>
+      <p className="mt-1 text-sm leading-6 text-slate-600">
+        Add the prompt and points first. Choices can be added after the
+        question has been saved.
+      </p>
+      <div className="mt-5">
+        <QuestionForm
+          idPrefix="new-question"
+          initialValues={{ prompt: "", points: "1" }}
+          isPending={isPending}
+          submitLabel="Save question"
+          pendingLabel="Saving question…"
+          onCancel={onCancel}
+          onSubmit={onSave}
+        />
+      </div>
+    </section>
+  );
+}
+
+interface AssessmentQuestionEditorProps {
+  question: QuestionRecord;
+  activeEditor: ActiveContentEditor;
+  isPending: boolean;
+  structureIssues: AssessmentValidationError[];
+  onStartEditQuestion: () => void;
+  onStartAddChoice: () => void;
+  onStartEditChoice: (choiceId: number) => void;
+  onCancelEditor: () => void;
+  onSaveQuestion: (values: {
+    prompt: string;
+    points: number;
+  }) => Promise<EditorSubmitResult<QuestionInputField>>;
+  onAddChoice: (
+    text: string,
+  ) => Promise<EditorSubmitResult<ChoiceInputField>>;
+  onSaveChoice: (
+    choiceId: number,
+    text: string,
+  ) => Promise<EditorSubmitResult<ChoiceInputField>>;
+  onSetCorrect: (choice: ChoiceRecord) => void;
+}
+
+export function AssessmentQuestionEditor({
+  question,
+  activeEditor,
+  isPending,
+  structureIssues,
+  onStartEditQuestion,
+  onStartAddChoice,
+  onStartEditChoice,
+  onCancelEditor,
+  onSaveQuestion,
+  onAddChoice,
+  onSaveChoice,
+  onSetCorrect,
+}: AssessmentQuestionEditorProps) {
+  const editingQuestion =
+    activeEditor?.kind === "question" &&
+    activeEditor.questionId === question.id;
+  const addingChoice =
+    activeEditor?.kind === "new-choice" &&
+    activeEditor.questionId === question.id;
+  const hasActiveEditor = activeEditor !== null;
+
+  return (
+    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] sm:p-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800">
+              Question {question.position}
+            </Badge>
+            <span className="text-sm font-semibold text-slate-600">
+              {question.points} {question.points === 1 ? "point" : "points"}
+            </span>
+          </div>
+          {!editingQuestion ? (
+            <h3 className="mt-3 whitespace-pre-wrap text-base font-semibold leading-7 text-slate-950">
+              {question.prompt}
+            </h3>
+          ) : null}
+        </div>
+        {!editingQuestion ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isPending || hasActiveEditor}
+            onClick={onStartEditQuestion}
+            className="h-11 shrink-0 rounded-xl"
+          >
+            <Pencil aria-hidden="true" className="size-4" />
+            Edit question
+          </Button>
+        ) : null}
+      </div>
+
+      {editingQuestion ? (
+        <div className="mt-5 rounded-xl border border-sky-100 bg-sky-50/50 p-4">
+          <QuestionForm
+            idPrefix={`question-${question.id}`}
+            initialValues={{
+              prompt: question.prompt,
+              points: question.points.toString(),
+            }}
+            isPending={isPending}
+            submitLabel="Save changes"
+            pendingLabel="Saving changes…"
+            onCancel={onCancelEditor}
+            onSubmit={onSaveQuestion}
+          />
+        </div>
+      ) : null}
+
+      {structureIssues.length > 0 ? (
+        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950">
+          <div className="flex items-start gap-3">
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold">Structure issues</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6">
+                {structureIssues.map((issue, index) => (
+                  <li key={`${issue.code}-${issue.choice_id ?? index}`}>
+                    {issue.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <section className="mt-6 border-t border-slate-100 pt-5" aria-labelledby={`question-${question.id}-choices`}>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h4 id={`question-${question.id}-choices`} className="font-semibold text-slate-950">
+              Answer choices
+            </h4>
+            <p className="mt-1 text-sm text-slate-600">
+              {question.choices.length === 0
+                ? "No choices saved yet."
+                : `${question.choices.length} saved ${question.choices.length === 1 ? "choice" : "choices"}.`}
+            </p>
+          </div>
+          {!addingChoice ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isPending || hasActiveEditor}
+              onClick={onStartAddChoice}
+              className="h-11 rounded-xl border-sky-200 text-sky-900"
+            >
+              <Plus aria-hidden="true" className="size-4" />
+              Add choice
+            </Button>
+          ) : null}
+        </div>
+
+        {addingChoice ? (
+          <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/50 p-4">
+            <ChoiceForm
+              idPrefix={`question-${question.id}-new-choice`}
+              initialText=""
+              isPending={isPending}
+              submitLabel="Save choice"
+              pendingLabel="Saving choice…"
+              onCancel={onCancelEditor}
+              onSubmit={onAddChoice}
+            />
+          </div>
+        ) : null}
+
+        {question.choices.length > 0 ? (
+          <ol className="mt-4 grid gap-3">
+            {question.choices.map((choice) => {
+              const editingChoice =
+                activeEditor?.kind === "choice" &&
+                activeEditor.questionId === question.id &&
+                activeEditor.choiceId === choice.id;
+              return (
+                <li
+                  key={choice.id}
+                  className={`rounded-xl border p-4 ${
+                    choice.is_correct
+                      ? "border-emerald-200 bg-emerald-50/70"
+                      : "border-slate-200 bg-slate-50/60"
+                  }`}
+                >
+                  {editingChoice ? (
+                    <ChoiceForm
+                      idPrefix={`choice-${choice.id}`}
+                      initialText={choice.text}
+                      isPending={isPending}
+                      submitLabel="Save changes"
+                      pendingLabel="Saving changes…"
+                      onCancel={onCancelEditor}
+                      onSubmit={(text) => onSaveChoice(choice.id, text)}
+                    />
+                  ) : (
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                            Choice {choice.position}
+                          </span>
+                          {choice.is_correct ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">
+                              <CircleCheck aria-hidden="true" className="size-3.5" />
+                              Correct answer
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-900">
+                          {choice.text}
+                        </p>
+                      </div>
+                      <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
+                        {!choice.is_correct ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isPending || hasActiveEditor}
+                            onClick={() => onSetCorrect(choice)}
+                            className="h-11 rounded-xl border-emerald-200 text-emerald-900 hover:bg-emerald-100"
+                          >
+                            <Check aria-hidden="true" className="size-4" />
+                            Set as correct
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isPending || hasActiveEditor}
+                          onClick={() => onStartEditChoice(choice.id)}
+                          className="h-11 rounded-xl"
+                        >
+                          <Pencil aria-hidden="true" className="size-4" />
+                          Edit choice
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        ) : null}
+      </section>
+    </article>
+  );
+}

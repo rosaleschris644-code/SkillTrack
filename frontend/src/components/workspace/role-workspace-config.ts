@@ -46,7 +46,7 @@ export const ROLE_WORKSPACE_CONFIG = {
       {
         name: "Assessment authoring",
         description:
-          "Draft metadata is available now; question editing will follow.",
+          "Draft metadata, questions, and answer choices are available for assessments you own.",
       },
       {
         name: "Student skill progress",

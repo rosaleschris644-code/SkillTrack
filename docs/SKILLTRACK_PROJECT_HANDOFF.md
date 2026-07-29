@@ -2,7 +2,7 @@
 
 **Project:** SkillTrack
 **Full name:** SkillTrack: A Teacher-Led AI-Assisted Student Skills Assessment and Recommendation Platform
-**Handoff date:** 28 July 2026
+**Handoff date:** 30 July 2026
 **Local project root:** `C:\Users\dmin\Projects\SkillTrack`
 **Current Git branch:** `main`
 **Authoritative source-of-truth hierarchy:**
@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, the MCQ assessment database/admin foundation as `14ab08c`, and the owned-draft assessment API as `dcaa277`. The assessment-authoring BFF, refresh-cookie migration, and assessment metadata list/create/edit UI are fully implemented and verified but remain uncommitted. Question/choice authoring, assessment deletion, structural-validation UI, status transitions, assignment, attempts, scoring, AI generation, and recommendations are not yet implemented.
+The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, the MCQ assessment database/admin foundation as `14ab08c`, and the owned-draft assessment API as `dcaa277`. The assessment-authoring BFF, refresh-cookie migration, and assessment metadata list/create/edit UI were committed as `f1d859e feat: add assessment metadata authoring UI`. The separate bare-login fallback correction was committed as `c82693a fix: redirect successful login to workspace`, which is the current `HEAD`. Phase 1 question and answer-choice authoring plus structural-validation UI is fully implemented and manually verified in eight unstaged assessment-related frontend paths. Assessment/question/choice deletion, position compaction and reordering, status transitions, assignment, attempts, scoring, AI generation, and recommendations remain deferred.
 
 ### 3.6 AI
 
@@ -1903,9 +1903,9 @@ No registration endpoint should exist.
 path("api/auth/", include("accounts.urls"))
 ```
 
-### 10.3 Planned backend routes
+### 10.3 Backend resource routes
 
-These are proposed resource groups from the master specification and are not yet implemented.
+The academic, assignment, submission, result, analytics, parent, and report resource groups below remain proposed unless explicitly marked implemented. Assessment authoring is implemented through the owner-only, draft-only routes shown here.
 
 #### Users and academics
 
@@ -1918,18 +1918,19 @@ GET  /api/subjects/
 GET  /api/skills/
 ```
 
-#### Assessments
+#### Assessments (implemented authoring routes)
 
 ```http
-GET   /api/assessments/
-POST  /api/assessments/
-GET   /api/assessments/{id}/
-PATCH /api/assessments/{id}/
-POST  /api/assessments/{id}/approve/
-POST  /api/assessments/{id}/publish/
-POST  /api/assessments/{id}/close/
-POST  /api/assessments/generate/
+GET/POST              /api/assessments/
+GET/PUT/PATCH/DELETE  /api/assessments/{assessment_id}/
+POST                  /api/assessments/{assessment_id}/validate/
+GET/POST              /api/assessments/{assessment_id}/questions/
+GET/PUT/PATCH/DELETE  /api/assessments/{assessment_id}/questions/{question_id}/
+GET/POST              /api/assessments/{assessment_id}/questions/{question_id}/choices/
+GET/PUT/PATCH/DELETE  /api/assessments/{assessment_id}/questions/{question_id}/choices/{choice_id}/
 ```
+
+The current frontend uses list/create/update question and choice operations plus structural validation. Delete endpoints exist in Django and the BFF but have no Phase 1 UI. Approval, publishing, closing, assignment, AI generation, and other status actions remain separate future milestones.
 
 #### Assignments and submissions
 
@@ -1977,10 +1978,10 @@ GET /login                                     -> responsive visual login page
 GET /workspace                                 -> protected role-aware workspace
 GET /workspace/assessments                     -> owned-draft assessment list
 GET /workspace/assessments/new                 -> assessment metadata creation
-GET /workspace/assessments/<assessment_id>/edit -> owned-draft metadata editing
+GET /workspace/assessments/<assessment_id>/edit -> owned-draft metadata, question, choice, and structure editing
 ```
 
-Teachers and administrators can use the assessment metadata routes. Students and parents do not see the Assessments navigation item; direct access renders an intentional unavailable state without mounting the assessment list or requesting `/api/assessments`. This frontend gate is only a navigation and presentation boundary. Django and the same-origin BFF remain the authorization boundaries.
+Teachers and administrators can use the assessment authoring routes for assessments they own. Students and parents do not see the Assessments navigation item; direct access renders an intentional unavailable state without mounting assessment data components or requesting `/api/assessments`. This frontend gate is only a navigation and presentation boundary. Django and the same-origin BFF remain the authorization boundaries.
 
 Planned route groups:
 
@@ -2001,6 +2002,9 @@ Implemented:
 - Root route -> login
 - Unauthenticated `/workspace` -> `/login?next=/workspace`
 - Successful login with the exact allowlisted `/workspace` return path -> `/workspace`
+- Successful login from bare `/login` -> `/workspace`
+- Successful login with a missing, invalid, or unsupported `next` value -> fallback to `/workspace`
+- Arbitrary return paths remain rejected
 
 Planned:
 
@@ -2011,11 +2015,11 @@ Planned:
 - Authenticated wrong role → unauthorised page or role-safe redirect
 - Unknown route → not-found page
 
-Generic protected-route redirection is implemented for `/workspace`. Role-based redirects are not implemented yet.
+Generic protected-route redirection is implemented for `/workspace`. The bare-login fallback was manually verified and committed separately as `c82693a fix: redirect successful login to workspace`. Role-specific destination routes are not implemented; all roles continue to use the shared `/workspace` shell.
 
 ### 10.6 Protected routes
 
-Frontend navigation and visibility protection is implemented for `/workspace` and the assessment metadata routes through the reusable client guard and assessment-authoring gate. Protected content does not render while session state is loading or unauthenticated. Teacher/admin assessment navigation is role-aware, while Student/Parent direct access produces a safe unavailable state without mounting data-fetching children. These frontend checks are not authorization boundaries.
+Frontend navigation and visibility protection is implemented for `/workspace` and the assessment authoring routes through the reusable client guard and assessment-authoring gate. Protected content does not render while session state is loading or unauthenticated. Teacher/admin assessment navigation is role-aware, while Student/Parent direct access produces a safe unavailable state without mounting data-fetching children. These frontend checks are not authorization boundaries.
 
 Backend protection is implemented through:
 
@@ -2653,7 +2657,7 @@ Validation completed:
 - Login, `/api/auth/me`, refresh rotation, previous-token rejection, normal logout, refresh-only logout, all-path cookie clearing, no-store behavior, and origin rejection remained correct.
 - Temporary users, assessment records, outstanding tokens, and blacklisted tokens were removed. Final counts returned to `0/0/0/0/0/0`, `rolcreatedb = false`, and no verification listener or script remained.
 
-No backend, client component, workspace UI, package, lockfile, environment, global style, or middleware file changed. No visual assessment editor or client-side refresh orchestration was added. This BFF milestone is ready for developer Git review and commit.
+No backend, client component, workspace UI, package, lockfile, environment, global style, or middleware file changed. No visual assessment editor or client-side refresh orchestration was added. This BFF milestone was committed together with the metadata authoring UI as `f1d859e feat: add assessment metadata authoring UI`.
 
 ### 12.18 Assessment metadata authoring UI
 
@@ -2665,7 +2669,7 @@ Implemented the first visual teacher/admin assessment-authoring phase through th
 
 The list presents title, subject, optional grade level and duration, draft status, question count, total points, and updated date. It includes loading, empty, safe-error, and manual-retry states. The empty state was verified with a teacher account that owned no assessments.
 
-Create/edit forms are intentionally limited to title, subject, grade level, duration, description, and instructions. They never expose or submit creator, user ID, role, status, questions, or choices; the server remains authoritative for ownership and `DRAFT` status. The edit view shows question count and total points as read-only context and contains no question editor, choice editor, delete action, creator selector, or status selector. Cross-owner and non-draft detail access share the same safe unavailable message without disclosing ownership or status.
+Metadata forms are intentionally limited to title, subject, grade level, duration, description, and instructions. They never expose or submit creator, user ID, role, or status; the server remains authoritative for ownership and `DRAFT` status. Cross-owner and non-draft detail access share the same safe unavailable message without disclosing ownership or status. Question and answer-choice authoring was added in the subsequent uncommitted Phase 1 work documented in Section 12.19.
 
 Teachers and administrators can access this UI. Students and parents do not see its navigation item, and direct access shows an intentional unavailable state without mounting the assessment list or sending `/api/assessments` requests. Frontend gating is presentation/navigation only; authorization remains enforced by the BFF and Django.
 
@@ -2679,41 +2683,93 @@ Validation completed:
 - The automated hydrated-browser harness was blocked by local Chrome/Edge DevTools transport policy, so the required browser interaction checks were completed manually and passed.
 - Cleanup removed every temporary QA user, assessment, question, choice, outstanding token, blacklisted token, server, credential, log, and manifest. Counts returned to `0/0/0/0/0/0`; ports `3000` and `8000` had no listeners; `skilltrack_user.rolcreatedb = false`; and `test_skilltrack_db` was absent.
 
-This metadata list/create/edit milestone is fully implemented and manually verified. It remains unstaged and uncommitted. Question/choice authoring, assessment deletion, structural-validation UI, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented.
+This metadata list/create/edit milestone is fully implemented, manually verified, and committed with the assessment BFF as `f1d859e feat: add assessment metadata authoring UI`. Question and answer-choice authoring plus the structural-validation UI are now implemented in the current unstaged Phase 1 work. Assessment deletion, question deletion, choice deletion, position compaction/reordering, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented.
+
+### 12.19 Phase 1 question and answer-choice authoring UI
+
+Implemented and manually verified the bounded teacher/administrator Phase 1 authoring interface for owned `DRAFT` assessments through the existing same-origin BFF. The work remains unstaged and uncommitted in exactly eight assessment frontend paths: five modified files and three new component files.
+
+Question authoring behavior:
+
+- The edit page renders saved questions in authoritative server order and refreshes the displayed question count and total points from a full assessment reload after successful mutations.
+- Teachers and administrators can add a question, edit its prompt and points, or cancel without saving. Only one question or choice editor is intentionally open at a time.
+- Question creation calculates the next server position; there is no user-editable position field. Prompts must be non-blank, and points must be an integer from 1 through 100.
+- Question editing uses `PATCH`, preserves fields outside the bounded edit form, and reloads the complete assessment after success.
+
+Answer-choice authoring behavior:
+
+- Each persisted question displays its saved choices in server order and supports add, edit, cancel, and selection of the correct answer.
+- Choice creation calculates the next sibling position; there is no user-editable position field. Choice text must be non-blank, and a new choice is incorrect by default.
+- Selecting a different correct answer first clears the current correct choice with `PATCH`, then marks the selected choice correct only after the first request succeeds, and finally reloads the complete assessment.
+- If either request in that two-request switch fails, the UI shows safe feedback and reloads authoritative state. The client never intentionally submits a state containing two correct choices.
+- Choices can be added only after their parent question has been persisted.
+
+Structural-validation UI:
+
+- `Check draft structure` calls the same-origin validation BFF and reports whether the draft is structurally valid without changing assessment status.
+- Assessment-level issues are shown safely, question-specific issues are mapped back to the relevant saved question, and unknown server issue messages degrade to safe generic feedback.
+- Manual QA covered a valid complete draft, a no-question draft, insufficient choices, no correct choice, and restoration to a valid report after completing the structure.
+- Structural validity does not imply review, approval, publishing, assignment, attempt, scoring, or any other workflow completion.
+
+Security and authorization behavior:
+
+- Teacher/administrator access remains owner-only and draft-only. Creator, role, ownership, and status are never exposed as editable controls.
+- Student and Parent workspaces do not mount the assessment authoring components; direct routes show the safe unavailable state and browser Network inspection showed no `/api/assessments` request.
+- Cross-owner, missing, and non-draft assessments use the same generic unavailable state. Browser code calls only the BFF; the BFF and Django remain the authoritative authentication and authorization layers.
+
+Manual browser QA completed:
+
+- Teacher QA passed owned-draft isolation; ordered existing questions and choices; existing correct-answer display; empty-prompt rejection; rejection of points `0`, `101`, and `2.5`; valid question creation; question cancel; question edit/save; and authoritative refresh to 3 questions and 11 total points.
+- The same Teacher passed empty-choice rejection, first and second choice creation, choice cancel, choice edit/save, first-correct selection, correct-answer switching, and structural validation before and after completing the new question.
+- An empty-assessment Teacher passed the `0` questions/`0` points state, empty-state add flow, and no-question structural issue.
+- Administrator QA passed owned-data isolation, existing question/choice display, exactly-one-correct rendering, valid structural feedback, and safe cross-owner access.
+- Student and Parent QA passed missing authoring navigation, safe direct access, and absence of assessment API requests.
+- Responsive and accessibility QA passed at approximately `390 x 844`: no horizontal overflow, readable stacked controls, visible focus, logical keyboard order, associated labels and field errors, error-summary/live messaging, disabled pending actions, and the single-editor rule.
+
+During QA, the retained Next.js 16.2.12 Turbopack development server initially omitted both nested choice BFF routes from its active development app-paths manifest. A choice `POST` therefore received a Next.js HTML `_not-found` `404` before the BFF or Django ran. Inspection confirmed that the client used the question database ID, the payload and BFF source paths were correct, and the Django nested route was correct. Restarting only the manifest-recorded Next.js QA process regenerated the development manifest with both collection and detail choice routes; no source change or `.next` deletion was needed, and subsequent manual QA passed. Treat this as a development-server route-discovery state issue, not an application source defect.
+
+Current bounded limitations remain explicit: no question deletion, choice deletion, contiguous position compaction, arbitrary reorder, drag-and-drop, assessment deletion, status transitions, submission for review, approval/publishing, assignment, attempts, scoring UI, AI generation, or recommendations. Correct-answer switching uses two requests rather than an atomic backend operation, no atomic reorder endpoint exists, and unsaved choices require an already-persisted parent question.
+
+All Phase 1 temporary QA users, assessments, questions, choices, JWT rows, server processes, credentials, logs, helper artifacts, and cleanup manifests were removed after verification. Recorded baseline counts were restored, ports `3000` and `8000` had no listeners, `skilltrack_user.rolcreatedb` remained `false`, `test_skilltrack_db` was absent, and the eight assessment working paths remained unchanged by cleanup.
+
+### 12.20 Bare-login fallback redirect correction
+
+A pre-existing role-independent login gap was confirmed during Phase 1 manual QA: successful authentication from bare `/login` could leave the user on the legacy generic authenticated-success card because navigation occurred only when a safe `next` value was present. `frontend/src/components/auth/login-form.tsx` now uses `/workspace` as the fallback after accepting the safe user. The only accepted return path remains the exact `/workspace` path; arbitrary, external, encoded, query-bearing, or otherwise unsupported destinations remain rejected and fall back safely to `/workspace`.
+
+Manual QA confirmed that bare login, valid `next=/workspace`, and invalid or unsupported `next` values reach the role-aware workspace. This independent fix was committed as `c82693a fix: redirect successful login to workspace`, which is the current documented `HEAD`. It is not part of the eight unstaged assessment-authoring paths and must not be included in their eventual feature commit.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Assessment metadata UI Git review readiness
+### 13.1 Phase 1 assessment authoring Git review readiness
 
 #### Current state
 
-The assessment metadata list/create/edit UI is fully implemented and manually verified against the existing same-origin BFF. Its source changes remain unstaged and uncommitted and are ready for developer Git review.
+Question and answer-choice authoring plus the structural-validation UI are fully implemented and manually verified against the committed assessment BFF. The feature changes remain unstaged and uncommitted and are ready for developer Git review.
 
-Current UI routes and components include:
+The current Phase 1 working tree contains exactly these eight assessment paths:
 
-- `frontend/src/app/(protected)/workspace/assessments/page.tsx`
-- `frontend/src/app/(protected)/workspace/assessments/new/page.tsx`
-- `frontend/src/app/(protected)/workspace/assessments/[assessmentId]/edit/page.tsx`
-- `frontend/src/components/assessments/*`
-- `frontend/src/lib/assessments/client.ts`
-- `frontend/src/lib/assessments/types.ts`
+- Modified: `frontend/src/components/assessments/assessment-edit-page.tsx`
+- Modified: `frontend/src/components/assessments/assessment-list-page.tsx`
+- Modified: `frontend/src/components/workspace/role-workspace-config.ts`
+- Modified: `frontend/src/lib/assessments/client.ts`
+- Modified: `frontend/src/lib/assessments/types.ts`
+- Untracked: `frontend/src/components/assessments/assessment-question-authoring.tsx`
+- Untracked: `frontend/src/components/assessments/assessment-question-editor.tsx`
+- Untracked: `frontend/src/components/assessments/assessment-structure-validation.tsx`
 
-Workspace integration changes include:
+The committed assessment metadata routes and supporting components remain in place. The eight paths above add the bounded Phase 1 question, answer-choice, structural-validation, and accurate workspace/list copy behavior.
 
-- `frontend/src/components/workspace/role-workspace-config.ts`
-- `frontend/src/components/workspace/workspace-shell.tsx`
-
-Backend, BFF Route Handlers, authentication, package/lock files, environment configuration, migrations, global styles, and middleware remain unchanged by this UI milestone.
+Backend files, BFF Route Handlers, authentication, package/lock files, environment configuration, migrations, global styles, middleware, and documentation were unchanged by the Phase 1 implementation and QA cleanup. The later handoff-only update records the verified result without altering those eight source paths.
 
 Validation:
 
-- Targeted ESLint, TypeScript compilation, production build, zero-vulnerability production dependency audit, `git diff --check`, and same-origin BFF/PostgreSQL runtime checks passed.
-- Manual browser QA passed the required teacher/admin isolation, list/create/edit, validation, Student/Parent gating, network, mobile, and keyboard/accessibility checks.
+- Targeted ESLint, TypeScript compilation, production build, zero-vulnerability production dependency audit, `git diff --check`, and same-origin BFF/PostgreSQL runtime checks passed for the completed Phase 1 work.
+- Manual browser QA passed Teacher/Administrator owner-draft question and choice authoring, structural validation, correct-answer switching, list/edit totals, validation, Student/Parent gating, network inspection, mobile layout, and keyboard/accessibility checks.
 - All temporary QA data and artifacts were removed; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The metadata UI is complete and ready for Git review. Question/choice authoring and later workflow phases have not started.
+The eight-path Phase 1 authoring change is complete and ready for developer Git review and a dedicated feature commit. `f1d859e` already contains the assessment BFF and metadata UI. The separate bare-login fallback correction is already committed as current `HEAD` `c82693a` and must not be folded into the assessment feature commit.
 
 #### Risks
 
@@ -2729,9 +2785,11 @@ The metadata UI is complete and ready for Git review. Question/choice authoring 
 
 ### 14.1 Immediate next task
 
-#### A. Implement question and answer-choice authoring UI
+#### A. Add question and answer-choice removal with position compaction
 
-Implement teacher/admin question and answer-choice authoring UI for owned draft assessments, using the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside this bounded milestone.
+Implement confirmed removal of questions and answer choices for owned draft assessments through the existing same-origin BFF. After a successful removal, compact the affected sibling positions so they remain contiguous and reload authoritative assessment state. Provide visible safe recovery when a multi-request removal/compaction sequence partially fails.
+
+Keep arbitrary reordering, drag-and-drop, assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside this bounded milestone.
 
 ### 14.2 High priority
 
@@ -2794,9 +2852,11 @@ Use Django admin for initial management.
 - Assessment, Question, and Choice models: complete
 - Database constraints, indexes, admin, migration, and tests: complete
 - Assessment metadata list/create/edit UI: complete and manually verified
-- Question and answer-choice authoring UI: pending
+- Question and answer-choice authoring UI: complete and manually verified
 - Assessment deletion UI: pending
-- Structural-validation UI: pending
+- Question and choice deletion with contiguous position compaction: pending
+- Arbitrary reorder and drag-and-drop: pending
+- Structural-validation UI: complete and manually verified
 - Question-skill link
 - Assignment
 - Status transitions
@@ -2807,8 +2867,9 @@ Use Django admin for initial management.
 
 - Owned-draft metadata list: complete
 - Metadata create/edit: complete
-- Question and choice editing: pending
-- Delete: pending
+- Question and choice create/edit/correct-answer selection: complete and manually verified
+- Question and choice removal with position compaction: pending
+- Assessment delete: pending
 - Approve
 - Assign
 - Publish
@@ -3084,6 +3145,20 @@ Static security review identified two medium findings during implementation: log
 Both findings were fixed and verified through negative-path and positive-path runtime checks. Normal logout, refresh-only logout, rotation, blacklisting, safe response fields, cookie security attributes, and cleanup all passed. No authentication transport defect remains.
 
 Repository-wide lint is still blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` `react-hooks/set-state-in-effect` issue. Targeted authentication lint passes, and the unrelated hook was not modified.
+
+### 15.12 Next.js development choice-route discovery omission (resolved)
+
+During Phase 1 manual QA, the retained Next.js 16.2.12 Turbopack development server returned its own HTML `_not-found` `404` for the first nested choice `POST`. The active development app-paths manifest omitted both the choice collection and detail BFF routes even though both source route files existed.
+
+Log, source, route, payload, ID, database, and backend inspection confirmed that the browser client used the question database ID, the BFF source forwarded the correct assessment/question IDs, and the Django nested route was correct. The request never reached the BFF handler or Django.
+
+Restarting only the recorded Next.js QA process regenerated the manifest with both nested choice routes. Non-mutating handler probes passed, manual choice authoring then passed, and no source change or `.next` cache deletion was required. Status: resolved development-server state issue, not a Phase 1 source defect.
+
+### 15.13 Bare-login fallback redirect gap (resolved)
+
+Successful authentication from bare `/login` previously accepted the safe user but performed navigation only when a valid safe `next` path existed, leaving the user on the legacy generic authenticated-success card. Direct `/workspace` navigation worked, so authentication and the role-aware shell were not defective.
+
+`frontend/src/components/auth/login-form.tsx` now replaces browser history with `returnPath ?? "/workspace"` after accepting the safe user. The allowlist remains limited to exact `/workspace`; unsafe or unsupported values are rejected and use the safe fallback. Manual QA passed, and the correction was committed independently as `c82693a fix: redirect successful login to workspace`.
 
 ---
 
@@ -3918,6 +3993,22 @@ Future deployment must add:
 - The automated hydrated-browser harness was blocked by local Chrome/Edge DevTools transport policy. Manual browser interaction verification replaced only that blocked harness and passed all required checks.
 - Final cleanup restored users/assessments/questions/choices/outstanding tokens/blacklisted tokens to `0/0/0/0/0/0`, removed all QA artifacts, left ports `3000` and `8000` without listeners, preserved `rolcreatedb = false`, and confirmed `test_skilltrack_db` is absent.
 
+#### Phase 1 question and answer-choice authoring UI fully verified
+
+- Targeted ESLint, TypeScript compilation, production build, production dependency audit, `git diff --check`, and focused runtime checks passed before manual QA.
+- Teacher and Administrator manual QA passed owned-draft ordered question and choice display; question create/edit/cancel and validation; choice create/edit/cancel and validation; first-correct selection; correct-answer switching with authoritative reload; refreshed counts/points; and structural reports for valid, empty, insufficient-choice, and missing-correct states.
+- The final Teacher draft showed the authoritative 3-question/11-point totals. The empty Teacher draft showed 0 questions/0 points and the expected no-question validation issue. Administrator isolation and cross-owner safe states passed.
+- Student and Parent checks confirmed that authoring navigation was absent, direct routes were unavailable, and no `/api/assessments` request was sent.
+- Responsive/accessibility checks passed at approximately `390 x 844`, including no horizontal overflow, stacked controls, readable content, visible focus, logical order, labels, associated field errors, summary/live feedback, pending-state locks, and a single open editor.
+- A retained Turbopack development route manifest initially omitted the two nested choice BFF routes and returned an HTML `_not-found` `404`. Restarting only the recorded Next.js QA server regenerated both routes; no source change or cache deletion was required, and the complete choice flow then passed.
+- Controlled cleanup removed all five temporary users, four assessments, four questions, nine choices, ten outstanding tokens, ten blacklisted tokens, QA processes, credentials, logs, helper artifacts, and the manifest. The recorded baselines were restored, ports `3000` and `8000` were clear, `skilltrack_user.rolcreatedb = false`, and `test_skilltrack_db` was absent.
+
+#### Bare-login fallback redirect fully verified
+
+- Manual QA confirmed the pre-existing bare-`/login` navigation gap, while direct `/workspace` access proved authentication and role-shell behavior were otherwise correct.
+- After the bounded `login-form.tsx` fallback change, successful login with no `next`, exact `next=/workspace`, and invalid or unsupported `next` values all reached `/workspace`; unsafe return destinations remained rejected.
+- The correction is committed independently as `c82693a fix: redirect successful login to workspace` and is not part of the unstaged assessment-authoring feature.
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -3950,13 +4041,13 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, assessment-BFF, or assessment-metadata UI verification is currently blocked. The hydrated-browser automation limitation was resolved for this milestone through completed manual browser QA; it is not pending verification.
+No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, assessment-BFF, assessment-metadata UI, Phase 1 question/choice authoring, structural-validation UI, or bare-login fallback verification is currently blocked. The hydrated-browser automation limitation was resolved for these UI milestones through completed manual browser QA; it is not pending verification.
 
 The repository-wide frontend lint command remains blocked only by the pre-existing `frontend/src/hooks/use-mobile.ts` issue. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
 ### 20.3 Test accounts
 
-No persistent test or demo accounts currently exist. The metadata UI QA accounts and all related application/token data were removed after verification.
+No persistent test or demo accounts currently exist. The metadata and Phase 1 QA accounts and all related application/token data were removed after verification.
 
 The completed cleanup verification confirmed:
 
@@ -3977,9 +4068,9 @@ For later milestones:
 - Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
 - Role-specific protected layouts and authorization behavior
 - Academic permissions
-- Question and answer-choice authoring UI
+- Question and answer-choice deletion with contiguous position compaction and partial-failure recovery
 - Assessment deletion UI
-- Structural-validation UI
+- Arbitrary question/choice reorder and drag-and-drop
 - Status transitions
 - Assignment
 - Submission
@@ -4070,7 +4161,7 @@ Repository path:
 docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
-This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, and assessment metadata list/create/edit UI milestone with completed manual browser QA. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, Phase 1 question/answer-choice authoring and structural-validation UI, completed manual browser QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 
 ### 21.4 Documents still needed
 
@@ -4105,21 +4196,21 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully verified the teacher/admin assessment metadata list/create/edit UI through the existing same-origin assessment BFF.
+Codex most recently implemented and fully manually verified the bounded teacher/admin Phase 1 question and answer-choice authoring plus structural-validation UI through the existing same-origin assessment BFF, then completed controlled QA cleanup. The eight assessment paths remain unstaged and uncommitted. A separately confirmed bare-login fallback correction was committed afterward as current `HEAD` `c82693a`.
 
 Current visual-login behavior:
 
 - `/` redirects to `/login`.
 - `/login` provides a responsive Ocean Blue Serenity two-panel desktop and stacked mobile experience.
 - The form posts to the same-origin `POST /api/auth/login` route, trims the username, preserves the password value sent to the server, prevents duplicate submissions, and clears the password after submission.
-- Safe invalid-login feedback and safe same-page authenticated user/role feedback are implemented without storing or exposing tokens.
+- Safe invalid-login feedback is implemented without storing or exposing tokens. Successful authentication navigates to the role-aware workspace.
 - Targeted lint, production build, TypeScript compilation, dependency audit, desktop/mobile rendering, keyboard flow, real temporary-user login, cookie security, and cleanup verification passed.
 - The visual login was committed as `2988050`.
 - Shared session state now restores users through `/api/auth/me`, performs one bounded refresh/retry when needed, accepts successful login state, and logs out through the BFF.
 - Only the validated safe user is kept in memory; no authentication data is persisted in browser storage.
 - The session foundation was committed as `dc49f42`.
 - `/workspace` is guarded without flashing protected content and returns unauthenticated users to `/login?next=/workspace`.
-- Only the exact allowlisted `/workspace` return path is accepted, and successful login returns to the clean workspace URL.
+- Only the exact allowlisted `/workspace` return path is accepted. Bare login and invalid or unsupported `next` values safely fall back to `/workspace`; successful login returns to the clean workspace URL.
 - The generic workspace displays safe in-memory identity fields and supports accessible logout with duplicate-submit protection and a clean `/login` redirect.
 - The protected workspace foundation was committed as `65ee3ea`.
 - One exhaustive typed configuration covers `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT`; every role remains on `/workspace`.
@@ -4130,16 +4221,20 @@ Current visual-login behavior:
 - The authoring API provides owner-only draft assessment/question/choice CRUD, ordered nested read detail, safe validation errors, and a non-mutating structural-validation report endpoint.
 - All 112 assessment tests passed in 12.719 seconds and rollback-only API verification passed 17/17 checks.
 - The temporary test database was removed, development counts remain `0/0/0/0`, and `rolcreatedb = false`.
-- Assessment metadata list/create/edit is implemented for teachers and administrators. Question/choice authoring, deletion, structural-validation UI, status transition, review/publish workflow, assignment, attempt, scoring, AI, and recommendation behavior do not exist yet.
+- Assessment metadata list/create/edit is implemented for teachers and administrators and committed with the BFF as `f1d859e feat: add assessment metadata authoring UI`.
 - The assessment API was committed as `dcaa277 feat: add assessment authoring REST API`.
 - Seven clean browser-facing `/api/assessments/*` Route Handler groups now cover every assessment, question, choice, and validation method without exposing Django or JWTs.
 - The active refresh cookie is API-scoped at `/api`; login/rotation expire the superseded `/api/auth` cookie, while logout and failed recovery clear both refresh paths plus access `/`.
 - Assessment transport performs at most one server-only refresh and one retry, validates origin/IDs/JSON, rebuilds successful payloads from expected fields, preserves safe DRF errors, and uses `Cache-Control: no-store` everywhere.
 - Targeted lint, production build/TypeScript, dependency audit, and 94 runtime checks passed. Temporary database/token counts returned to `0/0/0/0/0/0`, no listeners remain, and `rolcreatedb = false`.
-- The BFF files are uncommitted and ready for Git review and commit.
+- The seven assessment BFF route groups and metadata UI are committed in `f1d859e`.
 - The assessment metadata UI routes are `/workspace/assessments`, `/workspace/assessments/new`, and `/workspace/assessments/<assessment_id>/edit`.
-- Owned `DRAFT` list isolation, metadata creation/editing, safe cross-owner/non-draft handling, Student/Parent no-fetch gating, validation, mobile responsiveness, and keyboard/accessibility behavior passed manual browser QA.
-- Cleanup returned temporary users, assessments, questions, choices, outstanding tokens, and blacklisted tokens to `0/0/0/0/0/0`; removed all QA artifacts; left ports `3000` and `8000` clear; preserved `rolcreatedb = false`; and confirmed `test_skilltrack_db` is absent.
+- The current eight-path Phase 1 change adds ordered question/choice display; create/edit/cancel; safe field validation; first-correct and correct-answer switching; authoritative count/point refresh; and non-mutating structural-validation reports.
+- Owned `DRAFT` isolation, safe cross-owner/non-draft handling, Student/Parent no-fetch gating, metadata and question/choice authoring, structural validation, mobile responsiveness, and keyboard/accessibility behavior passed manual browser QA.
+- The transient Turbopack route-discovery omission was cleared by restarting only the recorded Next.js development server. Both nested choice routes appeared in the regenerated manifest and worked; no source fix or `.next` deletion was required.
+- Cleanup removed the Phase 1 temporary users, assessments, questions, choices, outstanding tokens, blacklisted tokens, processes, credentials, logs, helpers, and manifest; restored recorded baselines; left ports `3000` and `8000` clear; preserved `rolcreatedb = false`; and confirmed `test_skilltrack_db` is absent.
+- Question deletion, choice deletion, contiguous position compaction, arbitrary reorder/drag-and-drop, assessment deletion, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations are not implemented.
+- The separate bare-login fallback correction is committed as `c82693a fix: redirect successful login to workspace`; it must remain outside the eventual assessment-authoring feature commit.
 
 Implemented Django assessment routes:
 
@@ -4218,11 +4313,22 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and manually verified assessment metadata UI remains unstaged and uncommitted and is awaiting developer Git review. No implementation, browser verification, or cleanup work remains for this milestone.
+The fully implemented and manually verified Phase 1 assessment authoring work remains unstaged and uncommitted in exactly eight frontend paths and is awaiting developer Git review. No implementation, browser verification, or cleanup work remains for this milestone.
+
+- Modified: `frontend/src/components/assessments/assessment-edit-page.tsx`
+- Modified: `frontend/src/components/assessments/assessment-list-page.tsx`
+- Modified: `frontend/src/components/workspace/role-workspace-config.ts`
+- Modified: `frontend/src/lib/assessments/client.ts`
+- Modified: `frontend/src/lib/assessments/types.ts`
+- Untracked: `frontend/src/components/assessments/assessment-question-authoring.tsx`
+- Untracked: `frontend/src/components/assessments/assessment-question-editor.tsx`
+- Untracked: `frontend/src/components/assessments/assessment-structure-validation.tsx`
+
+The handoff document is the only additional path intentionally modified by this documentation task. Nothing is staged.
 
 ### 22.3 What is the exact next task?
 
-Implement teacher/admin question and answer-choice authoring UI for owned draft assessments through the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside this bounded milestone.
+Implement confirmed removal of questions and answer choices for owned draft assessments through the existing same-origin BFF, including contiguous sibling-position compaction and visible safe recovery from a partial multi-request failure. Keep arbitrary reorder/drag-and-drop, assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside this bounded milestone.
 
 ### 22.4 Which file should be opened first?
 
@@ -4290,6 +4396,16 @@ After inspection, review the roadmap and confirm the next milestone before runni
 - Final report template
 - Production capacity targets
 
+### 22.8 Current Git and commit references
+
+- Branch: `main`
+- Current `HEAD`: `c82693a fix: redirect successful login to workspace`
+- Assessment BFF and metadata UI: `f1d859e feat: add assessment metadata authoring UI`
+- Current unstaged feature: eight Phase 1 assessment-authoring frontend paths listed in Section 22.2
+- Current documentation task: only `docs/SKILLTRACK_PROJECT_HANDOFF.md`
+- Staging area: empty
+- The login fallback commit is separate from, and must not be folded into, the pending assessment-authoring feature commit.
+
 ---
 
 ## 23. Instructions for the New AI
@@ -4328,7 +4444,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation, and assessment authoring API as committed milestones. Treat the fully verified assessment BFF/cookie migration and assessment metadata UI as the current uncommitted work; inspect completed work only for Git review, a relevant selected task, or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, and bare-login fallback as committed milestones. Treat the fully manually verified eight-path Phase 1 question/choice authoring and structural-validation UI as the current unstaged work; inspect completed work only for Git review, a relevant selected task, or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4370,7 +4486,7 @@ CURRENT FOUNDATION
 - Reusable React authentication/session state is fully implemented, verified, and committed as dc49f42
 - A reusable client-side protected-route guard and generic /workspace foundation are fully implemented, verified, and committed as 65ee3ea
 - The guard renders no protected child content while session state is loading or unauthenticated and uses a bounded replacement redirect to /login?next=/workspace
-- Only the exact allowlisted /workspace return path is accepted; successful login returns to the clean workspace URL
+- Only the exact allowlisted /workspace return path is accepted; bare login and invalid or unsupported next values safely fall back to the clean /workspace URL
 - Accessible logout uses one BFF request, clears the shared session, redirects cleanly to /login, and prevents browser Back from exposing protected content
 - A reusable role-aware /workspace shell is fully implemented, verified, and committed as d1df0c7
 - One exhaustive typed configuration covers ADMIN, TEACHER, STUDENT, and PARENT; all roles remain on /workspace
@@ -4384,25 +4500,30 @@ CURRENT FOUNDATION
 - Teachers and administrators are both restricted to their own DRAFT assessments; students/parents are denied and cross-owner/non-draft/nested mismatches return 404
 - Creator/status are server-controlled, nested detail is read-only, question/choice writes use dedicated routes, and validation reports do not mutate status
 - The isolated test database was removed, development counts are 0/0/0/0, and CREATEDB remains false
-- The server-only assessment-authoring BFF and refresh-cookie migration are fully implemented and verified but not yet committed
+- The server-only assessment-authoring BFF, refresh-cookie migration, and metadata UI are fully implemented, verified, and committed as f1d859e
 - The active refresh cookie uses /api; login/rotation expire legacy /api/auth, and logout/failed recovery clear both refresh paths
 - All seven browser-facing assessment route groups use fixed Django paths, runtime response validation, no-store responses, trusted mutation origins, and at most one refresh/retry
 - Targeted lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
 - Assessment metadata list/create/edit UI is fully implemented and manually verified for teachers and administrators
-- Question/choice authoring, assessment deletion, structural-validation UI, status transitions, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations are not implemented
+- Phase 1 question and answer-choice view/create/edit/cancel/correct-selection UI and non-mutating structural-validation UI are fully implemented and manually verified for owner-only Teacher/Administrator DRAFT assessments
+- Question creation uses the next position and integer 1-100 points; choice creation uses the next sibling position and false by default; successful mutations reload authoritative assessment detail and totals
+- Correct-answer switching clears the previous correct choice before marking the selected choice and reloads safe authoritative state on success or failure
 - Student/Parent presentation gating prevents the assessment data components from mounting or sending `/api/assessments` requests; Django/BFF authorization remains authoritative
-- All metadata UI QA data, tokens, servers, credentials, logs, and manifests were removed; counts are 0/0/0/0/0/0, ports 3000/8000 are clear, `rolcreatedb = false`, and `test_skilltrack_db` is absent
+- The transient Turbopack omission of both nested choice routes was resolved by restarting only the recorded Next.js QA server; regenerated route-manifest and end-to-end checks passed without a source change or cache deletion
+- Question/choice deletion, position compaction, arbitrary reorder/drag-and-drop, assessment deletion, status transitions, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations are not implemented
+- All Phase 1 QA data, tokens, servers, credentials, logs, helpers, and manifests were removed; recorded baselines were restored, ports 3000/8000 are clear, `rolcreatedb = false`, and `test_skilltrack_db` is absent
+- Bare-login fallback to /workspace is manually verified and committed separately as current HEAD c82693a; unsafe next values remain rejected
 
-CURRENT UNCOMMITTED ASSESSMENT METADATA UI FILES
+CURRENT UNSTAGED PHASE 1 ASSESSMENT-AUTHORING FILES
 
-- frontend/src/app/(protected)/workspace/assessments/page.tsx
-- frontend/src/app/(protected)/workspace/assessments/new/page.tsx
-- frontend/src/app/(protected)/workspace/assessments/[assessmentId]/edit/page.tsx
-- frontend/src/components/assessments/*
-- frontend/src/lib/assessments/client.ts
-- frontend/src/lib/assessments/types.ts
-- frontend/src/components/workspace/role-workspace-config.ts
-- frontend/src/components/workspace/workspace-shell.tsx
+- frontend/src/components/assessments/assessment-edit-page.tsx (modified)
+- frontend/src/components/assessments/assessment-list-page.tsx (modified)
+- frontend/src/components/workspace/role-workspace-config.ts (modified)
+- frontend/src/lib/assessments/client.ts (modified)
+- frontend/src/lib/assessments/types.ts (modified)
+- frontend/src/components/assessments/assessment-question-authoring.tsx (untracked)
+- frontend/src/components/assessments/assessment-question-editor.tsx (untracked)
+- frontend/src/components/assessments/assessment-structure-validation.tsx (untracked)
 
 CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
@@ -4427,9 +4548,9 @@ CURRENT ASSESSMENT AUTHORING ENDPOINTS
 - GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the complete uncommitted assessment metadata UI diff. Confirm that the fully verified milestone is ready for developer Git review without reimplementing it.
+Inspect the actual repository, recent Git history, this updated handoff, and the exact eight-path unstaged Phase 1 assessment-authoring diff. Confirm that the fully verified milestone is ready for developer Git review without reimplementing it. Preserve current HEAD c82693a and keep its bare-login fix separate from the eventual assessment feature commit.
 
-After review, the next bounded milestone is teacher/admin question and answer-choice authoring UI for owned draft assessments through the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations separate.
+After review, the next bounded milestone is confirmed question and answer-choice removal for owned draft assessments through the existing same-origin BFF, with contiguous sibling-position compaction and visible safe partial-failure recovery. Keep arbitrary reorder/drag-and-drop, assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations separate.
 
 Do not modify files yet.
 Do not commit.
@@ -4440,9 +4561,9 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Assessment metadata UI diff scope
+3. Exact eight-path Phase 1 assessment-authoring diff scope
 4. Verification evidence and commit readiness
-5. Recommended question/choice authoring milestone
+5. Recommended question/choice removal and position-compaction milestone
 ```
 
 ---
@@ -4656,22 +4777,25 @@ C:\Users\dmin\Projects\SkillTrack
 - Teacher/admin access is owner-only and draft-only; server controls creator/status; nested mismatch and cross-owner access return `404`
 - Explicit assessment/question/choice CRUD routes, read-only nested detail, safe conflict errors, and non-mutating validation reports are implemented
 - The reusable test database was removed after verification; development counts remain `0/0/0/0` and `CREATEDB=false`
-- Server-only assessment-authoring BFF and approved refresh-cookie migration fully implemented and verified; the uncommitted milestone is ready for Git review and commit
+- Server-only assessment-authoring BFF, approved refresh-cookie migration, and metadata UI fully implemented, verified, and committed as `f1d859e`
 - Active refresh cookie uses `/api`; successful login/rotation expire legacy `/api/auth`, and logout/failed recovery clear both paths
 - Seven explicit same-origin assessment route groups use server-only bearer forwarding, one bounded refresh/retry, trusted mutation origins, fixed positive IDs, safe JSON handling, runtime response sanitization, and `no-store`
 - Targeted authentication/assessment lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
 - Temporary users, assessment records, and token rows were removed; counts returned to `0/0/0/0/0/0`, no listeners remained, and `CREATEDB=false`
 - Teacher/admin assessment metadata list/create/edit UI fully implemented and manually browser-verified through the same-origin BFF
 - Lists preserve server ordering and show owned `DRAFT` metadata, question counts, and total points; create/edit forms expose only allowed metadata fields
+- Phase 1 ordered question/choice display, create/edit/cancel flows, safe validation, correct-answer selection/switching, authoritative total refresh, and structural-validation UI are fully implemented and manually verified in eight unstaged frontend paths
 - Cross-owner/non-draft access shares a safe unavailable state; Student/Parent direct access mounts no assessment data UI and sends no `/api/assessments` request
-- Validation, approximately `390 x 844` responsive behavior, visible focus, keyboard order, field-error association, and final QA cleanup passed
+- Teacher, empty-Teacher, Administrator, Student, Parent, validation, approximately `390 x 844` responsive behavior, visible focus, keyboard order, field-error association, live feedback, and final QA cleanup passed
+- A transient Turbopack development-manifest omission of the two nested choice routes was resolved by restarting only the recorded Next.js QA server; no source fix or cache deletion was required
+- Bare-login fallback to `/workspace` is manually verified and committed separately as current `HEAD` `c82693a`
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- Question/choice authoring, assessment deletion, structural-validation UI, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented
+- Question/choice deletion, contiguous position compaction, arbitrary reorder/drag-and-drop, assessment deletion, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented
 
 ### Immediate next step
 
-Implement teacher/admin question and answer-choice authoring UI for owned draft assessments through the existing same-origin BFF. Keep assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside that milestone.
+Implement confirmed question and answer-choice removal for owned draft assessments through the existing same-origin BFF, with contiguous sibling-position compaction and visible safe partial-failure recovery. Keep arbitrary reorder/drag-and-drop, assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, and recommendations outside that milestone.
 
 ### Important files
 

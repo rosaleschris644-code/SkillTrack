@@ -31,6 +31,44 @@ export type AssessmentFieldErrors = Partial<
   Record<AssessmentMetadataField, string>
 >;
 
+export const QUESTION_LIMITS = {
+  minimum_points: 1,
+  maximum_points: 100,
+} as const;
+
+export interface QuestionInput {
+  prompt: string;
+  position: number;
+  points: number;
+}
+
+export interface QuestionUpdateInput {
+  prompt: string;
+  points: number;
+}
+
+export type QuestionInputField = keyof QuestionInput;
+export type QuestionFieldErrors = Partial<
+  Record<QuestionInputField, string>
+>;
+
+export interface ChoiceInput {
+  text: string;
+  position: number;
+  is_correct: boolean;
+}
+
+export interface ChoiceTextUpdateInput {
+  text: string;
+}
+
+export interface ChoiceCorrectUpdateInput {
+  is_correct: boolean;
+}
+
+export type ChoiceInputField = keyof ChoiceInput;
+export type ChoiceFieldErrors = Partial<Record<ChoiceInputField, string>>;
+
 export interface ChoiceRecord {
   id: number;
   text: string;
@@ -92,18 +130,7 @@ export interface AssessmentValidationReport {
 
 export type SuccessParser<T> = (value: unknown) => T | null;
 
-const VALIDATION_ERROR_CODES = new Set([
-  "assessment.invalid",
-  "assessment.no_questions",
-  "question.position_gap",
-  "question.invalid_prompt",
-  "question.invalid_points",
-  "question.insufficient_choices",
-  "choice.position_gap",
-  "choice.invalid_text",
-  "question.missing_correct_choice",
-  "question.multiple_correct_choices",
-]);
+const SAFE_VALIDATION_ERROR_CODE = /^[A-Za-z0-9_.-]{1,100}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -339,7 +366,7 @@ function parseValidationError(
   const { code, message } = value;
   if (
     !isNonEmptyString(code) ||
-    !VALIDATION_ERROR_CODES.has(code) ||
+    !SAFE_VALIDATION_ERROR_CODE.test(code) ||
     !isNonEmptyString(message)
   ) {
     return null;

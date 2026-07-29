@@ -11,7 +11,7 @@ export function AssessmentListPage() {
     <AssessmentPageShell
       eyebrow="Assessment authoring"
       title="Assessment drafts"
-      description="Create and maintain the metadata for assessments you own. Question and answer-choice editing will be added in the next authoring milestone."
+      description="Create and maintain draft metadata, questions, and answer choices for assessments you own."
       backHref="/workspace"
       backLabel="Back to workspace"
       action={

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { AssessmentQuestionAuthoring } from "@/components/assessments/assessment-question-authoring";
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -137,66 +138,76 @@ export function AssessmentEditPage({
     );
   } else {
     content = (
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
-        <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
-          {successMessage ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
-            >
-              <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
-              {successMessage}
+      <div className="grid gap-6">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+          <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
+            {successMessage ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+              >
+                <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
+                {successMessage}
+              </div>
+            ) : null}
+            <h2 className="text-xl font-semibold text-slate-950">
+              Assessment metadata
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Update the approved metadata fields for this draft.
+            </p>
+            <div className="mt-6">
+              <AssessmentMetadataForm
+                key={assessment.id}
+                mode="edit"
+                assessmentId={assessment.id}
+                initialAssessment={assessment}
+                onSaved={(updated) => {
+                  setAssessment(updated);
+                  setSuccessMessage("Assessment details saved.");
+                }}
+              />
             </div>
-          ) : null}
-          <h2 className="text-xl font-semibold text-slate-950">
-            Assessment metadata
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Update the approved metadata fields for this draft.
-          </p>
-          <div className="mt-6">
-            <AssessmentMetadataForm
-              key={assessment.id}
-              mode="edit"
-              assessmentId={assessment.id}
-              initialAssessment={assessment}
-              onSaved={(updated) => {
-                setAssessment(updated);
-                setSuccessMessage("Assessment details saved.");
-              }}
-            />
-          </div>
-        </section>
+          </section>
 
-        <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-semibold">Draft foundation</h2>
-            <AssessmentStatusBadge />
-          </div>
-          <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1">
-            <div>
-              <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
-                Questions
-              </dt>
-              <dd className="mt-1 text-lg font-semibold">
-                {assessment.questions.length}
-              </dd>
+          <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-semibold">Draft foundation</h2>
+              <AssessmentStatusBadge />
             </div>
-            <div>
-              <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
-                Total points
-              </dt>
-              <dd className="mt-1 text-lg font-semibold">
-                {assessment.total_points}
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-5 border-t border-sky-200 pt-5 text-sm leading-6 text-sky-900/80">
-            Question and answer-choice editing will be added in the next
-            authoring milestone.
-          </p>
-        </aside>
+            <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1">
+              <div>
+                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
+                  Questions
+                </dt>
+                <dd className="mt-1 text-lg font-semibold">
+                  {assessment.questions.length}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
+                  Total points
+                </dt>
+                <dd className="mt-1 text-lg font-semibold">
+                  {assessment.total_points}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-5 border-t border-sky-200 pt-5 text-sm leading-6 text-sky-900/80">
+              Build the draft&apos;s MCQ questions and answer choices below. The
+              server remains authoritative for ownership and Draft status.
+            </p>
+          </aside>
+        </div>
+
+        <AssessmentQuestionAuthoring
+          assessment={assessment}
+          onAssessmentChanged={(updated) => {
+            setAssessment(updated);
+            setSuccessMessage(null);
+          }}
+        />
       </div>
     );
   }

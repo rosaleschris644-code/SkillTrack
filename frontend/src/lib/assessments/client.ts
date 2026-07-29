@@ -1,11 +1,24 @@
 import {
   parseAssessmentDetail,
   parseAssessmentList,
+  parseAssessmentValidationReport,
+  parseChoiceRecord,
+  parseQuestionRecord,
   type AssessmentDetail,
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
   type AssessmentMetadataInput,
   type AssessmentListItem,
+  type AssessmentValidationReport,
+  type ChoiceCorrectUpdateInput,
+  type ChoiceInput,
+  type ChoiceInputField,
+  type ChoiceRecord,
+  type ChoiceTextUpdateInput,
+  type QuestionInput,
+  type QuestionInputField,
+  type QuestionRecord,
+  type QuestionUpdateInput,
   type SuccessParser,
 } from "@/lib/assessments/types";
 
@@ -24,6 +37,16 @@ export type AssessmentClientResult<T> =
       ok: false;
       status: number;
       fieldErrors: AssessmentFieldErrors;
+      nonFieldError: string | null;
+    };
+
+export type AuthoringClientResult<T, TField extends string> =
+  | { ok: true; status: number; data: T }
+  | {
+      ok: false;
+      status: number;
+      fieldErrors: Partial<Record<TField, string>>;
+      nonFieldError: string | null;
     };
 
 function firstSafeError(value: unknown): string | null {
@@ -33,46 +56,54 @@ function firstSafeError(value: unknown): string | null {
     : null;
 }
 
-async function parseFieldErrors(
+async function parseFieldErrors<TField extends string>(
   response: Response,
-): Promise<AssessmentFieldErrors> {
+  allowedFields: ReadonlySet<TField>,
+): Promise<{
+  fieldErrors: Partial<Record<TField, string>>;
+  nonFieldError: string | null;
+}> {
   if (response.status !== 400) {
-    return {};
+    return { fieldErrors: {}, nonFieldError: null };
   }
 
   let value: unknown;
   try {
     value = await response.json();
   } catch {
-    return {};
+    return { fieldErrors: {}, nonFieldError: null };
   }
 
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return {};
+    return { fieldErrors: {}, nonFieldError: null };
   }
 
-  const errors: AssessmentFieldErrors = {};
+  const errors: Partial<Record<TField, string>> = {};
+  let nonFieldError: string | null = null;
   for (const [field, messages] of Object.entries(value)) {
-    if (!METADATA_FIELDS.has(field as AssessmentMetadataField)) {
+    const message = firstSafeError(messages);
+    if (!message) {
       continue;
     }
-    const message = firstSafeError(messages);
-    if (message) {
-      errors[field as AssessmentMetadataField] = message;
+    if (field === "non_field_errors") {
+      nonFieldError = message;
+    } else if (allowedFields.has(field as TField)) {
+      errors[field as TField] = message;
     }
   }
-  return errors;
+  return { fieldErrors: errors, nonFieldError };
 }
 
-async function requestAssessment<T>(
+async function requestAssessment<T, TField extends string>(
   path: string,
   parser: SuccessParser<T>,
   options: {
     method?: "GET" | "POST" | "PATCH";
-    body?: AssessmentMetadataInput;
+    body?: object;
     signal: AbortSignal;
+    errorFields: ReadonlySet<TField>;
   },
-): Promise<AssessmentClientResult<T>> {
+): Promise<AuthoringClientResult<T, TField>> {
   const method = options.method ?? "GET";
   const response = await fetch(path, {
     method,
@@ -88,10 +119,11 @@ async function requestAssessment<T>(
   });
 
   if (!response.ok) {
+    const errors = await parseFieldErrors(response, options.errorFields);
     return {
       ok: false,
       status: response.status,
-      fieldErrors: await parseFieldErrors(response),
+      ...errors,
     };
   }
 
@@ -99,14 +131,38 @@ async function requestAssessment<T>(
   try {
     value = await response.json();
   } catch {
-    return { ok: false, status: 502, fieldErrors: {} };
+    return {
+      ok: false,
+      status: 502,
+      fieldErrors: {},
+      nonFieldError: null,
+    };
   }
 
   const data = parser(value);
   return data
     ? { ok: true, status: response.status, data }
-    : { ok: false, status: 502, fieldErrors: {} };
+    : {
+        ok: false,
+        status: 502,
+        fieldErrors: {},
+        nonFieldError: null,
+      };
 }
+
+const QUESTION_FIELDS = new Set<QuestionInputField>([
+  "prompt",
+  "position",
+  "points",
+]);
+
+const CHOICE_FIELDS = new Set<ChoiceInputField>([
+  "text",
+  "position",
+  "is_correct",
+]);
+
+const NO_FIELDS = new Set<never>();
 
 export function parseAssessmentRouteId(value: string): number | null {
   if (!/^[1-9]\d*$/.test(value)) {
@@ -121,6 +177,7 @@ export function loadAssessmentList(
 ): Promise<AssessmentClientResult<AssessmentListItem[]>> {
   return requestAssessment("/api/assessments", parseAssessmentList, {
     signal,
+    errorFields: METADATA_FIELDS,
   });
 }
 
@@ -131,7 +188,7 @@ export function loadAssessment(
   return requestAssessment(
     `/api/assessments/${assessmentId}`,
     parseAssessmentDetail,
-    { signal },
+    { signal, errorFields: METADATA_FIELDS },
   );
 }
 
@@ -143,6 +200,7 @@ export function createAssessment(
     method: "POST",
     body: metadata,
     signal,
+    errorFields: METADATA_FIELDS,
   });
 }
 
@@ -154,6 +212,117 @@ export function updateAssessment(
   return requestAssessment(
     `/api/assessments/${assessmentId}`,
     parseAssessmentDetail,
-    { method: "PATCH", body: metadata, signal },
+    {
+      method: "PATCH",
+      body: metadata,
+      signal,
+      errorFields: METADATA_FIELDS,
+    },
+  );
+}
+
+export function createQuestion(
+  assessmentId: number,
+  input: QuestionInput,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/questions`,
+    parseQuestionRecord,
+    {
+      method: "POST",
+      body: input,
+      signal,
+      errorFields: QUESTION_FIELDS,
+    },
+  );
+}
+
+export function updateQuestion(
+  assessmentId: number,
+  questionId: number,
+  input: QuestionUpdateInput,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/questions/${questionId}`,
+    parseQuestionRecord,
+    {
+      method: "PATCH",
+      body: input,
+      signal,
+      errorFields: QUESTION_FIELDS,
+    },
+  );
+}
+
+export function createChoice(
+  assessmentId: number,
+  questionId: number,
+  input: ChoiceInput,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<ChoiceRecord, ChoiceInputField>> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/questions/${questionId}/choices`,
+    parseChoiceRecord,
+    {
+      method: "POST",
+      body: input,
+      signal,
+      errorFields: CHOICE_FIELDS,
+    },
+  );
+}
+
+export function updateChoiceText(
+  assessmentId: number,
+  questionId: number,
+  choiceId: number,
+  input: ChoiceTextUpdateInput,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<ChoiceRecord, ChoiceInputField>> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/questions/${questionId}/choices/${choiceId}`,
+    parseChoiceRecord,
+    {
+      method: "PATCH",
+      body: input,
+      signal,
+      errorFields: CHOICE_FIELDS,
+    },
+  );
+}
+
+export function updateChoiceCorrectness(
+  assessmentId: number,
+  questionId: number,
+  choiceId: number,
+  input: ChoiceCorrectUpdateInput,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<ChoiceRecord, ChoiceInputField>> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/questions/${questionId}/choices/${choiceId}`,
+    parseChoiceRecord,
+    {
+      method: "PATCH",
+      body: input,
+      signal,
+      errorFields: CHOICE_FIELDS,
+    },
+  );
+}
+
+export function validateAssessmentStructure(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<AssessmentValidationReport, never>> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/validate`,
+    parseAssessmentValidationReport,
+    {
+      method: "POST",
+      signal,
+      errorFields: NO_FIELDS,
+    },
   );
 }
