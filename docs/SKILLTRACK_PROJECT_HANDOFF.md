@@ -2820,15 +2820,30 @@ Verification evidence:
 
 ---
 
+### 12.23 Accounts-phase sufficiency inspection
+
+Completed a bounded read-only inspection of the accounts phase at clean `HEAD` `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`.
+
+- `accounts.User` remains the identity and role boundary, with the exact `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT` values. Its existing username, password, email, first/last name, active-state, and role fields already supply all account data currently used by authentication, authorization, Django admin, workspace rendering, and assessment ownership.
+- Login, refresh, current-user, and logout remain sufficient; the safe user payload remains `id`, `username`, `first_name`, `last_name`, and `role`; public registration remains absent; and existing role permissions plus `SkillTrackUserAdmin` are sufficient for the current prototype.
+- No current workflow requires `TeacherProfile`, `StudentProfile`, or `ParentProfile`. Do not add empty one-to-one profile tables, automatic profile creation, role/profile mismatch rules, User fields, indexes, constraints, or account migrations now. Account login must not depend on a profile row.
+- Display names continue to be derived from `first_name`, `last_name`, and `username`. Do not add speculative middle name, display name, phone number, address, birth date, profile photo, teacher/employee number, or learner/student number storage.
+- Defer academic year, grade level, section or class grouping, subject, teacher-class or teacher-subject relationships, student enrollment, parent-student and guardian relationships, assessment assignment, assessment status transitions, student attempts, scoring, AI generation, and recommendations to later approved academic-structure or workflow milestones.
+- An optional, non-blocking future test-only hardening pass may cover missing/empty-role rejection, acceptance of each exact role, safe authentication-payload stability, inactive-user login rejection, public-registration absence, UserAdmin role/`is_active` configuration, and preserved role permissions.
+
+Verdict: the accounts phase is already sufficient for the current prototype. The immediate next milestone is a bounded academic-structure inspection that determines dependencies and exact minimal model scope before any migration is created.
+
+---
+
 ## 13. Work Currently in Progress
 
-### 13.1 Assessment removal and deletion milestone completed
+### 13.1 Assessment removal, deletion, and accounts-inspection milestones completed
 
 #### Current state
 
-Question and answer-choice removal, contiguous position repair, existing-gap repair, visible partial-failure recovery, and owned-DRAFT assessment deletion are fully implemented, manually verified, cleaned up, and committed through the existing assessment BFF and backend contracts.
+Question and answer-choice removal, contiguous position repair, existing-gap repair, visible partial-failure recovery, and owned-DRAFT assessment deletion are fully implemented, manually verified, cleaned up, and committed through the existing assessment BFF and backend contracts. The bounded accounts-phase inspection is complete and confirmed that no profile model or account migration is currently justified.
 
-The assessment-removal and assessment-deletion source changes are committed in the history through `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this handoff update is reviewed and committed, the expected working tree will be clean.
+The latest committed handoff checkpoint is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this accounts-inspection handoff update is reviewed and committed, the expected working tree will be clean.
 
 Backend files, BFF Route Handlers, authentication, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged by the removal implementation and QA cleanup. This handoff-only update records the verified result without altering the five source paths.
 
@@ -2840,7 +2855,7 @@ Validation:
 - The full Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create the temporary test database while `CREATEDB=false`; privileges were intentionally unchanged.
 - Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The removal and deletion milestones are complete. Current `HEAD` is `818ebb1009a45fbfd5074717ecbea42adef36a2f`; do not reopen these completed changes without a confirmed defect. The next milestone should be selected from the reviewed roadmap below.
+The removal and deletion milestones are complete. The accounts phase is sufficient without profile or migration work. Current `HEAD` is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`; do not reopen completed changes without a confirmed defect. The immediate next milestone is the bounded academic-structure inspection below.
 
 #### Risks
 
@@ -2856,19 +2871,18 @@ The removal and deletion milestones are complete. Current `HEAD` is `818ebb1009a
 
 ### 14.1 Immediate next task
 
-#### A. Complete accounts phase
+#### A. Bounded academic-structure inspection
 
-Begin with a bounded repository inspection to determine whether minimal Teacher, Student, and Parent profile models are required. Then implement only the necessary profile fields, Django admin management, and tests. Do not select assessment status transitions as the immediate next milestone because academic structure and assignment dependencies should come first.
+Determine the smallest correct implementation order and dependencies for academic year, grade level, section or class grouping, subject, teacher-class or teacher-subject relationships, student enrollment, and verified parent-student relationships. Define the exact minimal model scope before creating any migration. Do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
 
 ### 14.2 High priority
 
-#### B. Complete accounts phase
+#### B. Academic structure
 
-- Inspect whether profile models are truly needed for the first complete flow.
-- Add teacher/student/parent profile models only with fields required by the current prototype.
-- Avoid speculative fields.
-- Add admin management.
-- Add tests.
+- Inspect the dependency order before selecting a model implementation.
+- Keep grade, section/class, subject, teacher relationship, enrollment, and parent-student-link scope bounded.
+- Avoid speculative profile or academic fields.
+- Do not create a migration until the exact model scope is approved.
 
 #### C. Add demo accounts safely
 
@@ -4283,7 +4297,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed milestone is the bounded owned-DRAFT assessment-deletion workflow, following question and answer-choice removal, contiguous position repair, existing-gap repair, and visible partial-failure recovery. Exact QA cleanup was completed, and the deletion milestone is committed as current `HEAD` `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this handoff update is reviewed and committed, the expected working tree will be clean.
+The latest completed work is the bounded accounts-phase inspection recorded in Section 12.23. It confirmed that the existing custom User, exact roles, authentication endpoints, role permissions, and Django UserAdmin are sufficient for the current prototype; no Teacher/Student/Parent profile model, account field, constraint, index, or migration is justified now. The latest committed checkpoint is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`; the current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this accounts-inspection handoff update is reviewed and committed, the expected working tree will be clean.
 
 Current visual-login behavior:
 
@@ -4405,11 +4419,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No assessment-removal or assessment-deletion implementation work is currently in progress. Both milestones are committed and verified through `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this handoff update is reviewed and committed, the expected working tree will be clean.
+No implementation work is currently in progress. Assessment removal and deletion are committed and verified, and the accounts phase is sufficient without profile or migration work. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this accounts-inspection handoff update is reviewed and committed, the expected working tree will be clean.
 
 ### 22.3 What is the exact next task?
 
-Complete the accounts phase. Begin with a bounded repository inspection to determine whether minimal Teacher, Student, and Parent profile models are required, then implement only the necessary profile fields, Django admin management, and tests.
+Perform a bounded academic-structure inspection. Determine the smallest correct implementation order and exact minimal model scope for academic year, grade level, section or class grouping, subject, teacher relationships, student enrollment, and verified parent-student relationships before any migration is created. Assessment status transitions remain deferred until the necessary academic structure and assignment relationships exist.
 
 ### 22.4 Which file should be opened first?
 
@@ -4459,7 +4473,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-After confirming the clean committed state, inspect the accounts-phase dependencies and selected scope. Do not stage or recreate the completed assessment-removal or assessment-deletion work.
+After confirming the clean committed state, inspect the academic-structure dependencies and selected scope. Do not stage or recreate the completed assessment-removal or assessment-deletion work.
 
 ### 22.7 Which decisions are still pending?
 
@@ -4481,12 +4495,13 @@ After confirming the clean committed state, inspect the accounts-phase dependenc
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD`: `818ebb1009a45fbfd5074717ecbea42adef36a2f feat: add assessment deletion workflow`
+- Current `HEAD`: `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`
 - Assessment BFF and metadata UI: `f1d859e feat: add assessment metadata authoring UI`
 - Bare-login fallback: `c82693a fix: redirect successful login to workspace`
 - Phase 1 question/choice authoring and structural validation: `0391780 feat: add assessment question and choice authoring`
 - Assessment removal and position-repair commit: `0d46ba6 feat: add assessment removal and position repair`
 - Assessment deletion commit: `818ebb1009a45fbfd5074717ecbea42adef36a2f feat: add assessment deletion workflow`
+- Accounts-phase inspection: sufficient for the current prototype; no profile model or account migration is required now
 - Current working tree: exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero.
 - Expected after the handoff documentation commit: clean working tree.
 
@@ -4528,7 +4543,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, and owned-DRAFT assessment deletion as committed milestones through current `HEAD` `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After the handoff documentation commit, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, and owned-DRAFT assessment deletion as committed milestones through `HEAD` `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`. Treat the accounts-phase sufficiency decision in Section 12.23 as the current uncommitted documentation update: no profile model or account migration is required now. The current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After the accounts-inspection handoff update is committed, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4600,13 +4615,15 @@ CURRENT FOUNDATION
 - Removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero baselines; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved skilltrack_db; and left rolcreatedb=false with no test_skilltrack_db
 - Owned-DRAFT assessment deletion is implemented, verified, cleaned up, and committed; arbitrary reorder/drag-and-drop, status transitions, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations are not implemented
 - Bare-login fallback to /workspace is manually verified and committed separately as c82693a; unsafe next values remain rejected
+- The bounded accounts-phase inspection confirmed the current custom User, exact roles, authentication, permissions, and Django UserAdmin are sufficient; no TeacherProfile, StudentProfile, ParentProfile, account field, or migration is required now
+- Optional account test hardening is non-blocking; academic-structure dependencies must be inspected before any new migration
 
 CURRENT WORKING TREE
 
-- Source milestone committed as `818ebb1009a45fbfd5074717ecbea42adef36a2f`
+- Latest committed checkpoint: `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`
 - Exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`
 - Staged and untracked counts are zero
-- Expected after the handoff documentation commit: clean working tree
+- Expected after the accounts-inspection handoff documentation commit: clean working tree
 
 CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
@@ -4631,7 +4648,7 @@ CURRENT ASSESSMENT AUTHORING ENDPOINTS
 - GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the accounts-phase dependencies. Determine whether minimal Teacher, Student, and Parent profile models are required before implementing only the necessary profile fields, Django admin management, and tests.
+Inspect the actual repository, recent Git history, this updated handoff, and the academic-structure dependencies. Determine the smallest correct implementation order and exact minimal model scope for academic year, grade level, section or class grouping, subject, teacher relationships, student enrollment, and verified parent-student relationships before creating any migration. Keep assessment status transitions deferred until the necessary academic structure and assignment relationships exist.
 
 Do not modify files yet.
 Do not stage or commit before developer review.
@@ -4642,9 +4659,9 @@ Do not start a new feature.
 Report:
 1. Current Git status
 2. Current committed checkpoint
-3. Exact six-file removal-milestone diff scope
-4. Documentation-only diff review
-5. Verification evidence and bounded commit readiness
+3. Accounts-phase sufficiency decision and deferred profile fields
+4. Academic-structure dependency and minimal-model plan
+5. Exact proposed file scope, migration considerations, and stop conditions
 ```
 
 ---
@@ -4872,19 +4889,20 @@ C:\Users\dmin\Projects\SkillTrack
 - Bare-login fallback to `/workspace` is manually verified and committed separately as `c82693a`
 - Question and answer-choice removal, empty-`204` handling, contiguous position-only PATCH repair, authoritative reload/validation, correct-answer non-reassignment, and existing-gap repair are implemented and committed
 - Owned-DRAFT assessment deletion is implemented, manually verified, cleaned up, and committed as `818ebb1009a45fbfd5074717ecbea42adef36a2f`
+- The bounded accounts-phase inspection confirmed that the existing custom User, exact roles, authentication, role permissions, and Django UserAdmin are sufficient; no profile model, account migration, or speculative account field is required now
 - Position repair stops on first failure; visible recovery reloads and validates authoritative state and offers idempotent Retry; unresolved cleanup disables further removal
 - Inline confirmation, duplicate-DELETE suppression, mobile layout, keyboard Cancel/focus restoration, deletion/compaction flow, and post-delete focus passed manual QA
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; targeted lint, TypeScript no-emit, production build, zero-vulnerability production audit, Django system check, and `git diff --check` passed
 - The current full Django run discovered 112 tests but did not execute because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed and the suite is not claimed as passed for this milestone
 - Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero counts; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb=false` with no `test_skilltrack_db`
-- The source milestone is committed as `818ebb1009a45fbfd5074717ecbea42adef36a2f`; the current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`, with staged and untracked counts at zero. After the handoff documentation commit, the expected working tree will be clean.
+- The latest committed checkpoint is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`; the current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`, with staged and untracked counts at zero. After the accounts-inspection handoff documentation commit, the expected working tree will be clean.
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
 - Arbitrary reorder/drag-and-drop, assessment status transitions, review/publish workflow, academic assignment relationships, student attempts, scoring, AI generation, and recommendations remain unimplemented
 
 ### Immediate next step
 
-Complete the accounts phase. Begin with a bounded repository inspection to determine whether minimal Teacher, Student, and Parent profile models are required. Then implement only the necessary profile fields, Django admin management, and tests. Do not select assessment status transitions as the immediate next milestone because academic structure and assignment dependencies should come first.
+Perform a bounded academic-structure inspection. Determine the smallest correct implementation order and exact minimal model scope for academic year, grade level, section or class grouping, subject, teacher relationships, student enrollment, and verified parent-student relationships before any migration is created. Do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
 
 ### Important files
 
@@ -4929,7 +4947,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Then review the selected accounts-phase scope before making changes. Do not reopen the committed assessment-removal or assessment-deletion milestones without a confirmed defect.
+Then review the selected academic-structure inspection scope before making changes. Do not reopen the committed assessment-removal or assessment-deletion milestones without a confirmed defect.
 
 ### Critical rules
 
