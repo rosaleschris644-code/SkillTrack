@@ -1366,6 +1366,27 @@ Model:
 - At most one `AcademicYear` may be active at a time
 - Activating a year automatically deactivates the previous active year through the atomic service
 
+#### `academics.Section`
+
+Actual database table confirmed by Codex verification:
+
+```text
+academics_section
+```
+
+Model:
+
+- A student or homeroom cohort distinct from `Class`/`ClassGroup`
+- Belongs to exactly one `AcademicYear` and one `GradeLevel`
+- Fields are exactly `academic_year`, `grade_level`, and `name`
+- Both foreign keys use `PROTECT` and `related_name="sections"`
+- Has no `is_active` field
+- Names are trimmed and case-insensitively unique within the academic year and grade level
+- The same name may be reused in another academic year or grade level
+- New Sections require active parents; existing Sections may retain unchanged inactive parents
+- Name-only corrections remain allowed with unchanged inactive parents; parent changes require active replacements
+- Unused Sections may be deleted, while referenced parents are protected from deletion
+
 #### Django/Simple JWT tables
 
 Applied migrations include:
@@ -1373,6 +1394,7 @@ Applied migrations include:
 - Standard Django authentication/admin/content types/sessions tables
 - `accounts.0001_initial`
 - `academics.0001_initial`
+- `academics.0002_section`
 - Simple JWT `token_blacklist` migrations through `0013`
 
 The exact physical blacklist table names should be confirmed from PostgreSQL or Django metadata before documenting them as exact schema names.
@@ -1424,7 +1446,6 @@ Note: roles are currently implemented as `TextChoices` on `accounts.User`, not a
 
 #### Academic structure
 
-- sections
 - classes
 - subjects
 - skills
@@ -1432,7 +1453,7 @@ Note: roles are currently implemented as `TextChoices` on `accounts.User`, not a
 - class_students
 - parent_student_links
 
-`GradeLevel` and `AcademicYear` are already implemented above as the reference-data foundation.
+`GradeLevel`, `AcademicYear`, and `Section` are already implemented above as the academic reference foundation. `Class`/`ClassGroup` and the remaining academic-structure entities are not implemented.
 
 #### Assessments
 
@@ -2976,28 +2997,36 @@ Verification evidence:
 
 ### 12.23 Academic reference data foundation
 
-Implemented and committed the bounded academic-reference foundation through the new `academics` app.
+Implemented and committed the bounded academic-reference foundation through the new `academics` app. The app now includes `AcademicYear`, `GradeLevel`, and `Section`.
 
 - `GradeLevel` and `AcademicYear` are fully implemented.
+- `Section` is a student or homeroom cohort and remains distinct from `Class`/`ClassGroup`.
+- Each Section belongs to exactly one AcademicYear and one GradeLevel through required `PROTECT` foreign keys with `related_name="sections"`.
+- Section has exactly `academic_year`, `grade_level`, and `name`; it has no `is_active` field.
+- Section names are trimmed and case-insensitively unique within AcademicYear and GradeLevel, while remaining reusable in another year or grade level.
+- New Sections require active parents; existing Sections may retain unchanged inactive parents, including for name-only corrections; parent changes require active replacements.
+- Unused Sections may be deleted normally, while referenced AcademicYear and GradeLevel records are protected.
 - PostgreSQL-backed model constraints enforce trimmed unique names, positive ordering for grade levels, non-overlapping inclusive academic-year ranges, and at-most-one active academic year.
 - `activate_academic_year()` is atomic and uses transaction locking to deactivate the previous active year before enabling the requested year.
-- Django-admin workflows manage the reference data through the built-in admin.
-- An initial academics migration was created and applied exactly once.
+- Django-admin workflows manage AcademicYear, GradeLevel, and Section through ordinary parent selects; Section add forms show active parents only, while change forms retain the current inactive parents and exclude unrelated inactive replacements. Section list, filter, search, ordering, and related-object optimization are implemented.
+- Migration `academics.0002_section` was created and applied exactly once after the initial academics migration. It creates `academics_section` without a data migration, extension operation, or Assessment field conversion.
+- Section database enforcement includes `academics_section_scope_name_ci_uniq`, `academics_section_name_trimmed`, required foreign keys, and normal PostgreSQL supporting indexes.
 - Focused model, service, admin, and migration tests cover the implemented reference-data foundation.
 
 Verification evidence:
 
 - `manage.py check` passed with 0 issues.
 - `makemigrations --check --dry-run` reported no changes.
-- The full academics test suite passed with `45 passed, 0 failures, 0 errors`.
-- The production database `skilltrack_db` contains `academics.0001_initial`, `academics_academicyear`, and `academics_gradelevel`, with zero rows in both academics tables.
+- The isolated PostgreSQL academics test run discovered and passed 87 tests with result `OK`: `test_models.py` 47, `test_services.py` 6, `test_admin.py` 22, and `test_migrations.py` 12. New Section coverage is 23 model tests, 13 admin tests, and 6 migration tests.
+- The production database `skilltrack_db` contains `academics.0001_initial` and `academics.0002_section`, with `academics_academicyear`, `academics_gradelevel`, and `academics_section` all at zero rows.
 - `skilltrack_user` remains least-privileged with `CREATEDB = false`.
 - `test_skilltrack_db` was created only for the controlled test run and was deleted after verification; the final check confirmed it is absent.
 - `git diff --check` passed.
-- The source milestone was committed as `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`.
-- The repository working tree was clean after commit.
+- The source milestone was committed as `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd feat: add academic section foundation`.
+- The source commit contains the six milestone files: the Section model, admin, model/admin/migration tests, and `academics.0002_section` migration.
+- The repository working tree was clean immediately after that source commit.
 
-The academic-reference foundation is complete. The next bounded task is the academic-structure inspection that determines the smallest correct model scope for sections, classes, subjects, teacher relationships, student enrolment, and verified parent-student links before any new migration is created.
+The academic-reference foundation, including Section, is complete. The next bounded task is read-only inspection and product clarification for the next academic-structure milestone; based on the established sequence, `Class`/`ClassGroup` is the next candidate. Do not mark it implemented or decide unresolved Class/ClassGroup, Subject, teacher-assignment, enrolment, or Assessment-conversion details before inspection.
 
 ---
 
@@ -3007,9 +3036,11 @@ The academic-reference foundation is complete. The next bounded task is the acad
 
 #### Current state
 
-The `academics` app reference-data foundation is fully implemented, manually verified, cleaned up, and committed through the existing backend and Django-admin contracts. `GradeLevel` and `AcademicYear` now provide the first bounded academic data layer, while the remaining academic-structure work stays pending.
+The `academics` app reference-data foundation is fully implemented, manually verified, cleaned up, and committed through the existing backend and Django-admin contracts. `GradeLevel`, `AcademicYear`, and `Section` now provide the first bounded academic data layer, while the remaining academic-structure work stays pending.
 
-The latest committed handoff checkpoint is `7162d4d67b73202ca5618793705038d2967004a9`. The working tree is clean; staged and untracked counts are zero.
+Current task: update this project handoff after the completed Section foundation. That documentation update is the only current unstaged change.
+
+The latest committed source checkpoint is `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd`. The current working tree contains this one unstaged handoff update; staged count is zero and untracked count is zero. A clean tree is expected after this documentation update is committed.
 
 Backend files, admin workflows, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged outside the new `academics` app and the `backend/config/settings.py` app-registration update. This handoff-only update records the verified result without altering any unrelated source paths.
 
@@ -3021,7 +3052,7 @@ Validation:
 - The full Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create the temporary test database while `CREATEDB=false`; privileges were intentionally unchanged.
 - Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The academic reference-data foundation is complete. The remaining academic-structure work stays pending. Current `HEAD` is `7162d4d67b73202ca5618793705038d2967004a9`; do not reopen completed changes without a confirmed defect. The immediate next milestone is the bounded academic-structure inspection below.
+The academic reference-data foundation, including Section, is complete. The remaining academic-structure work stays pending. Current `HEAD` is `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd`; do not reopen completed changes without a confirmed defect. The immediate next milestone is read-only inspection and clarification for the candidate `Class`/`ClassGroup` milestone below.
 
 #### Risks
 
@@ -4464,7 +4495,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is the academic reference-data foundation recorded in Section 12.23. It confirmed that the new `academics` app, `GradeLevel`, `AcademicYear`, the PostgreSQL-backed constraints, the atomic activation service, the Django-admin workflows, and the focused model/service/admin/migration tests are sufficient for the current prototype reference-data layer. The latest committed checkpoint is `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`; the working tree is clean; staged and untracked counts are zero.
+The latest completed work is the academic reference-data foundation recorded in Section 12.23. It confirmed that the new `academics` app, `GradeLevel`, `AcademicYear`, `Section`, the PostgreSQL-backed constraints, the atomic activation service, the Django-admin workflows, and the focused model/service/admin/migration tests are sufficient for the current prototype reference-data layer. The latest committed source checkpoint is `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd feat: add academic section foundation`; the current working tree contains this one unstaged handoff update, with staged and untracked counts at zero. A clean tree is expected after the future documentation commit.
 
 Current visual-login behavior:
 
@@ -4586,7 +4617,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. AcademicYear and GradeLevel are committed and verified, and the bounded academic-structure inspection is the next task. The working tree is clean; staged and untracked counts are zero.
+No implementation work is currently in progress. AcademicYear, GradeLevel, and Section are committed and verified, and the bounded `Class`/`ClassGroup` inspection is the next task. The current working tree contains this one unstaged handoff update; staged and untracked counts are zero. A clean tree is expected after the future documentation commit.
 
 ### 22.3 What is the exact next task?
 
@@ -4662,10 +4693,10 @@ After confirming the clean committed state, inspect the academic-structure depen
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD`: `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`
-- Parent commit: `b48b0239e123e724b4eb92779cea324589f15988`
-- Academic reference foundation: `GradeLevel`, `AcademicYear`, atomic activation service, admin workflows, and initial migration
-- Working tree: clean; staged and untracked counts are zero
+- Current `HEAD`: `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd feat: add academic section foundation`
+- Parent commit: `5237081773ba76957bf481414ed70b25195ec350`
+- Academic reference foundation: `GradeLevel`, `AcademicYear`, `Section`, atomic activation service, admin workflows, and applied migrations `0001_initial` and `0002_section`
+- Current working tree: exactly one unstaged file, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged count 0; untracked count 0
 - Expected after the future handoff documentation commit: clean working tree
 
 ---
@@ -4706,7 +4737,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, owned-DRAFT assessment deletion, and the academic reference-data foundation as committed milestones only when they appear in the authoritative Git history you are currently inspecting. The working tree is clean at the committed source snapshot. After the future handoff documentation commit, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, owned-DRAFT assessment deletion, and the academic reference-data foundation through Section as committed milestones only when they appear in the authoritative Git history you are currently inspecting. The current tree has one unstaged handoff update; staged and untracked counts are zero. After the future handoff documentation commit, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4783,9 +4814,9 @@ CURRENT FOUNDATION
 
 CURRENT WORKING TREE
 
-- Latest committed checkpoint: `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`
-- Working tree is clean
-- Staged and untracked counts are zero
+- Latest committed checkpoint: `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd feat: add academic section foundation`
+- Current working tree contains exactly one unstaged handoff update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`
+- Staged count is 0; untracked count is 0
 - Expected after the future handoff documentation commit: clean working tree
 
 CURRENT AUTHENTICATION ENDPOINTS
@@ -5044,6 +5075,7 @@ C:\Users\dmin\Projects\SkillTrack
 - Targeted authentication/assessment lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
 - Temporary users, assessment records, and token rows were removed; counts returned to `0/0/0/0/0/0`, no listeners remained, and `CREATEDB=false`
 - Teacher/admin assessment metadata list/create/edit UI fully implemented and manually browser-verified through the same-origin BFF
+- Academic reference foundation through `Section` is implemented, verified, and committed as `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd`
 - Lists preserve server ordering and show owned `DRAFT` metadata, question counts, and total points; create/edit forms expose only allowed metadata fields
 - Phase 1 ordered question/choice display, create/edit/cancel flows, safe validation, correct-answer selection/switching, authoritative total refresh, and structural-validation UI are fully implemented, manually verified, and committed as `0391780`
 - Cross-owner/non-draft access shares a safe unavailable state; Student/Parent direct access mounts no assessment data UI and sends no `/api/assessments` request
@@ -5058,7 +5090,7 @@ C:\Users\dmin\Projects\SkillTrack
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; targeted lint, TypeScript no-emit, production build, zero-vulnerability production audit, Django system check, and `git diff --check` passed
 - The current full Django run discovered 112 tests but did not execute because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed and the suite is not claimed as passed for this milestone
 - Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero counts; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb=false` with no `test_skilltrack_db`
-- The latest committed checkpoint is `7162d4d67b73202ca5618793705038d2967004a9`; the working tree is clean, with staged and untracked counts at zero. After the future handoff documentation commit, the expected working tree will be clean.
+- The latest committed checkpoint is `9dbcceccd1ddce854168e28b7833c7f33bb3b8fd`; the current working tree contains exactly one unstaged handoff update, with staged and untracked counts at zero. After the future handoff documentation commit, the expected working tree will be clean.
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
 - Arbitrary reorder/drag-and-drop, assessment status transitions, review/publish workflow, academic assignment relationships, student attempts, scoring, AI generation, and recommendations remain unimplemented
