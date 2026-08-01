@@ -30,6 +30,9 @@ subject_migration_module = importlib.import_module(
 teaching_class_migration_module = importlib.import_module(
     "academics.migrations.0004_teachingclass"
 )
+teacher_assignment_migration_module = importlib.import_module(
+    "academics.migrations.0005_teacherclassassignment"
+)
 
 
 class AcademicsInitialMigrationTests(SimpleTestCase):
@@ -742,3 +745,22 @@ class AcademicsTeachingClassMigrationTests(SimpleTestCase):
         self.assertFalse(
             any("Extension" in type(operation).__name__ for operation in self.migration.operations)
         )
+
+
+class AcademicsTeacherClassAssignmentMigrationTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.migration = teacher_assignment_migration_module.Migration("0005_teacherclassassignment", "academics")
+
+    def fields(self): return dict(self.migration.operations[0].fields)
+    def test_migration_identity_and_dependencies(self): self.assertEqual(self.migration.dependencies[0], ("academics", "0004_teachingclass")); self.assertEqual(len(self.migration.operations), 1)
+    def test_has_exact_fields(self): self.assertEqual(list(self.fields()), ["id", "role", "start_date", "end_date", "teacher", "teaching_class"])
+    def test_role_choices_and_no_default(self): field=self.fields()["role"]; self.assertEqual(field.choices, [("PRIMARY", "Primary Teacher"), ("CO_TEACHER", "Co-teacher")]); self.assertIs(field.default, models.NOT_PROVIDED)
+    def test_labels_and_ordering(self): options=self.migration.operations[0].options; self.assertEqual(options["verbose_name"], "Teacher class assignment"); self.assertEqual(options["ordering"][-5:], ("-role", "teacher__last_name", "teacher__first_name", "teacher__username", "id"))
+    def test_date_constraint(self): constraint=self.migration.operations[0].options["constraints"][0]; self.assertIsInstance(constraint, models.CheckConstraint); self.assertEqual(constraint.name, "academics_teacher_assignment_end_not_before_start")
+    def test_foreign_key_targets(self): self.assertEqual(self.fields()["teaching_class"].remote_field.model, "academics.teachingclass"); self.assertEqual(self.fields()["teacher"].remote_field.model, "accounts.User")
+    def test_foreign_keys_protect_and_related_names(self): self.assertIs(self.fields()["teaching_class"].remote_field.on_delete, PROTECT); self.assertEqual(self.fields()["teacher"].remote_field.related_name, "teaching_class_assignments")
+    def test_has_no_status_or_is_active(self): self.assertFalse({"status", "is_active"} & set(self.fields()))
+    def test_has_no_data_or_unrelated_operations(self): self.assertIsInstance(self.migration.operations[0], CreateModel); self.assertFalse(any(isinstance(operation, (RunPython, RunSQL, AddField, AlterField, DeleteModel, RemoveField)) for operation in self.migration.operations))
+    def test_migration_state_contains_assignment(self): state=ProjectState(); [operation.state_forwards("academics", state) for operation in self.migration.operations]; self.assertIn(("academics", "teacherclassassignment"), state.models)

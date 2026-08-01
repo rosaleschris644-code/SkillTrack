@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.test import RequestFactory
 from django.test import TestCase
 
@@ -13,11 +14,14 @@ from .admin import SectionAdminForm
 from .admin import SubjectAdmin
 from .admin import TeachingClassAdmin
 from .admin import TeachingClassAdminForm
+from .admin import TeacherClassAssignmentAdmin
+from .admin import TeacherClassAssignmentAdminForm
 from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
 from .models import Subject
 from .models import TeachingClass
+from .models import TeacherClassAssignment
 
 
 class AcademicsAdminTests(TestCase):
@@ -742,3 +746,125 @@ class TeachingClassAdminTests(TestCase):
         self.model_admin.delete_model(self.request, teaching_class)
 
         self.assertFalse(TeachingClass.objects.filter(pk=teaching_class.pk).exists())
+
+
+ASSIGNMENT_PRIMARY_OVERLAP_MESSAGE = (
+    "A primary teacher assignment already covers this class on the selected dates."
+)
+ASSIGNMENT_TEACHER_OVERLAP_MESSAGE = (
+    "This teacher already has an overlapping assignment for this class."
+)
+ASSIGNMENT_UNCOVERED_CO_TEACHER_MESSAGE = (
+    "Every co-teacher assignment date must be covered by a primary teacher "
+    "assignment for this class."
+)
+ASSIGNMENT_CHANGE_UNCOVERS_MESSAGE = (
+    "This change would leave a co-teacher assignment without primary-teacher coverage."
+)
+
+
+class TeacherClassAssignmentAdminTests(TestCase):
+    def setUp(self):
+        self.user_model = get_user_model()
+        self.admin_user = self.user_model.objects.create_superuser(username="admin", password="test-password", role=self.user_model.Role.ADMIN)
+        self.teacher_user = self.user_model.objects.create_user(username="teacher", password="test-password", role=self.user_model.Role.TEACHER)
+        self.request = RequestFactory().post("/admin/academics/teacherclassassignment/")
+        self.request.user = self.admin_user
+        self.model_admin = admin.site._registry[TeacherClassAssignment]
+        self.year = AcademicYear.objects.create(name="2026-2027", starts_on=date(2026, 6, 1), ends_on=date(2027, 3, 31), is_active=True)
+        self.grade = GradeLevel.objects.create(name="Grade 7", position=7, is_active=True)
+        self.section = Section.objects.create(academic_year=self.year, grade_level=self.grade, name="Rizal")
+        self.subject = Subject.objects.create(name="Mathematics", is_active=True)
+        self.teaching_class = TeachingClass.objects.create(section=self.section, subject=self.subject)
+
+    def form(self, **kwargs): return TeacherClassAssignmentAdminForm(**kwargs)
+    def data(self, **overrides):
+        values = {"teaching_class": self.teaching_class.pk, "teacher": self.teacher_user.pk, "role": TeacherClassAssignment.Role.PRIMARY, "start_date": "2026-06-01", "end_date": ""}; values.update(overrides); return values
+    def test_registration(self): self.assertIn(TeacherClassAssignment, admin.site._registry)
+    def test_exact_admin_configuration(self):
+        self.assertIsInstance(self.model_admin, TeacherClassAssignmentAdmin)
+        self.assertEqual(self.model_admin.list_display[-1], "display_status")
+        # Bulk deletion stays unavailable even for an authorised ADMIN request.
+        self.assertTrue(self.model_admin.has_delete_permission(self.request))
+        self.assertNotIn("delete_selected", self.model_admin.get_actions(self.request))
+        self.assertNotIn("delete_queryset", TeacherClassAssignmentAdmin.__dict__)
+    def test_list_select_related(self): self.assertEqual(self.model_admin.list_select_related[-1], "teacher")
+    def test_admin_can_manage(self):
+        assignment = TeacherClassAssignment.objects.create(
+            teaching_class=self.teaching_class,
+            teacher=self.teacher_user,
+            role=TeacherClassAssignment.Role.PRIMARY,
+            start_date=date(2026, 6, 1),
+        )
+        self.assertTrue(self.model_admin.has_add_permission(self.request))
+        self.assertTrue(self.model_admin.has_change_permission(self.request, assignment))
+        # Single-object deletion remains permitted; only the bulk action is gone.
+        self.assertTrue(self.model_admin.has_delete_permission(self.request, assignment))
+    def test_teacher_cannot_manage(self): self.request.user = self.teacher_user; self.assertFalse(self.model_admin.has_view_permission(self.request))
+    def test_valid_teacher_choices(self): self.assertIn(self.teacher_user, self.form().fields["teacher"].queryset)
+    def test_valid_class_choices(self): self.assertIn(self.teaching_class, self.form().fields["teaching_class"].queryset)
+    def test_current_inactive_teacher_is_retained(self): assignment = TeacherClassAssignment.objects.create(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026, 6, 1), end_date=date(2026, 6, 1)); self.user_model.objects.filter(pk=self.teacher_user.pk).update(is_active=False); self.assertIn(self.teacher_user, self.form(instance=assignment).fields["teacher"].queryset)
+    def test_current_inactive_class_is_retained(self): assignment = TeacherClassAssignment.objects.create(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026, 6, 1), end_date=date(2026, 6, 1)); TeachingClass.objects.filter(pk=self.teaching_class.pk).update(is_active=False); self.assertIn(self.teaching_class, self.form(instance=assignment).fields["teaching_class"].queryset)
+    def test_unrelated_invalid_choices_are_excluded(self): inactive = self.user_model.objects.create_user(username="inactive", password="test-password", role=self.user_model.Role.TEACHER, is_active=False); self.assertNotIn(inactive, self.form().fields["teacher"].queryset)
+    def test_teacher_display_variants(self):
+        anonymous = TeacherClassAssignment(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026, 6, 1))
+        self.assertEqual(self.model_admin.display_teacher(anonymous), "teacher")
+
+        self.teacher_user.first_name = "Maria"
+        self.teacher_user.last_name = "Santos"
+        self.teacher_user.save()
+        named = TeacherClassAssignment(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026, 6, 1))
+        self.assertEqual(self.model_admin.display_teacher(named), "Maria Santos")
+    def test_derived_status_display(self): assignment=TeacherClassAssignment(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026,6,1), end_date=date(2026,6,1)); self.assertEqual(self.model_admin.display_status(assignment), assignment.status)
+    def test_primary_overlap_form_rejection(self):
+        TeacherClassAssignment.objects.create(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026, 6, 1))
+        other = self.user_model.objects.create_user(username="other", password="test-password", role=self.user_model.Role.TEACHER)
+
+        form = self.form(data=self.data(teacher=other.pk))
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(form.errors["teaching_class"], [ASSIGNMENT_PRIMARY_OVERLAP_MESSAGE])
+    def test_same_teacher_overlap_form_rejection(self):
+        TeacherClassAssignment.objects.create(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026, 6, 1))
+
+        form = self.form(data=self.data(role=TeacherClassAssignment.Role.CO_TEACHER))
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(form.errors["teacher"], [ASSIGNMENT_TEACHER_OVERLAP_MESSAGE])
+    def test_co_teacher_coverage_form_rejection(self):
+        form = self.form(data=self.data(role=TeacherClassAssignment.Role.CO_TEACHER))
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["teaching_class"],
+            [ASSIGNMENT_UNCOVERED_CO_TEACHER_MESSAGE],
+        )
+    def test_admin_save_and_unused_delete_route(self):
+        form = self.form(data=self.data())
+        self.assertTrue(form.is_valid())
+        obj = form.save(commit=False)
+
+        self.model_admin.save_model(self.request, obj, form, False)
+        self.assertTrue(TeacherClassAssignment.objects.filter(pk=obj.pk).exists())
+
+        self.model_admin.delete_model(self.request, obj)
+        self.assertFalse(TeacherClassAssignment.objects.exists())
+    def test_admin_delete_model_rejects_uncovering_primary(self):
+        primary = TeacherClassAssignment.objects.create(teaching_class=self.teaching_class, teacher=self.teacher_user, role=TeacherClassAssignment.Role.PRIMARY, start_date=date(2026, 6, 1))
+        co_teacher_user = self.user_model.objects.create_user(username="co", password="test-password", role=self.user_model.Role.TEACHER)
+        co_teacher = TeacherClassAssignment.objects.create(teaching_class=self.teaching_class, teacher=co_teacher_user, role=TeacherClassAssignment.Role.CO_TEACHER, start_date=date(2026, 6, 1))
+
+        # The real ModelAdmin deletion path, not the service called directly.
+        with self.assertRaises(ValidationError) as raised:
+            self.model_admin.delete_model(self.request, primary)
+
+        self.assertEqual(
+            raised.exception.message_dict["teaching_class"],
+            [ASSIGNMENT_CHANGE_UNCOVERS_MESSAGE],
+        )
+        self.assertTrue(TeacherClassAssignment.objects.filter(pk=primary.pk).exists())
+        self.assertTrue(TeacherClassAssignment.objects.filter(pk=co_teacher.pk).exists())
+
+        # The co-teacher itself is still removable through the same admin path.
+        self.model_admin.delete_model(self.request, co_teacher)
+        self.assertFalse(TeacherClassAssignment.objects.filter(pk=co_teacher.pk).exists())

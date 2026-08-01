@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField
 from django.contrib.postgres.fields import RangeOperators
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -8,6 +11,7 @@ from django.db.models import F
 from django.db.models import Q
 from django.db.models.functions import Lower
 from django.db.models.functions import Trim
+from django.utils import timezone
 
 
 class GradeLevel(models.Model):
@@ -267,6 +271,276 @@ class TeachingClass(models.Model):
 
     def __str__(self):
         return f"{self.section} / {self.subject}"
+
+
+class TeacherClassAssignment(models.Model):
+    class Role(models.TextChoices):
+        PRIMARY = "PRIMARY", "Primary Teacher"
+        CO_TEACHER = "CO_TEACHER", "Co-teacher"
+
+    teaching_class = models.ForeignKey(
+        TeachingClass,
+        on_delete=models.PROTECT,
+        related_name="teacher_assignments",
+    )
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="teaching_class_assignments",
+    )
+    role = models.CharField(max_length=20, choices=Role.choices)
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Teacher class assignment"
+        verbose_name_plural = "Teacher class assignments"
+        ordering = (
+            "-teaching_class__section__academic_year__starts_on",
+            "-teaching_class__section__academic_year__id",
+            "teaching_class__section__grade_level__position",
+            "teaching_class__section__grade_level__id",
+            "teaching_class__section__name",
+            "teaching_class__section__id",
+            "teaching_class__subject__name",
+            "teaching_class__subject__id",
+            "-start_date",
+            "-role",
+            "teacher__last_name",
+            "teacher__first_name",
+            "teacher__username",
+            "id",
+        )
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__isnull=True) | Q(end_date__gte=F("start_date")),
+                name="academics_teacher_assignment_end_not_before_start",
+            ),
+        ]
+
+    @property
+    def effective_end_date(self):
+        return self.end_date or self.teaching_class.section.academic_year.ends_on
+
+    def status_on(self, reference_date=None):
+        reference_date = reference_date or timezone.localdate()
+        if reference_date < self.start_date:
+            return "UPCOMING"
+        if reference_date > self.effective_end_date:
+            return "ENDED"
+        return "CURRENT"
+
+    @property
+    def status(self):
+        return self.status_on()
+
+    def teacher_display_name(self):
+        name = " ".join(
+            part.strip()
+            for part in (self.teacher.first_name, self.teacher.last_name)
+            if part and part.strip()
+        )
+        return name or self.teacher.username
+
+    @staticmethod
+    def _ranges_overlap(start_a, end_a, start_b, end_b):
+        return start_a <= end_b and start_b <= end_a
+
+    @classmethod
+    def _covers_period(cls, primary_assignments, start_date, end_date):
+        intervals = sorted(
+            (assignment.start_date, assignment.effective_end_date)
+            for assignment in primary_assignments
+            if assignment.start_date <= end_date
+            and assignment.effective_end_date >= start_date
+        )
+        covered_until = None
+        for interval_start, interval_end in intervals:
+            if covered_until is None:
+                if interval_start > start_date:
+                    return False
+                covered_until = interval_end
+            elif interval_start > covered_until + timedelta(days=1):
+                return False
+            else:
+                covered_until = max(covered_until, interval_end)
+            if covered_until >= end_date:
+                return True
+        return False
+
+    @classmethod
+    def _co_teachers_are_covered(cls, assignments):
+        primary_assignments = [
+            assignment
+            for assignment in assignments
+            if assignment.role == cls.Role.PRIMARY
+        ]
+        return all(
+            cls._covers_period(
+                primary_assignments,
+                assignment.start_date,
+                assignment.effective_end_date,
+            )
+            for assignment in assignments
+            if assignment.role == cls.Role.CO_TEACHER
+        )
+
+    @classmethod
+    def _assignments_for_class(cls, teaching_class_id, *, exclude_pk=None):
+        queryset = cls.objects.select_related(
+            "teaching_class__section__academic_year",
+        ).filter(teaching_class_id=teaching_class_id)
+        if exclude_pk is not None:
+            queryset = queryset.exclude(pk=exclude_pk)
+        return list(queryset)
+
+    @classmethod
+    def _projected_state_errors(cls, assignments, *, changed):
+        errors = {}
+        primary_assignments = [
+            assignment for assignment in assignments
+            if assignment.role == cls.Role.PRIMARY
+        ]
+        for index, assignment in enumerate(primary_assignments):
+            if any(
+                cls._ranges_overlap(
+                    assignment.start_date,
+                    assignment.effective_end_date,
+                    other.start_date,
+                    other.effective_end_date,
+                )
+                for other in primary_assignments[index + 1:]
+            ):
+                errors.setdefault("teaching_class", []).append(
+                    "A primary teacher assignment already covers this class on the selected dates."
+                )
+                break
+        for index, assignment in enumerate(assignments):
+            if any(
+                assignment.teacher_id == other.teacher_id
+                and cls._ranges_overlap(
+                    assignment.start_date,
+                    assignment.effective_end_date,
+                    other.start_date,
+                    other.effective_end_date,
+                )
+                for other in assignments[index + 1:]
+            ):
+                errors.setdefault("teacher", []).append(
+                    "This teacher already has an overlapping assignment for this class."
+                )
+                break
+        if not cls._co_teachers_are_covered(assignments):
+            errors.setdefault("teaching_class", []).append(
+                "This change would leave a co-teacher assignment without primary-teacher coverage."
+                if changed
+                else "Every co-teacher assignment date must be covered by a primary teacher assignment for this class."
+            )
+        return errors
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        original = None
+        if self.pk and not self._state.adding:
+            original = TeacherClassAssignment.objects.filter(pk=self.pk).values(
+                "teaching_class_id", "teacher_id"
+            ).first()
+
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            errors.setdefault("end_date", []).append(
+                "The end date must be on or after the start date."
+            )
+
+        academic_year = None
+        if self.teaching_class_id:
+            try:
+                academic_year = self.teaching_class.section.academic_year
+            except (TeachingClass.DoesNotExist, Section.DoesNotExist, AcademicYear.DoesNotExist):
+                academic_year = None
+        if academic_year and self.start_date:
+            if not academic_year.starts_on <= self.start_date <= academic_year.ends_on:
+                errors.setdefault("start_date", []).append(
+                    "The start date must be within the class academic year."
+                )
+        if academic_year and self.end_date:
+            if not academic_year.starts_on <= self.end_date <= academic_year.ends_on:
+                errors.setdefault("end_date", []).append(
+                    "The end date must be within the class academic year."
+                )
+
+        identity_changed = original is not None and (
+            self.teaching_class_id != original["teaching_class_id"]
+            or self.teacher_id != original["teacher_id"]
+        )
+        is_new = self._state.adding or original is None
+        candidate_status = None
+        if academic_year and self.start_date:
+            candidate_status = self.status_on()
+        requires_operational_references = (
+            is_new or identity_changed or candidate_status != "ENDED"
+        )
+        if requires_operational_references:
+            user_model = self._meta.get_field("teacher").remote_field.model
+            if self.teacher_id and not user_model.objects.filter(
+                pk=self.teacher_id,
+                is_active=True,
+                role=user_model.Role.TEACHER,
+            ).exists():
+                errors.setdefault("teacher", []).append("Select an active teacher.")
+            if self.teaching_class_id and not TeachingClass.objects.filter(
+                pk=self.teaching_class_id,
+                is_active=True,
+                subject__is_active=True,
+                section__academic_year__is_active=True,
+                section__grade_level__is_active=True,
+            ).exists():
+                errors.setdefault("teaching_class", []).append(
+                    "Select an active class whose subject, academic year, and grade level are active."
+                )
+
+        if self.teaching_class_id and self.start_date and academic_year:
+            affected_class_ids = {self.teaching_class_id}
+            if original is not None:
+                affected_class_ids.add(original["teaching_class_id"])
+            for class_id in affected_class_ids:
+                assignments = self._assignments_for_class(
+                    class_id,
+                    exclude_pk=self.pk,
+                )
+                if class_id == self.teaching_class_id:
+                    assignments.append(self)
+                projected_errors = self._projected_state_errors(
+                    assignments,
+                    changed=not is_new,
+                )
+                for field_name, messages in projected_errors.items():
+                    errors.setdefault(field_name, []).extend(messages)
+
+        if errors:
+            raise ValidationError(errors)
+
+    def _validate_deletion(self):
+        assignments = self._assignments_for_class(
+            self.teaching_class_id,
+            exclude_pk=self.pk,
+        )
+        errors = self._projected_state_errors(assignments, changed=True)
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not getattr(self, "_skip_assignment_validation", False):
+            self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if not getattr(self, "_skip_assignment_validation", False):
+            self._validate_deletion()
+        return super().delete(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.teaching_class} — {self.teacher_display_name()} — {self.get_role_display()}"
 
 
 class Section(models.Model):

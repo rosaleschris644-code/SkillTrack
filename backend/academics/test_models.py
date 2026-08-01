@@ -1,5 +1,7 @@
 from datetime import date
+from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db.models.deletion import ProtectedError
 from django.db import IntegrityError
@@ -12,6 +14,7 @@ from .models import GradeLevel
 from .models import Section
 from .models import Subject
 from .models import TeachingClass
+from .models import TeacherClassAssignment
 
 
 class GradeLevelModelTests(TestCase):
@@ -1213,3 +1216,325 @@ class TeachingClassModelTests(TestCase):
 
         with self.assertRaises(ValidationError):
             teaching_class.full_clean()
+
+
+TEACHER_ELIGIBILITY_MESSAGE = "Select an active teacher."
+CLASS_ELIGIBILITY_MESSAGE = (
+    "Select an active class whose subject, academic year, and grade level are active."
+)
+PRIMARY_OVERLAP_MESSAGE = (
+    "A primary teacher assignment already covers this class on the selected dates."
+)
+TEACHER_OVERLAP_MESSAGE = (
+    "This teacher already has an overlapping assignment for this class."
+)
+UNCOVERED_CO_TEACHER_MESSAGE = (
+    "Every co-teacher assignment date must be covered by a primary teacher "
+    "assignment for this class."
+)
+CHANGE_UNCOVERS_CO_TEACHER_MESSAGE = (
+    "This change would leave a co-teacher assignment without primary-teacher coverage."
+)
+
+
+class TeacherClassAssignmentModelTests(TestCase):
+    def make_year(self, **overrides):
+        values = {"name": "2026-2027", "starts_on": date(2026, 6, 1), "ends_on": date(2027, 3, 31), "is_active": True}
+        values.update(overrides)
+        return AcademicYear.objects.create(**values)
+
+    def make_class(self, **overrides):
+        year = overrides.pop("year", None) or AcademicYear.objects.first() or self.make_year()
+        grade = GradeLevel.objects.first() or GradeLevel.objects.create(name="Grade 7", position=7, is_active=True)
+        section = Section.objects.create(academic_year=year, grade_level=grade, name=f"Section {Section.objects.count() + 1}")
+        subject = Subject.objects.create(name=f"Subject {Subject.objects.count() + 1}", is_active=True)
+        values = {"section": section, "subject": subject, "is_active": True}
+        values.update(overrides)
+        return TeachingClass.objects.create(**values)
+
+    def make_teacher(self, **overrides):
+        values = {"username": f"teacher-{get_user_model().objects.count()}", "role": get_user_model().Role.TEACHER, "is_active": True}
+        values.update(overrides)
+        return get_user_model().objects.create_user(password="test-password", **values)
+
+    def make_assignment(self, **overrides):
+        teaching_class = overrides.pop("teaching_class", None) or self.make_class()
+        teacher = overrides.pop("teacher", None) or self.make_teacher()
+        values = {"teaching_class": teaching_class, "teacher": teacher, "role": TeacherClassAssignment.Role.PRIMARY, "start_date": date(2026, 6, 1)}
+        values.update(overrides)
+        return TeacherClassAssignment(**values)
+
+    def create_assignment(self, **overrides):
+        assignment = self.make_assignment(**overrides); assignment.full_clean(); assignment.save(); return assignment
+
+    def test_exact_field_inventory(self): self.assertEqual([field.name for field in TeacherClassAssignment._meta.fields], ["id", "teaching_class", "teacher", "role", "start_date", "end_date"])
+    def test_relation_targets_related_names_and_protect(self):
+        teaching_class_field = TeacherClassAssignment._meta.get_field("teaching_class")
+        teacher_field = TeacherClassAssignment._meta.get_field("teacher")
+        self.assertEqual(teaching_class_field.remote_field.related_name, "teacher_assignments")
+        self.assertEqual(teacher_field.remote_field.related_name, "teaching_class_assignments")
+        self.assertEqual(teaching_class_field.remote_field.on_delete.__name__, "PROTECT")
+        self.assertEqual(teacher_field.remote_field.on_delete.__name__, "PROTECT")
+    def test_role_choices_and_no_default(self): self.assertEqual(TeacherClassAssignment.Role.values, ["PRIMARY", "CO_TEACHER"]); self.assertIs(TeacherClassAssignment._meta.get_field("role").default, models.NOT_PROVIDED)
+    def test_date_field_requirements(self):
+        start_date = TeacherClassAssignment._meta.get_field("start_date")
+        end_date = TeacherClassAssignment._meta.get_field("end_date")
+        self.assertFalse(start_date.blank)
+        self.assertFalse(start_date.null)
+        self.assertTrue(end_date.blank)
+        self.assertTrue(end_date.null)
+    def test_labels_and_ordering(self): self.assertEqual(TeacherClassAssignment._meta.verbose_name, "Teacher class assignment"); self.assertEqual(TeacherClassAssignment._meta.ordering[-5:], ("-role", "teacher__last_name", "teacher__first_name", "teacher__username", "id"))
+    def test_teacher_display_and_string_representation(self):
+        named = self.make_assignment(teacher=self.make_teacher(first_name=" Maria ", last_name=" Santos "))
+        self.assertEqual(named.teacher_display_name(), "Maria Santos")
+        anonymous = self.make_assignment()
+        self.assertEqual(anonymous.teacher_display_name(), anonymous.teacher.username)
+        self.assertIn("Primary Teacher", str(anonymous))
+        self.assertIn(str(anonymous.teaching_class), str(anonymous))
+    def test_effective_end_date_resolution(self):
+        self.assertEqual(self.make_assignment(end_date=date(2026, 6, 2)).effective_end_date, date(2026, 6, 2))
+        self.assertEqual(self.make_assignment().effective_end_date, date(2027, 3, 31))
+    def test_status_is_deterministic(self): assignment = self.make_assignment(start_date=date(2026, 6, 2), end_date=date(2026, 6, 2)); self.assertEqual(assignment.status_on(date(2026, 6, 1)), "UPCOMING"); self.assertEqual(assignment.status_on(date(2026, 6, 2)), "CURRENT"); self.assertEqual(assignment.status_on(date(2026, 6, 3)), "ENDED")
+    def test_blank_end_becomes_ended_after_year(self): self.assertEqual(self.make_assignment().status_on(date(2027, 4, 1)), "ENDED")
+    def test_one_day_assignment_is_valid(self): self.make_assignment(end_date=date(2026, 6, 1)).full_clean()
+    def test_end_before_start_is_rejected(self):
+        with self.assertRaises(ValidationError): self.make_assignment(end_date=date(2026, 5, 31)).full_clean()
+    def test_start_outside_academic_year_is_rejected(self):
+        with self.assertRaises(ValidationError): self.make_assignment(start_date=date(2026, 5, 31)).full_clean()
+    def test_end_outside_academic_year_is_rejected(self):
+        with self.assertRaises(ValidationError): self.make_assignment(end_date=date(2027, 4, 1)).full_clean()
+    def test_active_teacher_is_eligible(self):
+        self.make_assignment().full_clean()
+        missing_class = self.make_assignment()
+        missing_class.teaching_class = None
+        with self.assertRaises(ValidationError) as raised:
+            missing_class.full_clean()
+        # A missing class must not be reported as an ineligible teacher.
+        self.assertNotIn("teacher", raised.exception.message_dict)
+        self.assertNotIn(
+            TEACHER_ELIGIBILITY_MESSAGE,
+            raised.exception.message_dict.get("teaching_class", []),
+        )
+    def test_inactive_teacher_is_rejected(self):
+        invalid = self.make_assignment(teacher=self.make_teacher(is_active=False))
+        with self.assertRaises(ValidationError) as raised:
+            invalid.full_clean()
+        self.assertEqual(raised.exception.message_dict["teacher"], [TEACHER_ELIGIBILITY_MESSAGE])
+        invalid.teacher = None
+        with self.assertRaises(ValidationError) as missing_teacher:
+            invalid.full_clean()
+        # A missing teacher must not be reported as an ineligible class.
+        self.assertNotIn("teaching_class", missing_teacher.exception.message_dict)
+        self.assertNotIn(
+            CLASS_ELIGIBILITY_MESSAGE,
+            missing_teacher.exception.message_dict.get("teacher", []),
+        )
+    def test_non_teacher_is_rejected(self):
+        with self.assertRaises(ValidationError): self.make_assignment(teacher=self.make_teacher(role=get_user_model().Role.ADMIN)).full_clean()
+    def test_inactive_class_is_rejected(self):
+        with self.assertRaises(ValidationError): self.make_assignment(teaching_class=self.make_class(is_active=False)).full_clean()
+    def test_inactive_subject_is_rejected(self):
+        teaching_class = self.make_class(); Subject.objects.filter(pk=teaching_class.subject_id).update(is_active=False)
+        with self.assertRaises(ValidationError): self.make_assignment(teaching_class=teaching_class).full_clean()
+    def test_inactive_academic_year_is_rejected(self):
+        teaching_class = self.make_class(); AcademicYear.objects.filter(pk=teaching_class.section.academic_year_id).update(is_active=False)
+        with self.assertRaises(ValidationError): self.make_assignment(teaching_class=teaching_class).full_clean()
+    def test_inactive_grade_is_rejected(self):
+        teaching_class = self.make_class(); GradeLevel.objects.filter(pk=teaching_class.section.grade_level_id).update(is_active=False)
+        with self.assertRaises(ValidationError): self.make_assignment(teaching_class=teaching_class).full_clean()
+    def test_multiple_classes_for_teacher_are_allowed(self): teacher = self.make_teacher(); self.create_assignment(teacher=teacher); self.make_assignment(teacher=teacher, teaching_class=self.make_class()).full_clean()
+    def test_multiple_co_teachers_are_allowed(self): primary = self.create_assignment(); self.make_assignment(teaching_class=primary.teaching_class, role=TeacherClassAssignment.Role.CO_TEACHER).full_clean(); self.make_assignment(teaching_class=primary.teaching_class, role=TeacherClassAssignment.Role.CO_TEACHER, teacher=self.make_teacher()).full_clean()
+    def test_primary_overlap_is_rejected(self):
+        primary = self.create_assignment()
+        candidate = self.make_assignment(teaching_class=primary.teaching_class, teacher=self.make_teacher())
+        with self.assertRaises(ValidationError) as raised:
+            candidate.full_clean()
+        self.assertEqual(raised.exception.message_dict["teaching_class"], [PRIMARY_OVERLAP_MESSAGE])
+    def test_same_teacher_cross_role_overlap_is_rejected(self):
+        primary = self.create_assignment()
+        candidate = self.make_assignment(teaching_class=primary.teaching_class, teacher=primary.teacher, role=TeacherClassAssignment.Role.CO_TEACHER)
+        with self.assertRaises(ValidationError) as raised:
+            candidate.full_clean()
+        self.assertEqual(raised.exception.message_dict["teacher"], [TEACHER_OVERLAP_MESSAGE])
+    def test_non_overlapping_teacher_return_is_allowed(self): primary = self.create_assignment(end_date=date(2026, 6, 1)); self.make_assignment(teaching_class=primary.teaching_class, teacher=primary.teacher, start_date=date(2026, 6, 2)).full_clean()
+
+    def test_co_teacher_coverage_and_gap_rules(self):
+        """A single uncovered calendar day must reject a spanning co-teacher."""
+        first = self.create_assignment(end_date=date(2026, 6, 2))
+        teaching_class = first.teaching_class
+        second = self.create_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            start_date=date(2026, 6, 4),
+        )
+
+        # Two valid, non-overlapping primaries leaving exactly one bare day: June 3.
+        self.assertEqual(second.start_date - first.end_date, timedelta(days=2))
+        self.assertFalse(
+            TeacherClassAssignment.objects.filter(
+                teaching_class=teaching_class,
+                role=TeacherClassAssignment.Role.PRIMARY,
+                start_date__lte=date(2026, 6, 3),
+                end_date__gte=date(2026, 6, 3),
+            ).exists()
+        )
+
+        spanning = self.make_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+            start_date=date(2026, 6, 2),
+            end_date=date(2026, 6, 4),
+        )
+        with self.assertRaises(ValidationError) as raised:
+            spanning.full_clean()
+        self.assertEqual(
+            raised.exception.message_dict["teaching_class"],
+            [UNCOVERED_CO_TEACHER_MESSAGE],
+        )
+        self.assertNotIn("teacher", raised.exception.message_dict)
+
+        # The same co-teacher confined to a covered stretch is accepted.
+        self.make_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+            start_date=date(2026, 6, 4),
+            end_date=date(2026, 6, 10),
+        ).full_clean()
+
+    def test_adjacent_primary_ranges_cover_co_teacher(self):
+        """Inclusive ranges ending June 2 and starting June 3 are continuous."""
+        first = self.create_assignment(end_date=date(2026, 6, 2))
+        teaching_class = first.teaching_class
+        self.create_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            start_date=date(2026, 6, 3),
+        )
+
+        self.make_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+            start_date=date(2026, 6, 1),
+            end_date=date(2026, 6, 10),
+        ).full_clean()
+        self.make_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+            start_date=date(2026, 6, 2),
+            end_date=date(2026, 6, 3),
+        ).full_clean()
+
+    def test_primary_edit_and_delete_preserve_coverage(self):
+        primary = self.create_assignment()
+        co = self.create_assignment(teaching_class=primary.teaching_class, role=TeacherClassAssignment.Role.CO_TEACHER, teacher=self.make_teacher())
+        replacement = self.make_class()
+        primary.teaching_class = replacement
+        with self.assertRaises(ValidationError) as raised:
+            primary.full_clean()
+        self.assertEqual(raised.exception.message_dict["teaching_class"], [CHANGE_UNCOVERS_CO_TEACHER_MESSAGE])
+
+        primary.refresh_from_db()
+        with self.assertRaises(ValidationError) as deleted:
+            primary.delete()
+        self.assertEqual(deleted.exception.message_dict["teaching_class"], [CHANGE_UNCOVERS_CO_TEACHER_MESSAGE])
+
+        self.assertTrue(TeacherClassAssignment.objects.filter(pk=co.pk).exists())
+        self.assertTrue(TeacherClassAssignment.objects.filter(pk=primary.pk).exists())
+        self.assertFalse(TeacherClassAssignment.objects.filter(teaching_class=replacement).exists())
+
+    def test_primary_move_is_allowed_when_remaining_primary_covers_co_teacher(self):
+        leaving = self.create_assignment(end_date=date(2026, 6, 30))
+        teaching_class = leaving.teaching_class
+        staying = self.create_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            start_date=date(2026, 7, 1),
+        )
+        co = self.create_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+            start_date=date(2026, 7, 1),
+        )
+
+        # The co-teacher period is covered by the primary that stays behind.
+        leaving.teaching_class = self.make_class()
+        leaving.full_clean()
+
+        staying.refresh_from_db()
+        co.refresh_from_db()
+        self.assertEqual(staying.teaching_class_id, teaching_class.pk)
+        self.assertEqual(co.teaching_class_id, teaching_class.pk)
+
+    def test_primary_to_co_teacher_correction_validates_projected_state(self):
+        primary = self.create_assignment()
+        self.create_assignment(
+            teaching_class=primary.teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+        )
+
+        primary.role = TeacherClassAssignment.Role.CO_TEACHER
+        with self.assertRaises(ValidationError) as raised:
+            primary.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["teaching_class"],
+            [CHANGE_UNCOVERS_CO_TEACHER_MESSAGE],
+        )
+        primary.refresh_from_db()
+        self.assertEqual(primary.role, TeacherClassAssignment.Role.PRIMARY)
+
+    def test_co_teacher_to_primary_correction_detects_projected_overlap(self):
+        primary = self.create_assignment()
+        co = self.create_assignment(
+            teaching_class=primary.teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+        )
+
+        co.role = TeacherClassAssignment.Role.PRIMARY
+        with self.assertRaises(ValidationError) as raised:
+            co.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["teaching_class"],
+            [PRIMARY_OVERLAP_MESSAGE],
+        )
+        co.refresh_from_db()
+        self.assertEqual(co.role, TeacherClassAssignment.Role.CO_TEACHER)
+
+    def test_candidate_is_projected_exactly_once(self):
+        primary = self.create_assignment()
+        teaching_class = primary.teaching_class
+        co = self.create_assignment(
+            teaching_class=teaching_class,
+            teacher=self.make_teacher(),
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+        )
+
+        # A duplicated candidate would collide with itself on both checks below.
+        primary.end_date = date(2027, 3, 31)
+        primary.full_clean()
+        co.start_date = date(2026, 6, 1)
+        co.full_clean()
+
+        # The same checks still fire for a genuinely conflicting second row.
+        conflicting = self.make_assignment(
+            teaching_class=teaching_class,
+            teacher=co.teacher,
+            role=TeacherClassAssignment.Role.CO_TEACHER,
+        )
+        with self.assertRaises(ValidationError) as raised:
+            conflicting.full_clean()
+        self.assertEqual(raised.exception.message_dict["teacher"], [TEACHER_OVERLAP_MESSAGE])
+        self.assertEqual(
+            TeacherClassAssignment.objects.filter(teaching_class=teaching_class).count(),
+            2,
+        )
+    def test_ended_historical_correction_can_retain_inactive_references(self): assignment = self.create_assignment(end_date=date(2026, 6, 1)); get_user_model().objects.filter(pk=assignment.teacher_id).update(is_active=False); assignment.start_date = date(2026, 6, 1); assignment.full_clean()
+    def test_operational_correction_with_inactive_references_is_rejected(self): assignment = self.create_assignment(end_date=date(2026, 6, 1)); get_user_model().objects.filter(pk=assignment.teacher_id).update(is_active=False); assignment.end_date = None; self.assertRaises(ValidationError, assignment.full_clean)

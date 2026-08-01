@@ -8,7 +8,11 @@ from .models import GradeLevel
 from .models import Section
 from .models import Subject
 from .models import TeachingClass
+from .models import TeacherClassAssignment
 from .services import activate_academic_year
+from .services import create_teacher_class_assignment
+from .services import delete_teacher_class_assignment
+from .services import update_teacher_class_assignment
 
 
 class AcademicYearAdminForm(forms.ModelForm):
@@ -90,6 +94,38 @@ class TeachingClassAdminForm(forms.ModelForm):
         ).order_by("name", "id")
         self.fields["subject"].error_messages["invalid_choice"] = (
             "Select an active subject."
+        )
+
+
+class TeacherClassAssignmentAdminForm(forms.ModelForm):
+    class Meta:
+        model = TeacherClassAssignment
+        fields = ("teaching_class", "teacher", "role", "start_date", "end_date")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        user_model = TeacherClassAssignment._meta.get_field("teacher").remote_field.model
+        teacher_query = Q(is_active=True, role=user_model.Role.TEACHER)
+        if self.instance.teacher_id is not None:
+            teacher_query |= Q(pk=self.instance.teacher_id)
+        self.fields["teacher"].queryset = user_model.objects.filter(teacher_query).order_by(
+            "last_name", "first_name", "username", "id"
+        )
+        self.fields["teacher"].error_messages["invalid_choice"] = "Select an active teacher."
+
+        class_query = Q(
+            is_active=True,
+            subject__is_active=True,
+            section__academic_year__is_active=True,
+            section__grade_level__is_active=True,
+        )
+        if self.instance.teaching_class_id is not None:
+            class_query |= Q(pk=self.instance.teaching_class_id)
+        self.fields["teaching_class"].queryset = TeachingClass.objects.filter(
+            class_query
+        ).order_by(*TeachingClass._meta.ordering)
+        self.fields["teaching_class"].error_messages["invalid_choice"] = (
+            "Select an active class whose subject, academic year, and grade level are active."
         )
 
 
@@ -179,3 +215,94 @@ class TeachingClassAdmin(admin.ModelAdmin):
     @admin.display(description="Class")
     def display_name(self, obj):
         return str(obj)
+
+
+@admin.register(TeacherClassAssignment)
+class TeacherClassAssignmentAdmin(admin.ModelAdmin):
+    form = TeacherClassAssignmentAdminForm
+    list_display = (
+        "display_class",
+        "display_teacher",
+        "role",
+        "start_date",
+        "end_date",
+        "display_status",
+    )
+    list_filter = (
+        "role",
+        "teaching_class__section__academic_year",
+        "teaching_class__section__grade_level",
+        "teaching_class",
+        "teacher",
+    )
+    search_fields = (
+        "teacher__username",
+        "teacher__first_name",
+        "teacher__last_name",
+        "teacher__email",
+        "teaching_class__section__name",
+        "teaching_class__subject__name",
+    )
+    ordering = TeacherClassAssignment._meta.ordering
+    list_select_related = (
+        "teaching_class__section__academic_year",
+        "teaching_class__section__grade_level",
+        "teaching_class__subject",
+        "teacher",
+    )
+
+    @staticmethod
+    def _is_assignment_admin(request):
+        return bool(
+            request.user.is_authenticated
+            and request.user.is_active
+            and request.user.is_staff
+            and request.user.role == request.user.Role.ADMIN
+        )
+
+    def has_module_permission(self, request):
+        return self._is_assignment_admin(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self._is_assignment_admin(request)
+
+    def has_add_permission(self, request):
+        return self._is_assignment_admin(request)
+
+    def has_change_permission(self, request, obj=None):
+        return self._is_assignment_admin(request)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._is_assignment_admin(request)
+
+    def save_model(self, request, obj, form, change):
+        values = {
+            field_name: form.cleaned_data[field_name]
+            for field_name in ("teaching_class", "teacher", "role", "start_date", "end_date")
+        }
+        if change:
+            saved = update_teacher_class_assignment(assignment_id=obj.pk, **values)
+        else:
+            saved = create_teacher_class_assignment(**values)
+        obj.pk = saved.pk
+        obj._state.adding = False
+
+    def delete_model(self, request, obj):
+        delete_teacher_class_assignment(assignment_id=obj.pk)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
+
+    @admin.display(description="Class")
+    def display_class(self, obj):
+        return str(obj.teaching_class)
+
+    @admin.display(description="Teacher")
+    def display_teacher(self, obj):
+        return obj.teacher_display_name()
+
+    @admin.display(description="Status")
+    def display_status(self, obj):
+        return obj.status
