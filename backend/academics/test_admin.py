@@ -9,9 +9,11 @@ from .admin import AcademicYearAdmin
 from .admin import AcademicYearAdminForm
 from .admin import SectionAdmin
 from .admin import SectionAdminForm
+from .admin import SubjectAdmin
 from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
+from .models import Subject
 
 
 class AcademicsAdminTests(TestCase):
@@ -426,3 +428,94 @@ class SectionAdminTests(TestCase):
             self.model_admin.list_select_related,
             ("academic_year", "grade_level"),
         )
+
+
+class SubjectAdminTests(TestCase):
+    def setUp(self):
+        self.request = RequestFactory().post("/admin/academics/subject/")
+        self.model_admin = admin.site._registry[Subject]
+
+    def make_subject(self, **overrides):
+        values = {"name": "Mathematics"}
+        values.update(overrides)
+        return Subject.objects.create(**values)
+
+    def form(self, *, data=None, instance=None):
+        form_class = self.model_admin.get_form(
+            self.request,
+            obj=instance,
+            change=instance is not None,
+        )
+        return form_class(data=data, instance=instance)
+
+    def test_subject_is_registered(self):
+        self.assertIn(Subject, admin.site._registry)
+        self.assertIsInstance(self.model_admin, SubjectAdmin)
+
+    def test_subject_admin_configuration(self):
+        self.assertEqual(self.model_admin.list_display, ("name", "is_active"))
+        self.assertEqual(self.model_admin.list_filter, ("is_active",))
+        self.assertEqual(self.model_admin.search_fields, ("name",))
+        self.assertEqual(self.model_admin.ordering, ("name", "id"))
+
+    def test_valid_subject_creation_through_generated_admin_form(self):
+        form = self.form(data={"name": "Mathematics", "is_active": True})
+
+        self.assertTrue(form.is_valid())
+        subject = form.save()
+
+        self.assertEqual(subject.name, "Mathematics")
+        self.assertTrue(subject.is_active)
+
+    def test_case_insensitive_duplicate_form_rejection(self):
+        self.make_subject()
+        form = self.form(data={"name": "mathematics", "is_active": True})
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["name"],
+            ["A subject with this name already exists."],
+        )
+
+    def test_whitespace_only_form_rejection(self):
+        form = self.form(data={"name": "   ", "is_active": True})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("Enter a subject name.", form.errors["name"])
+
+    def test_name_editing_while_inactive(self):
+        subject = self.make_subject(is_active=False)
+        form = self.form(
+            instance=subject,
+            data={"name": "Science", "is_active": False},
+        )
+
+        self.assertTrue(form.is_valid())
+        updated = form.save()
+
+        self.assertEqual(updated.name, "Science")
+        self.assertFalse(updated.is_active)
+
+    def test_is_active_can_be_toggled_through_ordinary_admin_form(self):
+        subject = self.make_subject()
+        form = self.form(
+            instance=subject,
+            data={"name": subject.name, "is_active": False},
+        )
+
+        self.assertTrue(form.is_valid())
+        updated = form.save()
+
+        self.assertFalse(updated.is_active)
+
+    def test_search_filtering_and_ordering_configuration(self):
+        self.assertEqual(self.model_admin.search_fields, ("name",))
+        self.assertEqual(self.model_admin.list_filter, ("is_active",))
+        self.assertEqual(self.model_admin.ordering, ("name", "id"))
+
+    def test_unused_subject_deletion_remains_available(self):
+        subject = self.make_subject()
+
+        self.model_admin.delete_model(self.request, subject)
+
+        self.assertFalse(Subject.objects.filter(pk=subject.pk).exists())

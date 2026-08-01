@@ -128,6 +128,48 @@ class AcademicYear(models.Model):
         return self.name
 
 
+class Subject(models.Model):
+    name = models.CharField(max_length=100)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("name", "id")
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"),
+                name="academics_subject_name_ci_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(name=Trim(F("name"))) & ~Q(name=""),
+                name="academics_subject_name_trimmed",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        self.name = self.name.strip()
+        if not self.name:
+            errors["name"] = "Enter a subject name."
+        else:
+            duplicates = Subject.objects.filter(name__iexact=self.name)
+            if self.pk:
+                duplicates = duplicates.exclude(pk=self.pk)
+            if duplicates.exists():
+                errors["name"] = "A subject with this name already exists."
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.name = self.name.strip()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class Section(models.Model):
     academic_year = models.ForeignKey(
         AcademicYear,

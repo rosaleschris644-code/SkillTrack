@@ -9,6 +9,7 @@ from django.test import TestCase
 from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
+from .models import Subject
 
 
 class GradeLevelModelTests(TestCase):
@@ -673,3 +674,140 @@ class SectionModelTests(TestCase):
         section.delete()
 
         self.assertFalse(Section.objects.filter(pk=section.pk).exists())
+
+
+class SubjectModelTests(TestCase):
+    def make_subject(self, **overrides):
+        values = {"name": "Mathematics"}
+        values.update(overrides)
+        return Subject(**values)
+
+    def create_subject(self, **overrides):
+        subject = self.make_subject(**overrides)
+        subject.full_clean()
+        subject.save()
+        return subject
+
+    def test_save_trims_name(self):
+        subject = self.make_subject(name="  Mathematics  ")
+
+        subject.save()
+
+        self.assertEqual(subject.name, "Mathematics")
+
+    def test_full_clean_rejects_whitespace_only_name(self):
+        subject = self.make_subject(name="   ")
+
+        with self.assertRaises(ValidationError) as raised:
+            subject.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["name"],
+            ["Enter a subject name."],
+        )
+
+    def test_full_clean_rejects_case_insensitive_duplicate(self):
+        self.create_subject()
+        duplicate = self.make_subject(name="mathematics")
+
+        with self.assertRaises(ValidationError) as raised:
+            duplicate.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["name"],
+            ["A subject with this name already exists."],
+        )
+
+    def test_database_rejects_case_insensitive_duplicate(self):
+        Subject.objects.create(name="Mathematics")
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Subject.objects.create(name="mathematics")
+
+        self.assertEqual(Subject.objects.count(), 1)
+
+    def test_update_excludes_same_subject_from_duplicate_validation(self):
+        subject = self.create_subject()
+
+        subject.name = "Mathematics"
+        subject.full_clean()
+
+    def test_database_rejects_direct_whitespace_padded_storage(self):
+        subject = self.create_subject()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Subject.objects.filter(pk=subject.pk).update(name=" Mathematics ")
+
+        subject.refresh_from_db()
+        self.assertEqual(subject.name, "Mathematics")
+
+    def test_is_active_defaults_to_true(self):
+        subject = self.create_subject()
+
+        self.assertTrue(subject.is_active)
+
+    def test_explicitly_inactive_subject_creation_is_allowed(self):
+        subject = self.create_subject(is_active=False)
+
+        self.assertFalse(subject.is_active)
+
+    def test_deactivation_works(self):
+        subject = self.create_subject()
+
+        subject.is_active = False
+        subject.save()
+        subject.refresh_from_db()
+
+        self.assertFalse(subject.is_active)
+
+    def test_reactivation_works(self):
+        subject = self.create_subject(is_active=False)
+
+        subject.is_active = True
+        subject.save()
+        subject.refresh_from_db()
+
+        self.assertTrue(subject.is_active)
+
+    def test_name_editing_while_active_works(self):
+        subject = self.create_subject()
+
+        subject.name = "Science"
+        subject.full_clean()
+        subject.save()
+
+        self.assertEqual(subject.name, "Science")
+
+    def test_name_editing_while_inactive_works(self):
+        subject = self.create_subject(is_active=False)
+
+        subject.name = "Science"
+        subject.full_clean()
+        subject.save()
+
+        self.assertEqual(subject.name, "Science")
+
+    def test_default_ordering_is_name_then_id(self):
+        mathematics = self.create_subject()
+        english = self.create_subject(name="English")
+        science = self.create_subject(name="Science")
+
+        self.assertEqual(Subject._meta.ordering, ("name", "id"))
+        self.assertEqual(
+            list(Subject.objects.all()),
+            [english, mathematics, science],
+        )
+
+    def test_string_representation(self):
+        subject = self.create_subject()
+
+        self.assertEqual(str(subject), "Mathematics")
+
+    def test_unused_subject_can_be_deleted(self):
+        subject = self.create_subject()
+
+        subject.delete()
+
+        self.assertFalse(Subject.objects.filter(pk=subject.pk).exists())

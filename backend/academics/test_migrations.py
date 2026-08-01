@@ -7,6 +7,7 @@ from django.db.models import F
 from django.db.models.deletion import PROTECT
 from django.db.migrations.operations import CreateModel
 from django.db.migrations.operations import DeleteModel
+from django.db.migrations.operations import RenameModel
 from django.db.migrations.operations import RunPython
 from django.db.migrations.operations import RunSQL
 from django.db.migrations.operations import SeparateDatabaseAndState
@@ -22,6 +23,9 @@ from django.test import SimpleTestCase
 migration_module = importlib.import_module("academics.migrations.0001_initial")
 section_migration_module = importlib.import_module(
     "academics.migrations.0002_section"
+)
+subject_migration_module = importlib.import_module(
+    "academics.migrations.0003_subject"
 )
 
 
@@ -428,3 +432,181 @@ class AcademicsSectionMigrationTests(SimpleTestCase):
             },
             {"academics.academicyear", "academics.gradelevel"},
         )
+
+
+class AcademicsSubjectMigrationTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.initial_migration = migration_module.Migration(
+            "0001_initial",
+            "academics",
+        )
+        cls.section_migration = section_migration_module.Migration(
+            "0002_section",
+            "academics",
+        )
+        cls.migration = subject_migration_module.Migration(
+            "0003_subject",
+            "academics",
+        )
+
+    def test_subject_migration_identity_and_dependency(self):
+        self.assertIsNot(getattr(self.migration, "initial", None), True)
+        self.assertEqual(
+            self.migration.dependencies,
+            [("academics", "0002_section")],
+        )
+        self.assertEqual(len(self.migration.operations), 1)
+        operation = self.migration.operations[0]
+        self.assertIsInstance(operation, CreateModel)
+        self.assertEqual(operation.name, "Subject")
+
+    def test_subject_has_exact_fields(self):
+        fields = dict(self.migration.operations[0].fields)
+
+        self.assertEqual(list(fields), ["id", "name", "is_active"])
+        self.assertIsInstance(fields["name"], models.CharField)
+        self.assertEqual(fields["name"].max_length, 100)
+        self.assertFalse(fields["name"].null)
+        self.assertFalse(fields["name"].blank)
+        self.assertIsInstance(fields["is_active"], models.BooleanField)
+        self.assertIs(fields["is_active"].default, True)
+        self.assertFalse(fields["is_active"].null)
+        self.assertFalse(fields["is_active"].blank)
+        self.assertFalse(
+            any(field.is_relation for field in fields.values()),
+        )
+
+    def test_subject_ordering_and_constraint_inventory(self):
+        operation = self.migration.operations[0]
+        constraints = {
+            constraint.name: constraint
+            for constraint in operation.options["constraints"]
+        }
+
+        self.assertEqual(operation.options["ordering"], ("name", "id"))
+        self.assertEqual(
+            set(constraints),
+            {
+                "academics_subject_name_ci_uniq",
+                "academics_subject_name_trimmed",
+            },
+        )
+        self.assertEqual(len(constraints), 2)
+
+    def test_subject_case_insensitive_unique_constraint(self):
+        constraints = {
+            constraint.name: constraint
+            for constraint in self.migration.operations[0].options["constraints"]
+        }
+        unique = constraints["academics_subject_name_ci_uniq"]
+
+        self.assertIsInstance(unique, models.UniqueConstraint)
+        self.assertEqual(unique.fields, ())
+        self.assertEqual(len(unique.expressions), 1)
+        self.assertIsInstance(unique.expressions[0], Lower)
+        self.assertIsInstance(
+            unique.expressions[0].get_source_expressions()[0],
+            F,
+        )
+        self.assertEqual(
+            unique.expressions[0].get_source_expressions()[0].name,
+            "name",
+        )
+        self.assertIsNone(unique.condition)
+        self.assertEqual(unique.include, ())
+        self.assertEqual(unique.opclasses, ())
+
+    def test_subject_trimmed_nonblank_check_constraint(self):
+        constraints = {
+            constraint.name: constraint
+            for constraint in self.migration.operations[0].options["constraints"]
+        }
+        trimmed = constraints["academics_subject_name_trimmed"]
+
+        self.assertIsInstance(trimmed, models.CheckConstraint)
+        self.assertEqual(trimmed.condition.connector, models.Q.AND)
+        trimmed_name, nonblank_name = trimmed.condition.children
+        self.assertEqual(trimmed_name[0], "name")
+        self.assertIsInstance(trimmed_name[1], Trim)
+        self.assertIsInstance(trimmed_name[1].get_source_expressions()[0], F)
+        self.assertEqual(
+            trimmed_name[1].get_source_expressions()[0].name,
+            "name",
+        )
+        self.assertIsInstance(nonblank_name, models.Q)
+        self.assertTrue(nonblank_name.negated)
+        self.assertEqual(nonblank_name.children, [("name", "")])
+
+    def test_subject_migration_state(self):
+        state = ProjectState()
+        for operation in self.initial_migration.operations:
+            operation.state_forwards("academics", state)
+        for operation in self.section_migration.operations:
+            operation.state_forwards("academics", state)
+        self.migration.operations[0].state_forwards("academics", state)
+
+        self.assertEqual(
+            set(state.models),
+            {
+                ("academics", "academicyear"),
+                ("academics", "gradelevel"),
+                ("academics", "section"),
+                ("academics", "subject"),
+            },
+        )
+        subject_state = state.models[("academics", "subject")]
+        self.assertEqual(
+            list(subject_state.fields),
+            ["id", "name", "is_active"],
+        )
+        self.assertEqual(subject_state.options["ordering"], ("name", "id"))
+        self.assertEqual(
+            {constraint.name for constraint in subject_state.options["constraints"]},
+            {
+                "academics_subject_name_ci_uniq",
+                "academics_subject_name_trimmed",
+            },
+        )
+        self.assertEqual(subject_state.fields["name"].max_length, 100)
+        self.assertIs(subject_state.fields["is_active"].default, True)
+
+    def test_subject_has_no_relationships_or_out_of_scope_models(self):
+        operation = self.migration.operations[0]
+        fields = dict(operation.fields)
+
+        for field_name, field in fields.items():
+            self.assertFalse(field.is_relation, field_name)
+            self.assertIsNone(field.remote_field, field_name)
+
+        self.assertEqual(
+            [item.name for item in self.migration.operations],
+            ["Subject"],
+        )
+
+    def test_subject_migration_has_no_prohibited_scope(self):
+        operation = self.migration.operations[0]
+        prohibited_types = {
+            AddField,
+            AlterField,
+            DeleteModel,
+            RemoveField,
+            RenameModel,
+            RunPython,
+            RunSQL,
+            SeparateDatabaseAndState,
+        }
+
+        self.assertEqual(len(self.migration.operations), 1)
+        self.assertIsInstance(operation, CreateModel)
+        self.assertFalse(
+            any(type(item) in prohibited_types for item in self.migration.operations)
+        )
+        self.assertFalse(
+            any(
+                "Extension" in type(item).__name__
+                for item in self.migration.operations
+            )
+        )
+        self.assertEqual(operation.name, "Subject")
