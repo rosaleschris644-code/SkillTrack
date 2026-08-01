@@ -84,6 +84,7 @@ class AssessmentListCreateView(AuthoringAPIView):
                     output_field=IntegerField(),
                 ),
             )
+            .order_by("-updated_at", "-id")
         )
         return Response(AssessmentListSerializer(assessments, many=True).data)
 

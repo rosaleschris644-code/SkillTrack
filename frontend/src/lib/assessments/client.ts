@@ -254,6 +254,16 @@ export function updateAssessment(
   );
 }
 
+export function deleteAssessment(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<void, never>> {
+  return requestAssessmentNoContent(
+    `/api/assessments/${assessmentId}`,
+    signal,
+  );
+}
+
 export function createQuestion(
   assessmentId: number,
   input: QuestionInput,

@@ -1,15 +1,44 @@
 "use client";
 
-import { CalendarClock, FilePlus2, Pencil, RotateCw } from "lucide-react";
+import {
+  CalendarClock,
+  CircleAlert,
+  CircleCheck,
+  FilePlus2,
+  LoaderCircle,
+  Pencil,
+  RotateCw,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadAssessmentList } from "@/lib/assessments/client";
+import {
+  deleteAssessment,
+  loadAssessmentList,
+} from "@/lib/assessments/client";
 import type { AssessmentListItem } from "@/lib/assessments/types";
+
+type PendingOperation = "delete" | "reload";
+
+interface AssessmentRemovalTarget {
+  id: number;
+  nextIds: number[];
+  previousIds: number[];
+}
+
+type AuthoritativeListResult =
+  | { kind: "success"; items: AssessmentListItem[] }
+  | { kind: "failure"; status: number }
+  | { kind: "cancelled" };
+
+function isAuthorizationFailure(status: number): boolean {
+  return status === 401 || status === 403;
+}
 
 function listError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -20,6 +49,14 @@ function listError(status: number): string {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
   return "We could not load your assessment drafts. Please try again.";
+}
+
+function removalError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "You do not have permission to remove this assessment draft.";
+  }
+  return "We could not remove this assessment draft. Please try again.";
 }
 
 function formatUpdatedAt(value: string): string {
@@ -49,7 +86,27 @@ function AssessmentListSkeleton() {
   );
 }
 
-function AssessmentCard({ assessment }: { assessment: AssessmentListItem }) {
+interface AssessmentCardProps {
+  assessment: AssessmentListItem;
+  confirmationOpen: boolean;
+  deletePending: boolean;
+  editDisabled: boolean;
+  removeDisabled: boolean;
+  onCancelRemoval: () => void;
+  onConfirmRemoval: () => void;
+  onStartRemoval: () => void;
+}
+
+function AssessmentCard({
+  assessment,
+  confirmationOpen,
+  deletePending,
+  editDisabled,
+  removeDisabled,
+  onCancelRemoval,
+  onConfirmRemoval,
+  onStartRemoval,
+}: AssessmentCardProps) {
   return (
     <Card className="gap-0 rounded-2xl border border-sky-100 bg-white py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0">
       <CardContent className="p-5 sm:p-6">
@@ -77,28 +134,241 @@ function AssessmentCard({ assessment }: { assessment: AssessmentListItem }) {
               <span>{assessment.total_points} total points</span>
             </div>
           </div>
-          <Link
-            href={`/workspace/assessments/${assessment.id}/edit`}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30"
-          >
-            <Pencil aria-hidden="true" className="size-4" />
-            Edit metadata
-          </Link>
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+            <Link
+              id={`assessment-${assessment.id}-edit`}
+              href={`/workspace/assessments/${assessment.id}/edit`}
+              aria-disabled={editDisabled || undefined}
+              tabIndex={editDisabled ? -1 : undefined}
+              onClick={(event) => {
+                if (editDisabled) event.preventDefault();
+              }}
+              className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto ${
+                editDisabled
+                  ? "pointer-events-none opacity-50"
+                  : "hover:bg-sky-50"
+              }`}
+            >
+              <Pencil aria-hidden="true" className="size-4" />
+              Edit metadata
+            </Link>
+            {assessment.status === "DRAFT" ? (
+              <Button
+                id={`assessment-${assessment.id}-remove`}
+                type="button"
+                variant="outline"
+                disabled={removeDisabled || confirmationOpen}
+                aria-label={`Remove assessment ${assessment.title}`}
+                onClick={onStartRemoval}
+                className="h-11 w-full rounded-xl border-red-200 bg-white px-4 text-red-800 hover:bg-red-50 hover:text-red-900 sm:w-auto"
+              >
+                <Trash2 aria-hidden="true" className="size-4" />
+                Remove assessment
+              </Button>
+            ) : null}
+          </div>
         </div>
         <p className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
           <CalendarClock aria-hidden="true" className="size-4" />
           Last updated {formatUpdatedAt(assessment.updated_at)}
         </p>
+        {confirmationOpen ? (
+          <div
+            role="group"
+            aria-labelledby={`assessment-${assessment.id}-remove-heading`}
+            aria-describedby={`assessment-${assessment.id}-remove-description`}
+            aria-busy={deletePending}
+            className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-red-950"
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <CircleAlert
+                aria-hidden="true"
+                className="mt-0.5 size-5 shrink-0"
+              />
+              <div className="min-w-0">
+                <h3
+                  id={`assessment-${assessment.id}-remove-heading`}
+                  className="break-words font-semibold [overflow-wrap:anywhere]"
+                >
+                  Remove &ldquo;{assessment.title}&rdquo;?
+                </h3>
+                <p
+                  id={`assessment-${assessment.id}-remove-description`}
+                  className="mt-1 text-sm leading-6"
+                >
+                  This permanently removes the assessment and all of its saved
+                  questions and answer choices.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={deletePending}
+                aria-label={`Cancel removal of assessment ${assessment.title}`}
+                onClick={onCancelRemoval}
+                className="h-11 w-full rounded-xl border-red-200 bg-white text-red-900 hover:bg-red-100 sm:w-auto"
+              >
+                Cancel
+              </Button>
+              <Button
+                id={`assessment-${assessment.id}-confirm-remove`}
+                type="button"
+                variant="destructive"
+                disabled={deletePending}
+                aria-label={`Confirm removal of assessment ${assessment.title}`}
+                onClick={onConfirmRemoval}
+                className="h-11 w-full rounded-xl px-4 sm:w-auto"
+              >
+                {deletePending ? (
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="size-4 animate-spin"
+                  />
+                ) : (
+                  <Trash2 aria-hidden="true" className="size-4" />
+                )}
+                {deletePending ? "Removing assessment..." : "Confirm removal"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
+}
+
+interface AssessmentOperationFeedbackProps {
+  error: string | null;
+  message: string | null;
+  pendingOperation: PendingOperation | null;
+  reloadRequired: boolean;
+  onReload: () => void;
+}
+
+function AssessmentOperationFeedback({
+  error,
+  message,
+  pendingOperation,
+  reloadRequired,
+  onReload,
+}: AssessmentOperationFeedbackProps) {
+  if (error) {
+    return (
+      <div
+        id="assessment-list-operation-error"
+        role="alert"
+        aria-live="assertive"
+        tabIndex={-1}
+        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert
+            aria-hidden="true"
+            className="mt-0.5 size-5 shrink-0"
+          />
+          <div className="min-w-0">
+            <p>{error}</p>
+            {reloadRequired ? (
+              <Button
+                id="assessment-list-reload"
+                type="button"
+                variant="outline"
+                disabled={pendingOperation !== null}
+                onClick={onReload}
+                className="mt-3 h-11 rounded-xl border-red-300 bg-white text-red-950 hover:bg-red-100"
+              >
+                <RotateCw aria-hidden="true" className="size-4" />
+                Reload assessments
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (message) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+      >
+        <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
+        {message}
+      </div>
+    );
+  }
+
+  if (pendingOperation === "reload") {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-medium text-sky-900"
+      >
+        <LoaderCircle
+          aria-hidden="true"
+          className="size-5 shrink-0 animate-spin"
+        />
+        Reloading assessment drafts...
+      </div>
+    );
+  }
+
+  if (pendingOperation === "delete") {
+    return (
+      <p className="sr-only" role="status" aria-live="polite">
+        Removing the assessment and reloading the latest assessment drafts.
+      </p>
+    );
+  }
+
+  return null;
 }
 
 export function AssessmentList() {
   const [items, setItems] = useState<AssessmentListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
+  const [activeRemoval, setActiveRemoval] =
+    useState<AssessmentRemovalTarget | null>(null);
+  const [uncertainRemoval, setUncertainRemoval] =
+    useState<AssessmentRemovalTarget | null>(null);
+  const [pendingOperation, setPendingOperation] =
+    useState<PendingOperation | null>(null);
+  const [pendingDeletionId, setPendingDeletionId] = useState<number | null>(
+    null,
+  );
+  const [operationMessage, setOperationMessage] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<string | null>(null);
   const generationRef = useRef(0);
+  const mountedRef = useRef(false);
+  const pendingRef = useRef(false);
+  const deleteGuardRef = useRef<number | null>(null);
+  const operationControllerRef = useRef<AbortController | null>(null);
+  const uncertainRemovalRef = useRef<AssessmentRemovalTarget | null>(null);
+  const focusTargetRef = useRef<string | null>(null);
+
+  const showListAuthorizationFailure = useCallback((status: number) => {
+    setItems(null);
+    setActiveRemoval(null);
+    setOperationMessage(null);
+    setOperationError(null);
+    setError(listError(status));
+    focusTargetRef.current = "assessment-list-error";
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pendingRef.current = false;
+      operationControllerRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -112,14 +382,16 @@ export function AssessmentList() {
         }
         if (result.ok) {
           setItems(result.data);
+          setError(null);
+        } else if (isAuthorizationFailure(result.status)) {
+          showListAuthorizationFailure(result.status);
         } else {
           setError(listError(result.status));
         }
       })
-      .catch((reason: unknown) => {
+      .catch(() => {
         if (
           controller.signal.aborted ||
-          (reason instanceof DOMException && reason.name === "AbortError") ||
           generationRef.current !== generation
         ) {
           return;
@@ -128,13 +400,330 @@ export function AssessmentList() {
       });
 
     return () => controller.abort();
-  }, [requestVersion]);
+  }, [requestVersion, showListAuthorizationFailure]);
+
+  useEffect(() => {
+    const target = focusTargetRef.current;
+    if (!target) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      const element = document.getElementById(target);
+      if (!element || element.getClientRects().length === 0) return;
+      if (element instanceof HTMLButtonElement && element.disabled) return;
+      if (element.getAttribute("aria-disabled") === "true") return;
+      focusTargetRef.current = null;
+      element.focus();
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    activeRemoval,
+    items,
+    error,
+    operationError,
+    operationMessage,
+    pendingOperation,
+    uncertainRemoval,
+  ]);
+
+  function operationIsCurrent(controller: AbortController): boolean {
+    return (
+      mountedRef.current &&
+      !controller.signal.aborted &&
+      operationControllerRef.current === controller
+    );
+  }
+
+  function beginOperation(operation: PendingOperation) {
+    if (pendingRef.current) return null;
+    pendingRef.current = true;
+    setPendingOperation(operation);
+    setOperationMessage(null);
+    setOperationError(null);
+    operationControllerRef.current?.abort();
+    const controller = new AbortController();
+    operationControllerRef.current = controller;
+    return controller;
+  }
+
+  function endOperation(controller: AbortController) {
+    if (operationControllerRef.current !== controller) return;
+    pendingRef.current = false;
+    operationControllerRef.current = null;
+    if (mountedRef.current) {
+      setPendingOperation(null);
+      setPendingDeletionId(null);
+    }
+  }
+
+  function updateUncertainRemoval(target: AssessmentRemovalTarget | null) {
+    uncertainRemovalRef.current = target;
+    setUncertainRemoval(target);
+  }
+
+  function releaseDeleteGuard(target: AssessmentRemovalTarget) {
+    if (deleteGuardRef.current === target.id) {
+      deleteGuardRef.current = null;
+    }
+  }
+
+  function showOperationMessage(message: string) {
+    setOperationError(null);
+    setOperationMessage(message);
+  }
+
+  function showOperationError(message: string) {
+    setOperationMessage(null);
+    setOperationError(message);
+  }
+
+  async function loadAuthoritativeList(
+    controller: AbortController,
+  ): Promise<AuthoritativeListResult> {
+    const generation = generationRef.current + 1;
+    generationRef.current = generation;
+
+    try {
+      const result = await loadAssessmentList(controller.signal);
+      if (
+        !operationIsCurrent(controller) ||
+        generationRef.current !== generation
+      ) {
+        return { kind: "cancelled" };
+      }
+      if (!result.ok) return { kind: "failure", status: result.status };
+
+      setItems(result.data);
+      setError(null);
+      return { kind: "success", items: result.data };
+    } catch {
+      if (
+        !operationIsCurrent(controller) ||
+        generationRef.current !== generation
+      ) {
+        return { kind: "cancelled" };
+      }
+      return { kind: "failure", status: 0 };
+    }
+  }
+
+  function focusAfterRemoval(
+    target: AssessmentRemovalTarget,
+    latestItems: AssessmentListItem[],
+  ) {
+    const availableIds = new Set(latestItems.map((assessment) => assessment.id));
+    const nextId = target.nextIds.find((id) => availableIds.has(id));
+    const previousId = target.previousIds.find((id) => availableIds.has(id));
+    focusTargetRef.current = nextId
+      ? `assessment-${nextId}-edit`
+      : previousId
+        ? `assessment-${previousId}-edit`
+        : "assessment-list-primary-create";
+  }
+
+  function startRemoval(assessment: AssessmentListItem) {
+    if (
+      pendingRef.current ||
+      deleteGuardRef.current !== null ||
+      uncertainRemovalRef.current !== null ||
+      activeRemoval !== null ||
+      items === null
+    ) {
+      return;
+    }
+
+    const originalIndex = items.findIndex((item) => item.id === assessment.id);
+    if (originalIndex < 0) return;
+
+    setOperationMessage(null);
+    setOperationError(null);
+    focusTargetRef.current = `assessment-${assessment.id}-confirm-remove`;
+    setActiveRemoval({
+      id: assessment.id,
+      nextIds: items.slice(originalIndex + 1).map((item) => item.id),
+      previousIds: items
+        .slice(0, originalIndex)
+        .reverse()
+        .map((item) => item.id),
+    });
+  }
+
+  function cancelRemoval() {
+    if (pendingRef.current || !activeRemoval) return;
+    focusTargetRef.current = `assessment-${activeRemoval.id}-remove`;
+    setActiveRemoval(null);
+  }
+
+  async function reconcileRemoval(
+    target: AssessmentRemovalTarget,
+    outcome: "deleted" | "not-found" | "ambiguous",
+    controller: AbortController,
+  ) {
+    const authoritative = await loadAuthoritativeList(controller);
+    if (!operationIsCurrent(controller)) return;
+
+    setActiveRemoval(null);
+    if (
+      authoritative.kind === "failure" &&
+      isAuthorizationFailure(authoritative.status)
+    ) {
+      updateUncertainRemoval(target);
+      showListAuthorizationFailure(authoritative.status);
+      return;
+    }
+    if (authoritative.kind !== "success") {
+      updateUncertainRemoval(target);
+      showOperationError(
+        "The assessment may have been removed, but the latest drafts could not be reloaded. Reload assessments before trying another removal.",
+      );
+      focusTargetRef.current = "assessment-list-operation-error";
+      return;
+    }
+
+    updateUncertainRemoval(null);
+    const targetStillExists = authoritative.items.some(
+      (assessment) => assessment.id === target.id,
+    );
+    releaseDeleteGuard(target);
+
+    if (targetStillExists) {
+      showOperationError(
+        outcome === "not-found"
+          ? "The assessment is still present in the latest drafts, so it could not be reconciled as removed. Please try again later."
+          : "The assessment still appears in the latest drafts, so removal could not be confirmed. Please try again later.",
+      );
+      focusTargetRef.current = "assessment-list-operation-error";
+      return;
+    }
+
+    showOperationMessage(
+      outcome === "deleted"
+        ? "Assessment removed."
+        : outcome === "not-found"
+          ? "Assessment was already removed. Latest drafts reloaded."
+          : "Assessment removal confirmed after reloading the latest drafts.",
+    );
+    focusAfterRemoval(target, authoritative.items);
+  }
+
+  function handleDefiniteRemovalFailure(
+    target: AssessmentRemovalTarget,
+    status: number,
+  ) {
+    setActiveRemoval(null);
+    updateUncertainRemoval(null);
+    releaseDeleteGuard(target);
+    if (isAuthorizationFailure(status)) {
+      showListAuthorizationFailure(status);
+      return;
+    }
+    showOperationError(removalError(status));
+    focusTargetRef.current = "assessment-list-operation-error";
+  }
+
+  async function confirmRemoval(target: AssessmentRemovalTarget) {
+    if (
+      pendingRef.current ||
+      deleteGuardRef.current !== null ||
+      activeRemoval?.id !== target.id
+    ) {
+      return;
+    }
+
+    const controller = beginOperation("delete");
+    if (!controller) return;
+    deleteGuardRef.current = target.id;
+    setPendingDeletionId(target.id);
+
+    try {
+      try {
+        const result = await deleteAssessment(target.id, controller.signal);
+        if (!operationIsCurrent(controller)) return;
+
+        if (result.ok) {
+          await reconcileRemoval(target, "deleted", controller);
+        } else if (result.status === 404) {
+          await reconcileRemoval(target, "not-found", controller);
+        } else if (result.status >= 500) {
+          await reconcileRemoval(target, "ambiguous", controller);
+        } else {
+          handleDefiniteRemovalFailure(target, result.status);
+        }
+      } catch {
+        if (!operationIsCurrent(controller)) return;
+        await reconcileRemoval(target, "ambiguous", controller);
+      }
+    } finally {
+      endOperation(controller);
+    }
+  }
+
+  async function reloadAfterUncertainRemoval() {
+    const target = uncertainRemovalRef.current;
+    if (!target || pendingRef.current) return;
+
+    const controller = beginOperation("reload");
+    if (!controller) return;
+
+    try {
+      const authoritative = await loadAuthoritativeList(controller);
+      if (!operationIsCurrent(controller)) return;
+      if (
+        authoritative.kind === "failure" &&
+        isAuthorizationFailure(authoritative.status)
+      ) {
+        showListAuthorizationFailure(authoritative.status);
+        return;
+      }
+      if (authoritative.kind !== "success") {
+        if (items === null) {
+          setOperationMessage(null);
+          setOperationError(null);
+          setError(
+            listError(
+              authoritative.kind === "failure" ? authoritative.status : 0,
+            ),
+          );
+          focusTargetRef.current = "assessment-list-error";
+          return;
+        }
+        showOperationError(
+          "The latest assessment drafts still could not be reloaded. Please try reloading again.",
+        );
+        focusTargetRef.current = "assessment-list-operation-error";
+        return;
+      }
+
+      updateUncertainRemoval(null);
+      releaseDeleteGuard(target);
+      const targetStillExists = authoritative.items.some(
+        (assessment) => assessment.id === target.id,
+      );
+      if (targetStillExists) {
+        showOperationError(
+          "The latest drafts were reloaded and the assessment is still present. You can try removing it again.",
+        );
+        focusTargetRef.current = "assessment-list-operation-error";
+        return;
+      }
+
+      showOperationMessage(
+        "Assessment removal confirmed after reloading the latest drafts.",
+      );
+      focusAfterRemoval(target, authoritative.items);
+    } finally {
+      endOperation(controller);
+    }
+  }
 
   if (error) {
     return (
       <section
+        id="assessment-list-error"
         role="alert"
-        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900"
+        tabIndex={-1}
+        aria-busy={pendingOperation === "reload"}
+        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
       >
         <h2 className="text-lg font-semibold">Assessment drafts unavailable</h2>
         <p className="mt-2 text-sm leading-6">{error}</p>
@@ -142,15 +731,31 @@ export function AssessmentList() {
           type="button"
           variant="outline"
           size="lg"
+          disabled={pendingOperation !== null}
           onClick={() => {
+            if (uncertainRemovalRef.current) {
+              void reloadAfterUncertainRemoval();
+              return;
+            }
             setItems(null);
             setError(null);
             setRequestVersion((value) => value + 1);
           }}
           className="mt-5 h-11 rounded-xl border-red-200 bg-white px-4 text-red-900 hover:bg-red-100"
         >
-          <RotateCw aria-hidden="true" className="size-4" />
-          Try again
+          {pendingOperation === "reload" ? (
+            <LoaderCircle
+              aria-hidden="true"
+              className="size-4 animate-spin"
+            />
+          ) : (
+            <RotateCw aria-hidden="true" className="size-4" />
+          )}
+          {pendingOperation === "reload"
+            ? "Reloading assessments..."
+            : uncertainRemoval !== null
+              ? "Reload assessments"
+              : "Try again"}
         </Button>
       </section>
     );
@@ -158,27 +763,44 @@ export function AssessmentList() {
 
   if (items === null) return <AssessmentListSkeleton />;
 
+  const hasOperationFeedback =
+    operationMessage !== null ||
+    operationError !== null ||
+    pendingOperation !== null;
+  const operationFeedback = (
+    <AssessmentOperationFeedback
+      error={operationError}
+      message={operationMessage}
+      pendingOperation={pendingOperation}
+      reloadRequired={uncertainRemoval !== null}
+      onReload={() => void reloadAfterUncertainRemoval()}
+    />
+  );
+
   if (items.length === 0) {
     return (
-      <section className="rounded-2xl border border-dashed border-sky-300 bg-white px-6 py-12 text-center">
-        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
-          <FilePlus2 aria-hidden="true" className="size-6" />
-        </span>
-        <h2 className="mt-5 text-xl font-semibold text-slate-950 sm:text-2xl">
-          Create your first assessment draft.
-        </h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600">
-          Start with the assessment details. Questions and answer choices will
-          be added in a separate authoring milestone.
-        </p>
-        <Link
-          href="/workspace/assessments/new"
-          className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30"
-        >
-          <FilePlus2 aria-hidden="true" className="size-4" />
-          Create assessment
-        </Link>
-      </section>
+      <div className="space-y-4">
+        {hasOperationFeedback ? operationFeedback : null}
+        <section className="rounded-2xl border border-dashed border-sky-300 bg-white px-6 py-12 text-center">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+            <FilePlus2 aria-hidden="true" className="size-6" />
+          </span>
+          <h2 className="mt-5 text-xl font-semibold text-slate-950 sm:text-2xl">
+            Create your first assessment draft.
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600">
+            Start with the assessment details. Questions and answer choices will
+            be added in a separate authoring milestone.
+          </p>
+          <Link
+            href="/workspace/assessments/new"
+            className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30"
+          >
+            <FilePlus2 aria-hidden="true" className="size-4" />
+            Create assessment
+          </Link>
+        </section>
+      </div>
     );
   }
 
@@ -198,10 +820,37 @@ export function AssessmentList() {
           {items.length} {items.length === 1 ? "draft" : "drafts"}
         </p>
       </div>
+      {hasOperationFeedback ? (
+        <div className="mt-4">{operationFeedback}</div>
+      ) : null}
       <div className="mt-4 space-y-4">
-        {items.map((assessment) => (
-          <AssessmentCard key={assessment.id} assessment={assessment} />
-        ))}
+        {items.map((assessment) => {
+          const confirmationOpen = activeRemoval?.id === assessment.id;
+          const deletePending =
+            pendingDeletionId === assessment.id && pendingOperation === "delete";
+          const uncertainTarget = uncertainRemoval?.id === assessment.id;
+          return (
+            <AssessmentCard
+              key={assessment.id}
+              assessment={assessment}
+              confirmationOpen={confirmationOpen}
+              deletePending={deletePending}
+              editDisabled={pendingDeletionId === assessment.id || uncertainTarget}
+              removeDisabled={
+                activeRemoval !== null ||
+                uncertainRemoval !== null ||
+                pendingOperation !== null
+              }
+              onStartRemoval={() => startRemoval(assessment)}
+              onCancelRemoval={cancelRemoval}
+              onConfirmRemoval={() => {
+                if (activeRemoval?.id === assessment.id) {
+                  void confirmRemoval(activeRemoval);
+                }
+              }}
+            />
+          );
+        })}
       </div>
     </section>
   );
