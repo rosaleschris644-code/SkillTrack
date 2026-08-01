@@ -1,9 +1,11 @@
 from django import forms
 from django.contrib import admin
 from django.db import transaction
+from django.db.models import Q
 
 from .models import AcademicYear
 from .models import GradeLevel
+from .models import Section
 from .services import activate_academic_year
 
 
@@ -17,6 +19,37 @@ class AcademicYearAdminForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["activate"].initial = self.instance.is_active
+
+
+class SectionAdminForm(forms.ModelForm):
+    class Meta:
+        model = Section
+        fields = ("academic_year", "grade_level", "name")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        academic_year_query = Q(is_active=True)
+        if self.instance.academic_year_id is not None:
+            academic_year_query |= Q(pk=self.instance.academic_year_id)
+        self.fields["academic_year"].queryset = (
+            AcademicYear.objects.filter(academic_year_query)
+            .order_by("-starts_on", "-id")
+        )
+        self.fields["academic_year"].error_messages["invalid_choice"] = (
+            "Select an active academic year."
+        )
+
+        grade_level_query = Q(is_active=True)
+        if self.instance.grade_level_id is not None:
+            grade_level_query |= Q(pk=self.instance.grade_level_id)
+        self.fields["grade_level"].queryset = (
+            GradeLevel.objects.filter(grade_level_query)
+            .order_by("position", "id")
+        )
+        self.fields["grade_level"].error_messages["invalid_choice"] = (
+            "Select an active grade level."
+        )
 
 
 @admin.register(AcademicYear)
@@ -58,3 +91,20 @@ class GradeLevelAdmin(admin.ModelAdmin):
     list_filter = ("is_active",)
     search_fields = ("name",)
     ordering = ("position", "id")
+
+
+@admin.register(Section)
+class SectionAdmin(admin.ModelAdmin):
+    form = SectionAdminForm
+    list_display = ("name", "grade_level", "academic_year")
+    list_filter = ("academic_year", "grade_level")
+    search_fields = ("name", "grade_level__name", "academic_year__name")
+    ordering = (
+        "-academic_year__starts_on",
+        "-academic_year__id",
+        "grade_level__position",
+        "grade_level__id",
+        "name",
+        "id",
+    )
+    list_select_related = ("academic_year", "grade_level")

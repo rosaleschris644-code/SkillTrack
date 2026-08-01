@@ -3,6 +3,8 @@ import importlib
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField
 from django.db import models
+from django.db.models import F
+from django.db.models.deletion import PROTECT
 from django.db.migrations.operations import CreateModel
 from django.db.migrations.operations import DeleteModel
 from django.db.migrations.operations import RunPython
@@ -13,10 +15,14 @@ from django.db.migrations.operations.fields import AlterField
 from django.db.migrations.operations.fields import RemoveField
 from django.db.migrations.state import ProjectState
 from django.db.models.functions import Lower
+from django.db.models.functions import Trim
 from django.test import SimpleTestCase
 
 
 migration_module = importlib.import_module("academics.migrations.0001_initial")
+section_migration_module = importlib.import_module(
+    "academics.migrations.0002_section"
+)
 
 
 class AcademicsInitialMigrationTests(SimpleTestCase):
@@ -233,3 +239,192 @@ class AcademicsInitialMigrationTests(SimpleTestCase):
             for field_name, field in model_state.fields.items():
                 self.assertFalse(field.is_relation, field_name)
                 self.assertIsNone(field.remote_field, field_name)
+
+
+class AcademicsSectionMigrationTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.initial_migration = migration_module.Migration(
+            "0001_initial",
+            "academics",
+        )
+        cls.migration = section_migration_module.Migration(
+            "0002_section",
+            "academics",
+        )
+
+    def test_migration_identity_and_dependency(self):
+        self.assertIsNot(getattr(self.migration, "initial", None), True)
+        self.assertEqual(
+            self.migration.dependencies,
+            [("academics", "0001_initial")],
+        )
+        self.assertEqual(len(self.migration.operations), 1)
+        operation = self.migration.operations[0]
+        self.assertIsInstance(operation, CreateModel)
+        self.assertEqual(operation.name, "Section")
+
+    def test_section_has_exact_fields(self):
+        fields = dict(self.migration.operations[0].fields)
+
+        self.assertEqual(
+            list(fields),
+            ["id", "name", "academic_year", "grade_level"],
+        )
+        self.assertIsInstance(fields["name"], models.CharField)
+        self.assertEqual(fields["name"].max_length, 100)
+        self.assertNotIn("is_active", fields)
+
+    def test_section_foreign_keys_are_required_and_protected(self):
+        fields = dict(self.migration.operations[0].fields)
+
+        for field_name, target in (
+            ("academic_year", "academics.academicyear"),
+            ("grade_level", "academics.gradelevel"),
+        ):
+            field = fields[field_name]
+            self.assertIsInstance(field, models.ForeignKey)
+            self.assertEqual(field.remote_field.model, target)
+            self.assertIs(field.remote_field.on_delete, PROTECT)
+            self.assertEqual(field.remote_field.related_name, "sections")
+            self.assertFalse(field.null)
+            self.assertFalse(field.blank)
+
+    def test_section_ordering_and_constraints(self):
+        operation = self.migration.operations[0]
+        constraints = {
+            constraint.name: constraint
+            for constraint in operation.options["constraints"]
+        }
+
+        self.assertEqual(
+            operation.options["ordering"],
+            (
+                "-academic_year__starts_on",
+                "-academic_year__id",
+                "grade_level__position",
+                "grade_level__id",
+                "name",
+                "id",
+            ),
+        )
+        self.assertEqual(
+            set(constraints),
+            {
+                "academics_section_scope_name_ci_uniq",
+                "academics_section_name_trimmed",
+            },
+        )
+
+        unique = constraints["academics_section_scope_name_ci_uniq"]
+        self.assertIsInstance(unique, models.UniqueConstraint)
+        self.assertEqual(unique.fields, ())
+        self.assertEqual(len(unique.expressions), 3)
+        self.assertIsInstance(unique.expressions[0], F)
+        self.assertEqual(unique.expressions[0].name, "academic_year")
+        self.assertIsInstance(unique.expressions[1], F)
+        self.assertEqual(unique.expressions[1].name, "grade_level")
+        self.assertIsInstance(unique.expressions[2], Lower)
+        self.assertIsInstance(
+            unique.expressions[2].get_source_expressions()[0],
+            F,
+        )
+        self.assertEqual(
+            unique.expressions[2].get_source_expressions()[0].name,
+            "name",
+        )
+
+        trimmed = constraints["academics_section_name_trimmed"]
+        self.assertIsInstance(trimmed, models.CheckConstraint)
+        self.assertEqual(trimmed.condition.connector, models.Q.AND)
+        trimmed_name, nonblank_name = trimmed.condition.children
+        self.assertEqual(trimmed_name[0], "name")
+        self.assertIsInstance(trimmed_name[1], Trim)
+        self.assertIsInstance(trimmed_name[1].get_source_expressions()[0], F)
+        self.assertEqual(
+            trimmed_name[1].get_source_expressions()[0].name,
+            "name",
+        )
+        self.assertIsInstance(nonblank_name, models.Q)
+        self.assertTrue(nonblank_name.negated)
+        self.assertEqual(nonblank_name.children, [("name", "")])
+
+    def test_section_migration_state(self):
+        state = ProjectState()
+        for operation in self.initial_migration.operations:
+            operation.state_forwards("academics", state)
+        self.migration.operations[0].state_forwards("academics", state)
+
+        self.assertEqual(
+            set(state.models),
+            {
+                ("academics", "academicyear"),
+                ("academics", "gradelevel"),
+                ("academics", "section"),
+            },
+        )
+        section_state = state.models[("academics", "section")]
+        self.assertEqual(
+            list(section_state.fields),
+            ["id", "name", "academic_year", "grade_level"],
+        )
+        self.assertEqual(
+            section_state.options["ordering"],
+            (
+                "-academic_year__starts_on",
+                "-academic_year__id",
+                "grade_level__position",
+                "grade_level__id",
+                "name",
+                "id",
+            ),
+        )
+        self.assertEqual(
+            {constraint.name for constraint in section_state.options["constraints"]},
+            {
+                "academics_section_scope_name_ci_uniq",
+                "academics_section_name_trimmed",
+            },
+        )
+        for field_name, target in (
+            ("academic_year", "academics.academicyear"),
+            ("grade_level", "academics.gradelevel"),
+        ):
+            field = section_state.fields[field_name]
+            self.assertIs(field.remote_field.on_delete, PROTECT)
+            self.assertEqual(field.remote_field.related_name, "sections")
+            self.assertEqual(field.remote_field.model, target)
+
+    def test_section_migration_has_no_prohibited_scope(self):
+        operation = self.migration.operations[0]
+        prohibited_types = {
+            AddField,
+            AlterField,
+            DeleteModel,
+            RemoveField,
+            RunPython,
+            RunSQL,
+            SeparateDatabaseAndState,
+        }
+
+        self.assertEqual(len(self.migration.operations), 1)
+        self.assertIsInstance(operation, CreateModel)
+        self.assertFalse(
+            any(type(item) in prohibited_types for item in self.migration.operations)
+        )
+        self.assertFalse(
+            any(
+                "Extension" in type(item).__name__
+                for item in self.migration.operations
+            )
+        )
+        fields = dict(operation.fields)
+        self.assertEqual(
+            {
+                field.remote_field.model
+                for field in fields.values()
+                if field.is_relation
+            },
+            {"academics.academicyear", "academics.gradelevel"},
+        )
