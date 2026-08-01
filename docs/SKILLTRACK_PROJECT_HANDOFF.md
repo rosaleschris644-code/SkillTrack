@@ -472,9 +472,16 @@ Still needed beyond the completed visual login page:
 
 #### B. Academic management
 
-Planned:
+Implemented reference-data foundation:
 
-- Grade levels
+- GradeLevel
+- AcademicYear
+- PostgreSQL-backed constraints and ordering
+- Atomic AcademicYear activation service
+- Django-admin workflows for reference-data management
+
+Still planned:
+
 - Sections
 - Classes
 - Subjects
@@ -483,7 +490,7 @@ Planned:
 - Student enrolment
 - Verified parent-student links
 
-For the initial prototype, administrator management is intended to use Django's built-in admin rather than a custom administrator frontend.
+For the initial prototype, administrator management continues to use Django's built-in admin rather than a custom administrator frontend.
 
 #### C. Assessment management
 
@@ -1318,12 +1325,54 @@ Known role rules:
 
 The exact `max_length`, manager function names, and full inherited field definitions must be read from `backend/accounts/models.py`. They were not preserved verbatim in the conversation and must not be guessed.
 
+#### `academics.GradeLevel`
+
+Actual database table confirmed by Codex verification:
+
+```text
+academics_gradelevel
+```
+
+Model:
+
+- Class: `GradeLevel`
+- Fields:
+  - `name`
+  - `position`
+  - `is_active`
+- `name` is trimmed, required, capitalization-preserving, and case-insensitively unique
+- `position` is a unique positive whole number
+- Ordering is `position`, then `id`
+
+#### `academics.AcademicYear`
+
+Actual database table confirmed by Codex verification:
+
+```text
+academics_academicyear
+```
+
+Model:
+
+- Class: `AcademicYear`
+- Fields:
+  - `name`
+  - `starts_on`
+  - `ends_on`
+  - `is_active`
+- `name` is trimmed, required, capitalization-preserving, and case-insensitively unique
+- Date ranges are inclusive and cannot overlap
+- Immediately adjacent date ranges are allowed
+- At most one `AcademicYear` may be active at a time
+- Activating a year automatically deactivates the previous active year through the atomic service
+
 #### Django/Simple JWT tables
 
 Applied migrations include:
 
 - Standard Django authentication/admin/content types/sessions tables
 - `accounts.0001_initial`
+- `academics.0001_initial`
 - Simple JWT `token_blacklist` migrations through `0013`
 
 The exact physical blacklist table names should be confirmed from PostgreSQL or Django metadata before documenting them as exact schema names.
@@ -1338,6 +1387,17 @@ Status:
 
 ```text
 accounts
+ [X] 0001_initial
+```
+
+```text
+backend/academics/migrations/0001_initial.py
+```
+
+Status:
+
+```text
+academics
  [X] 0001_initial
 ```
 
@@ -1364,7 +1424,6 @@ Note: roles are currently implemented as `TextChoices` on `accounts.User`, not a
 
 #### Academic structure
 
-- grade_levels
 - sections
 - classes
 - subjects
@@ -1372,6 +1431,8 @@ Note: roles are currently implemented as `TextChoices` on `accounts.User`, not a
 - teacher_classes
 - class_students
 - parent_student_links
+
+`GradeLevel` and `AcademicYear` are already implemented above as the reference-data foundation.
 
 #### Assessments
 
@@ -1581,6 +1642,8 @@ C:\Users\dmin\Projects\SkillTrack
 ```
 
 Always inspect the repository to confirm this structure. The JWT milestone files were committed in `5eb8e21`.
+
+The current repository also includes the new `backend/academics` app with `apps.py`, `admin.py`, `models.py`, `services.py`, `migrations/0001_initial.py`, and focused model/service/admin/migration tests.
 
 ### 9.2 Important files
 
@@ -1869,6 +1932,97 @@ Status:
 - Applied
 - Previously verified
 - Must not be edited or regenerated during later milestones
+
+#### `backend/academics/apps.py`
+
+Purpose:
+
+- Declares the `academics` Django app
+
+Status:
+
+- Implemented and verified
+
+#### `backend/academics/models.py`
+
+Purpose:
+
+- Defines `GradeLevel` and `AcademicYear`
+- Enforces trimmed, unique names and reference-data ordering/constraints
+
+Status:
+
+- Implemented and verified
+
+#### `backend/academics/services.py`
+
+Purpose:
+
+- Atomic `AcademicYear` activation service
+
+Status:
+
+- Implemented and verified
+
+#### `backend/academics/admin.py`
+
+Purpose:
+
+- Django-admin workflows for the academic reference-data models
+
+Status:
+
+- Implemented and verified
+
+#### `backend/academics/migrations/0001_initial.py`
+
+Purpose:
+
+- Initial academics schema migration
+
+Status:
+
+- Applied exactly once
+
+#### `backend/academics/test_models.py`
+
+Purpose:
+
+- Model and constraint verification
+
+Status:
+
+- Passed
+
+#### `backend/academics/test_services.py`
+
+Purpose:
+
+- Activation-service and rollback verification
+
+Status:
+
+- Passed
+
+#### `backend/academics/test_admin.py`
+
+Purpose:
+
+- Admin workflow verification
+
+Status:
+
+- Passed
+
+#### `backend/academics/test_migrations.py`
+
+Purpose:
+
+- Migration-structure verification
+
+Status:
+
+- Passed
 
 #### `backend/requirements.txt`
 
@@ -2820,18 +2974,30 @@ Verification evidence:
 
 ---
 
-### 12.23 Accounts-phase sufficiency inspection
+### 12.23 Academic reference data foundation
 
-Completed a bounded read-only inspection of the accounts phase at clean `HEAD` `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`.
+Implemented and committed the bounded academic-reference foundation through the new `academics` app.
 
-- `accounts.User` remains the identity and role boundary, with the exact `ADMIN`, `TEACHER`, `STUDENT`, and `PARENT` values. Its existing username, password, email, first/last name, active-state, and role fields already supply all account data currently used by authentication, authorization, Django admin, workspace rendering, and assessment ownership.
-- Login, refresh, current-user, and logout remain sufficient; the safe user payload remains `id`, `username`, `first_name`, `last_name`, and `role`; public registration remains absent; and existing role permissions plus `SkillTrackUserAdmin` are sufficient for the current prototype.
-- No current workflow requires `TeacherProfile`, `StudentProfile`, or `ParentProfile`. Do not add empty one-to-one profile tables, automatic profile creation, role/profile mismatch rules, User fields, indexes, constraints, or account migrations now. Account login must not depend on a profile row.
-- Display names continue to be derived from `first_name`, `last_name`, and `username`. Do not add speculative middle name, display name, phone number, address, birth date, profile photo, teacher/employee number, or learner/student number storage.
-- Defer academic year, grade level, section or class grouping, subject, teacher-class or teacher-subject relationships, student enrollment, parent-student and guardian relationships, assessment assignment, assessment status transitions, student attempts, scoring, AI generation, and recommendations to later approved academic-structure or workflow milestones.
-- An optional, non-blocking future test-only hardening pass may cover missing/empty-role rejection, acceptance of each exact role, safe authentication-payload stability, inactive-user login rejection, public-registration absence, UserAdmin role/`is_active` configuration, and preserved role permissions.
+- `GradeLevel` and `AcademicYear` are fully implemented.
+- PostgreSQL-backed model constraints enforce trimmed unique names, positive ordering for grade levels, non-overlapping inclusive academic-year ranges, and at-most-one active academic year.
+- `activate_academic_year()` is atomic and uses transaction locking to deactivate the previous active year before enabling the requested year.
+- Django-admin workflows manage the reference data through the built-in admin.
+- An initial academics migration was created and applied exactly once.
+- Focused model, service, admin, and migration tests cover the implemented reference-data foundation.
 
-Verdict: the accounts phase is already sufficient for the current prototype. The immediate next milestone is a bounded academic-structure inspection that determines dependencies and exact minimal model scope before any migration is created.
+Verification evidence:
+
+- `manage.py check` passed with 0 issues.
+- `makemigrations --check --dry-run` reported no changes.
+- The full academics test suite passed with `45 passed, 0 failures, 0 errors`.
+- The production database `skilltrack_db` contains `academics.0001_initial`, `academics_academicyear`, and `academics_gradelevel`, with zero rows in both academics tables.
+- `skilltrack_user` remains least-privileged with `CREATEDB = false`.
+- `test_skilltrack_db` was created only for the controlled test run and was deleted after verification; the final check confirmed it is absent.
+- `git diff --check` passed.
+- The source milestone was committed as `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`.
+- The repository working tree was clean after commit.
+
+The academic-reference foundation is complete. The next bounded task is the academic-structure inspection that determines the smallest correct model scope for sections, classes, subjects, teacher relationships, student enrolment, and verified parent-student links before any new migration is created.
 
 ---
 
@@ -2841,11 +3007,11 @@ Verdict: the accounts phase is already sufficient for the current prototype. The
 
 #### Current state
 
-Question and answer-choice removal, contiguous position repair, existing-gap repair, visible partial-failure recovery, and owned-DRAFT assessment deletion are fully implemented, manually verified, cleaned up, and committed through the existing assessment BFF and backend contracts. The bounded accounts-phase inspection is complete and confirmed that no profile model or account migration is currently justified.
+The `academics` app reference-data foundation is fully implemented, manually verified, cleaned up, and committed through the existing backend and Django-admin contracts. `GradeLevel` and `AcademicYear` now provide the first bounded academic data layer, while the remaining academic-structure work stays pending.
 
-The latest committed handoff checkpoint is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this accounts-inspection handoff update is reviewed and committed, the expected working tree will be clean.
+The latest committed handoff checkpoint is `7162d4d67b73202ca5618793705038d2967004a9`. The working tree is clean; staged and untracked counts are zero.
 
-Backend files, BFF Route Handlers, authentication, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged by the removal implementation and QA cleanup. This handoff-only update records the verified result without altering the five source paths.
+Backend files, admin workflows, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged outside the new `academics` app and the `backend/config/settings.py` app-registration update. This handoff-only update records the verified result without altering any unrelated source paths.
 
 Validation:
 
@@ -2855,7 +3021,7 @@ Validation:
 - The full Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create the temporary test database while `CREATEDB=false`; privileges were intentionally unchanged.
 - Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The removal and deletion milestones are complete. The accounts phase is sufficient without profile or migration work. Current `HEAD` is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`; do not reopen completed changes without a confirmed defect. The immediate next milestone is the bounded academic-structure inspection below.
+The academic reference-data foundation is complete. The remaining academic-structure work stays pending. Current `HEAD` is `7162d4d67b73202ca5618793705038d2967004a9`; do not reopen completed changes without a confirmed defect. The immediate next milestone is the bounded academic-structure inspection below.
 
 #### Risks
 
@@ -4263,6 +4429,7 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
 ### 21.4 Documents still needed
 
@@ -4297,7 +4464,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is the bounded accounts-phase inspection recorded in Section 12.23. It confirmed that the existing custom User, exact roles, authentication endpoints, role permissions, and Django UserAdmin are sufficient for the current prototype; no Teacher/Student/Parent profile model, account field, constraint, index, or migration is justified now. The latest committed checkpoint is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`; the current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this accounts-inspection handoff update is reviewed and committed, the expected working tree will be clean.
+The latest completed work is the academic reference-data foundation recorded in Section 12.23. It confirmed that the new `academics` app, `GradeLevel`, `AcademicYear`, the PostgreSQL-backed constraints, the atomic activation service, the Django-admin workflows, and the focused model/service/admin/migration tests are sufficient for the current prototype reference-data layer. The latest committed checkpoint is `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`; the working tree is clean; staged and untracked counts are zero.
 
 Current visual-login behavior:
 
@@ -4419,7 +4586,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. Assessment removal and deletion are committed and verified, and the accounts phase is sufficient without profile or migration work. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this accounts-inspection handoff update is reviewed and committed, the expected working tree will be clean.
+No implementation work is currently in progress. AcademicYear and GradeLevel are committed and verified, and the bounded academic-structure inspection is the next task. The working tree is clean; staged and untracked counts are zero.
 
 ### 22.3 What is the exact next task?
 
@@ -4495,15 +4662,11 @@ After confirming the clean committed state, inspect the academic-structure depen
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD`: `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`
-- Assessment BFF and metadata UI: `f1d859e feat: add assessment metadata authoring UI`
-- Bare-login fallback: `c82693a fix: redirect successful login to workspace`
-- Phase 1 question/choice authoring and structural validation: `0391780 feat: add assessment question and choice authoring`
-- Assessment removal and position-repair commit: `0d46ba6 feat: add assessment removal and position repair`
-- Assessment deletion commit: `818ebb1009a45fbfd5074717ecbea42adef36a2f feat: add assessment deletion workflow`
-- Accounts-phase inspection: sufficient for the current prototype; no profile model or account migration is required now
-- Current working tree: exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero.
-- Expected after the handoff documentation commit: clean working tree.
+- Current `HEAD`: `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`
+- Parent commit: `b48b0239e123e724b4eb92779cea324589f15988`
+- Academic reference foundation: `GradeLevel`, `AcademicYear`, atomic activation service, admin workflows, and initial migration
+- Working tree: clean; staged and untracked counts are zero
+- Expected after the future handoff documentation commit: clean working tree
 
 ---
 
@@ -4543,7 +4706,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, and owned-DRAFT assessment deletion as committed milestones through `HEAD` `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`. Treat the accounts-phase sufficiency decision in Section 12.23 as the current uncommitted documentation update: no profile model or account migration is required now. The current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After the accounts-inspection handoff update is committed, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, owned-DRAFT assessment deletion, and the academic reference-data foundation as committed milestones only when they appear in the authoritative Git history you are currently inspecting. The working tree is clean at the committed source snapshot. After the future handoff documentation commit, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4620,10 +4783,10 @@ CURRENT FOUNDATION
 
 CURRENT WORKING TREE
 
-- Latest committed checkpoint: `aa8773a33a1cc94d99d623da9ac9e7f1d986f618 docs: update project handoff after assessment deletion`
-- Exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`
+- Latest committed checkpoint: `7162d4d67b73202ca5618793705038d2967004a9 feat: add academic reference foundation`
+- Working tree is clean
 - Staged and untracked counts are zero
-- Expected after the accounts-inspection handoff documentation commit: clean working tree
+- Expected after the future handoff documentation commit: clean working tree
 
 CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
@@ -4895,7 +5058,7 @@ C:\Users\dmin\Projects\SkillTrack
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; targeted lint, TypeScript no-emit, production build, zero-vulnerability production audit, Django system check, and `git diff --check` passed
 - The current full Django run discovered 112 tests but did not execute because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed and the suite is not claimed as passed for this milestone
 - Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero counts; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb=false` with no `test_skilltrack_db`
-- The latest committed checkpoint is `aa8773a33a1cc94d99d623da9ac9e7f1d986f618`; the current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`, with staged and untracked counts at zero. After the accounts-inspection handoff documentation commit, the expected working tree will be clean.
+- The latest committed checkpoint is `7162d4d67b73202ca5618793705038d2967004a9`; the working tree is clean, with staged and untracked counts at zero. After the future handoff documentation commit, the expected working tree will be clean.
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
 - Arbitrary reorder/drag-and-drop, assessment status transitions, review/publish workflow, academic assignment relationships, student attempts, scoring, AI generation, and recommendations remain unimplemented
