@@ -3,6 +3,7 @@ from datetime import date
 from django.core.exceptions import ValidationError
 from django.db.models.deletion import ProtectedError
 from django.db import IntegrityError
+from django.db import models
 from django.db import transaction
 from django.test import TestCase
 
@@ -10,6 +11,7 @@ from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
 from .models import Subject
+from .models import TeachingClass
 
 
 class GradeLevelModelTests(TestCase):
@@ -811,3 +813,403 @@ class SubjectModelTests(TestCase):
         subject.delete()
 
         self.assertFalse(Subject.objects.filter(pk=subject.pk).exists())
+
+
+class TeachingClassModelTests(TestCase):
+    def make_year(self, **overrides):
+        values = {
+            "name": "2026-2027",
+            "starts_on": date(2026, 6, 1),
+            "ends_on": date(2027, 3, 31),
+            "is_active": True,
+        }
+        values.update(overrides)
+        return AcademicYear.objects.create(**values)
+
+    def make_grade(self, **overrides):
+        values = {"name": "Grade 7", "position": 7, "is_active": True}
+        values.update(overrides)
+        return GradeLevel.objects.create(**values)
+
+    def make_section(self, **overrides):
+        year = overrides.pop("academic_year", None)
+        grade = overrides.pop("grade_level", None)
+        if year is None:
+            year = self.make_year()
+        if grade is None:
+            grade = self.make_grade()
+        values = {"academic_year": year, "grade_level": grade, "name": "Rizal"}
+        values.update(overrides)
+        return Section.objects.create(**values)
+
+    def make_subject(self, **overrides):
+        values = {"name": "Mathematics", "is_active": True}
+        values.update(overrides)
+        return Subject.objects.create(**values)
+
+    def make_teaching_class(self, **overrides):
+        section = overrides.pop("section", None)
+        subject = overrides.pop("subject", None)
+        if section is None:
+            section = self.make_section()
+        if subject is None:
+            subject = self.make_subject()
+        values = {"section": section, "subject": subject, "is_active": True}
+        values.update(overrides)
+        return TeachingClass(**values)
+
+    def create_teaching_class(self, **overrides):
+        teaching_class = self.make_teaching_class(**overrides)
+        teaching_class.full_clean()
+        teaching_class.save()
+        return teaching_class
+
+    def test_exact_field_inventory(self):
+        self.assertEqual(
+            [field.name for field in TeachingClass._meta.fields],
+            ["id", "section", "subject", "is_active"],
+        )
+
+    def test_foreign_key_configuration(self):
+        section = TeachingClass._meta.get_field("section")
+        subject = TeachingClass._meta.get_field("subject")
+
+        self.assertIs(section.remote_field.model, Section)
+        self.assertIs(subject.remote_field.model, Subject)
+        self.assertIs(section.remote_field.on_delete, models.PROTECT)
+        self.assertIs(subject.remote_field.on_delete, models.PROTECT)
+        self.assertEqual(section.remote_field.related_name, "teaching_classes")
+        self.assertEqual(subject.remote_field.related_name, "teaching_classes")
+
+    def test_is_active_defaults_to_true(self):
+        teaching_class = self.create_teaching_class()
+
+        self.assertTrue(teaching_class.is_active)
+
+    def test_explicit_inactive_creation_is_allowed(self):
+        teaching_class = self.create_teaching_class(is_active=False)
+
+        self.assertFalse(teaching_class.is_active)
+
+    def test_exact_labels(self):
+        self.assertEqual(TeachingClass._meta.verbose_name, "Class")
+        self.assertEqual(TeachingClass._meta.verbose_name_plural, "Classes")
+
+    def test_exact_ordering(self):
+        self.assertEqual(
+            TeachingClass._meta.ordering,
+            (
+                "-section__academic_year__starts_on",
+                "-section__academic_year__id",
+                "section__grade_level__position",
+                "section__grade_level__id",
+                "section__name",
+                "section__id",
+                "subject__name",
+                "subject__id",
+                "id",
+            ),
+        )
+
+    def test_string_representation(self):
+        teaching_class = self.create_teaching_class()
+
+        self.assertEqual(
+            str(teaching_class),
+            "2026-2027 / Grade 7 / Rizal / Mathematics",
+        )
+
+    def test_referenced_section_is_protected(self):
+        teaching_class = self.create_teaching_class()
+
+        with self.assertRaises(ProtectedError):
+            teaching_class.section.delete()
+
+    def test_referenced_subject_is_protected(self):
+        teaching_class = self.create_teaching_class()
+
+        with self.assertRaises(ProtectedError):
+            teaching_class.subject.delete()
+
+    def test_unused_teaching_class_can_be_deleted(self):
+        teaching_class = self.create_teaching_class()
+
+        teaching_class.delete()
+
+        self.assertFalse(TeachingClass.objects.filter(pk=teaching_class.pk).exists())
+
+    def test_model_validation_rejects_duplicate(self):
+        teaching_class = self.create_teaching_class()
+        duplicate = self.make_teaching_class(
+            section=teaching_class.section,
+            subject=teaching_class.subject,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            duplicate.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["subject"],
+            ["A class for this section and subject already exists."],
+        )
+
+    def test_database_rejects_duplicate(self):
+        teaching_class = self.create_teaching_class()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                TeachingClass.objects.create(
+                    section=teaching_class.section,
+                    subject=teaching_class.subject,
+                )
+
+    def test_duplicate_rejected_when_existing_class_is_inactive(self):
+        teaching_class = self.create_teaching_class(is_active=False)
+        Subject.objects.filter(pk=teaching_class.subject_id).update(is_active=False)
+        duplicate = self.make_teaching_class(
+            section=teaching_class.section,
+            subject=teaching_class.subject,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            duplicate.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["subject"],
+            [
+                "Select an active subject.",
+                "A class for this section and subject already exists.",
+            ],
+        )
+
+    def test_duplicate_validation_excludes_self(self):
+        teaching_class = self.create_teaching_class()
+
+        teaching_class.full_clean()
+
+    def test_same_subject_is_allowed_in_another_section(self):
+        subject = self.make_subject()
+        first_section = self.make_section()
+        second_section = self.make_section(
+            academic_year=first_section.academic_year,
+            grade_level=first_section.grade_level,
+            name="Mabini",
+        )
+        self.create_teaching_class(section=first_section, subject=subject)
+
+        self.make_teaching_class(section=second_section, subject=subject).full_clean()
+
+    def test_another_subject_is_allowed_in_same_section(self):
+        section = self.make_section()
+        self.create_teaching_class(section=section)
+        science = self.make_subject(name="Science")
+
+        self.make_teaching_class(section=section, subject=science).full_clean()
+
+    def test_active_parent_creation_succeeds(self):
+        teaching_class = self.make_teaching_class()
+
+        teaching_class.full_clean()
+
+    def test_creation_rejects_inactive_subject(self):
+        teaching_class = self.make_teaching_class(
+            subject=self.make_subject(is_active=False),
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            teaching_class.full_clean()
+
+        self.assertEqual(raised.exception.message_dict["subject"], ["Select an active subject."])
+
+    def test_creation_rejects_inactive_academic_year(self):
+        section = self.make_section(academic_year=self.make_year(is_active=False))
+        teaching_class = self.make_teaching_class(section=section)
+
+        with self.assertRaises(ValidationError) as raised:
+            teaching_class.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["section"],
+            ["Select a section whose academic year and grade level are active."],
+        )
+
+    def test_creation_rejects_inactive_grade_level(self):
+        section = self.make_section(grade_level=self.make_grade(is_active=False))
+        teaching_class = self.make_teaching_class(section=section)
+
+        with self.assertRaises(ValidationError) as raised:
+            teaching_class.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["section"],
+            ["Select a section whose academic year and grade level are active."],
+        )
+
+    def test_inactive_creation_still_requires_active_parents(self):
+        teaching_class = self.make_teaching_class(
+            subject=self.make_subject(is_active=False),
+            is_active=False,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            teaching_class.full_clean()
+
+        self.assertEqual(raised.exception.message_dict["subject"], ["Select an active subject."])
+
+    def test_unchanged_inactive_references_are_retained(self):
+        teaching_class = self.create_teaching_class()
+        AcademicYear.objects.filter(pk=teaching_class.section.academic_year_id).update(is_active=False)
+        GradeLevel.objects.filter(pk=teaching_class.section.grade_level_id).update(is_active=False)
+        Subject.objects.filter(pk=teaching_class.subject_id).update(is_active=False)
+
+        teaching_class.full_clean()
+        teaching_class.save()
+
+    def test_deactivation_is_allowed_with_inactive_parents(self):
+        teaching_class = self.create_teaching_class()
+        Subject.objects.filter(pk=teaching_class.subject_id).update(is_active=False)
+
+        teaching_class.is_active = False
+        teaching_class.full_clean()
+        teaching_class.save()
+
+        self.assertFalse(teaching_class.is_active)
+
+    def test_reactivation_rejects_each_inactive_parent(self):
+        section = self.make_section()
+        cases = (
+            (
+                "subject",
+                lambda obj: Subject.objects.filter(pk=obj.subject_id).update(
+                    is_active=False,
+                ),
+            ),
+            (
+                "academic year",
+                lambda obj: AcademicYear.objects.filter(
+                    pk=obj.section.academic_year_id,
+                ).update(is_active=False),
+            ),
+            (
+                "grade level",
+                lambda obj: GradeLevel.objects.filter(
+                    pk=obj.section.grade_level_id,
+                ).update(is_active=False),
+            ),
+        )
+
+        for index, (label, deactivate) in enumerate(cases):
+            with self.subTest(parent=label):
+                subject = self.make_subject(name=f"Subject {index}")
+                teaching_class = self.create_teaching_class(
+                    section=section,
+                    subject=subject,
+                    is_active=False,
+                )
+                deactivate(teaching_class)
+                teaching_class.is_active = True
+
+                with self.assertRaises(ValidationError):
+                    teaching_class.full_clean()
+
+                TeachingClass.objects.filter(pk=teaching_class.pk).delete()
+                if label == "subject":
+                    Subject.objects.filter(pk=subject.pk).update(is_active=True)
+                elif label == "academic year":
+                    AcademicYear.objects.filter(
+                        pk=section.academic_year_id,
+                    ).update(is_active=True)
+                else:
+                    GradeLevel.objects.filter(pk=section.grade_level_id).update(
+                        is_active=True,
+                    )
+
+    def test_identity_changes_to_active_replacements_succeed(self):
+        teaching_class = self.create_teaching_class()
+        AcademicYear.objects.filter(pk=teaching_class.section.academic_year_id).update(is_active=False)
+        year = self.make_year(
+            name="2027-2028",
+            starts_on=date(2027, 4, 1),
+            ends_on=date(2028, 3, 31),
+        )
+        grade = self.make_grade(name="Grade 8", position=8)
+        section = self.make_section(academic_year=year, grade_level=grade, name="Mabini")
+        subject = self.make_subject(name="Science")
+
+        teaching_class.section = section
+        teaching_class.subject = subject
+        teaching_class.full_clean()
+        teaching_class.save()
+
+        self.assertEqual(teaching_class.section_id, section.pk)
+        self.assertEqual(teaching_class.subject_id, subject.pk)
+
+    def test_identity_changes_reject_inactive_replacements(self):
+        base_section = self.make_section()
+        base_subject = self.make_subject()
+        cases = (
+            "subject",
+            "academic year",
+            "grade level",
+        )
+
+        for parent in cases:
+            with self.subTest(parent=parent):
+                teaching_class = self.create_teaching_class(
+                    section=base_section,
+                    subject=base_subject,
+                )
+                if parent == "subject":
+                    teaching_class.subject = self.make_subject(
+                        name="Science",
+                        is_active=False,
+                    )
+                elif parent == "academic year":
+                    year = self.make_year(
+                        name="2027-2028",
+                        starts_on=date(2027, 4, 1),
+                        ends_on=date(2028, 3, 31),
+                        is_active=False,
+                    )
+                    teaching_class.section = self.make_section(
+                        academic_year=year,
+                        grade_level=teaching_class.section.grade_level,
+                        name="Mabini",
+                    )
+                else:
+                    grade = self.make_grade(
+                        name="Grade 8",
+                        position=8,
+                        is_active=False,
+                    )
+                    teaching_class.section = self.make_section(
+                        academic_year=teaching_class.section.academic_year,
+                        grade_level=grade,
+                        name="Mabini",
+                    )
+
+                with self.assertRaises(ValidationError):
+                    teaching_class.full_clean()
+
+                TeachingClass.objects.filter(pk=teaching_class.pk).delete()
+
+    def test_section_change_requires_retained_subject_to_be_active(self):
+        teaching_class = self.create_teaching_class()
+        Subject.objects.filter(pk=teaching_class.subject_id).update(is_active=False)
+        section = self.make_section(
+            academic_year=teaching_class.section.academic_year,
+            grade_level=teaching_class.section.grade_level,
+            name="Mabini",
+        )
+        teaching_class.section = section
+
+        with self.assertRaises(ValidationError):
+            teaching_class.full_clean()
+
+    def test_subject_change_requires_retained_section_to_be_active(self):
+        teaching_class = self.create_teaching_class()
+        AcademicYear.objects.filter(pk=teaching_class.section.academic_year_id).update(is_active=False)
+        teaching_class.subject = self.make_subject(name="Science")
+
+        with self.assertRaises(ValidationError):
+            teaching_class.full_clean()

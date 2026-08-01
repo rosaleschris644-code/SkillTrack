@@ -170,6 +170,105 @@ class Subject(models.Model):
         return self.name
 
 
+class TeachingClass(models.Model):
+    section = models.ForeignKey(
+        "Section",
+        on_delete=models.PROTECT,
+        related_name="teaching_classes",
+    )
+    subject = models.ForeignKey(
+        Subject,
+        on_delete=models.PROTECT,
+        related_name="teaching_classes",
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "Class"
+        verbose_name_plural = "Classes"
+        ordering = (
+            "-section__academic_year__starts_on",
+            "-section__academic_year__id",
+            "section__grade_level__position",
+            "section__grade_level__id",
+            "section__name",
+            "section__id",
+            "subject__name",
+            "subject__id",
+            "id",
+        )
+        constraints = [
+            models.UniqueConstraint(
+                fields=("section", "subject"),
+                name="academics_teaching_class_section_subject_uniq",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        original = None
+
+        if self.pk and not self._state.adding:
+            original = (
+                TeachingClass.objects.filter(pk=self.pk)
+                .values("section_id", "subject_id", "is_active")
+                .first()
+            )
+
+        is_new = self._state.adding or original is None
+        identity_changed = not is_new and (
+            self.section_id != original["section_id"]
+            or self.subject_id != original["subject_id"]
+        )
+        reactivating = (
+            not is_new
+            and not original["is_active"]
+            and self.is_active
+        )
+        require_active_parents = is_new or identity_changed or reactivating
+
+        if require_active_parents and self.section_id is not None:
+            section_is_valid = Section.objects.filter(
+                pk=self.section_id,
+                academic_year__is_active=True,
+                grade_level__is_active=True,
+            ).exists()
+            if not section_is_valid:
+                errors["section"] = (
+                    "Select a section whose academic year and grade level "
+                    "are active."
+                )
+
+        if require_active_parents and self.subject_id is not None:
+            subject_is_active = Subject.objects.filter(
+                pk=self.subject_id,
+                is_active=True,
+            ).exists()
+            if not subject_is_active:
+                errors.setdefault("subject", []).append(
+                    "Select an active subject."
+                )
+
+        if self.section_id is not None and self.subject_id is not None:
+            duplicates = TeachingClass.objects.filter(
+                section_id=self.section_id,
+                subject_id=self.subject_id,
+            )
+            if self.pk:
+                duplicates = duplicates.exclude(pk=self.pk)
+            if duplicates.exists():
+                errors.setdefault("subject", []).append(
+                    "A class for this section and subject already exists."
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.section} / {self.subject}"
+
+
 class Section(models.Model):
     academic_year = models.ForeignKey(
         AcademicYear,

@@ -2,6 +2,7 @@ from datetime import date
 from unittest.mock import patch
 
 from django.contrib import admin
+from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 from django.test import TestCase
 
@@ -10,10 +11,13 @@ from .admin import AcademicYearAdminForm
 from .admin import SectionAdmin
 from .admin import SectionAdminForm
 from .admin import SubjectAdmin
+from .admin import TeachingClassAdmin
+from .admin import TeachingClassAdminForm
 from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
 from .models import Subject
+from .models import TeachingClass
 
 
 class AcademicsAdminTests(TestCase):
@@ -519,3 +523,222 @@ class SubjectAdminTests(TestCase):
         self.model_admin.delete_model(self.request, subject)
 
         self.assertFalse(Subject.objects.filter(pk=subject.pk).exists())
+
+
+class TeachingClassAdminTests(TestCase):
+    def setUp(self):
+        self.request = RequestFactory().post("/admin/academics/teachingclass/")
+        user_model = get_user_model()
+        self.request.user = user_model.objects.create_superuser(
+            username="admin",
+            password="test-password",
+            role=user_model.Role.ADMIN,
+        )
+        self.model_admin = admin.site._registry[TeachingClass]
+
+    def make_year(self, **overrides):
+        values = {
+            "name": "2026-2027",
+            "starts_on": date(2026, 6, 1),
+            "ends_on": date(2027, 3, 31),
+            "is_active": True,
+        }
+        values.update(overrides)
+        return AcademicYear.objects.create(**values)
+
+    def make_grade(self, **overrides):
+        values = {"name": "Grade 7", "position": 7, "is_active": True}
+        values.update(overrides)
+        return GradeLevel.objects.create(**values)
+
+    def make_section(self, **overrides):
+        year = overrides.pop("academic_year", None)
+        grade = overrides.pop("grade_level", None)
+        if year is None:
+            year = self.make_year()
+        if grade is None:
+            grade = self.make_grade()
+        values = {"academic_year": year, "grade_level": grade, "name": "Rizal"}
+        values.update(overrides)
+        return Section.objects.create(**values)
+
+    def make_subject(self, **overrides):
+        values = {"name": "Mathematics", "is_active": True}
+        values.update(overrides)
+        return Subject.objects.create(**values)
+
+    def make_teaching_class(self, **overrides):
+        section = overrides.pop("section", None)
+        subject = overrides.pop("subject", None)
+        if section is None:
+            section = self.make_section()
+        if subject is None:
+            subject = self.make_subject()
+        values = {"section": section, "subject": subject, "is_active": True}
+        values.update(overrides)
+        return TeachingClass.objects.create(**values)
+
+    def form(self, *, data=None, instance=None):
+        form_class = self.model_admin.get_form(
+            self.request,
+            obj=instance,
+            change=instance is not None,
+        )
+        return form_class(data=data, instance=instance)
+
+    def test_teaching_class_is_registered(self):
+        self.assertIn(TeachingClass, admin.site._registry)
+        self.assertIsInstance(self.model_admin, TeachingClassAdmin)
+
+    def test_teaching_class_admin_configuration(self):
+        self.assertEqual(self.model_admin.form, TeachingClassAdminForm)
+        self.assertEqual(
+            self.model_admin.list_display,
+            ("display_name", "section", "subject", "is_active"),
+        )
+        self.assertEqual(
+            self.model_admin.list_filter,
+            ("is_active", "section__academic_year", "section__grade_level"),
+        )
+        self.assertEqual(
+            self.model_admin.search_fields,
+            ("section__name", "subject__name"),
+        )
+        self.assertEqual(self.model_admin.ordering, TeachingClass._meta.ordering)
+
+    def test_list_select_related_is_exact(self):
+        self.assertEqual(
+            self.model_admin.list_select_related,
+            ("section__academic_year", "section__grade_level", "subject"),
+        )
+
+    def test_add_form_includes_active_subjects_only(self):
+        active = self.make_subject()
+        inactive = self.make_subject(name="Science", is_active=False)
+        self.make_section()
+
+        form = self.form()
+
+        self.assertEqual(
+            set(form.fields["subject"].queryset.values_list("pk", flat=True)),
+            {active.pk},
+        )
+        self.assertNotIn(
+            inactive.pk,
+            form.fields["subject"].queryset.values_list("pk", flat=True),
+        )
+
+    def test_add_form_includes_only_valid_sections(self):
+        active = self.make_section()
+        year = self.make_year(
+            name="2027-2028",
+            starts_on=date(2027, 4, 1),
+            ends_on=date(2028, 3, 31),
+            is_active=False,
+        )
+        inactive_year = self.make_section(
+            academic_year=year,
+            grade_level=active.grade_level,
+            name="Mabini",
+        )
+
+        form = self.form()
+
+        self.assertIn(active.pk, form.fields["section"].queryset.values_list("pk", flat=True))
+        self.assertNotIn(inactive_year.pk, form.fields["section"].queryset.values_list("pk", flat=True))
+
+    def test_add_form_excludes_inactive_subject(self):
+        inactive = self.make_subject(is_active=False)
+        self.make_section()
+
+        self.assertNotIn(inactive.pk, self.form().fields["subject"].queryset.values_list("pk", flat=True))
+
+    def test_add_form_excludes_section_with_inactive_academic_year(self):
+        year = self.make_year(is_active=False)
+        section = self.make_section(academic_year=year)
+        self.make_subject()
+
+        self.assertNotIn(section.pk, self.form().fields["section"].queryset.values_list("pk", flat=True))
+
+    def test_add_form_excludes_section_with_inactive_grade_level(self):
+        grade = self.make_grade(is_active=False)
+        section = self.make_section(grade_level=grade)
+        self.make_subject()
+
+        self.assertNotIn(section.pk, self.form().fields["section"].queryset.values_list("pk", flat=True))
+
+    def test_change_form_retains_current_inactive_subject(self):
+        teaching_class = self.make_teaching_class()
+        Subject.objects.filter(pk=teaching_class.subject_id).update(is_active=False)
+
+        self.assertIn(
+            teaching_class.subject_id,
+            self.form(instance=teaching_class).fields["subject"].queryset.values_list("pk", flat=True),
+        )
+
+    def test_change_form_retains_current_invalid_section(self):
+        teaching_class = self.make_teaching_class()
+        AcademicYear.objects.filter(pk=teaching_class.section.academic_year_id).update(is_active=False)
+
+        self.assertIn(
+            teaching_class.section_id,
+            self.form(instance=teaching_class).fields["section"].queryset.values_list("pk", flat=True),
+        )
+
+    def test_change_form_excludes_unrelated_invalid_references(self):
+        teaching_class = self.make_teaching_class()
+        inactive_subject = self.make_subject(name="Science", is_active=False)
+        inactive_year = self.make_year(
+            name="2027-2028",
+            starts_on=date(2027, 4, 1),
+            ends_on=date(2028, 3, 31),
+            is_active=False,
+        )
+        invalid_section = self.make_section(
+            academic_year=inactive_year,
+            grade_level=teaching_class.section.grade_level,
+            name="Mabini",
+        )
+        form = self.form(instance=teaching_class)
+
+        self.assertNotIn(inactive_subject.pk, form.fields["subject"].queryset.values_list("pk", flat=True))
+        self.assertNotIn(invalid_section.pk, form.fields["section"].queryset.values_list("pk", flat=True))
+
+    def test_valid_creation_and_duplicate_rejection(self):
+        section = self.make_section()
+        subject = self.make_subject()
+        form = self.form(data={"section": section.pk, "subject": subject.pk, "is_active": True})
+
+        self.assertTrue(form.is_valid())
+        form.save()
+
+        duplicate = self.form(data={"section": section.pk, "subject": subject.pk, "is_active": True})
+        self.assertFalse(duplicate.is_valid())
+        self.assertIn("subject", duplicate.errors)
+
+    def test_reactivation_validation_and_ordinary_deactivation(self):
+        teaching_class = self.make_teaching_class(is_active=False)
+        Subject.objects.filter(pk=teaching_class.subject_id).update(is_active=False)
+        reactivation = self.form(
+            instance=teaching_class,
+            data={"section": teaching_class.section_id, "subject": teaching_class.subject_id, "is_active": True},
+        )
+        self.assertFalse(reactivation.is_valid())
+
+        active = self.make_teaching_class(
+            section=teaching_class.section,
+            subject=self.make_subject(name="Science"),
+        )
+        Subject.objects.filter(pk=active.subject_id).update(is_active=False)
+        deactivation = self.form(
+            instance=active,
+            data={"section": active.section_id, "subject": active.subject_id, "is_active": False},
+        )
+        self.assertTrue(deactivation.is_valid())
+
+    def test_unused_teaching_class_deletion_remains_available(self):
+        teaching_class = self.make_teaching_class()
+
+        self.model_admin.delete_model(self.request, teaching_class)
+
+        self.assertFalse(TeachingClass.objects.filter(pk=teaching_class.pk).exists())

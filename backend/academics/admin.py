@@ -7,6 +7,7 @@ from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
 from .models import Subject
+from .models import TeachingClass
 from .services import activate_academic_year
 
 
@@ -50,6 +51,45 @@ class SectionAdminForm(forms.ModelForm):
         )
         self.fields["grade_level"].error_messages["invalid_choice"] = (
             "Select an active grade level."
+        )
+
+
+class TeachingClassAdminForm(forms.ModelForm):
+    class Meta:
+        model = TeachingClass
+        fields = ("section", "subject", "is_active")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        section_query = Q(
+            academic_year__is_active=True,
+            grade_level__is_active=True,
+        )
+        if self.instance.section_id is not None:
+            section_query |= Q(pk=self.instance.section_id)
+        self.fields["section"].queryset = Section.objects.filter(
+            section_query
+        ).order_by(
+            "-academic_year__starts_on",
+            "-academic_year__id",
+            "grade_level__position",
+            "grade_level__id",
+            "name",
+            "id",
+        )
+        self.fields["section"].error_messages["invalid_choice"] = (
+            "Select a section whose academic year and grade level are active."
+        )
+
+        subject_query = Q(is_active=True)
+        if self.instance.subject_id is not None:
+            subject_query |= Q(pk=self.instance.subject_id)
+        self.fields["subject"].queryset = Subject.objects.filter(
+            subject_query
+        ).order_by("name", "id")
+        self.fields["subject"].error_messages["invalid_choice"] = (
+            "Select an active subject."
         )
 
 
@@ -117,3 +157,25 @@ class SubjectAdmin(admin.ModelAdmin):
     list_filter = ("is_active",)
     search_fields = ("name",)
     ordering = ("name", "id")
+
+
+@admin.register(TeachingClass)
+class TeachingClassAdmin(admin.ModelAdmin):
+    form = TeachingClassAdminForm
+    list_display = ("display_name", "section", "subject", "is_active")
+    list_filter = (
+        "is_active",
+        "section__academic_year",
+        "section__grade_level",
+    )
+    search_fields = ("section__name", "subject__name")
+    ordering = TeachingClass._meta.ordering
+    list_select_related = (
+        "section__academic_year",
+        "section__grade_level",
+        "subject",
+    )
+
+    @admin.display(description="Class")
+    def display_name(self, obj):
+        return str(obj)

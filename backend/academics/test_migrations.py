@@ -27,6 +27,9 @@ section_migration_module = importlib.import_module(
 subject_migration_module = importlib.import_module(
     "academics.migrations.0003_subject"
 )
+teaching_class_migration_module = importlib.import_module(
+    "academics.migrations.0004_teachingclass"
+)
 
 
 class AcademicsInitialMigrationTests(SimpleTestCase):
@@ -610,3 +613,132 @@ class AcademicsSubjectMigrationTests(SimpleTestCase):
             )
         )
         self.assertEqual(operation.name, "Subject")
+
+
+class AcademicsTeachingClassMigrationTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.initial_migration = migration_module.Migration("0001_initial", "academics")
+        cls.section_migration = section_migration_module.Migration(
+            "0002_section",
+            "academics",
+        )
+        cls.subject_migration = subject_migration_module.Migration(
+            "0003_subject",
+            "academics",
+        )
+        cls.migration = teaching_class_migration_module.Migration(
+            "0004_teachingclass",
+            "academics",
+        )
+
+    def test_migration_identity_dependency_and_single_create_model(self):
+        self.assertEqual(
+            self.migration.dependencies,
+            [("academics", "0003_subject")],
+        )
+        self.assertEqual(len(self.migration.operations), 1)
+        self.assertIsInstance(self.migration.operations[0], CreateModel)
+        self.assertEqual(self.migration.operations[0].name, "TeachingClass")
+
+    def test_teaching_class_has_exact_fields(self):
+        fields = dict(self.migration.operations[0].fields)
+
+        self.assertEqual(list(fields), ["id", "is_active", "section", "subject"])
+        self.assertIsInstance(fields["is_active"], models.BooleanField)
+        self.assertIs(fields["is_active"].default, True)
+        self.assertEqual(set(fields) - {"id", "is_active", "section", "subject"}, set())
+
+    def test_teaching_class_has_exact_labels_and_ordering(self):
+        options = self.migration.operations[0].options
+
+        self.assertEqual(options["verbose_name"], "Class")
+        self.assertEqual(options["verbose_name_plural"], "Classes")
+        self.assertEqual(
+            options["ordering"],
+            (
+                "-section__academic_year__starts_on",
+                "-section__academic_year__id",
+                "section__grade_level__position",
+                "section__grade_level__id",
+                "section__name",
+                "section__id",
+                "subject__name",
+                "subject__id",
+                "id",
+            ),
+        )
+
+    def test_teaching_class_has_exact_unique_constraint(self):
+        constraints = self.migration.operations[0].options["constraints"]
+
+        self.assertEqual(len(constraints), 1)
+        constraint = constraints[0]
+        self.assertIsInstance(constraint, models.UniqueConstraint)
+        self.assertEqual(constraint.fields, ("section", "subject"))
+        self.assertEqual(
+            constraint.name,
+            "academics_teaching_class_section_subject_uniq",
+        )
+        self.assertIsNone(constraint.condition)
+
+    def test_foreign_keys_use_protect_and_expected_related_names(self):
+        fields = dict(self.migration.operations[0].fields)
+
+        for field_name, target in (
+            ("section", "academics.section"),
+            ("subject", "academics.subject"),
+        ):
+            field = fields[field_name]
+            self.assertIsInstance(field, models.ForeignKey)
+            self.assertEqual(field.remote_field.model, target)
+            self.assertIs(field.remote_field.on_delete, PROTECT)
+            self.assertEqual(field.remote_field.related_name, "teaching_classes")
+            self.assertFalse(field.null)
+            self.assertFalse(field.blank)
+
+    def test_migration_state_and_database_uniqueness_semantics(self):
+        state = ProjectState()
+        for migration in (
+            self.initial_migration,
+            self.section_migration,
+            self.subject_migration,
+        ):
+            for operation in migration.operations:
+                operation.state_forwards("academics", state)
+        self.migration.operations[0].state_forwards("academics", state)
+
+        teaching_class = state.models[("academics", "teachingclass")]
+        self.assertEqual(
+            list(teaching_class.fields),
+            ["id", "is_active", "section", "subject"],
+        )
+        constraint = teaching_class.options["constraints"][0]
+        self.assertEqual(constraint.fields, ("section", "subject"))
+        self.assertIsNone(constraint.condition)
+
+    def test_migration_has_no_unapproved_fields_or_models(self):
+        fields = dict(self.migration.operations[0].fields)
+
+        self.assertEqual(set(fields), {"id", "section", "subject", "is_active"})
+        self.assertEqual([operation.name for operation in self.migration.operations], ["TeachingClass"])
+
+    def test_migration_has_no_prohibited_or_unrelated_operations(self):
+        prohibited_types = {
+            AddField,
+            AlterField,
+            DeleteModel,
+            RemoveField,
+            RenameModel,
+            RunPython,
+            RunSQL,
+            SeparateDatabaseAndState,
+        }
+
+        self.assertFalse(
+            any(type(operation) in prohibited_types for operation in self.migration.operations)
+        )
+        self.assertFalse(
+            any("Extension" in type(operation).__name__ for operation in self.migration.operations)
+        )
