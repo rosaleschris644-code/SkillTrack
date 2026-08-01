@@ -13,10 +13,12 @@ import {
   type ChoiceCorrectUpdateInput,
   type ChoiceInput,
   type ChoiceInputField,
+  type ChoicePositionUpdateInput,
   type ChoiceRecord,
   type ChoiceTextUpdateInput,
   type QuestionInput,
   type QuestionInputField,
+  type QuestionPositionUpdateInput,
   type QuestionRecord,
   type QuestionUpdateInput,
   type SuccessParser,
@@ -150,6 +152,36 @@ async function requestAssessment<T, TField extends string>(
       };
 }
 
+async function requestAssessmentNoContent(
+  path: string,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<void, never>> {
+  const response = await fetch(path, {
+    method: "DELETE",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) {
+    const errors = await parseFieldErrors(response, NO_FIELDS);
+    return {
+      ok: false,
+      status: response.status,
+      ...errors,
+    };
+  }
+
+  return response.status === 204
+    ? { ok: true, status: response.status, data: undefined }
+    : {
+        ok: false,
+        status: 502,
+        fieldErrors: {},
+        nonFieldError: null,
+      };
+}
+
 const QUESTION_FIELDS = new Set<QuestionInputField>([
   "prompt",
   "position",
@@ -163,6 +195,7 @@ const CHOICE_FIELDS = new Set<ChoiceInputField>([
 ]);
 
 const NO_FIELDS = new Set<never>();
+const POSITION_FIELD = new Set<"position">(["position"]);
 
 export function parseAssessmentRouteId(value: string): number | null {
   if (!/^[1-9]\d*$/.test(value)) {
@@ -256,6 +289,35 @@ export function updateQuestion(
   );
 }
 
+export function updateQuestionPosition(
+  assessmentId: number,
+  questionId: number,
+  input: QuestionPositionUpdateInput,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<QuestionRecord, "position">> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/questions/${questionId}`,
+    parseQuestionRecord,
+    {
+      method: "PATCH",
+      body: { position: input.position },
+      signal,
+      errorFields: POSITION_FIELD,
+    },
+  );
+}
+
+export function deleteQuestion(
+  assessmentId: number,
+  questionId: number,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<void, never>> {
+  return requestAssessmentNoContent(
+    `/api/assessments/${assessmentId}/questions/${questionId}`,
+    signal,
+  );
+}
+
 export function createChoice(
   assessmentId: number,
   questionId: number,
@@ -309,6 +371,37 @@ export function updateChoiceCorrectness(
       signal,
       errorFields: CHOICE_FIELDS,
     },
+  );
+}
+
+export function updateChoicePosition(
+  assessmentId: number,
+  questionId: number,
+  choiceId: number,
+  input: ChoicePositionUpdateInput,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<ChoiceRecord, "position">> {
+  return requestAssessment(
+    `/api/assessments/${assessmentId}/questions/${questionId}/choices/${choiceId}`,
+    parseChoiceRecord,
+    {
+      method: "PATCH",
+      body: { position: input.position },
+      signal,
+      errorFields: POSITION_FIELD,
+    },
+  );
+}
+
+export function deleteChoice(
+  assessmentId: number,
+  questionId: number,
+  choiceId: number,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<void, never>> {
+  return requestAssessmentNoContent(
+    `/api/assessments/${assessmentId}/questions/${questionId}/choices/${choiceId}`,
+    signal,
   );
 }
 

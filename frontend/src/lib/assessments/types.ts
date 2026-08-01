@@ -47,6 +47,10 @@ export interface QuestionUpdateInput {
   points: number;
 }
 
+export interface QuestionPositionUpdateInput {
+  position: number;
+}
+
 export type QuestionInputField = keyof QuestionInput;
 export type QuestionFieldErrors = Partial<
   Record<QuestionInputField, string>
@@ -64,6 +68,10 @@ export interface ChoiceTextUpdateInput {
 
 export interface ChoiceCorrectUpdateInput {
   is_correct: boolean;
+}
+
+export interface ChoicePositionUpdateInput {
+  position: number;
 }
 
 export type ChoiceInputField = keyof ChoiceInput;

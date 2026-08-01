@@ -9,6 +9,7 @@ interface AssessmentStructureValidationProps {
   report: AssessmentValidationReport | null;
   error: string | null;
   isPending: boolean;
+  isDisabled?: boolean;
   onCheck: () => void;
 }
 
@@ -16,6 +17,7 @@ export function AssessmentStructureValidation({
   report,
   error,
   isPending,
+  isDisabled = false,
   onCheck,
 }: AssessmentStructureValidationProps) {
   return (
@@ -35,7 +37,7 @@ export function AssessmentStructureValidation({
           type="button"
           variant="outline"
           size="lg"
-          disabled={isPending}
+          disabled={isPending || isDisabled}
           onClick={onCheck}
           className="h-11 shrink-0 rounded-xl border-sky-300 bg-white px-4 text-sky-950 hover:bg-sky-100 focus-visible:ring-sky-500/30"
         >

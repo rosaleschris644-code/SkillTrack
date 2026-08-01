@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Save,
+  Trash2,
   X,
 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -30,6 +31,8 @@ export type ActiveContentEditor =
   | { kind: "question"; questionId: number }
   | { kind: "new-choice"; questionId: number }
   | { kind: "choice"; questionId: number; choiceId: number }
+  | { kind: "remove-question"; questionId: number }
+  | { kind: "remove-choice"; questionId: number; choiceId: number }
   | null;
 
 export interface EditorSubmitResult<TField extends string> {
@@ -362,11 +365,17 @@ interface AssessmentQuestionEditorProps {
   question: QuestionRecord;
   activeEditor: ActiveContentEditor;
   isPending: boolean;
+  isContentDisabled: boolean;
+  isRemovalDisabled: boolean;
   structureIssues: AssessmentValidationError[];
   onStartEditQuestion: () => void;
+  onStartRemoveQuestion: () => void;
   onStartAddChoice: () => void;
   onStartEditChoice: (choiceId: number) => void;
+  onStartRemoveChoice: (choiceId: number) => void;
   onCancelEditor: () => void;
+  onConfirmRemoveQuestion: () => void;
+  onConfirmRemoveChoice: (choice: ChoiceRecord) => void;
   onSaveQuestion: (values: {
     prompt: string;
     points: number;
@@ -385,11 +394,17 @@ export function AssessmentQuestionEditor({
   question,
   activeEditor,
   isPending,
+  isContentDisabled,
+  isRemovalDisabled,
   structureIssues,
   onStartEditQuestion,
+  onStartRemoveQuestion,
   onStartAddChoice,
   onStartEditChoice,
+  onStartRemoveChoice,
   onCancelEditor,
+  onConfirmRemoveQuestion,
+  onConfirmRemoveChoice,
   onSaveQuestion,
   onAddChoice,
   onSaveChoice,
@@ -401,7 +416,11 @@ export function AssessmentQuestionEditor({
   const addingChoice =
     activeEditor?.kind === "new-choice" &&
     activeEditor.questionId === question.id;
-  const hasActiveEditor = activeEditor !== null;
+  const confirmingQuestionRemoval =
+    activeEditor?.kind === "remove-question" &&
+    activeEditor.questionId === question.id;
+  const hasActiveInteraction = activeEditor !== null;
+  const controlsDisabled = isPending || isContentDisabled;
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] sm:p-6">
@@ -416,24 +435,81 @@ export function AssessmentQuestionEditor({
             </span>
           </div>
           {!editingQuestion ? (
-            <h3 className="mt-3 whitespace-pre-wrap text-base font-semibold leading-7 text-slate-950">
+            <h3 className="mt-3 break-words whitespace-pre-wrap text-base font-semibold leading-7 text-slate-950">
               {question.prompt}
             </h3>
           ) : null}
         </div>
-        {!editingQuestion ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isPending || hasActiveEditor}
-            onClick={onStartEditQuestion}
-            className="h-11 shrink-0 rounded-xl"
-          >
-            <Pencil aria-hidden="true" className="size-4" />
-            Edit question
-          </Button>
+        {!editingQuestion && !confirmingQuestionRemoval ? (
+          <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row sm:flex-wrap sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={controlsDisabled || hasActiveInteraction}
+              onClick={onStartEditQuestion}
+              className="h-11 rounded-xl"
+            >
+              <Pencil aria-hidden="true" className="size-4" />
+              Edit question
+            </Button>
+            <Button
+              id={`question-${question.id}-remove`}
+              type="button"
+              variant="destructive"
+              disabled={
+                controlsDisabled || hasActiveInteraction || isRemovalDisabled
+              }
+              onClick={onStartRemoveQuestion}
+              className="h-11 rounded-xl"
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+              Remove question
+            </Button>
+          </div>
         ) : null}
       </div>
+
+      {confirmingQuestionRemoval ? (
+        <div
+          id={`question-${question.id}-remove-confirmation`}
+          className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-red-950"
+        >
+          <p className="font-semibold">Remove this question?</p>
+          <p className="mt-1 text-sm leading-6">
+            Its saved answer choices will also be removed.
+          </p>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isPending}
+              onClick={onCancelEditor}
+              className="h-11 rounded-xl border-red-200 bg-white text-red-950 hover:bg-red-100"
+            >
+              <X aria-hidden="true" className="size-4" />
+              Cancel
+            </Button>
+            <Button
+              id={`question-${question.id}-confirm-remove`}
+              type="button"
+              variant="destructive"
+              disabled={controlsDisabled || isRemovalDisabled}
+              onClick={onConfirmRemoveQuestion}
+              className="h-11 rounded-xl"
+            >
+              {isPending ? (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="size-4 animate-spin"
+                />
+              ) : (
+                <Trash2 aria-hidden="true" className="size-4" />
+              )}
+              {isPending ? "Removing question..." : "Confirm removal"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {editingQuestion ? (
         <div className="mt-5 rounded-xl border border-sky-100 bg-sky-50/50 p-4">
@@ -486,8 +562,9 @@ export function AssessmentQuestionEditor({
             <Button
               type="button"
               variant="outline"
-              disabled={isPending || hasActiveEditor}
+              disabled={controlsDisabled || hasActiveInteraction}
               onClick={onStartAddChoice}
+              id={`question-${question.id}-add-choice`}
               className="h-11 rounded-xl border-sky-200 text-sky-900"
             >
               <Plus aria-hidden="true" className="size-4" />
@@ -517,6 +594,10 @@ export function AssessmentQuestionEditor({
                 activeEditor?.kind === "choice" &&
                 activeEditor.questionId === question.id &&
                 activeEditor.choiceId === choice.id;
+              const confirmingChoiceRemoval =
+                activeEditor?.kind === "remove-choice" &&
+                activeEditor.questionId === question.id &&
+                activeEditor.choiceId === choice.id;
               return (
                 <li
                   key={choice.id}
@@ -537,7 +618,7 @@ export function AssessmentQuestionEditor({
                       onSubmit={(text) => onSaveChoice(choice.id, text)}
                     />
                   ) : (
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
@@ -550,36 +631,93 @@ export function AssessmentQuestionEditor({
                             </span>
                           ) : null}
                         </div>
-                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-900">
+                        <p className="mt-2 break-words whitespace-pre-wrap text-sm leading-6 text-slate-900">
                           {choice.text}
                         </p>
                       </div>
-                      <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
-                        {!choice.is_correct ? (
+                      {!confirmingChoiceRemoval ? (
+                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap lg:shrink-0 lg:justify-end">
+                          {!choice.is_correct ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={controlsDisabled || hasActiveInteraction}
+                              onClick={() => onSetCorrect(choice)}
+                              className="h-11 rounded-xl border-emerald-200 text-emerald-900 hover:bg-emerald-100"
+                            >
+                              <Check aria-hidden="true" className="size-4" />
+                              Set as correct
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             variant="outline"
-                            disabled={isPending || hasActiveEditor}
-                            onClick={() => onSetCorrect(choice)}
-                            className="h-11 rounded-xl border-emerald-200 text-emerald-900 hover:bg-emerald-100"
+                            disabled={controlsDisabled || hasActiveInteraction}
+                            onClick={() => onStartEditChoice(choice.id)}
+                            className="h-11 rounded-xl"
                           >
-                            <Check aria-hidden="true" className="size-4" />
-                            Set as correct
+                            <Pencil aria-hidden="true" className="size-4" />
+                            Edit choice
                           </Button>
-                        ) : null}
+                          <Button
+                            id={`choice-${choice.id}-remove`}
+                            type="button"
+                            variant="destructive"
+                            disabled={
+                              controlsDisabled ||
+                              hasActiveInteraction ||
+                              isRemovalDisabled
+                            }
+                            onClick={() => onStartRemoveChoice(choice.id)}
+                            className="h-11 rounded-xl"
+                          >
+                            <Trash2 aria-hidden="true" className="size-4" />
+                            Remove choice
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                  {confirmingChoiceRemoval ? (
+                    <div
+                      id={`choice-${choice.id}-remove-confirmation`}
+                      className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-red-950"
+                    >
+                      <p className="font-semibold">
+                        Remove this answer choice?
+                      </p>
+                      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={isPending || hasActiveEditor}
-                          onClick={() => onStartEditChoice(choice.id)}
+                          disabled={isPending}
+                          onClick={onCancelEditor}
+                          className="h-11 rounded-xl border-red-200 bg-white text-red-950 hover:bg-red-100"
+                        >
+                          <X aria-hidden="true" className="size-4" />
+                          Cancel
+                        </Button>
+                        <Button
+                          id={`choice-${choice.id}-confirm-remove`}
+                          type="button"
+                          variant="destructive"
+                          disabled={controlsDisabled || isRemovalDisabled}
+                          onClick={() => onConfirmRemoveChoice(choice)}
                           className="h-11 rounded-xl"
                         >
-                          <Pencil aria-hidden="true" className="size-4" />
-                          Edit choice
+                          {isPending ? (
+                            <LoaderCircle
+                              aria-hidden="true"
+                              className="size-4 animate-spin"
+                            />
+                          ) : (
+                            <Trash2 aria-hidden="true" className="size-4" />
+                          )}
+                          {isPending ? "Removing choice..." : "Confirm removal"}
                         </Button>
                       </div>
                     </div>
-                  )}
+                  ) : null}
                 </li>
               );
             })}

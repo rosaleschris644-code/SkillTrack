@@ -1,7 +1,13 @@
 "use client";
 
-import { CircleAlert, CircleCheck, ListPlus, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  CircleAlert,
+  CircleCheck,
+  ListPlus,
+  LoaderCircle,
+  RotateCw,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   AssessmentQuestionEditor,
@@ -14,10 +20,14 @@ import { Button } from "@/components/ui/button";
 import {
   createChoice,
   createQuestion,
+  deleteChoice,
+  deleteQuestion,
   loadAssessment,
   updateChoiceCorrectness,
+  updateChoicePosition,
   updateChoiceText,
   updateQuestion,
+  updateQuestionPosition,
   validateAssessmentStructure,
   type AuthoringClientResult,
 } from "@/lib/assessments/client";
@@ -27,11 +37,232 @@ import type {
   ChoiceInputField,
   ChoiceRecord,
   QuestionInputField,
+  QuestionRecord,
 } from "@/lib/assessments/types";
 
 interface AssessmentQuestionAuthoringProps {
   assessment: AssessmentDetail;
   onAssessmentChanged: (assessment: AssessmentDetail) => void;
+}
+
+type PendingOperation =
+  | "save"
+  | "correct-answer"
+  | "structure"
+  | "reload"
+  | "remove-question"
+  | "remove-choice"
+  | "position-repair";
+
+type PositionRecovery =
+  | { kind: "questions" }
+  | { kind: "choices"; questionId: number };
+
+type RecoveryMessageSource = "generic" | "partial-removal" | "repair";
+
+function recoveryTargetsMatch(
+  left: PositionRecovery,
+  right: PositionRecovery | null,
+): boolean {
+  if (!right) return false;
+  if (left.kind === "questions") return right.kind === "questions";
+  return right.kind === "choices" && left.questionId === right.questionId;
+}
+
+function recoveryTargetsAreEqual(
+  left: PositionRecovery | null,
+  right: PositionRecovery | null,
+): boolean {
+  if (!left || !right) return left === right;
+  return recoveryTargetsMatch(left, right);
+}
+
+type RemovalTarget =
+  | { kind: "question"; question: QuestionRecord }
+  | {
+      kind: "choice";
+      question: QuestionRecord;
+      choice: ChoiceRecord;
+    };
+
+function findPositionRecovery(
+  assessment: AssessmentDetail,
+): PositionRecovery | null {
+  if (!positionsAreContiguous(assessment.questions)) {
+    return { kind: "questions" };
+  }
+  const questionWithGap = assessment.questions.find(
+    (question) => !positionsAreContiguous(question.choices),
+  );
+  return questionWithGap
+    ? { kind: "choices", questionId: questionWithGap.id }
+    : null;
+}
+
+function existingGapMessage(assessment: AssessmentDetail): string | null {
+  if (!positionsAreContiguous(assessment.questions)) {
+    return "Saved question positions have a gap. Retry position repair before removing another item.";
+  }
+  const questionWithGap = assessment.questions.find(
+    (question) => !positionsAreContiguous(question.choices),
+  );
+  return questionWithGap
+    ? `Saved choice positions for question ${questionWithGap.position} have a gap. Retry position repair before removing another item.`
+    : null;
+}
+
+function orderedByPosition<T extends { id: number; position: number }>(
+  items: T[],
+): T[] {
+  return [...items].sort(
+    (left, right) => left.position - right.position || left.id - right.id,
+  );
+}
+
+function positionsAreContiguous<T extends { position: number }>(
+  items: T[],
+): boolean {
+  return [...items]
+    .sort((left, right) => left.position - right.position)
+    .every((item, index) => item.position === index + 1);
+}
+
+function hasSameAuthoringStructure(
+  left: AssessmentDetail,
+  right: AssessmentDetail,
+): boolean {
+  if (left.id !== right.id || left.questions.length !== right.questions.length) {
+    return false;
+  }
+
+  const leftQuestions = [...left.questions].sort(
+    (first, second) => first.id - second.id,
+  );
+  const rightQuestions = [...right.questions].sort(
+    (first, second) => first.id - second.id,
+  );
+
+  return leftQuestions.every((question, questionIndex) => {
+    const otherQuestion = rightQuestions[questionIndex];
+    if (
+      !otherQuestion ||
+      question.id !== otherQuestion.id ||
+      question.prompt !== otherQuestion.prompt ||
+      question.position !== otherQuestion.position ||
+      question.points !== otherQuestion.points ||
+      question.explanation !== otherQuestion.explanation ||
+      question.choices.length !== otherQuestion.choices.length
+    ) {
+      return false;
+    }
+
+    const choices = [...question.choices].sort(
+      (first, second) => first.id - second.id,
+    );
+    const otherChoices = [...otherQuestion.choices].sort(
+      (first, second) => first.id - second.id,
+    );
+
+    return choices.every((choice, choiceIndex) => {
+      const otherChoice = otherChoices[choiceIndex];
+      return Boolean(
+        otherChoice &&
+          choice.id === otherChoice.id &&
+          choice.text === otherChoice.text &&
+          choice.position === otherChoice.position &&
+          choice.is_correct === otherChoice.is_correct,
+      );
+    });
+  });
+}
+
+function pendingAnnouncement(operation: PendingOperation | null): string {
+  if (operation === "correct-answer") return "Updating the correct answer.";
+  if (operation === "structure") return "Checking the draft structure.";
+  if (operation === "remove-question") {
+    return "Removing the question and repairing question positions.";
+  }
+  if (operation === "remove-choice") {
+    return "Removing the answer choice and repairing choice positions.";
+  }
+  if (operation === "position-repair") return "Repairing saved positions.";
+  if (operation === "reload") return "Reloading the latest saved draft.";
+  return "Saving assessment content.";
+}
+
+function validationReportsPositionGap(
+  report: AssessmentValidationReport,
+  target: PositionRecovery,
+): boolean {
+  return report.errors.some((issue) => {
+    if (target.kind === "questions") {
+      return issue.code === "question.position_gap";
+    }
+    return (
+      issue.code === "choice.position_gap" &&
+      issue.question_id === target.questionId
+    );
+  });
+}
+
+function recoveryForRemoval(target: RemovalTarget): PositionRecovery {
+  return target.kind === "question"
+    ? { kind: "questions" }
+    : { kind: "choices", questionId: target.question.id };
+}
+
+function removalTargetStillExists(
+  assessment: AssessmentDetail,
+  target: RemovalTarget,
+): boolean {
+  if (target.kind === "question") {
+    return assessment.questions.some(
+      (question) => question.id === target.question.id,
+    );
+  }
+  return assessment.questions.some(
+    (question) =>
+      question.id === target.question.id &&
+      question.choices.some((choice) => choice.id === target.choice.id),
+  );
+}
+
+function resolveRemovalTarget(
+  assessment: AssessmentDetail,
+  target: RemovalTarget,
+): RemovalTarget | null {
+  const question = assessment.questions.find(
+    (item) => item.id === target.question.id,
+  );
+  if (!question) return null;
+  if (target.kind === "question") {
+    return { kind: "question", question };
+  }
+  const choice = question.choices.find(
+    (item) => item.id === target.choice.id,
+  );
+  return choice ? { kind: "choice", question, choice } : null;
+}
+
+function activeRemovalTargetStillExists(
+  assessment: AssessmentDetail,
+  activeEditor: ActiveContentEditor,
+): boolean {
+  if (activeEditor?.kind === "remove-question") {
+    return assessment.questions.some(
+      (question) => question.id === activeEditor.questionId,
+    );
+  }
+  if (activeEditor?.kind === "remove-choice") {
+    return assessment.questions.some(
+      (question) =>
+        question.id === activeEditor.questionId &&
+        question.choices.some(
+          (choice) => choice.id === activeEditor.choiceId,
+        ),
+    );
+  }
+  return true;
 }
 
 function safeActionError(status: number, action: "question" | "choice") {
@@ -65,20 +296,167 @@ function structureError(status: number) {
   return "We could not check the draft structure. Please try again.";
 }
 
+function removalError(status: number, target: "question" | "choice") {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Assessment authoring is available only to teachers and administrators.";
+  }
+  if (status === 404) {
+    return "This draft assessment is unavailable or no longer editable.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return target === "question"
+    ? "We could not remove the question. Please try again."
+    : "We could not remove the answer choice. Please try again.";
+}
+
 export function AssessmentQuestionAuthoring({
   assessment,
   onAssessmentChanged,
 }: AssessmentQuestionAuthoringProps) {
   const [activeEditor, setActiveEditor] = useState<ActiveContentEditor>(null);
-  const [isPending, setIsPending] = useState(false);
+  const [pendingOperation, setPendingOperation] =
+    useState<PendingOperation | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [positionRecovery, setPositionRecovery] =
+    useState<PositionRecovery | null>(() => findPositionRecovery(assessment));
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(() =>
+    existingGapMessage(assessment),
+  );
+  const [isReloadRequired, setIsReloadRequired] = useState(false);
   const [validationReport, setValidationReport] =
     useState<AssessmentValidationReport | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [validationBasis, setValidationBasis] =
+    useState<AssessmentDetail | null>(null);
+  const [reconciledAssessmentForRender, setReconciledAssessmentForRender] =
+    useState(assessment);
   const controllerRef = useRef<AbortController | null>(null);
   const pendingRef = useRef(false);
   const mountedRef = useRef(true);
+  const focusTargetRef = useRef<string | null>(null);
+  const positionRecoveryRef = useRef(positionRecovery);
+  const recoveryMessageRef = useRef(recoveryMessage);
+  const recoveryMessageSourceRef = useRef<RecoveryMessageSource | null>(
+    positionRecovery && recoveryMessage ? "generic" : null,
+  );
+  const reloadRequiredRef = useRef(isReloadRequired);
+  const latestAssessmentRef = useRef(assessment);
+  const reconciledAssessmentRef = useRef(assessment);
+  const isPending = pendingOperation !== null;
+  const authoritativeRecovery = findPositionRecovery(assessment);
+  const effectiveRecovery = authoritativeRecovery ?? positionRecovery;
+  const effectiveRecoveryMessage =
+    authoritativeRecovery &&
+    (!recoveryTargetsMatch(authoritativeRecovery, positionRecovery) ||
+      !recoveryMessage)
+      ? existingGapMessage(assessment)
+      : recoveryMessage;
+  const validationMatchesRenderedStructure =
+    validationBasis !== null &&
+    (validationBasis === assessment ||
+      hasSameAuthoringStructure(validationBasis, assessment));
+  const renderedStructureIsReconciled =
+    reconciledAssessmentForRender === assessment ||
+    hasSameAuthoringStructure(reconciledAssessmentForRender, assessment);
+  const validationRecoveryIsCurrent =
+    validationBasis !== null &&
+    recoveryTargetsAreEqual(
+      findPositionRecovery(validationBasis),
+      effectiveRecovery,
+    );
+  const canDisplayStoredValidation =
+    validationMatchesRenderedStructure &&
+    renderedStructureIsReconciled &&
+    validationRecoveryIsCurrent &&
+    activeRemovalTargetStillExists(assessment, activeEditor);
+  const visibleValidationReport = canDisplayStoredValidation
+    ? validationReport
+    : null;
+  const visibleValidationError = canDisplayStoredValidation
+    ? validationError
+    : null;
+
+  const updatePositionRecovery = useCallback(
+    (
+      recovery: PositionRecovery | null,
+      message: string | null,
+      source: RecoveryMessageSource | null = null,
+    ) => {
+      const recoveryChanged = !recoveryTargetsAreEqual(
+        positionRecoveryRef.current,
+        recovery,
+      );
+      const messageChanged = recoveryMessageRef.current !== message;
+      positionRecoveryRef.current = recovery;
+      recoveryMessageRef.current = message;
+      recoveryMessageSourceRef.current = recovery && message ? source : null;
+      if (recoveryChanged) setPositionRecovery(recovery);
+      if (messageChanged) setRecoveryMessage(message);
+    },
+    [],
+  );
+
+  const syncRecoveryFromAssessment = useCallback(
+    (snapshot: AssessmentDetail): PositionRecovery | null => {
+      const detectedRecovery = findPositionRecovery(snapshot);
+      const currentSource = recoveryMessageSourceRef.current;
+      const preserveOperationMessage =
+        detectedRecovery !== null &&
+        recoveryTargetsMatch(detectedRecovery, positionRecoveryRef.current) &&
+        recoveryMessageRef.current !== null &&
+        currentSource !== null &&
+        currentSource !== "generic";
+      const message = preserveOperationMessage
+        ? recoveryMessageRef.current
+        : existingGapMessage(snapshot);
+
+      updatePositionRecovery(
+        detectedRecovery,
+        message,
+        detectedRecovery
+          ? preserveOperationMessage
+            ? currentSource
+            : "generic"
+          : null,
+      );
+      return detectedRecovery;
+    },
+    [updatePositionRecovery],
+  );
+
+  const updatePartialRemovalRecovery = useCallback(
+    (recovery: PositionRecovery, message: string) => {
+      const preserveExistingMessage =
+        recoveryTargetsMatch(recovery, positionRecoveryRef.current) &&
+        recoveryMessageRef.current !== null &&
+        recoveryMessageSourceRef.current === "partial-removal";
+      updatePositionRecovery(
+        recovery,
+        preserveExistingMessage ? recoveryMessageRef.current : message,
+        "partial-removal",
+      );
+    },
+    [updatePositionRecovery],
+  );
+
+  const updateRepairRecovery = useCallback(
+    (recovery: PositionRecovery, message: string) => {
+      const preservePartialRemoval =
+        recoveryTargetsMatch(recovery, positionRecoveryRef.current) &&
+        recoveryMessageRef.current !== null &&
+        recoveryMessageSourceRef.current === "partial-removal";
+      updatePositionRecovery(
+        recovery,
+        preservePartialRemoval ? recoveryMessageRef.current : message,
+        preservePartialRemoval ? "partial-removal" : "repair",
+      );
+    },
+    [updatePositionRecovery],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -88,11 +466,151 @@ export function AssessmentQuestionAuthoring({
     };
   }, []);
 
-  function beginRequest() {
+  useEffect(() => {
+    latestAssessmentRef.current = assessment;
+  }, [assessment]);
+
+  useEffect(() => {
+    const target = focusTargetRef.current;
+    if (!target) return;
+    const frame = window.requestAnimationFrame(() => {
+      const element = document.getElementById(target);
+      if (element) {
+        if (
+          element instanceof HTMLButtonElement &&
+          element.disabled
+        ) {
+          return;
+        }
+        focusTargetRef.current = null;
+        element.focus();
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    activeEditor,
+    assessment,
+    actionError,
+    isReloadRequired,
+    pendingOperation,
+    positionRecovery,
+    recoveryMessage,
+    successMessage,
+  ]);
+
+  useEffect(() => {
+    if (
+      reconciledAssessmentRef.current === assessment ||
+      pendingOperation !== null
+    ) {
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      if (
+        !mountedRef.current ||
+        pendingRef.current ||
+        reconciledAssessmentRef.current === assessment
+      ) {
+        return;
+      }
+
+      const previousAssessment = reconciledAssessmentRef.current;
+      const previousRecovery = findPositionRecovery(previousAssessment);
+      const detectedRecovery = findPositionRecovery(assessment);
+      const structureChanged = !hasSameAuthoringStructure(
+        previousAssessment,
+        assessment,
+      );
+      const recoveryChanged = !recoveryTargetsAreEqual(
+        previousRecovery,
+        detectedRecovery,
+      );
+      const confirmingRemoval =
+        activeEditor?.kind === "remove-question" ||
+        activeEditor?.kind === "remove-choice";
+      const targetExists = activeRemovalTargetStillExists(
+        assessment,
+        activeEditor,
+      );
+
+      reconciledAssessmentRef.current = assessment;
+      const wasReloadRequired = reloadRequiredRef.current;
+      reloadRequiredRef.current = false;
+      syncRecoveryFromAssessment(assessment);
+      setIsReloadRequired(false);
+      if (wasReloadRequired) setActionError(null);
+      if (structureChanged || recoveryChanged || !targetExists) {
+        setValidationReport(null);
+        setValidationError(null);
+        setValidationBasis(null);
+      }
+      setReconciledAssessmentForRender(assessment);
+
+      if (!confirmingRemoval) return;
+      if (!detectedRecovery && targetExists) return;
+
+      setActiveEditor(null);
+      setSuccessMessage(null);
+      if (detectedRecovery) {
+        focusTargetRef.current = "assessment-position-recovery";
+        return;
+      }
+      setActionError(
+        activeEditor.kind === "remove-question"
+          ? "This question is no longer available. The latest saved draft is shown."
+          : "This answer choice is no longer available. The latest saved draft is shown.",
+      );
+      focusTargetRef.current = "assessment-authoring-action-error";
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeEditor, assessment, pendingOperation, syncRecoveryFromAssessment]);
+
+  function updateReloadRequired(required: boolean) {
+    reloadRequiredRef.current = required;
+    setIsReloadRequired(required);
+  }
+
+  function invalidateValidation() {
+    setValidationReport(null);
+    setValidationError(null);
+    setValidationBasis(null);
+  }
+
+  function requestIsCurrent(controller: AbortController): boolean {
+    return (
+      mountedRef.current &&
+      !controller.signal.aborted &&
+      controllerRef.current === controller
+    );
+  }
+
+  function blockRemovalIfRequired(): boolean {
+    const latestAssessment = latestAssessmentRef.current;
+    const detectedRecovery = findPositionRecovery(latestAssessment);
+    const blockingRecovery =
+      detectedRecovery ?? positionRecoveryRef.current;
+    if (detectedRecovery) {
+      syncRecoveryFromAssessment(latestAssessment);
+    }
+    if (blockingRecovery) {
+      setActiveEditor(null);
+      focusTargetRef.current = "assessment-position-recovery";
+      return true;
+    }
+    if (reloadRequiredRef.current) {
+      setActiveEditor(null);
+      focusTargetRef.current = "assessment-authoring-action-error";
+      return true;
+    }
+    return false;
+  }
+
+  function beginRequest(operation: PendingOperation) {
     if (pendingRef.current) return null;
     pendingRef.current = true;
-    setIsPending(true);
-    setActionError(null);
+    setPendingOperation(operation);
+    if (operation !== "reload") setActionError(null);
     setSuccessMessage(null);
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -103,34 +621,159 @@ export function AssessmentQuestionAuthoring({
   function endRequest(controller: AbortController) {
     if (controllerRef.current !== controller) return;
     pendingRef.current = false;
-    if (mountedRef.current) setIsPending(false);
+    if (mountedRef.current) setPendingOperation(null);
+  }
+
+  function cancelActiveEditor() {
+    const hasUnreconciledProp =
+      reconciledAssessmentRef.current !== assessment;
+    const latestAssessment = hasUnreconciledProp
+      ? assessment
+      : latestAssessmentRef.current;
+    const detectedRecovery = findPositionRecovery(latestAssessment);
+    if (hasUnreconciledProp) {
+      syncRecoveryFromAssessment(latestAssessment);
+      if (reloadRequiredRef.current) {
+        updateReloadRequired(false);
+        setActionError(null);
+      }
+    }
+    const blockingRecovery =
+      detectedRecovery ??
+      (hasUnreconciledProp ? null : positionRecoveryRef.current);
+
+    if (blockingRecovery) {
+      focusTargetRef.current = "assessment-position-recovery-retry";
+    } else if (reloadRequiredRef.current) {
+      focusTargetRef.current = "assessment-reload-latest";
+    } else if (activeEditor?.kind === "remove-question") {
+      const questionExists = latestAssessment.questions.some(
+        (question) => question.id === activeEditor.questionId,
+      );
+      focusTargetRef.current = questionExists
+        ? `question-${activeEditor.questionId}-remove`
+        : "assessment-add-question";
+    } else if (activeEditor?.kind === "remove-choice") {
+      const question = latestAssessment.questions.find(
+        (item) => item.id === activeEditor.questionId,
+      );
+      const choiceExists = question?.choices.some(
+        (choice) => choice.id === activeEditor.choiceId,
+      );
+      focusTargetRef.current = choiceExists
+        ? `choice-${activeEditor.choiceId}-remove`
+        : question
+          ? `question-${question.id}-add-choice`
+          : "assessment-add-question";
+    }
+    setActiveEditor(null);
+  }
+
+  function startQuestionRemoval(questionId: number) {
+    if (pendingRef.current || blockRemovalIfRequired()) return;
+    focusTargetRef.current = `question-${questionId}-confirm-remove`;
+    setActiveEditor({ kind: "remove-question", questionId });
+  }
+
+  function startChoiceRemoval(questionId: number, choiceId: number) {
+    if (pendingRef.current || blockRemovalIfRequired()) return;
+    focusTargetRef.current = `choice-${choiceId}-confirm-remove`;
+    setActiveEditor({ kind: "remove-choice", questionId, choiceId });
+  }
+
+  async function loadLatestAssessment(
+    controller: AbortController,
+  ): Promise<AssessmentDetail | null> {
+    const refreshed = await loadAssessment(
+      latestAssessmentRef.current.id,
+      controller.signal,
+    );
+    if (
+      !mountedRef.current ||
+      controller.signal.aborted ||
+      controllerRef.current !== controller
+    ) {
+      return null;
+    }
+    if (!refreshed.ok || refreshed.data.status !== "DRAFT") {
+      return null;
+    }
+
+    latestAssessmentRef.current = refreshed.data;
+    reconciledAssessmentRef.current = refreshed.data;
+    setReconciledAssessmentForRender(refreshed.data);
+    onAssessmentChanged(refreshed.data);
+    syncRecoveryFromAssessment(refreshed.data);
+    updateReloadRequired(false);
+    return refreshed.data;
   }
 
   async function reloadSavedAssessment(
     controller: AbortController,
     success: string,
   ): Promise<boolean> {
-    const refreshed = await loadAssessment(assessment.id, controller.signal);
-    if (
-      !mountedRef.current ||
-      controller.signal.aborted ||
-      controllerRef.current !== controller
-    ) {
-      return false;
-    }
-    if (!refreshed.ok || refreshed.data.status !== "DRAFT") {
+    const refreshed = await loadLatestAssessment(controller);
+    if (!refreshed) {
       setActionError(
         "The change may have been saved, but the latest draft could not be reloaded. Please retry loading this page.",
       );
       return false;
     }
 
-    onAssessmentChanged(refreshed.data);
     setActiveEditor(null);
-    setValidationReport(null);
-    setValidationError(null);
+    if (findPositionRecovery(refreshed)) {
+      await validateSavedAssessment(controller);
+      if (!requestIsCurrent(controller)) return false;
+    } else {
+      setValidationReport(null);
+      setValidationError(null);
+      setValidationBasis(null);
+    }
     setSuccessMessage(success);
     return true;
+  }
+
+  async function validateSavedAssessment(
+    controller: AbortController,
+  ): Promise<AssessmentValidationReport | null> {
+    const validationAssessment = latestAssessmentRef.current;
+    try {
+      const result = await validateAssessmentStructure(
+        assessment.id,
+        controller.signal,
+      );
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        controllerRef.current !== controller
+      ) {
+        return null;
+      }
+      if (!result.ok) {
+        setValidationReport(null);
+        setValidationError(structureError(result.status));
+        setValidationBasis(validationAssessment);
+        return null;
+      }
+
+      setValidationReport(result.data);
+      setValidationError(null);
+      setValidationBasis(validationAssessment);
+      return result.data;
+    } catch (reason: unknown) {
+      if (
+        controller.signal.aborted ||
+        (reason instanceof DOMException && reason.name === "AbortError")
+      ) {
+        return null;
+      }
+      if (mountedRef.current) {
+        setValidationReport(null);
+        setValidationError(structureError(0));
+        setValidationBasis(validationAssessment);
+      }
+      return null;
+    }
   }
 
   function failedSubmit<TField extends string>(
@@ -149,7 +792,7 @@ export function AssessmentQuestionAuthoring({
     prompt: string;
     points: number;
   }): Promise<EditorSubmitResult<QuestionInputField>> {
-    const controller = beginRequest();
+    const controller = beginRequest("save");
     if (!controller) {
       return { ok: false, fieldErrors: {}, message: "A save is already in progress." };
     }
@@ -192,7 +835,7 @@ export function AssessmentQuestionAuthoring({
     questionId: number,
     values: { prompt: string; points: number },
   ): Promise<EditorSubmitResult<QuestionInputField>> {
-    const controller = beginRequest();
+    const controller = beginRequest("save");
     if (!controller) {
       return { ok: false, fieldErrors: {}, message: "A save is already in progress." };
     }
@@ -242,7 +885,7 @@ export function AssessmentQuestionAuthoring({
         message: "This question is unavailable. Reload the draft and try again.",
       };
     }
-    const controller = beginRequest();
+    const controller = beginRequest("save");
     if (!controller) {
       return { ok: false, fieldErrors: {}, message: "A save is already in progress." };
     }
@@ -287,7 +930,7 @@ export function AssessmentQuestionAuthoring({
     choiceId: number,
     text: string,
   ): Promise<EditorSubmitResult<ChoiceInputField>> {
-    const controller = beginRequest();
+    const controller = beginRequest("save");
     if (!controller) {
       return { ok: false, fieldErrors: {}, message: "A save is already in progress." };
     }
@@ -326,14 +969,449 @@ export function AssessmentQuestionAuthoring({
     }
   }
 
+  async function compactQuestionPositions(
+    questions: QuestionRecord[],
+    controller: AbortController,
+  ): Promise<boolean> {
+    const orderedQuestions = orderedByPosition(questions);
+    for (const [index, question] of orderedQuestions.entries()) {
+      const expectedPosition = index + 1;
+      if (question.position === expectedPosition) continue;
+      const result = await updateQuestionPosition(
+        latestAssessmentRef.current.id,
+        question.id,
+        { position: expectedPosition },
+        controller.signal,
+      );
+      if (!result.ok) return false;
+    }
+    return true;
+  }
+
+  async function compactChoicePositions(
+    questionId: number,
+    choices: ChoiceRecord[],
+    controller: AbortController,
+  ): Promise<boolean> {
+    const orderedChoices = orderedByPosition(choices);
+    for (const [index, choice] of orderedChoices.entries()) {
+      const expectedPosition = index + 1;
+      if (choice.position === expectedPosition) continue;
+      const result = await updateChoicePosition(
+        latestAssessmentRef.current.id,
+        questionId,
+        choice.id,
+        { position: expectedPosition },
+        controller.signal,
+      );
+      if (!result.ok) return false;
+    }
+    return true;
+  }
+
+  function recoveryHasGap(
+    latest: AssessmentDetail,
+    target: PositionRecovery,
+  ): boolean {
+    if (target.kind === "questions") {
+      return !positionsAreContiguous(latest.questions);
+    }
+    const question = latest.questions.find(
+      (item) => item.id === target.questionId,
+    );
+    return question ? !positionsAreContiguous(question.choices) : false;
+  }
+
+  async function safelyLoadLatestAssessment(
+    controller: AbortController,
+  ): Promise<AssessmentDetail | null> {
+    try {
+      return await loadLatestAssessment(controller);
+    } catch (reason: unknown) {
+      if (
+        controller.signal.aborted ||
+        (reason instanceof DOMException && reason.name === "AbortError")
+      ) {
+        return null;
+      }
+      return null;
+    }
+  }
+
+  function focusAfterQuestionRemoval(
+    latest: AssessmentDetail,
+    deletedPosition: number,
+  ) {
+    const questions = orderedByPosition(latest.questions);
+    const next =
+      questions.find((item) => item.position >= deletedPosition) ??
+      questions.at(-1);
+    focusTargetRef.current = next
+      ? `question-${next.id}-remove`
+      : "assessment-add-question";
+  }
+
+  function focusAfterChoiceRemoval(
+    latest: AssessmentDetail,
+    questionId: number,
+    deletedPosition: number,
+  ) {
+    const question = latest.questions.find((item) => item.id === questionId);
+    if (!question) {
+      focusTargetRef.current = "assessment-authoring-success";
+      return;
+    }
+    const choices = orderedByPosition(question.choices);
+    const next =
+      choices.find((item) => item.position >= deletedPosition) ??
+      choices.at(-1);
+    focusTargetRef.current = next
+      ? `choice-${next.id}-remove`
+      : `question-${questionId}-add-choice`;
+  }
+
+  async function verifyRemovalAfterFailure(
+    target: RemovalTarget,
+    status: number,
+    controller: AbortController,
+  ): Promise<AssessmentDetail | null> {
+    const latest = await safelyLoadLatestAssessment(controller);
+    if (controller.signal.aborted) return null;
+    if (!latest) {
+      setActiveEditor(null);
+      updateReloadRequired(true);
+      setActionError(
+        status === 404
+          ? removalError(404, target.kind)
+          : `We could not confirm whether the ${target.kind === "question" ? "question" : "answer choice"} was removed. Reload the latest draft before trying again.`,
+      );
+      focusTargetRef.current = "assessment-authoring-action-error";
+      return null;
+    }
+    if (removalTargetStillExists(latest, target)) {
+      focusTargetRef.current = "assessment-authoring-action-error";
+      setActionError(removalError(status, target.kind));
+      return null;
+    }
+    return latest;
+  }
+
+  async function finishRemoval(
+    target: RemovalTarget,
+    source: AssessmentDetail,
+    controller: AbortController,
+  ) {
+    const recovery = recoveryForRemoval(target);
+    const subject =
+      target.kind === "question" ? "The question" : "The answer choice";
+    let compacted = false;
+    try {
+      if (target.kind === "question") {
+        compacted = await compactQuestionPositions(
+          source.questions.filter(
+            (question) => question.id !== target.question.id,
+          ),
+          controller,
+        );
+      } else {
+        const question = source.questions.find(
+          (item) => item.id === target.question.id,
+        );
+        compacted = question
+          ? await compactChoicePositions(
+              question.id,
+              question.choices.filter(
+                (choice) => choice.id !== target.choice.id,
+              ),
+              controller,
+            )
+          : true;
+      }
+    } catch (reason: unknown) {
+      if (
+        controller.signal.aborted ||
+        (reason instanceof DOMException && reason.name === "AbortError")
+      ) {
+        return;
+      }
+    }
+
+    const latest = await safelyLoadLatestAssessment(controller);
+    if (!latest) {
+      if (controller.signal.aborted) return;
+      setActiveEditor(null);
+      updateReloadRequired(true);
+      updatePartialRemovalRecovery(
+        recovery,
+        `${subject} was removed, but ordering cleanup did not finish and the latest draft could not be reloaded. Retry position repair.`,
+      );
+      focusTargetRef.current = "assessment-position-recovery";
+      return;
+    }
+    setActiveEditor(null);
+
+    if (!compacted || recoveryHasGap(latest, recovery)) {
+      updatePartialRemovalRecovery(
+        recovery,
+        `${subject} was removed, but ordering cleanup did not finish. The latest saved draft was reloaded. Retry position repair.`,
+      );
+      focusTargetRef.current = "assessment-position-recovery";
+      await validateSavedAssessment(controller);
+      return;
+    }
+
+    const validation = await validateSavedAssessment(controller);
+    if (!requestIsCurrent(controller)) return;
+    if (validation && validationReportsPositionGap(validation, recovery)) {
+      updatePartialRemovalRecovery(
+        recovery,
+        `${subject} was removed, but a saved position gap remains. Retry position repair.`,
+      );
+      focusTargetRef.current = "assessment-position-recovery";
+      return;
+    }
+
+    const remainingRecovery = syncRecoveryFromAssessment(latest);
+    if (remainingRecovery) {
+      focusTargetRef.current = "assessment-position-recovery";
+    } else {
+      if (target.kind === "question") {
+        focusAfterQuestionRemoval(latest, target.question.position);
+      } else {
+        focusAfterChoiceRemoval(
+          latest,
+          target.question.id,
+          target.choice.position,
+        );
+      }
+    }
+    setSuccessMessage(
+      target.kind === "question"
+        ? "Question removed."
+        : "Answer choice removed.",
+    );
+  }
+
+  async function removeSavedItem(requestedTarget: RemovalTarget) {
+    if (pendingRef.current || blockRemovalIfRequired()) return;
+    const currentAssessment = latestAssessmentRef.current;
+    const target = resolveRemovalTarget(currentAssessment, requestedTarget);
+    if (!target) {
+      setActiveEditor(null);
+      setSuccessMessage(null);
+      setActionError(
+        requestedTarget.kind === "question"
+          ? "This question is no longer available. The latest saved draft is shown."
+          : "This answer choice is no longer available. The latest saved draft is shown.",
+      );
+      focusTargetRef.current = "assessment-authoring-action-error";
+      return;
+    }
+
+    const controller = beginRequest(
+      target.kind === "question" ? "remove-question" : "remove-choice",
+    );
+    if (!controller) return;
+    invalidateValidation();
+
+    try {
+      let source = currentAssessment;
+      try {
+        const removal =
+          target.kind === "question"
+            ? await deleteQuestion(
+                currentAssessment.id,
+                target.question.id,
+                controller.signal,
+              )
+            : await deleteChoice(
+                currentAssessment.id,
+                target.question.id,
+                target.choice.id,
+                controller.signal,
+              );
+        if (!removal.ok) {
+          if (
+            removal.status >= 400 &&
+            removal.status < 500 &&
+            removal.status !== 404
+          ) {
+            focusTargetRef.current = "assessment-authoring-action-error";
+            setActionError(removalError(removal.status, target.kind));
+            return;
+          }
+          const verified = await verifyRemovalAfterFailure(
+            target,
+            removal.status,
+            controller,
+          );
+          if (!verified) return;
+          source = verified;
+        }
+      } catch (reason: unknown) {
+        if (
+          controller.signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError")
+        ) {
+          return;
+        }
+        const verified = await verifyRemovalAfterFailure(
+          target,
+          0,
+          controller,
+        );
+        if (!verified) return;
+        source = verified;
+      }
+
+      await finishRemoval(target, source, controller);
+    } finally {
+      endRequest(controller);
+    }
+  }
+
+  async function retryPositionRepair() {
+    let target =
+      findPositionRecovery(assessment) ?? positionRecoveryRef.current;
+    if (!target) return;
+    const controller = beginRequest("position-repair");
+    if (!controller) return;
+    invalidateValidation();
+
+    try {
+      const beforeRepair = await safelyLoadLatestAssessment(controller);
+      if (!beforeRepair) {
+        if (controller.signal.aborted) return;
+        updateReloadRequired(true);
+        updateRepairRecovery(
+          target,
+          "The latest saved draft could not be reloaded, so position repair could not start. Please try again.",
+        );
+        focusTargetRef.current = "assessment-position-recovery";
+        return;
+      }
+
+      const latestRecovery = findPositionRecovery(beforeRepair);
+      if (latestRecovery) target = latestRecovery;
+
+      let repaired = false;
+      try {
+        if (target.kind === "questions") {
+          repaired = await compactQuestionPositions(
+            beforeRepair.questions,
+            controller,
+          );
+        } else {
+          const questionId = target.questionId;
+          const question = beforeRepair.questions.find(
+            (item) => item.id === questionId,
+          );
+          repaired = question
+            ? await compactChoicePositions(
+                question.id,
+                question.choices,
+                controller,
+              )
+            : true;
+        }
+      } catch (reason: unknown) {
+        if (
+          controller.signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError")
+        ) {
+          return;
+        }
+      }
+
+      const afterRepair = await safelyLoadLatestAssessment(controller);
+      if (!afterRepair) {
+        if (controller.signal.aborted) return;
+        updateReloadRequired(true);
+        updateRepairRecovery(
+          target,
+          "Position repair may have changed saved ordering, but the latest draft could not be reloaded. Please try again.",
+        );
+        focusTargetRef.current = "assessment-position-recovery";
+        return;
+      }
+
+      const validation = await validateSavedAssessment(controller);
+      if (!requestIsCurrent(controller)) return;
+      const authoritativeAfterRepairRecovery =
+        findPositionRecovery(afterRepair);
+      if (
+        !repaired ||
+        recoveryHasGap(afterRepair, target) ||
+        !validation ||
+        validationReportsPositionGap(validation, target)
+      ) {
+        updateRepairRecovery(
+          authoritativeAfterRepairRecovery ?? target,
+          validation
+            ? "Position cleanup still did not finish. The latest saved draft was reloaded. Please try the repair again."
+            : "The latest saved draft was reloaded, but position cleanup could not be verified. Please try the repair again.",
+        );
+        focusTargetRef.current = "assessment-position-recovery";
+        return;
+      }
+
+      const nextRecovery = authoritativeAfterRepairRecovery;
+      if (nextRecovery) {
+        syncRecoveryFromAssessment(afterRepair);
+        focusTargetRef.current = "assessment-position-recovery";
+        return;
+      }
+
+      updatePositionRecovery(null, null);
+      focusTargetRef.current = "assessment-authoring-success";
+      setSuccessMessage("Position cleanup completed.");
+    } finally {
+      endRequest(controller);
+    }
+  }
+
+  async function reloadAuthoritativeDraft() {
+    const controller = beginRequest("reload");
+    if (!controller) return;
+    invalidateValidation();
+    try {
+      const latest = await safelyLoadLatestAssessment(controller);
+      if (!latest) {
+        if (controller.signal.aborted) return;
+        updateReloadRequired(true);
+        setActionError(
+          "The latest saved draft could not be reloaded. Please try again.",
+        );
+        focusTargetRef.current = "assessment-authoring-action-error";
+        return;
+      }
+
+      setActiveEditor(null);
+      setActionError(null);
+      await validateSavedAssessment(controller);
+      if (!requestIsCurrent(controller)) return;
+      const recovery = findPositionRecovery(latest);
+      if (recovery) {
+        syncRecoveryFromAssessment(latest);
+        focusTargetRef.current = "assessment-position-recovery";
+        return;
+      }
+      focusTargetRef.current = "assessment-authoring-success";
+      setSuccessMessage("Latest draft reloaded.");
+    } finally {
+      endRequest(controller);
+    }
+  }
+
   async function setCorrectChoice(questionId: number, selected: ChoiceRecord) {
     const question = assessment.questions.find((item) => item.id === questionId);
     if (!question || selected.is_correct) return;
-    const controller = beginRequest();
+    const controller = beginRequest("correct-answer");
     if (!controller) return;
     setActiveEditor(null);
     setValidationReport(null);
     setValidationError(null);
+    setValidationBasis(null);
 
     let completed = false;
     try {
@@ -390,32 +1468,11 @@ export function AssessmentQuestionAuthoring({
   }
 
   async function checkStructure() {
-    const controller = beginRequest();
+    const controller = beginRequest("structure");
     if (!controller) return;
     setValidationError(null);
     try {
-      const result = await validateAssessmentStructure(
-        assessment.id,
-        controller.signal,
-      );
-      if (!mountedRef.current || controller.signal.aborted) return;
-      if (result.ok) {
-        setValidationReport(result.data);
-      } else {
-        setValidationReport(null);
-        setValidationError(structureError(result.status));
-      }
-    } catch (reason: unknown) {
-      if (
-        controller.signal.aborted ||
-        (reason instanceof DOMException && reason.name === "AbortError")
-      ) {
-        return;
-      }
-      if (mountedRef.current) {
-        setValidationReport(null);
-        setValidationError(structureError(0));
-      }
+      await validateSavedAssessment(controller);
     } finally {
       endRequest(controller);
     }
@@ -436,9 +1493,12 @@ export function AssessmentQuestionAuthoring({
           </div>
           {activeEditor?.kind !== "new-question" ? (
             <Button
+              id="assessment-add-question"
               type="button"
               size="lg"
-              disabled={isPending || activeEditor !== null}
+              disabled={
+                isPending || isReloadRequired || activeEditor !== null
+              }
               onClick={() => setActiveEditor({ kind: "new-question" })}
               className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800"
             >
@@ -450,9 +1510,11 @@ export function AssessmentQuestionAuthoring({
 
         {successMessage ? (
           <div
+            id="assessment-authoring-success"
             role="status"
             aria-live="polite"
-            className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+            tabIndex={-1}
+            className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 outline-none focus-visible:ring-3 focus-visible:ring-emerald-300"
           >
             <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
             {successMessage}
@@ -461,18 +1523,88 @@ export function AssessmentQuestionAuthoring({
 
         {actionError ? (
           <div
+            id="assessment-authoring-action-error"
             role="alert"
             aria-live="assertive"
-            className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
+            tabIndex={-1}
+            className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
           >
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-            <p>{actionError}</p>
+            <div className="min-w-0">
+              <p>{actionError}</p>
+              {isReloadRequired && !effectiveRecovery ? (
+                <Button
+                  id="assessment-reload-latest"
+                  type="button"
+                  variant="outline"
+                  disabled={isPending}
+                  onClick={() => void reloadAuthoritativeDraft()}
+                  className="mt-3 h-11 rounded-xl border-red-300 bg-white text-red-950 hover:bg-red-100"
+                >
+                  {pendingOperation === "reload" ? (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className="size-4 animate-spin"
+                    />
+                  ) : (
+                    <RotateCw aria-hidden="true" className="size-4" />
+                  )}
+                  {pendingOperation === "reload"
+                    ? "Reloading draft..."
+                    : "Reload latest draft"}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {effectiveRecovery && effectiveRecoveryMessage ? (
+          <div
+            id="assessment-position-recovery"
+            role="status"
+            aria-live="polite"
+            tabIndex={-1}
+            className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-950 outline-none focus-visible:ring-3 focus-visible:ring-amber-300"
+          >
+            <div className="flex items-start gap-3">
+              <CircleAlert
+                aria-hidden="true"
+                className="mt-0.5 size-5 shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="font-semibold">Position cleanup needs attention.</p>
+                <p className="mt-1 text-sm leading-6">
+                  {effectiveRecoveryMessage}
+                </p>
+              </div>
+            </div>
+            <Button
+              id="assessment-position-recovery-retry"
+              type="button"
+              variant="outline"
+              disabled={isPending || activeEditor !== null}
+              onClick={() => void retryPositionRepair()}
+              className="mt-4 h-11 rounded-xl border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+            >
+              {pendingOperation === "position-repair" ? (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="size-4 animate-spin"
+                />
+              ) : (
+                <RotateCw aria-hidden="true" className="size-4" />
+              )}
+              {pendingOperation === "position-repair"
+                ? "Repairing positions..."
+                : "Retry position repair"}
+            </Button>
           </div>
         ) : null}
 
         {isPending ? (
           <p className="sr-only" role="status" aria-live="polite">
-            <LoaderCircle aria-hidden="true" /> Saving assessment content.
+            <LoaderCircle aria-hidden="true" />
+            {pendingAnnouncement(pendingOperation)}
           </p>
         ) : null}
 
@@ -503,8 +1635,10 @@ export function AssessmentQuestionAuthoring({
               question={question}
               activeEditor={activeEditor}
               isPending={isPending}
+              isContentDisabled={isReloadRequired}
+              isRemovalDisabled={effectiveRecovery !== null}
               structureIssues={
-                validationReport?.errors.filter(
+                visibleValidationReport?.errors.filter(
                   (issue) =>
                     issue.question_id === question.id ||
                     (issue.question_id === undefined &&
@@ -513,6 +1647,9 @@ export function AssessmentQuestionAuthoring({
               }
               onStartEditQuestion={() =>
                 setActiveEditor({ kind: "question", questionId: question.id })
+              }
+              onStartRemoveQuestion={() =>
+                startQuestionRemoval(question.id)
               }
               onStartAddChoice={() =>
                 setActiveEditor({ kind: "new-choice", questionId: question.id })
@@ -524,7 +1661,16 @@ export function AssessmentQuestionAuthoring({
                   choiceId,
                 })
               }
-              onCancelEditor={() => setActiveEditor(null)}
+              onStartRemoveChoice={(choiceId) =>
+                startChoiceRemoval(question.id, choiceId)
+              }
+              onCancelEditor={cancelActiveEditor}
+              onConfirmRemoveQuestion={() =>
+                void removeSavedItem({ kind: "question", question })
+              }
+              onConfirmRemoveChoice={(choice) =>
+                void removeSavedItem({ kind: "choice", question, choice })
+              }
               onSaveQuestion={(values) => saveQuestion(question.id, values)}
               onAddChoice={(text) => saveNewChoice(question.id, text)}
               onSaveChoice={(choiceId, text) =>
@@ -539,9 +1685,12 @@ export function AssessmentQuestionAuthoring({
       </section>
 
       <AssessmentStructureValidation
-        report={validationReport}
-        error={validationError}
-        isPending={isPending}
+        report={visibleValidationReport}
+        error={visibleValidationError}
+        isPending={pendingOperation === "structure"}
+        isDisabled={
+          isPending || isReloadRequired || activeEditor !== null
+        }
         onCheck={() => void checkStructure()}
       />
     </div>
