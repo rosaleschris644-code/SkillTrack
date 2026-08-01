@@ -367,7 +367,7 @@ Frontend authentication transport, fully implemented and verified:
 - Logout supports normal access-plus-refresh invalidation and the refresh-only path required when the access cookie has expired.
 - Static review, negative-path runtime verification, and positive-path end-to-end verification all passed without a remaining authentication transport defect.
 
-The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, the MCQ assessment database/admin foundation as `14ab08c`, and the owned-draft assessment API as `dcaa277`. The assessment-authoring BFF, refresh-cookie migration, and assessment metadata list/create/edit UI were committed as `f1d859e feat: add assessment metadata authoring UI`. The separate bare-login fallback correction was committed as `c82693a fix: redirect successful login to workspace`. Phase 1 question and answer-choice authoring plus structural-validation UI was committed as current `HEAD` `0391780 feat: add assessment question and choice authoring`. Question and answer-choice removal with contiguous position repair is now implemented, fully manually verified, and unstaged in exactly five assessment frontend files. Assessment deletion, arbitrary reordering/drag-and-drop, status transitions, assignment, attempts, scoring, AI generation, and recommendations remain deferred.
+The transport milestone was committed as `3c7b884`, the visual login page as `2988050`, the reusable React session foundation as `dc49f42`, the protected workspace foundation as `65ee3ea`, the role-aware workspace shell as `d1df0c7`, the MCQ assessment database/admin foundation as `14ab08c`, and the owned-draft assessment API as `dcaa277`. The assessment-authoring BFF, refresh-cookie migration, and assessment metadata list/create/edit UI were committed as `f1d859e feat: add assessment metadata authoring UI`. The separate bare-login fallback correction was committed as `c82693a fix: redirect successful login to workspace`. Phase 1 question and answer-choice authoring plus structural-validation UI was committed as `0391780 feat: add assessment question and choice authoring`. Question and answer-choice removal with contiguous position repair was committed as `0d46ba6 feat: add assessment removal and position repair`, followed by owned-DRAFT assessment deletion committed as `818ebb1009a45fbfd5074717ecbea42adef36a2f feat: add assessment deletion workflow`. Arbitrary reordering/drag-and-drop, status transitions, assignment, attempts, scoring, AI generation, and recommendations remain deferred.
 
 ### 3.6 AI
 
@@ -1930,7 +1930,7 @@ GET/POST              /api/assessments/{assessment_id}/questions/{question_id}/c
 GET/PUT/PATCH/DELETE  /api/assessments/{assessment_id}/questions/{question_id}/choices/{choice_id}/
 ```
 
-The current frontend uses list/create/update question and choice operations plus structural validation. Delete endpoints exist in Django and the BFF but have no Phase 1 UI. Approval, publishing, closing, assignment, AI generation, and other status actions remain separate future milestones.
+The current frontend uses list, create, update, and delete question and choice operations, owned-DRAFT assessment deletion, and structural validation. Approval, publishing, closing, assignment, AI generation, and other status actions remain separate future milestones.
 
 #### Assignments and submissions
 
@@ -2683,11 +2683,11 @@ Validation completed:
 - The automated hydrated-browser harness was blocked by local Chrome/Edge DevTools transport policy, so the required browser interaction checks were completed manually and passed.
 - Cleanup removed every temporary QA user, assessment, question, choice, outstanding token, blacklisted token, server, credential, log, and manifest. Counts returned to `0/0/0/0/0/0`; ports `3000` and `8000` had no listeners; `skilltrack_user.rolcreatedb = false`; and `test_skilltrack_db` was absent.
 
-This metadata list/create/edit milestone is fully implemented, manually verified, and committed with the assessment BFF as `f1d859e feat: add assessment metadata authoring UI`. Question and answer-choice authoring plus the structural-validation UI were committed subsequently as `0391780 feat: add assessment question and choice authoring`. Question and answer-choice removal plus contiguous position repair is implemented in the current unstaged milestone documented in Section 12.21. Assessment deletion, arbitrary reordering/drag-and-drop, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented.
+This metadata list/create/edit milestone is fully implemented, manually verified, and committed with the assessment BFF as `f1d859e feat: add assessment metadata authoring UI`. Question and answer-choice authoring plus the structural-validation UI were committed subsequently as `0391780 feat: add assessment question and choice authoring`. Question and answer-choice removal plus contiguous position repair is documented in Section 12.21 and assessment deletion is documented in Section 12.22; both are implemented, verified, cleaned up, and committed. Arbitrary reordering/drag-and-drop, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented.
 
 ### 12.19 Phase 1 question and answer-choice authoring UI
 
-Implemented and manually verified the bounded teacher/administrator Phase 1 authoring interface for owned `DRAFT` assessments through the existing same-origin BFF. This eight-path implementation was committed as current `HEAD` `0391780 feat: add assessment question and choice authoring`: five files were modified and three component files were added.
+Implemented and manually verified the bounded teacher/administrator Phase 1 authoring interface for owned `DRAFT` assessments through the existing same-origin BFF. This eight-path implementation was committed as `0391780 feat: add assessment question and choice authoring`: five files were modified and three component files were added.
 
 Question authoring behavior:
 
@@ -2728,7 +2728,7 @@ Manual browser QA completed:
 
 During QA, the retained Next.js 16.2.12 Turbopack development server initially omitted both nested choice BFF routes from its active development app-paths manifest. A choice `POST` therefore received a Next.js HTML `_not-found` `404` before the BFF or Django ran. Inspection confirmed that the client used the question database ID, the payload and BFF source paths were correct, and the Django nested route was correct. Restarting only the manifest-recorded Next.js QA process regenerated the development manifest with both collection and detail choice routes; no source change or `.next` deletion was needed, and subsequent manual QA passed. Treat this as a development-server route-discovery state issue, not an application source defect.
 
-The Phase 1 commit did not include question deletion, choice deletion, or contiguous position compaction; those behaviors were added and verified in the subsequent unstaged removal milestone documented in Section 12.21. Current bounded limitations remain explicit: no arbitrary reorder, drag-and-drop, assessment deletion, status transitions, submission for review, approval/publishing, assignment, attempts, scoring UI, AI generation, or recommendations. Correct-answer switching uses two requests rather than an atomic backend operation, no atomic reorder endpoint exists, and unsaved choices require an already-persisted parent question.
+The Phase 1 commit did not include question deletion, choice deletion, or contiguous position compaction; those behaviors were added and verified in the subsequent committed removal milestone documented in Section 12.21. Assessment deletion was then added and verified in Section 12.22. Current bounded limitations remain explicit: no arbitrary reorder, drag-and-drop, status transitions, submission for review, approval/publishing, assignment, attempts, scoring UI, AI generation, or recommendations. Correct-answer switching uses two requests rather than an atomic backend operation, no atomic reorder endpoint exists, and unsaved choices require an already-persisted parent question.
 
 All Phase 1 temporary QA users, assessments, questions, choices, JWT rows, server processes, credentials, logs, helper artifacts, and cleanup manifests were removed after verification. Recorded baseline counts were restored, ports `3000` and `8000` had no listeners, `skilltrack_user.rolcreatedb` remained `false`, `test_skilltrack_db` was absent, and the eight assessment paths remained unchanged by cleanup before their `0391780` commit.
 
@@ -2736,7 +2736,7 @@ All Phase 1 temporary QA users, assessments, questions, choices, JWT rows, serve
 
 A pre-existing role-independent login gap was confirmed during Phase 1 manual QA: successful authentication from bare `/login` could leave the user on the legacy generic authenticated-success card because navigation occurred only when a safe `next` value was present. `frontend/src/components/auth/login-form.tsx` now uses `/workspace` as the fallback after accepting the safe user. The only accepted return path remains the exact `/workspace` path; arbitrary, external, encoded, query-bearing, or otherwise unsupported destinations remain rejected and fall back safely to `/workspace`.
 
-Manual QA confirmed that bare login, valid `next=/workspace`, and invalid or unsupported `next` values reach the role-aware workspace. This independent fix was committed as `c82693a fix: redirect successful login to workspace`. The later Phase 1 authoring commit `0391780` is the current `HEAD`; the login fix remains a separate historical commit.
+Manual QA confirmed that bare login, valid `next=/workspace`, and invalid or unsupported `next` values reach the role-aware workspace. This independent fix was committed as `c82693a fix: redirect successful login to workspace`; the later Phase 1 authoring commit `0391780` and subsequent removal/deletion commits remain separate historical commits.
 
 ### 12.21 Assessment question and answer-choice removal with position repair
 
@@ -2786,35 +2786,49 @@ Controlled cleanup completed with exact manifest-scoped identifiers:
 - Deleted 30 surviving choices, 15 surviving questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users. Two questions and eleven choices from the original fixture scope had already been removed during manual QA.
 - The temporary QA usernames and assessment IDs were confirmed absent, unrelated application data was preserved, and database counts returned to the recorded zero baseline.
 - Ports `3000` and `8000` are clear. The temporary removal-QA manifest, credentials, and harness are absent.
-- Four removal-QA server logs remain in the system TEMP directory:
-  - `$env:TEMP\skilltrack_removal_manual_qa_django.log`
-  - `$env:TEMP\skilltrack_removal_manual_qa_django_error.log`
-  - `$env:TEMP\skilltrack_removal_manual_qa_next.log`
-  - `$env:TEMP\skilltrack_removal_manual_qa_next_error.log`
-- These four logs were intentionally not deleted because the authorized cleanup scope excluded logs. Their contents were not inspected during the final review.
+- Exact removal-QA database records and temporary artifacts were removed; no scoped QA records or temporary files remain.
 - `skilltrack_db` remains intact, `skilltrack_user.rolcreatedb` remains `false`, and `test_skilltrack_db` does not exist. No unrelated data, role, privilege, schema, database, source, or configuration changed during cleanup.
 
-The completed implementation remains unstaged and uncommitted in exactly five frontend files: the three existing assessment authoring/validation components plus `frontend/src/lib/assessments/client.ts` and `frontend/src/lib/assessments/types.ts`. This handoff update is the only additional working-tree path.
+The completed implementation was committed in the removal and deletion milestone commits. No source paths are currently modified.
+
+---
+
+### 12.22 Owned-DRAFT assessment deletion workflow
+
+Implemented and committed the bounded Teacher/Administrator assessment-deletion workflow through the existing same-origin assessment BFF and backend contracts.
+
+- Owners can remove only assessments they own and that remain in `DRAFT` status.
+- Student and Parent authoring access remains unavailable and does not fetch assessment-list data.
+- The assessment list uses inline confirmation and duplicate-submission protection.
+- Successful deletion follows the existing empty `204 No Content` contract.
+- Authentication, authorization, not-found, upstream, malformed-response, transport, and abort outcomes receive safe handling.
+- The client performs authoritative list reload and reconciliation after deletion or uncertain outcomes.
+- Deterministic focus priority is: captured next surviving sibling; captured previous surviving sibling; then the persistent page-level Create assessment action.
+- The annotated backend assessment list explicitly applies `.order_by("-updated_at", "-id")`.
+
+Verification evidence:
+
+- Controlled runtime QA completed with `39 PASS`, `1 MANUAL-ONLY`, and `0 FAIL`.
+- Keyboard QA completed for Enter and Space activation.
+- Cancel returned focus to the originating Remove control.
+- Middle-card deletion moved focus to the captured next sibling.
+- Last-card deletion moved focus to the captured previous sibling.
+- Only-card fallback was supported by retained automated `document.activeElement` evidence targeting `assessment-list-primary-create`.
+- Controlled QA cleanup was fully verified. Exact QA database records and temporary artifacts were removed; ports `3000` and `8000` were clear; `skilltrack_db` remained intact; `skilltrack_user` `CREATEDB` remained `false`; and `test_skilltrack_db` remained absent.
+- Commit: `818ebb1009a45fbfd5074717ecbea42adef36a2f feat: add assessment deletion workflow`.
+- The repository working tree was clean after commit.
 
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Assessment removal and position-repair Git review readiness
+### 13.1 Assessment removal and deletion milestone completed
 
 #### Current state
 
-Question and answer-choice removal, contiguous position repair, existing-gap repair, and visible partial-failure recovery are fully implemented and manually verified against the committed assessment BFF. The feature changes remain unstaged and uncommitted and are ready for developer Git review.
+Question and answer-choice removal, contiguous position repair, existing-gap repair, visible partial-failure recovery, and owned-DRAFT assessment deletion are fully implemented, manually verified, cleaned up, and committed through the existing assessment BFF and backend contracts.
 
-The current implementation working tree contains exactly these five modified source paths:
-
-- Modified: `frontend/src/components/assessments/assessment-question-authoring.tsx`
-- Modified: `frontend/src/components/assessments/assessment-question-editor.tsx`
-- Modified: `frontend/src/components/assessments/assessment-structure-validation.tsx`
-- Modified: `frontend/src/lib/assessments/client.ts`
-- Modified: `frontend/src/lib/assessments/types.ts`
-
-This documentation-only handoff update adds one more modified path: `docs/SKILLTRACK_PROJECT_HANDOFF.md`. The expected final working tree therefore contains exactly six modified, unstaged files: the five source paths above and this handoff.
+The assessment-removal and assessment-deletion source changes are committed in the history through `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this handoff update is reviewed and committed, the expected working tree will be clean.
 
 Backend files, BFF Route Handlers, authentication, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged by the removal implementation and QA cleanup. This handoff-only update records the verified result without altering the five source paths.
 
@@ -2824,9 +2838,9 @@ Validation:
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events, including partial-failure and retry recovery paths.
 - Manual browser QA passed Teacher/Administrator owned-draft removal, ownership/status isolation, deletion variants, compaction, validation-linked gap repair, Student/Parent no-fetch gating, responsive layout, and keyboard/focus behavior.
 - The full Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create the temporary test database while `CREATEDB=false`; privileges were intentionally unchanged.
-- Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist. The four TEMP server logs listed in Section 12.21 remain intentionally retained and were not inspected.
+- Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The five-source-file removal change and this handoff update are complete. Review the documentation-only diff, then stage only these six paths and create one bounded milestone commit. Current `HEAD` `0391780` already contains Phase 1 question/choice authoring and structural validation; do not begin the next feature milestone before this removal change is reviewed and committed.
+The removal and deletion milestones are complete. Current `HEAD` is `818ebb1009a45fbfd5074717ecbea42adef36a2f`; do not reopen these completed changes without a confirmed defect. The next milestone should be selected from the reviewed roadmap below.
 
 #### Risks
 
@@ -2842,11 +2856,9 @@ The five-source-file removal change and this handoff update are complete. Review
 
 ### 14.1 Immediate next task
 
-#### A. Review and commit the completed removal milestone
+#### A. Complete accounts phase
 
-Review the documentation-only diff in `docs/SKILLTRACK_PROJECT_HANDOFF.md`, then review the five-file source diff for the completed removal and position-repair milestone.
-
-After review, stage only the five intended source files plus this single handoff document and create one bounded milestone commit. Do not begin arbitrary reordering, drag-and-drop, assessment deletion, status transitions, submission for review, approval/publishing, assignment, student attempts, scoring, AI generation, recommendations, or any other next feature yet.
+Begin with a bounded repository inspection to determine whether minimal Teacher, Student, and Parent profile models are required. Then implement only the necessary profile fields, Django admin management, and tests. Do not select assessment status transitions as the immediate next milestone because academic structure and assignment dependencies should come first.
 
 ### 14.2 High priority
 
@@ -2910,7 +2922,7 @@ Use Django admin for initial management.
 - Database constraints, indexes, admin, migration, and tests: complete
 - Assessment metadata list/create/edit UI: complete and manually verified
 - Question and answer-choice authoring UI: complete and manually verified
-- Assessment deletion UI: pending
+- Assessment deletion UI: complete and manually verified
 - Question and choice deletion with contiguous position repair and partial-failure recovery: complete and manually verified
 - Arbitrary reorder and drag-and-drop: pending
 - Structural-validation UI: complete and manually verified
@@ -2926,7 +2938,7 @@ Use Django admin for initial management.
 - Metadata create/edit: complete
 - Question and choice create/edit/correct-answer selection: complete and manually verified
 - Question and choice removal with contiguous position repair: complete and manually verified
-- Assessment delete: pending
+- Assessment delete: complete and manually verified
 - Approve
 - Assign
 - Publish
@@ -3124,7 +3136,7 @@ Not a code bug. It is an intentional environment permission procedure.
 
 The isolated test database was destroyed successfully, `CREATEDB` was revoked, and verification confirmed `skilltrack_user` has `rolcreatedb = false`.
 
-For the current unstaged assessment-removal milestone, the Django test runner discovered 112 tests but stopped before executing them because it could not create its temporary database while `skilltrack_user` had the intentionally restricted `CREATEDB=false` setting. Database privileges were not changed to bypass that restriction, `test_skilltrack_db` does not exist, and this run must not be reported as a passing full Django suite. The Django system check and the separate controlled runtime and manual-browser verification did pass.
+For the assessment-removal milestone before commit, the Django test runner discovered 112 tests but stopped before executing them because it could not create its temporary database while `skilltrack_user` had the intentionally restricted `CREATEDB=false` setting. Database privileges were not changed to bypass that restriction, `test_skilltrack_db` does not exist, and this run must not be reported as a passing full Django suite. The Django system check and the separate controlled runtime and manual-browser verification did pass.
 
 ### 15.7 Earlier re-run after permission revocation
 
@@ -4062,7 +4074,7 @@ Future deployment must add:
 - A retained Turbopack development route manifest initially omitted the two nested choice BFF routes and returned an HTML `_not-found` `404`. Restarting only the recorded Next.js QA server regenerated both routes; no source change or cache deletion was required, and the complete choice flow then passed.
 - Controlled cleanup removed all five temporary users, four assessments, four questions, nine choices, ten outstanding tokens, ten blacklisted tokens, QA processes, credentials, logs, helper artifacts, and the manifest. The recorded baselines were restored, ports `3000` and `8000` were clear, `skilltrack_user.rolcreatedb = false`, and `test_skilltrack_db` was absent.
 
-#### Assessment question and answer-choice removal and position repair verified
+#### Assessment question and answer-choice removal, position repair, and deletion verified
 
 - Targeted frontend ESLint, TypeScript no-emit checking, the frontend production build, the production dependency audit with zero vulnerabilities, the Django system check, and `git diff --check` passed.
 - Controlled runtime verification passed all 13 grouped cases and recorded 96 sanitized BFF events across authorization, `204 No Content`, cascades, contiguous compaction, correct-choice removal, safe `401`/`403`/`404`/`502`/`503` behavior, duplicate confirmation, partial repair failure, retry recovery, repeated idempotent repair, and pre-existing gap repair.
@@ -4070,13 +4082,18 @@ Future deployment must add:
 - Student and Parent direct-access checks passed the intentional unavailable state without assessment API fetching.
 - Responsive QA at approximately `390 x 844`, mobile inline confirmation, keyboard Cancel/focus restoration, keyboard confirmation/deletion/compaction, and post-delete focus passed.
 - The current Django runner discovered 112 tests but could not create its temporary database with the intentionally least-privileged `skilltrack_user` role at `CREATEDB=false`. The suite did not execute for this milestone, and privileges were not changed.
-- Exact manifest-ID cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users. All temporary usernames and assessment IDs are absent, unrelated data was preserved, ports `3000` and `8000` are clear, the manifest, credentials, and harness are absent, `skilltrack_db` remains intact, `rolcreatedb = false`, and `test_skilltrack_db` does not exist. The four intentionally retained, uninspected TEMP server logs are listed in Section 12.21.
+- Exact manifest-ID cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users. All temporary usernames and assessment IDs are absent, unrelated data was preserved, ports `3000` and `8000` are clear, the manifest, credentials, and harness are absent, `skilltrack_db` remains intact, `rolcreatedb = false`, and `test_skilltrack_db` does not exist.
+
+#### Owned-DRAFT assessment deletion workflow verified
+
+- Controlled runtime QA completed with `39 PASS`, `1 MANUAL-ONLY`, and `0 FAIL`; keyboard QA covered Enter and Space activation, Cancel focus restoration, sibling focus routing, and the persistent Create fallback.
+- The deletion workflow, safe failure handling, authoritative reconciliation, explicit `-updated_at`/`-id` ordering, cleanup, and commit are recorded in Section 12.22.
 
 #### Bare-login fallback redirect fully verified
 
 - Manual QA confirmed the pre-existing bare-`/login` navigation gap, while direct `/workspace` access proved authentication and role-shell behavior were otherwise correct.
 - After the bounded `login-form.tsx` fallback change, successful login with no `next`, exact `next=/workspace`, and invalid or unsupported `next` values all reached `/workspace`; unsafe return destinations remained rejected.
-- The correction is committed independently as `c82693a fix: redirect successful login to workspace`; it remains separate from the later committed Phase 1 authoring work and the current unstaged removal milestone.
+- The correction is committed independently as `c82693a fix: redirect successful login to workspace`; it remains separate from the later committed Phase 1 authoring, removal, and deletion work.
 
 #### Backend foundation
 
@@ -4139,7 +4156,7 @@ For later milestones:
 - Session-expiry behavior for general application requests beyond the implemented bootstrap/reload retry
 - Role-specific protected layouts and authorization behavior
 - Academic permissions
-- Assessment deletion UI
+- Assessment deletion UI: complete and manually verified
 - Arbitrary question/choice reorder and drag-and-drop
 - Status transitions
 - Assignment
@@ -4231,7 +4248,7 @@ Repository path:
 docs/SKILLTRACK_PROJECT_HANDOFF.md
 ```
 
-This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
+This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 
 ### 21.4 Documents still needed
 
@@ -4266,7 +4283,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-Codex most recently implemented and fully manually verified bounded question and answer-choice removal, contiguous position repair, existing-gap repair, and visible partial-failure recovery through the existing same-origin assessment BFF, then completed exact manifest-ID application/token cleanup and removed the manifest, credentials, and harness. Four intentionally retained, uninspected TEMP server logs remain as listed in Section 12.21. Phase 1 question/choice authoring and structural validation is committed as current `HEAD` `0391780`; the removal implementation remains unstaged in exactly five frontend source files, with this handoff as the sixth modified path after the documentation-only update.
+The latest completed milestone is the bounded owned-DRAFT assessment-deletion workflow, following question and answer-choice removal, contiguous position repair, existing-gap repair, and visible partial-failure recovery. Exact QA cleanup was completed, and the deletion milestone is committed as current `HEAD` `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this handoff update is reviewed and committed, the expected working tree will be clean.
 
 Current visual-login behavior:
 
@@ -4303,13 +4320,13 @@ Current visual-login behavior:
 - Owned `DRAFT` isolation, safe cross-owner/non-draft handling, Student/Parent no-fetch gating, metadata and question/choice authoring, structural validation, mobile responsiveness, and keyboard/accessibility behavior passed manual browser QA.
 - The transient Turbopack route-discovery omission was cleared by restarting only the recorded Next.js development server. Both nested choice routes appeared in the regenerated manifest and worked; no source fix or `.next` deletion was required.
 - Cleanup removed the Phase 1 temporary users, assessments, questions, choices, outstanding tokens, blacklisted tokens, processes, credentials, logs, helpers, and manifest; restored recorded baselines; left ports `3000` and `8000` clear; preserved `rolcreatedb = false`; and confirmed `test_skilltrack_db` is absent.
-- The current five-file removal milestone supports question and answer-choice DELETE with exact empty-`204` handling, contiguous position-only PATCH repair, authoritative reload, structural validation, correct-answer non-reassignment, duplicate-confirmation suppression, and safe focus movement.
+- The committed removal and deletion milestones support question and answer-choice DELETE, owned-DRAFT assessment DELETE, exact empty-`204` handling, contiguous position-only PATCH repair, authoritative reload, structural validation, correct-answer non-reassignment, duplicate-confirmation suppression, and safe focus movement.
 - Repair stops on the first PATCH failure. A visible partial-completion warning reloads and validates authoritative state and offers idempotent `Retry position repair`; pre-existing question and choice position gaps can use the same repair flow.
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events. Manual browser QA passed removal variants, compaction, ownership/status isolation, no-fetch role gating, existing-gap repair, recovery UI, responsive layout, keyboard flow, and focus restoration.
 - The current Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed, so the full suite is not claimed as passed for this milestone.
-- Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored the zero baseline; cleared ports `3000`/`8000`; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb = false` with no `test_skilltrack_db`. The four intentionally retained, uninspected TEMP server logs remain as listed in Section 12.21.
-- Arbitrary reorder/drag-and-drop, assessment deletion, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations are not implemented.
-- The separate bare-login fallback correction remains committed as `c82693a fix: redirect successful login to workspace`; the later Phase 1 authoring commit `0391780` is current `HEAD`.
+- Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored the zero baseline; cleared ports `3000`/`8000`; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb = false` with no `test_skilltrack_db`.
+- Arbitrary reorder/drag-and-drop, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations are not implemented.
+- The separate bare-login fallback correction remains committed as `c82693a fix: redirect successful login to workspace`; the current assessment-deletion commit is `818ebb1009a45fbfd5074717ecbea42adef36a2f`.
 
 Implemented Django assessment routes:
 
@@ -4388,19 +4405,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The fully implemented and manually verified removal and position-repair milestone remains unstaged and uncommitted in exactly five frontend source paths and is awaiting developer Git review. No implementation, runtime verification, browser verification, or further cleanup work remains within the authorized scope; the four uninspected TEMP server logs listed in Section 12.21 remain intentionally retained.
-
-- Modified: `frontend/src/components/assessments/assessment-question-authoring.tsx`
-- Modified: `frontend/src/components/assessments/assessment-question-editor.tsx`
-- Modified: `frontend/src/components/assessments/assessment-structure-validation.tsx`
-- Modified: `frontend/src/lib/assessments/client.ts`
-- Modified: `frontend/src/lib/assessments/types.ts`
-
-The handoff document is the only additional path intentionally modified by this documentation task, producing an exact six-file working tree. Nothing is staged.
+No assessment-removal or assessment-deletion implementation work is currently in progress. Both milestones are committed and verified through `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After this handoff update is reviewed and committed, the expected working tree will be clean.
 
 ### 22.3 What is the exact next task?
 
-Review the documentation-only handoff diff, then review the completed five-source-file removal diff. Stage only those five source files plus this single handoff document and create one bounded milestone commit. Do not begin the next feature milestone yet.
+Complete the accounts phase. Begin with a bounded repository inspection to determine whether minimal Teacher, Student, and Parent profile models are required, then implement only the necessary profile fields, Django admin management, and tests.
 
 ### 22.4 Which file should be opened first?
 
@@ -4450,7 +4459,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-After the documentation-only diff is approved, review the complete six-file diff, stage only those six files, and create the bounded removal-milestone commit. Do not run feature-specific commands for a later milestone yet.
+After confirming the clean committed state, inspect the accounts-phase dependencies and selected scope. Do not stage or recreate the completed assessment-removal or assessment-deletion work.
 
 ### 22.7 Which decisions are still pending?
 
@@ -4472,14 +4481,14 @@ After the documentation-only diff is approved, review the complete six-file diff
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD`: `0391780 feat: add assessment question and choice authoring`
+- Current `HEAD`: `818ebb1009a45fbfd5074717ecbea42adef36a2f feat: add assessment deletion workflow`
 - Assessment BFF and metadata UI: `f1d859e feat: add assessment metadata authoring UI`
 - Bare-login fallback: `c82693a fix: redirect successful login to workspace`
 - Phase 1 question/choice authoring and structural validation: `0391780 feat: add assessment question and choice authoring`
-- Current unstaged feature: five removal and position-repair frontend paths listed in Section 22.2
-- Current documentation task: only `docs/SKILLTRACK_PROJECT_HANDOFF.md`
-- Staging area: empty
-- No commit has been created for the removal milestone yet.
+- Assessment removal and position-repair commit: `0d46ba6 feat: add assessment removal and position repair`
+- Assessment deletion commit: `818ebb1009a45fbfd5074717ecbea42adef36a2f feat: add assessment deletion workflow`
+- Current working tree: exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero.
+- Expected after the handoff documentation commit: clean working tree.
 
 ---
 
@@ -4519,7 +4528,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, and Phase 1 question/choice authoring plus structural validation as committed milestones through current `HEAD` `0391780`. Treat the fully verified five-source-file removal and position-repair milestone plus this handoff update as the current unstaged work; inspect completed work only for Git review, a relevant selected task, or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, and owned-DRAFT assessment deletion as committed milestones through current `HEAD` `818ebb1009a45fbfd5074717ecbea42adef36a2f`. The current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged and untracked counts are zero. After the handoff documentation commit, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4580,26 +4589,24 @@ CURRENT FOUNDATION
 - All seven browser-facing assessment route groups use fixed Django paths, runtime response validation, no-store responses, trusted mutation origins, and at most one refresh/retry
 - Targeted lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
 - Assessment metadata list/create/edit UI is fully implemented and manually verified for teachers and administrators
-- Phase 1 question and answer-choice view/create/edit/cancel/correct-selection UI and non-mutating structural-validation UI are fully implemented, manually verified, and committed as current HEAD 0391780
+- Phase 1 question and answer-choice view/create/edit/cancel/correct-selection UI and non-mutating structural-validation UI are fully implemented, manually verified, and committed as `0391780`
 - Question creation uses the next position and integer 1-100 points; choice creation uses the next sibling position and false by default; successful mutations reload authoritative assessment detail and totals
 - Correct-answer switching clears the previous correct choice before marking the selected choice and reloads safe authoritative state on success or failure
 - Student/Parent presentation gating prevents the assessment data components from mounting or sending `/api/assessments` requests; Django/BFF authorization remains authoritative
 - The transient Turbopack omission of both nested choice routes was resolved by restarting only the recorded Next.js QA server; regenerated route-manifest and end-to-end checks passed without a source change or cache deletion
-- Question/choice removal, exact 204 handling, contiguous position-only PATCH repair, authoritative reload/validation, correct-answer non-reassignment, existing-gap repair, duplicate-confirmation protection, accessible focus recovery, and visible partial-failure Retry are implemented in the current five-file unstaged milestone
+- Question/choice removal, exact 204 handling, contiguous position-only PATCH repair, authoritative reload/validation, correct-answer non-reassignment, existing-gap repair, duplicate-confirmation protection, accessible focus recovery, and visible partial-failure Retry are implemented and committed
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; Teacher/Admin/Student/Parent, removal variants, compaction, gap-repair, mobile, keyboard, focus, and final-validation manual QA passed
 - The current Django runner discovered 112 tests but could not create its temporary database while CREATEDB=false; the full suite did not execute for this milestone and privileges were not changed
-- Removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero baselines; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved skilltrack_db; and left rolcreatedb=false with no test_skilltrack_db; the four intentionally retained, uninspected TEMP server logs remain as listed in Section 12.21
-- Arbitrary reorder/drag-and-drop, assessment deletion, status transitions, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations are not implemented
+- Removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero baselines; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved skilltrack_db; and left rolcreatedb=false with no test_skilltrack_db
+- Owned-DRAFT assessment deletion is implemented, verified, cleaned up, and committed; arbitrary reorder/drag-and-drop, status transitions, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations are not implemented
 - Bare-login fallback to /workspace is manually verified and committed separately as c82693a; unsafe next values remain rejected
 
-CURRENT UNSTAGED REMOVAL-MILESTONE FILES
+CURRENT WORKING TREE
 
-- frontend/src/components/assessments/assessment-question-authoring.tsx (modified)
-- frontend/src/components/assessments/assessment-question-editor.tsx (modified)
-- frontend/src/components/assessments/assessment-structure-validation.tsx (modified)
-- frontend/src/lib/assessments/client.ts (modified)
-- frontend/src/lib/assessments/types.ts (modified)
-- docs/SKILLTRACK_PROJECT_HANDOFF.md (documentation-only update)
+- Source milestone committed as `818ebb1009a45fbfd5074717ecbea42adef36a2f`
+- Exactly one unstaged documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`
+- Staged and untracked counts are zero
+- Expected after the handoff documentation commit: clean working tree
 
 CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
@@ -4624,9 +4631,7 @@ CURRENT ASSESSMENT AUTHORING ENDPOINTS
 - GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the exact six-file unstaged removal-milestone scope. Review the documentation-only diff first, then confirm that the five-source-file implementation and handoff are ready for one bounded commit without reimplementing the feature.
-
-After developer review, stage only the five intended source files plus docs/SKILLTRACK_PROJECT_HANDOFF.md and create one bounded removal-milestone commit. Do not begin the next feature milestone yet.
+Inspect the actual repository, recent Git history, this updated handoff, and the accounts-phase dependencies. Determine whether minimal Teacher, Student, and Parent profile models are required before implementing only the necessary profile fields, Django admin management, and tests.
 
 Do not modify files yet.
 Do not stage or commit before developer review.
@@ -4860,25 +4865,26 @@ C:\Users\dmin\Projects\SkillTrack
 - Temporary users, assessment records, and token rows were removed; counts returned to `0/0/0/0/0/0`, no listeners remained, and `CREATEDB=false`
 - Teacher/admin assessment metadata list/create/edit UI fully implemented and manually browser-verified through the same-origin BFF
 - Lists preserve server ordering and show owned `DRAFT` metadata, question counts, and total points; create/edit forms expose only allowed metadata fields
-- Phase 1 ordered question/choice display, create/edit/cancel flows, safe validation, correct-answer selection/switching, authoritative total refresh, and structural-validation UI are fully implemented, manually verified, and committed as current `HEAD` `0391780`
+- Phase 1 ordered question/choice display, create/edit/cancel flows, safe validation, correct-answer selection/switching, authoritative total refresh, and structural-validation UI are fully implemented, manually verified, and committed as `0391780`
 - Cross-owner/non-draft access shares a safe unavailable state; Student/Parent direct access mounts no assessment data UI and sends no `/api/assessments` request
 - Teacher, empty-Teacher, Administrator, Student, Parent, validation, approximately `390 x 844` responsive behavior, visible focus, keyboard order, field-error association, live feedback, and final QA cleanup passed
 - A transient Turbopack development-manifest omission of the two nested choice routes was resolved by restarting only the recorded Next.js QA server; no source fix or cache deletion was required
 - Bare-login fallback to `/workspace` is manually verified and committed separately as `c82693a`
-- Question and answer-choice removal, empty-`204` handling, contiguous position-only PATCH repair, authoritative reload/validation, correct-answer non-reassignment, and existing-gap repair are implemented in five unstaged frontend source files
+- Question and answer-choice removal, empty-`204` handling, contiguous position-only PATCH repair, authoritative reload/validation, correct-answer non-reassignment, and existing-gap repair are implemented and committed
+- Owned-DRAFT assessment deletion is implemented, manually verified, cleaned up, and committed as `818ebb1009a45fbfd5074717ecbea42adef36a2f`
 - Position repair stops on first failure; visible recovery reloads and validates authoritative state and offers idempotent Retry; unresolved cleanup disables further removal
 - Inline confirmation, duplicate-DELETE suppression, mobile layout, keyboard Cancel/focus restoration, deletion/compaction flow, and post-delete focus passed manual QA
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; targeted lint, TypeScript no-emit, production build, zero-vulnerability production audit, Django system check, and `git diff --check` passed
 - The current full Django run discovered 112 tests but did not execute because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed and the suite is not claimed as passed for this milestone
-- Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero counts; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb=false` with no `test_skilltrack_db`; the four intentionally retained, uninspected TEMP server logs remain as listed in Section 12.21
-- The current working tree contains exactly the five intended removal source files plus this single updated handoff; all six are modified and unstaged, and no removal-milestone commit exists yet
+- Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero counts; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb=false` with no `test_skilltrack_db`
+- The source milestone is committed as `818ebb1009a45fbfd5074717ecbea42adef36a2f`; the current working tree contains exactly one unstaged documentation update, `docs/SKILLTRACK_PROJECT_HANDOFF.md`, with staged and untracked counts at zero. After the handoff documentation commit, the expected working tree will be clean.
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- Arbitrary reorder/drag-and-drop, assessment deletion, status transition, review/publish workflow, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented
+- Arbitrary reorder/drag-and-drop, assessment status transitions, review/publish workflow, academic assignment relationships, student attempts, scoring, AI generation, and recommendations remain unimplemented
 
 ### Immediate next step
 
-Review the documentation-only handoff diff, then review the completed five-source-file removal diff. Stage only those five source files plus this single handoff document and create one bounded milestone commit. Do not begin the next feature milestone yet.
+Complete the accounts phase. Begin with a bounded repository inspection to determine whether minimal Teacher, Student, and Parent profile models are required. Then implement only the necessary profile fields, Django admin management, and tests. Do not select assessment status transitions as the immediate next milestone because academic structure and assignment dependencies should come first.
 
 ### Important files
 
@@ -4923,7 +4929,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Then review the complete six-file diff and create the bounded removal-milestone commit only after developer approval.
+Then review the selected accounts-phase scope before making changes. Do not reopen the committed assessment-removal or assessment-deletion milestones without a confirmed defect.
 
 ### Critical rules
 
