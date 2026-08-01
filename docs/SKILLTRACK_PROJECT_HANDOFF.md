@@ -3058,17 +3058,46 @@ The Subject foundation is complete. The next bounded task is read-only product c
 
 ---
 
+### 12.25 TeachingClass foundation
+
+Implemented and committed the bounded TeachingClass foundation in the `academics` app. The academic reference foundation now includes `AcademicYear`, `GradeLevel`, `Section`, `Subject`, and `TeachingClass`.
+
+- The technical model is `TeachingClass`, with user-facing labels `Class` and `Classes`.
+- A TeachingClass represents one Subject taught to one Section. It is distinct from Section, distinct from Subject, is not a classroom room, and has no independent name.
+- TeachingClass contains exactly `section`, `subject`, and `is_active`. `section` is a required `ForeignKey` to Section with `on_delete=models.PROTECT` and `related_name="teaching_classes"`; `subject` is a required `ForeignKey` to Subject with the same protected deletion behavior and related name; `is_active` is `BooleanField(default=True)` and may be explicitly false at creation or later deactivated/reactivated.
+- It has no name, code, position, timestamps, room, schedule, teacher, adviser, capacity, enrolment, Assessment relationship, direct AcademicYear or GradeLevel foreign key, usage flag, generated identifier, or custom manager. AcademicYear and GradeLevel are derived through `section.academic_year` and `section.grade_level`.
+- Permanent identity is `section + subject`. The unconditional unique constraint `academics_teaching_class_section_subject_uniq` applies to active and inactive rows, so inactive duplicates are not recreated; an existing row is reactivated when valid. The exact display string is `f"{self.section} / {self.subject}"`.
+- Ordering is exactly `-section__academic_year__starts_on`, `-section__academic_year__id`, `section__grade_level__position`, `section__grade_level__id`, `section__name`, `section__id`, `subject__name`, `subject__id`, `id`.
+- Creation, identity changes, and reactivation require an active Subject and an active AcademicYear and GradeLevel for the selected Section. Unchanged inactive parent references may be retained on existing rows. Validation messages are `Select a section whose academic year and grade level are active.`, `Select an active subject.`, and `A class for this section and subject already exists.`; Subject-level messages accumulate. There is no save override, activation service, deletion override, placeholder usage mechanism, or speculative relationship inspection.
+- No Assessment, enrolment, teacher-assignment, attempt, or score relationship points to TeachingClass yet. Every current TeachingClass is technically unused and may be deleted normally; Section and Subject remain protected while referenced. Future deletion or identity locking must use real relationships when those models exist.
+- `TeachingClassAdminForm` shows active Subjects and valid Sections on add forms, retains the current inactive Subject or Section on change forms, excludes unrelated inactive/invalid choices, and leaves model validation authoritative. `TeachingClassAdmin` displays `display_name`, `section`, `subject`, and `is_active`; filters by `is_active`, section AcademicYear, and section GradeLevel; searches section and subject names; uses model ordering and `list_select_related` for section AcademicYear/GradeLevel and subject. `display_name` is labeled `Class` and returns `str(obj)`; no list editing, custom action, activation workflow, save/deletion override, autocomplete, or custom fieldsets were added.
+- Migration `academics.0004_teachingclass` depends on `academics.0003_subject`, contains exactly one `CreateModel` for TeachingClass, and includes only the approved fields, labels, ordering, protected foreign keys, related names, and unconditional unique constraint. It has no data, SQL, Python, extension, seed, Assessment-conversion, or unrelated operation.
+
+Verification evidence:
+
+- `academics.0004_teachingclass` was applied exactly once to `skilltrack_db`; applied migrations are `0001_initial`, `0002_section`, `0003_subject`, and `0004_teachingclass`. `academics_teachingclass`, AcademicYear, GradeLevel, Section, and Subject production row counts are all zero.
+- `skilltrack_user` remains `CREATEDB=false`; no production record was inserted, no extension was installed, and no permanent test database exists.
+- The academics inventory is 169 tests: `test_models.py` 90, `test_services.py` 6, `test_admin.py` 45, and `test_migrations.py` 28. TeachingClass adds 28 model, 14 admin, and 8 migration tests.
+- The first isolated full run discovered 169 tests but produced 10 TeachingClassAdmin fixture errors because the RequestFactory request had no `request.user`; this was a test-fixture issue, not a production model, migration, or admin failure. Only `backend/academics/test_admin.py` was corrected to attach a real custom-model ADMIN superuser; ModelAdmin permission paths remained exercised and the count stayed 169.
+- The targeted 14 TeachingClassAdminTests passed, and the final isolated full run passed all 169 tests with result `OK`; the test database was preserved during testing and dropped afterward. `manage.py check`, `makemigrations --check --dry-run`, and migration inspection passed.
+- Before migration application, validation was corrected so inactive-Subject and duplicate-identity messages accumulate instead of overwriting one another. Only `models.py` and `test_models.py` were corrected; no additional model test or migration change was introduced.
+- Source commit: `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`. It contains exactly six files, 947 insertions, and the new `academics.0004_teachingclass` migration. The working tree was clean immediately after that commit and no push occurred.
+
+TeachingClass is complete. The next task is read-only product clarification to decide whether teacher assignment or student enrolment should be designed first; neither is implemented or selected yet.
+
+---
+
 ## 13. Work Currently in Progress
 
-### 13.1 Assessment removal, deletion, accounts-inspection, and Subject foundation milestones completed
+### 13.1 Assessment removal, deletion, accounts-inspection, and TeachingClass foundation milestones completed
 
 #### Current state
 
-The `academics` app reference-data foundation is fully implemented, manually verified, cleaned up, and committed through the existing backend and Django-admin contracts. `AcademicYear`, `GradeLevel`, `Section`, and `Subject` now provide the bounded academic reference layer, while the remaining academic-structure work stays pending.
+The `academics` app reference-data foundation is fully implemented, verified, and committed through the existing backend and Django-admin contracts. `AcademicYear`, `GradeLevel`, `Section`, `Subject`, and `TeachingClass` now provide the bounded academic reference layer, while teacher assignment, student enrolment, and other academic relationships remain pending.
 
-Current task: update this project handoff after the completed Subject foundation. That documentation update is the only current unstaged change.
+Current task: update this project handoff after the completed TeachingClass foundation. That documentation update is the only current unstaged change.
 
-The latest committed source checkpoint is `a4421169e1b73b2554a0ec6037ccc2f228eec44c feat: add subject foundation`. The current working tree contains this one unstaged handoff update; staged count is zero and untracked count is zero. A clean tree is expected after this documentation update is committed.
+The latest committed source checkpoint is `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`; the prior handoff documentation commit is `53546ebb869b92a2a822d5166ab96bca866e8198 docs: update handoff after subject foundation`. The current working tree contains this one unstaged handoff update; staged count is zero and untracked count is zero. A clean tree is expected after this documentation update is committed.
 
 Backend files, admin workflows, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged outside the new `academics` app and the `backend/config/settings.py` app-registration update. This handoff-only update records the verified result without altering any unrelated source paths.
 
@@ -3080,7 +3109,7 @@ Validation:
 - The full Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create the temporary test database while `CREATEDB=false`; privileges were intentionally unchanged.
 - Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The academic reference-data foundation, including Subject, is complete. The remaining academic-structure work stays pending. Current `HEAD` is `a4421169e1b73b2554a0ec6037ccc2f228eec44c`; do not reopen completed changes without a confirmed defect. The immediate next milestone is read-only inspection and clarification for the bounded Class foundation below.
+The academic reference-data foundation, including TeachingClass, is complete. The remaining academic-structure work stays pending. Current `HEAD` is `8d59d997433a4f94be567b6aa197e0a679c2e810`; do not reopen completed changes without a confirmed defect. The immediate next milestone is read-only product clarification to decide whether teacher assignment or student enrolment should be designed first.
 
 #### Risks
 
@@ -3098,7 +3127,7 @@ The academic reference-data foundation, including Subject, is complete. The rema
 
 #### A. Bounded academic-structure inspection
 
-Determine the smallest correct implementation order and dependencies for academic year, grade level, section or class grouping, subject, teacher-class or teacher-subject relationships, student enrollment, and verified parent-student relationships. Define the exact minimal model scope before creating any migration. Do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
+Determine whether teacher assignment or student enrolment should be designed first, then define the smallest correct implementation order and dependencies for the selected relationship and verified parent-student links. Define exact minimal model scope before creating any migration. Do not implement either relationship yet, and do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
 
 ### 14.2 High priority
 
@@ -4523,7 +4552,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is the Subject foundation recorded in Section 12.24. It confirmed that the new `academics` app, `AcademicYear`, `GradeLevel`, `Section`, `Subject`, the PostgreSQL-backed constraints, the atomic activation service, the Django-admin workflows, and the focused model/service/admin/migration tests are sufficient for the current prototype reference-data layer. The latest committed source checkpoint is `a4421169e1b73b2554a0ec6037ccc2f228eec44c feat: add subject foundation`; the current working tree contains this one unstaged handoff update, with staged and untracked counts at zero. A clean tree is expected after the future documentation commit.
+The latest completed work is the TeachingClass foundation recorded in Section 12.25. It confirmed that the new `academics` app, `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, PostgreSQL-backed constraints, Django-admin workflows, and focused model/admin/migration tests provide the current bounded reference-data layer. The latest committed source checkpoint is `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`; the current working tree contains this one unstaged handoff update, with staged and untracked counts at zero. A clean tree is expected after the future documentation commit.
 
 Current visual-login behavior:
 
@@ -4645,11 +4674,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. AcademicYear, GradeLevel, Section, and Subject are committed and verified, and bounded Class product clarification is the next task. The current working tree contains this one unstaged handoff update; staged and untracked counts are zero. A clean tree is expected after the future documentation commit.
+No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, and TeachingClass are committed and verified, and bounded clarification of teacher assignment versus student enrolment is the next task. The current working tree contains this one unstaged handoff update; staged and untracked counts are zero. A clean tree is expected after the future documentation commit.
 
 ### 22.3 What is the exact next task?
 
-Perform read-only product clarification and technical planning for the bounded Class foundation. Begin with the next unresolved Class-specific decision before creating any migration. Assessment status transitions remain deferred until the necessary academic structure and assignment relationships exist.
+Perform read-only product clarification and technical planning to decide whether teacher assignment or student enrolment should be designed first. Begin with that unresolved product decision before creating any migration. Assessment status transitions remain deferred until the necessary academic structure and assignment relationships exist.
 
 ### 22.4 Which file should be opened first?
 
@@ -4699,7 +4728,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-After confirming the clean committed state, inspect the academic-structure dependencies and selected scope. Do not stage or recreate the completed assessment-removal or assessment-deletion work.
+After confirming the clean committed state, inspect the teacher-assignment versus student-enrolment dependencies and selected scope. Do not stage or recreate the completed assessment-removal, assessment-deletion, or TeachingClass work.
 
 ### 22.7 Which decisions are still pending?
 
@@ -4721,9 +4750,9 @@ After confirming the clean committed state, inspect the academic-structure depen
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD`: `a4421169e1b73b2554a0ec6037ccc2f228eec44c feat: add subject foundation`
-- Parent commit: `af6f67dea5be457c419af4f1164d337889c40ca6`
-- Academic reference foundation: `AcademicYear`, `GradeLevel`, `Section`, `Subject`, atomic activation service, admin workflows, and applied migrations `0001_initial`, `0002_section`, and `0003_subject`
+- Current `HEAD`: `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`
+- Parent commit: `53546ebb869b92a2a822d5166ab96bca866e8198`
+- Academic reference foundation: `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, Django-admin workflows, and applied migrations `0001_initial`, `0002_section`, `0003_subject`, and `0004_teachingclass`
 - Current working tree: exactly one unstaged file, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged count 0; untracked count 0
 - Expected after the future handoff documentation commit: clean working tree
 
@@ -4765,7 +4794,7 @@ git log --oneline -5
 git diff
 ```
 
-Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, owned-DRAFT assessment deletion, and the academic reference-data foundation through Subject as committed milestones only when they appear in the authoritative Git history you are currently inspecting. The current tree has one unstaged handoff update; staged and untracked counts are zero. After the future handoff documentation commit, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
+Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, owned-DRAFT assessment deletion, and the academic reference-data foundation through TeachingClass as committed milestones only when they appear in the authoritative Git history you are currently inspecting. The current tree has one unstaged handoff update; staged and untracked counts are zero. After the future handoff documentation commit, the expected working tree will be clean. Inspect completed work only for a relevant selected task or a reported regression.
 
 ### 23.3 Recommended inspection prompt for a new Codex session
 
@@ -4842,7 +4871,7 @@ CURRENT FOUNDATION
 
 CURRENT WORKING TREE
 
-- Latest committed checkpoint: `a4421169e1b73b2554a0ec6037ccc2f228eec44c feat: add subject foundation`
+- Latest committed checkpoint: `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`
 - Current working tree contains exactly one unstaged handoff update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`
 - Staged count is 0; untracked count is 0
 - Expected after the future handoff documentation commit: clean working tree
@@ -4870,7 +4899,7 @@ CURRENT ASSESSMENT AUTHORING ENDPOINTS
 - GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the academic-structure dependencies. Determine the smallest correct implementation order and exact minimal model scope for academic year, grade level, section or class grouping, subject, teacher relationships, student enrollment, and verified parent-student relationships before creating any migration. Keep assessment status transitions deferred until the necessary academic structure and assignment relationships exist.
+Inspect the actual repository, recent Git history, this updated handoff, and the academic-structure dependencies. Decide whether teacher assignment or student enrolment should be designed first, then determine the exact minimal model scope before creating any migration. Keep assessment status transitions deferred until the necessary academic structure and assignment relationships exist.
 
 Do not modify files yet.
 Do not stage or commit before developer review.
@@ -5103,7 +5132,8 @@ C:\Users\dmin\Projects\SkillTrack
 - Targeted authentication/assessment lint, production build/TypeScript, zero-vulnerability audit, and 94 runtime checks passed
 - Temporary users, assessment records, and token rows were removed; counts returned to `0/0/0/0/0/0`, no listeners remained, and `CREATEDB=false`
 - Teacher/admin assessment metadata list/create/edit UI fully implemented and manually browser-verified through the same-origin BFF
-- Academic reference foundation through `Subject` is implemented, verified, and committed as `a4421169e1b73b2554a0ec6037ccc2f228eec44c`
+- Academic reference foundation through `TeachingClass` is implemented, verified, and committed as `8d59d997433a4f94be567b6aa197e0a679c2e810`
+- TeachingClass uses protected Section and Subject foreign keys, unconditional Section+Subject identity, active-parent validation, deterministic academic ordering, and the reviewed Django-admin workflow; teacher assignment and student enrolment remain unimplemented
 - Lists preserve server ordering and show owned `DRAFT` metadata, question counts, and total points; create/edit forms expose only allowed metadata fields
 - Phase 1 ordered question/choice display, create/edit/cancel flows, safe validation, correct-answer selection/switching, authoritative total refresh, and structural-validation UI are fully implemented, manually verified, and committed as `0391780`
 - Cross-owner/non-draft access shares a safe unavailable state; Student/Parent direct access mounts no assessment data UI and sends no `/api/assessments` request
@@ -5118,14 +5148,14 @@ C:\Users\dmin\Projects\SkillTrack
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; targeted lint, TypeScript no-emit, production build, zero-vulnerability production audit, Django system check, and `git diff --check` passed
 - The current full Django run discovered 112 tests but did not execute because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed and the suite is not claimed as passed for this milestone
 - Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero counts; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb=false` with no `test_skilltrack_db`
-- The latest committed checkpoint is `a4421169e1b73b2554a0ec6037ccc2f228eec44c`; the current working tree contains exactly one unstaged handoff update, with staged and untracked counts at zero. After the future handoff documentation commit, the expected working tree will be clean.
+- The latest committed checkpoint is `8d59d997433a4f94be567b6aa197e0a679c2e810`; the current working tree contains exactly one unstaged handoff update, with staged and untracked counts at zero. After the future handoff documentation commit, the expected working tree will be clean.
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
 - Arbitrary reorder/drag-and-drop, assessment status transitions, review/publish workflow, academic assignment relationships, student attempts, scoring, AI generation, and recommendations remain unimplemented
 
 ### Immediate next step
 
-Perform read-only product clarification and technical planning for the bounded Class foundation. Begin with the next unresolved Class-specific decision before any migration is created. Do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
+Perform read-only product clarification and technical planning to decide whether teacher assignment or student enrolment should be designed first. Do not implement either yet, and do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
 
 ### Important files
 
