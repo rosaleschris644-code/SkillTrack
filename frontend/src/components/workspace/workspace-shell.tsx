@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import {
   BookOpenCheck,
   CircleDashed,
+  ClipboardCheck,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -132,10 +133,12 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const logoutPending = isLoggingOut || isLeaving;
   const canAuthorAssessments =
     user.role === "TEACHER" || user.role === "ADMIN";
+  const canViewAssignedAssessments = user.role === "STUDENT";
   const workspaceIsCurrent = pathname === "/workspace";
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",
   );
+  const assignedAreCurrent = pathname.startsWith("/workspace/assigned");
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -253,6 +256,21 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               >
                 <ClipboardList aria-hidden="true" className="size-4" />
                 Assessments
+              </Link>
+            ) : null}
+            {canViewAssignedAssessments ? (
+              <Link
+                href="/workspace/assigned"
+                data-assigned-nav
+                aria-current={assignedAreCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  assignedAreCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
+                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                }`}
+              >
+                <ClipboardCheck aria-hidden="true" className="size-4" />
+                Assigned assessments
               </Link>
             ) : null}
           </nav>

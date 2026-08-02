@@ -10,11 +10,13 @@ import { validateMutationOrigin } from "@/lib/auth/origin";
 export async function handleAssessmentGet<T>(
   path: string,
   parser: SuccessParser<T>,
+  passthroughErrorStatuses?: ReadonlySet<number>,
 ): Promise<Response> {
   return requestAssessmentBackend({
     path,
     method: "GET",
     parseSuccess: parser,
+    passthroughErrorStatuses,
   });
 }
 
@@ -23,6 +25,7 @@ export async function handleAssessmentMutation<T>(
   path: string,
   method: "POST" | "PUT" | "PATCH",
   parser: SuccessParser<T>,
+  passthroughErrorStatuses?: ReadonlySet<number>,
 ): Promise<Response> {
   const originError = validateMutationOrigin(request);
   if (originError) {
@@ -39,6 +42,7 @@ export async function handleAssessmentMutation<T>(
     method,
     body: parsedBody.body,
     parseSuccess: parser,
+    passthroughErrorStatuses,
   });
 }
 

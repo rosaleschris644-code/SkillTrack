@@ -127,6 +127,89 @@ export interface AssessmentDetail {
   questions: QuestionRecord[];
 }
 
+export interface StudentAssignmentListItem {
+  id: number;
+  assessment_id: number;
+  assessment_title: string;
+  assigned_at: string;
+  is_submitted: boolean;
+}
+
+export interface StudentChoiceRecord {
+  id: number;
+  text: string;
+  position: number;
+}
+
+export interface StudentQuestionRecord {
+  id: number;
+  prompt: string;
+  position: number;
+  points: number;
+  choices: StudentChoiceRecord[];
+}
+
+export interface StudentAssessmentDetail {
+  id: number;
+  title: string;
+  description: string;
+  instructions: string;
+  duration_minutes: number | null;
+  total_points: number;
+  questions: StudentQuestionRecord[];
+}
+
+export const SKILL_LEVELS = [
+  "Proficient",
+  "Developing",
+  "Needs Improvement",
+] as const;
+
+export type SkillLevel = (typeof SKILL_LEVELS)[number];
+
+export interface SkillBreakdownEntry {
+  skill_id: number;
+  skill_name: string;
+  earned: number;
+  possible: number;
+  percentage: number;
+  level: SkillLevel;
+}
+
+export const SUBMISSION_STATUSES = [
+  "NOT_STARTED",
+  "IN_PROGRESS",
+  "SUBMITTED",
+  "SCORED",
+  "RESULT_PUBLISHED",
+] as const;
+
+export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
+
+export interface SubmissionResult {
+  id: number;
+  assignment_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  status: SubmissionStatus;
+  submitted_at: string;
+  earned_points: number;
+  total_points: number;
+  percentage: number;
+  skill_breakdown: SkillBreakdownEntry[];
+}
+
+export interface SubmissionAnswerInput {
+  question_id: number;
+  choice_id: number;
+}
+
+export interface StudentDeliveryApiError {
+  code: string;
+  detail: string;
+  question_ids?: number[];
+}
+
 export interface AssessmentValidationError {
   code: string;
   message: string;
@@ -359,6 +442,238 @@ export function parseAssessmentDetail(
     updated_at,
     questions,
   };
+}
+
+export function parseStudentAssignmentListItem(
+  value: unknown,
+): StudentAssignmentListItem | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const {
+    id,
+    assessment_id,
+    assessment_title,
+    assigned_at,
+    is_submitted,
+  } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isIntegerAtLeast(assessment_id, 1) ||
+    !isString(assessment_title) ||
+    !isNonEmptyString(assigned_at) ||
+    typeof is_submitted !== "boolean"
+  ) {
+    return null;
+  }
+
+  return { id, assessment_id, assessment_title, assigned_at, is_submitted };
+}
+
+export function parseStudentAssignmentList(
+  value: unknown,
+): StudentAssignmentListItem[] | null {
+  return parseArray(value, parseStudentAssignmentListItem);
+}
+
+export function parseStudentChoiceRecord(
+  value: unknown,
+): StudentChoiceRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, text, position } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(text) ||
+    !isIntegerAtLeast(position, 1)
+  ) {
+    return null;
+  }
+
+  return { id, text, position };
+}
+
+function parseStudentChoiceList(
+  value: unknown,
+): StudentChoiceRecord[] | null {
+  return parseArray(value, parseStudentChoiceRecord);
+}
+
+export function parseStudentQuestionRecord(
+  value: unknown,
+): StudentQuestionRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, prompt, position, points } = value;
+  const choices = parseStudentChoiceList(value.choices);
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(prompt) ||
+    !isIntegerAtLeast(position, 1) ||
+    !isIntegerAtLeast(points, 1) ||
+    points > 100 ||
+    !choices
+  ) {
+    return null;
+  }
+
+  return { id, prompt, position, points, choices };
+}
+
+function parseStudentQuestionList(
+  value: unknown,
+): StudentQuestionRecord[] | null {
+  return parseArray(value, parseStudentQuestionRecord);
+}
+
+export function parseStudentAssessmentDetail(
+  value: unknown,
+): StudentAssessmentDetail | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const duration = parseNullablePositiveInteger(value.duration_minutes);
+  const questions = parseStudentQuestionList(value.questions);
+  const { id, title, description, instructions, total_points } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(title) ||
+    !isString(description) ||
+    !isString(instructions) ||
+    duration === false ||
+    !isIntegerAtLeast(total_points, 0) ||
+    !questions
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    title,
+    description,
+    instructions,
+    duration_minutes: duration,
+    total_points,
+    questions,
+  };
+}
+
+function isSkillLevel(value: unknown): value is SkillLevel {
+  return (
+    typeof value === "string" &&
+    SKILL_LEVELS.some((level) => level === value)
+  );
+}
+
+export function parseSkillBreakdownEntry(
+  value: unknown,
+): SkillBreakdownEntry | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { skill_id, skill_name, earned, possible, percentage, level } = value;
+  if (
+    !isIntegerAtLeast(skill_id, 1) ||
+    !isString(skill_name) ||
+    !isIntegerAtLeast(earned, 0) ||
+    !isIntegerAtLeast(possible, 0) ||
+    !isIntegerAtLeast(percentage, 0) ||
+    !isSkillLevel(level)
+  ) {
+    return null;
+  }
+
+  return { skill_id, skill_name, earned, possible, percentage, level };
+}
+
+function parseSkillBreakdown(value: unknown): SkillBreakdownEntry[] | null {
+  return parseArray(value, parseSkillBreakdownEntry);
+}
+
+function isSubmissionStatus(value: unknown): value is SubmissionStatus {
+  return (
+    typeof value === "string" &&
+    SUBMISSION_STATUSES.some((status) => status === value)
+  );
+}
+
+export function parseSubmissionResult(value: unknown): SubmissionResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const skillBreakdown = parseSkillBreakdown(value.skill_breakdown);
+  const {
+    id,
+    assignment_id,
+    assessment_id,
+    assessment_title,
+    status,
+    submitted_at,
+    earned_points,
+    total_points,
+    percentage,
+  } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isIntegerAtLeast(assignment_id, 1) ||
+    !isIntegerAtLeast(assessment_id, 1) ||
+    !isString(assessment_title) ||
+    !isSubmissionStatus(status) ||
+    !isNonEmptyString(submitted_at) ||
+    !isIntegerAtLeast(earned_points, 0) ||
+    !isIntegerAtLeast(total_points, 0) ||
+    !isIntegerAtLeast(percentage, 0) ||
+    !skillBreakdown
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    assignment_id,
+    assessment_id,
+    assessment_title,
+    status,
+    submitted_at,
+    earned_points,
+    total_points,
+    percentage,
+    skill_breakdown: skillBreakdown,
+  };
+}
+
+export function parseStudentDeliveryApiError(
+  value: unknown,
+): StudentDeliveryApiError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { code, detail } = value;
+  if (
+    !isNonEmptyString(code) ||
+    !SAFE_VALIDATION_ERROR_CODE.test(code) ||
+    !isNonEmptyString(detail)
+  ) {
+    return null;
+  }
+
+  const questionIds = value.question_ids;
+  if (questionIds === undefined) {
+    return { code, detail };
+  }
+  if (!Array.isArray(questionIds) || questionIds.some((id) => !isIntegerAtLeast(id, 1))) {
+    return null;
+  }
+  return { code, detail, question_ids: questionIds as number[] };
 }
 
 function parseOptionalInteger(

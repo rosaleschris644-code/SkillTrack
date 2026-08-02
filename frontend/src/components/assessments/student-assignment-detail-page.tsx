@@ -1,0 +1,222 @@
+"use client";
+
+import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+
+import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { StudentAssessmentResult } from "@/components/assessments/student-assessment-result";
+import { StudentAssessmentTakeForm } from "@/components/assessments/student-assessment-take-form";
+import { Button } from "@/components/ui/button";
+import {
+  loadAssignedAssessmentDetail,
+  loadAssignedAssessmentResult,
+  parseAssessmentRouteId,
+} from "@/lib/assessments/client";
+import type {
+  StudentAssessmentDetail,
+  SubmissionResult,
+} from "@/lib/assessments/types";
+
+const NOT_SUBMITTED_CODE = "submission.not_found";
+
+function deliveryError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Assigned assessments are available only to students.";
+  }
+  if (status === 404) {
+    return "This assessment is unavailable or was not assigned to you.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not load this assessment. Please try again.";
+}
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "take"; assessment: StudentAssessmentDetail }
+  | { kind: "result"; result: SubmissionResult };
+
+interface StudentAssignmentDetailPageProps {
+  assignmentId: string;
+}
+
+export function StudentAssignmentDetailPage({
+  assignmentId: rawAssignmentId,
+}: StudentAssignmentDetailPageProps) {
+  const assignmentId = parseAssessmentRouteId(rawAssignmentId);
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [requestVersion, setRequestVersion] = useState(0);
+  const generationRef = useRef(0);
+
+  useEffect(() => {
+    if (!assignmentId) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const generation = generationRef.current + 1;
+    generationRef.current = generation;
+
+    void Promise.all([
+      loadAssignedAssessmentResult(assignmentId, controller.signal),
+      loadAssignedAssessmentDetail(assignmentId, controller.signal),
+    ])
+      .then(([resultOutcome, detailOutcome]) => {
+        if (controller.signal.aborted || generationRef.current !== generation) {
+          return;
+        }
+
+        if (resultOutcome.ok) {
+          setPhase({ kind: "result", result: resultOutcome.data });
+          return;
+        }
+
+        if (resultOutcome.error?.code === NOT_SUBMITTED_CODE) {
+          if (detailOutcome.ok) {
+            setPhase({ kind: "take", assessment: detailOutcome.data });
+          } else {
+            setPhase({
+              kind: "error",
+              message: deliveryError(detailOutcome.status),
+            });
+          }
+          return;
+        }
+
+        setPhase({
+          kind: "error",
+          message: deliveryError(resultOutcome.status),
+        });
+      })
+      .catch((reason: unknown) => {
+        if (
+          controller.signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError") ||
+          generationRef.current !== generation
+        ) {
+          return;
+        }
+        setPhase({ kind: "error", message: deliveryError(0) });
+      });
+
+    return () => controller.abort();
+  }, [assignmentId, requestVersion]);
+
+  let content: React.ReactNode;
+  if (!assignmentId) {
+    content = (
+      <section
+        data-assignment-unavailable
+        role="alert"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <h2 className="font-semibold">Assessment unavailable</h2>
+            <p className="mt-1 text-sm leading-6">
+              This assessment is unavailable or was not assigned to you.
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/workspace/assigned"
+          className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100"
+        >
+          Back to assigned assessments
+        </Link>
+      </section>
+    );
+  } else if (phase.kind === "loading") {
+    content = (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+      >
+        <LoaderCircle
+          aria-hidden="true"
+          className="mr-2 size-5 animate-spin text-sky-700"
+        />
+        Loading assessment.
+      </div>
+    );
+  } else if (phase.kind === "error") {
+    content = (
+      <section
+        data-assignment-unavailable
+        role="alert"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <h2 className="font-semibold">Assessment unavailable</h2>
+            <p className="mt-1 text-sm leading-6">{phase.message}</p>
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap gap-3">
+          {assignmentId ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() => {
+                setPhase({ kind: "loading" });
+                setRequestVersion((value) => value + 1);
+              }}
+              className="h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+            >
+              <RotateCw aria-hidden="true" className="size-4" />
+              Try again
+            </Button>
+          ) : null}
+          <Link
+            href="/workspace/assigned"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100"
+          >
+            Back to assigned assessments
+          </Link>
+        </div>
+      </section>
+    );
+  } else if (phase.kind === "result") {
+    content = <StudentAssessmentResult result={phase.result} />;
+  } else {
+    content = (
+      <StudentAssessmentTakeForm
+        assignmentId={assignmentId as number}
+        assessment={phase.assessment}
+        onSubmitted={(result) => setPhase({ kind: "result", result })}
+      />
+    );
+  }
+
+  const title =
+    phase.kind === "take"
+      ? phase.assessment.title
+      : phase.kind === "result"
+        ? phase.result.assessment_title
+        : "Assigned assessment";
+
+  return (
+    <AssessmentPageShell
+      eyebrow="Assigned assessment"
+      title={title}
+      description={
+        phase.kind === "take"
+          ? phase.assessment.instructions ||
+            "Choose one answer per question, then submit."
+          : "Complete the assessment your teacher assigned to you."
+      }
+      backHref="/workspace/assigned"
+      backLabel="Back to assigned assessments"
+    >
+      {content}
+    </AssessmentPageShell>
+  );
+}

@@ -25,6 +25,11 @@ interface AssessmentBackendRequest<T> {
   body?: Record<string, unknown>;
   parseSuccess?: SuccessParser<T>;
   expectsEmpty?: boolean;
+  // Statuses whose sanitized JSON body should reach the caller as-is, for
+  // routes whose contract depends on a machine-readable code in that body
+  // (e.g. the student result "not submitted yet" 404, or a submit conflict).
+  // Every other route keeps the generic messages below unchanged.
+  passthroughErrorStatuses?: ReadonlySet<number>;
 }
 
 type RefreshResult =
@@ -126,12 +131,22 @@ function refreshFailureResponse(result: RefreshResult): Response {
   );
 }
 
-function safeBackendFailure(response: DjangoResponse): Response {
+function safeBackendFailure<T>(
+  response: DjangoResponse,
+  request: AssessmentBackendRequest<T>,
+): Response {
   if (response.failure || response.status >= 500) {
     return apiError(
       "SkillTrack is temporarily unavailable. Please try again.",
       503,
     );
+  }
+  if (request.passthroughErrorStatuses?.has(response.status)) {
+    const error = sanitizeErrorJson(response.data);
+    if (error !== undefined) {
+      return authJsonResponse(error, { status: response.status });
+    }
+    return apiError("SkillTrack returned an invalid response.", 502);
   }
   if (response.status === 403) {
     return apiError("Forbidden.", 403);
@@ -226,7 +241,7 @@ export async function requestAssessmentBackend<T>(
     return clearAuthCookies(apiError("Authentication required.", 401));
   }
   if (!backendResponse.ok) {
-    return finalize(safeBackendFailure(backendResponse));
+    return finalize(safeBackendFailure(backendResponse, request));
   }
 
   return finalize(successfulResponse(backendResponse, request));

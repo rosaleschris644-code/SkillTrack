@@ -1,0 +1,332 @@
+"use client";
+
+import { CircleAlert, LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import {
+  loadAssignedAssessmentResult,
+  submitAssignedAssessment,
+} from "@/lib/assessments/client";
+import type {
+  StudentAssessmentDetail,
+  StudentDeliveryApiError,
+  SubmissionResult,
+} from "@/lib/assessments/types";
+
+function submitError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Assigned assessments are available only to students.";
+  }
+  if (status === 404) {
+    return "This assessment is no longer available.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not submit your answers. Please try again.";
+}
+
+// Backend question ids are internal database keys. Map them to the visible
+// backend-provided question positions, and silently drop any id this
+// assessment doesn't recognize rather than showing a raw id or guessing.
+function positionsForQuestionIds(
+  questionIds: number[] | undefined,
+  assessment: StudentAssessmentDetail,
+): number[] {
+  if (!questionIds || questionIds.length === 0) {
+    return [];
+  }
+  const positionById = new Map(
+    assessment.questions.map((question) => [question.id, question.position]),
+  );
+  const positions: number[] = [];
+  for (const id of questionIds) {
+    const position = positionById.get(id);
+    if (position !== undefined) {
+      positions.push(position);
+    }
+  }
+  return positions.sort((a, b) => a - b);
+}
+
+function invalidatedAnswersMessage(positions: number[]): string {
+  if (positions.length === 0) {
+    return "This assessment changed, or one of your answers is no longer valid. Reopen the assessment and try again.";
+  }
+  if (positions.length === 1) {
+    return `This assessment changed, or your answer to question ${positions[0]} is no longer valid. Reopen the assessment and try again.`;
+  }
+  return `This assessment changed, or your answers to questions ${positions.join(
+    ", ",
+  )} are no longer valid. Reopen the assessment and try again.`;
+}
+
+const REOPEN_ASSESSMENT_MESSAGE =
+  "This assessment may have changed. Reopen it and try again.";
+
+interface StudentAssessmentTakeFormProps {
+  assignmentId: number;
+  assessment: StudentAssessmentDetail;
+  onSubmitted: (result: SubmissionResult) => void;
+}
+
+export function StudentAssessmentTakeForm({
+  assignmentId,
+  assessment,
+  onSubmitted,
+}: StudentAssessmentTakeFormProps) {
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [incompleteQuestions, setIncompleteQuestions] = useState<
+    number[] | null
+  >(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const pendingRef = useRef(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if ((incompleteQuestions || failure) && errorRef.current) {
+      errorRef.current.focus();
+    }
+  }, [incompleteQuestions, failure]);
+
+  const answeredCount = Object.keys(answers).length;
+  const totalQuestions = assessment.questions.length;
+  const isComplete = answeredCount === totalQuestions;
+
+  function handleAnswerChange(
+    questionId: number,
+    questionPosition: number,
+    choiceId: number,
+  ) {
+    setAnswers((prev) => ({ ...prev, [questionId]: choiceId }));
+    setFailure(null);
+    setIncompleteQuestions((current) => {
+      if (!current) {
+        return current;
+      }
+      const next = current.filter((position) => position !== questionPosition);
+      return next.length > 0 ? next : null;
+    });
+  }
+
+  async function handleSubmitFailure(
+    error: StudentDeliveryApiError | null,
+    status: number,
+    signal: AbortSignal,
+  ) {
+    if (error?.code === "submission.already_submitted") {
+      const existing = await loadAssignedAssessmentResult(
+        assignmentId,
+        signal,
+      );
+      if (existing.ok) {
+        onSubmitted(existing.data);
+        return;
+      }
+      setFailure(submitError(existing.status));
+      return;
+    }
+
+    if (error?.code === "answers.missing_questions") {
+      const mappedPositions = positionsForQuestionIds(
+        error.question_ids,
+        assessment,
+      );
+      if (mappedPositions.length > 0) {
+        setIncompleteQuestions(mappedPositions);
+        return;
+      }
+      const localPositions = assessment.questions
+        .filter((question) => answers[question.id] === undefined)
+        .map((question) => question.position);
+      if (localPositions.length > 0) {
+        setIncompleteQuestions(localPositions);
+        return;
+      }
+      setFailure(REOPEN_ASSESSMENT_MESSAGE);
+      return;
+    }
+
+    if (
+      error?.code === "answers.unknown_questions" ||
+      error?.code === "answers.choice_question_mismatch"
+    ) {
+      setFailure(
+        invalidatedAnswersMessage(
+          positionsForQuestionIds(error.question_ids, assessment),
+        ),
+      );
+      return;
+    }
+
+    if (
+      error?.code === "answers.duplicate_questions" ||
+      error?.code === "answers.malformed_entry"
+    ) {
+      setFailure(
+        "We could not process your answers. Please retry, or reopen the assessment.",
+      );
+      return;
+    }
+
+    setFailure(submitError(status));
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (pendingRef.current) {
+      return;
+    }
+
+    const unanswered = assessment.questions
+      .filter((question) => answers[question.id] === undefined)
+      .map((question) => question.position);
+    if (unanswered.length > 0) {
+      setIncompleteQuestions(unanswered);
+      return;
+    }
+    setIncompleteQuestions(null);
+    setFailure(null);
+
+    pendingRef.current = true;
+    setIsSubmitting(true);
+    const controller = new AbortController();
+    try {
+      const result = await submitAssignedAssessment(
+        assignmentId,
+        Object.entries(answers).map(([questionId, choiceId]) => ({
+          question_id: Number(questionId),
+          choice_id: choiceId,
+        })),
+        controller.signal,
+      );
+      if (result.ok) {
+        onSubmitted(result.data);
+        return;
+      }
+      await handleSubmitFailure(result.error, result.status, controller.signal);
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      setFailure(submitError(0));
+    } finally {
+      pendingRef.current = false;
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+      <div
+        role="status"
+        aria-live="polite"
+        className="mb-6 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-900"
+      >
+        {answeredCount} of {totalQuestions} answered
+      </div>
+
+      <div className="space-y-6">
+        {assessment.questions.map((question) => (
+          <fieldset
+            key={question.id}
+            className="rounded-2xl border border-sky-100 bg-white p-5 sm:p-6"
+          >
+            <legend className="px-1 text-base font-semibold text-slate-950">
+              {question.position}. {question.prompt}{" "}
+              <span className="font-normal text-slate-500">
+                ({question.points} {question.points === 1 ? "point" : "points"})
+              </span>
+            </legend>
+            <div className="mt-4 space-y-2">
+              {question.choices.map((choice) => {
+                const isSelected = answers[question.id] === choice.id;
+                return (
+                  <label
+                    key={choice.id}
+                    className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition ${
+                      isSelected
+                        ? "border-sky-400 bg-sky-50 font-semibold text-sky-950"
+                        : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`question-${question.id}`}
+                      value={choice.id}
+                      checked={isSelected}
+                      onChange={() =>
+                        handleAnswerChange(
+                          question.id,
+                          question.position,
+                          choice.id,
+                        )
+                      }
+                      className="size-4 shrink-0 accent-sky-700"
+                    />
+                    <span>{choice.text}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+
+      {incompleteQuestions ? (
+        <div
+          ref={errorRef}
+          role="alert"
+          tabIndex={-1}
+          className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950 outline-none"
+        >
+          <div className="flex items-start gap-3">
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <h2 className="font-semibold">Answer every question</h2>
+              <p className="mt-1 text-sm leading-6">
+                Question{incompleteQuestions.length === 1 ? "" : "s"}{" "}
+                {incompleteQuestions.join(", ")} still need
+                {incompleteQuestions.length === 1 ? "s" : ""} an answer before
+                you can submit.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {failure ? (
+        <div
+          ref={errorRef}
+          role="alert"
+          tabIndex={-1}
+          className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none"
+        >
+          <div className="flex items-start gap-3">
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <p className="text-sm leading-6">{failure}</p>
+          </div>
+        </div>
+      ) : null}
+
+      <Button
+        type="submit"
+        size="lg"
+        disabled={!isComplete || isSubmitting}
+        className="mt-6 h-11 w-full rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white hover:bg-sky-800 sm:w-auto"
+      >
+        {isSubmitting ? (
+          <>
+            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            Submitting
+          </>
+        ) : (
+          "Submit assessment"
+        )}
+      </Button>
+    </form>
+  );
+}

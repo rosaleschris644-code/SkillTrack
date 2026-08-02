@@ -4,6 +4,10 @@ import {
   parseAssessmentValidationReport,
   parseChoiceRecord,
   parseQuestionRecord,
+  parseStudentAssessmentDetail,
+  parseStudentAssignmentList,
+  parseStudentDeliveryApiError,
+  parseSubmissionResult,
   type AssessmentDetail,
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
@@ -21,6 +25,11 @@ import {
   type QuestionPositionUpdateInput,
   type QuestionRecord,
   type QuestionUpdateInput,
+  type StudentAssessmentDetail,
+  type StudentAssignmentListItem,
+  type StudentDeliveryApiError,
+  type SubmissionAnswerInput,
+  type SubmissionResult,
   type SuccessParser,
 } from "@/lib/assessments/types";
 
@@ -455,6 +464,111 @@ export function validateAssessmentStructure(
       signal,
       errorFields: NO_FIELDS,
     },
+  );
+}
+
+/**
+ * Student delivery. This list is read-only, so unlike `loadAssessmentList` it
+ * carries no metadata field errors to translate.
+ */
+export function loadAssignedAssessments(
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<StudentAssignmentListItem[], never>> {
+  return requestAssessment(
+    "/api/assessments/assigned",
+    parseStudentAssignmentList,
+    { signal, errorFields: NO_FIELDS },
+  );
+}
+
+export function loadAssignedAssessmentDetail(
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<StudentAssessmentDetail, never>> {
+  return requestAssessment(
+    `/api/assessments/assigned/${assignmentId}`,
+    parseStudentAssessmentDetail,
+    { signal, errorFields: NO_FIELDS },
+  );
+}
+
+export type StudentDeliveryResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; error: StudentDeliveryApiError | null };
+
+/**
+ * Shared by the result-fetch and submit calls: both routes report failure as
+ * a flat `{code, detail, question_ids?}` body rather than the field-keyed
+ * shape `requestAssessment` expects, so they parse the response themselves.
+ */
+async function requestStudentDelivery<T>(
+  path: string,
+  parser: SuccessParser<T>,
+  options: {
+    method?: "GET" | "POST";
+    body?: object;
+    signal: AbortSignal;
+  },
+): Promise<StudentDeliveryResult<T>> {
+  const method = options.method ?? "GET";
+  const response = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: options.signal,
+    ...(options.body
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(options.body),
+        }
+      : {}),
+  });
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      error: null,
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseStudentDeliveryApiError(value),
+    };
+  }
+
+  const data = parser(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export function loadAssignedAssessmentResult(
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<StudentDeliveryResult<SubmissionResult>> {
+  return requestStudentDelivery(
+    `/api/assessments/assigned/${assignmentId}/result`,
+    parseSubmissionResult,
+    { signal },
+  );
+}
+
+export function submitAssignedAssessment(
+  assignmentId: number,
+  answers: SubmissionAnswerInput[],
+  signal: AbortSignal,
+): Promise<StudentDeliveryResult<SubmissionResult>> {
+  return requestStudentDelivery(
+    `/api/assessments/assigned/${assignmentId}/submit`,
+    parseSubmissionResult,
+    { method: "POST", body: { answers }, signal },
   );
 }
 
