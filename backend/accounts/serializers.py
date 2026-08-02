@@ -13,6 +13,19 @@ class UserSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class StudentPickerSerializer(serializers.ModelSerializer):
+    """A student as a teacher/admin may pick them for an assignment.
+
+    Deliberately narrower than ``UserSerializer``: a picker has no reason to
+    carry ``role`` since the endpoint already only returns students.
+    """
+
+    class Meta:
+        model = User
+        fields = ("id", "username", "first_name", "last_name")
+        read_only_fields = fields
+
+
 class LoginSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
         data = super().validate(attrs)

@@ -306,6 +306,53 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class AssignableAssessmentSerializer(serializers.ModelSerializer):
+    # Annotated by the view: Count("student_assignments") over the actor's
+    # own published assessments, so this stays a single query.
+    assigned_student_count = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Assessment
+        fields = ("id", "title", "subject", "assigned_student_count")
+        read_only_fields = fields
+
+
+class TeacherAssignmentListItemSerializer(serializers.ModelSerializer):
+    student_id = serializers.IntegerField(read_only=True)
+    student_username = serializers.CharField(
+        source="student.username",
+        read_only=True,
+    )
+    student_first_name = serializers.CharField(
+        source="student.first_name",
+        read_only=True,
+    )
+    student_last_name = serializers.CharField(
+        source="student.last_name",
+        read_only=True,
+    )
+    # Annotated by the view, matching StudentAssignmentListItemSerializer's
+    # approach to computed list fields rather than querying once per row.
+    is_submitted = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = StudentAssessmentAssignment
+        fields = (
+            "id",
+            "student_id",
+            "student_username",
+            "student_first_name",
+            "student_last_name",
+            "assigned_at",
+            "is_submitted",
+        )
+        read_only_fields = fields
+
+
+class AssignStudentInputSerializer(serializers.Serializer):
+    student_id = serializers.IntegerField(min_value=1)
+
+
 class SkillBreakdownEntrySerializer(serializers.Serializer):
     """Serializes services.SkillBreakdownEntry instances."""
 

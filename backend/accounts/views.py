@@ -7,8 +7,11 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .models import User
+from .permissions import IsTeacherOrAdmin
 from .serializers import LoginSerializer
 from .serializers import LogoutSerializer
+from .serializers import StudentPickerSerializer
 from .serializers import UserSerializer
 
 
@@ -26,6 +29,19 @@ class CurrentUserView(APIView):
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+class StudentListView(generics.ListAPIView):
+    """Active students, for a teacher or admin to pick from when assigning."""
+
+    permission_classes = [IsAuthenticated, IsTeacherOrAdmin]
+    serializer_class = StudentPickerSerializer
+
+    def get_queryset(self):
+        return User.objects.filter(
+            is_active=True,
+            role=User.Role.STUDENT,
+        ).order_by("last_name", "first_name", "username", "id")
 
 
 class LogoutView(generics.GenericAPIView):

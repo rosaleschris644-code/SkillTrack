@@ -4,7 +4,12 @@ from dataclasses import dataclass
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.db import transaction
+from django.db.models import Count
+from django.db.models import Exists
+from django.db.models import OuterRef
+from django.db.models.deletion import ProtectedError
 from django.http import Http404
 
 from .models import Assessment
@@ -402,6 +407,203 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             for question, choice, points_awarded in scored
         )
         return submission
+
+
+# Fixed, safe assignment error codes and messages. These are the only text
+# that may reach the API for an assignment failure; raw model/field messages,
+# database ids, and model names must never be forwarded (see
+# _assignment_validation_error and the callers below).
+ASSIGNMENT_ALREADY_EXISTS_CODE = "assignment.already_exists"
+ASSIGNMENT_ALREADY_EXISTS_MESSAGE = (
+    "This student is already assigned to this assessment."
+)
+ASSIGNMENT_HAS_SUBMISSION_CODE = "assignment.has_submission"
+ASSIGNMENT_HAS_SUBMISSION_MESSAGE = (
+    "This assignment cannot be removed because the student has already "
+    "submitted the assessment."
+)
+ASSESSMENT_NOT_PUBLISHED_CODE = "assessment.not_published"
+ASSESSMENT_NOT_PUBLISHED_MESSAGE = "Only published assessments can be assigned."
+STUDENT_INELIGIBLE_CODE = "student.ineligible"
+STUDENT_INELIGIBLE_MESSAGE = "Select an active student."
+ASSIGNMENT_INVALID_CODE = "assignment.invalid"
+ASSIGNMENT_INVALID_MESSAGE = "The assignment request could not be completed."
+
+
+def _owned_assessment(assessment_id, actor, *, for_update=False):
+    queryset = Assessment.objects.filter(pk=assessment_id, created_by=actor)
+    if for_update:
+        queryset = queryset.select_for_update()
+    return queryset.first()
+
+
+def _with_submission_flag(queryset):
+    return queryset.annotate(
+        is_submitted=Exists(
+            Submission.objects.filter(assignment=OuterRef("pk")),
+        ),
+    )
+
+
+def list_teacher_assignments(assessment_id, actor):
+    """List the assignments a teacher (or admin) has made for their own assessment.
+
+    Ownership is checked against ``created_by`` the same way authoring already
+    scopes drafts; nothing here restricts by assessment status, since a
+    teacher should still see who was assigned after the assessment changed
+    status.
+    """
+    assessment = _owned_assessment(assessment_id, actor)
+    if assessment is None:
+        raise Http404
+
+    return _with_submission_flag(
+        StudentAssessmentAssignment.objects.filter(
+            assessment=assessment,
+        ).select_related("student"),
+    )
+
+
+def list_assignable_assessments(actor):
+    """The actor's own published assessments, with how many students are on each.
+
+    Scoped to ``created_by=actor`` the same way every other assessment
+    listing in this module is scoped, so an administrator only sees their
+    own assessments here, not every creator's. The count is annotated so the
+    list stays a single query regardless of how many assessments are
+    returned.
+    """
+    return (
+        Assessment.objects.filter(
+            created_by=actor,
+            status=Assessment.Status.PUBLISHED,
+        )
+        .annotate(assigned_student_count=Count("student_assignments"))
+        .order_by("-updated_at", "-id")
+    )
+
+
+def _assignment_validation_error(exc):
+    """Translate a dict-shaped model ValidationError into one fixed safe code.
+
+    ``StudentAssessmentAssignment.clean()`` and ``validate_unique()`` report
+    errors per field; only the field name is read here, and only to choose a
+    fixed code and fixed message. The model's own message text is never
+    forwarded.
+    """
+    errors = getattr(exc, "message_dict", None) or {}
+    if "student" in errors:
+        return ValidationError(
+            STUDENT_INELIGIBLE_MESSAGE,
+            code=STUDENT_INELIGIBLE_CODE,
+        )
+    if "assessment" in errors:
+        return ValidationError(
+            ASSESSMENT_NOT_PUBLISHED_MESSAGE,
+            code=ASSESSMENT_NOT_PUBLISHED_CODE,
+        )
+    # Duplicates are classified explicitly by assign_student() before
+    # full_clean() ever runs, so an error shaped like neither "student" nor
+    # "assessment" is unexpected, not a duplicate; it must never be
+    # misclassified as one.
+    return ValidationError(
+        ASSIGNMENT_INVALID_MESSAGE,
+        code=ASSIGNMENT_INVALID_CODE,
+    )
+
+
+def assign_student(assessment_id, actor, student_id) -> StudentAssessmentAssignment:
+    """Assign one active, eligible student to one of the actor's own assessments.
+
+    The caller must not pre-fetch the assessment or student: both rows are
+    locked here so the ownership/eligibility checks and the assignment write
+    cannot be separated by a concurrent update. The student id is resolved to
+    a real, active, STUDENT-role user before the model is ever touched, so an
+    unknown or ineligible id never reaches a Django foreign-key validation
+    error; the model's own ``clean()`` stays authoritative for assessment
+    status and its other assignment rules.
+    """
+    user_model = get_user_model()
+    with transaction.atomic():
+        assessment = _owned_assessment(assessment_id, actor, for_update=True)
+        if assessment is None:
+            raise Http404
+
+        student = (
+            user_model.objects.select_for_update()
+            .filter(
+                pk=student_id,
+                is_active=True,
+                role=user_model.Role.STUDENT,
+            )
+            .first()
+        )
+        if student is None:
+            raise ValidationError(
+                STUDENT_INELIGIBLE_MESSAGE,
+                code=STUDENT_INELIGIBLE_CODE,
+            )
+
+        # Checked explicitly, inside the same transaction as the assessment
+        # lock above, so the duplicate case has its own definite code rather
+        # than depending on how full_clean()'s validate_unique() shapes its
+        # error. The IntegrityError catch around save() below remains as the
+        # final database-constraint/race safeguard, not the primary path.
+        if StudentAssessmentAssignment.objects.filter(
+            assessment=assessment,
+            student=student,
+        ).exists():
+            raise ValidationError(
+                ASSIGNMENT_ALREADY_EXISTS_MESSAGE,
+                code=ASSIGNMENT_ALREADY_EXISTS_CODE,
+            )
+
+        assignment = StudentAssessmentAssignment(
+            assessment=assessment,
+            student=student,
+        )
+        try:
+            assignment.full_clean()
+        except ValidationError as exc:
+            raise _assignment_validation_error(exc) from exc
+
+        try:
+            assignment.save()
+        except IntegrityError as exc:
+            raise ValidationError(
+                ASSIGNMENT_ALREADY_EXISTS_MESSAGE,
+                code=ASSIGNMENT_ALREADY_EXISTS_CODE,
+            ) from exc
+        return assignment
+
+
+def unassign_student(assessment_id, actor, assignment_id) -> None:
+    """Remove one assignment from one of the actor's own assessments.
+
+    The caller must not pre-fetch the assignment: this locks the row itself
+    so the ownership check and the delete cannot be separated by a
+    concurrent submit landing in between.
+    """
+    with transaction.atomic():
+        assessment = _owned_assessment(assessment_id, actor)
+        if assessment is None:
+            raise Http404
+
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .filter(pk=assignment_id, assessment=assessment)
+            .first()
+        )
+        if assignment is None:
+            raise Http404
+
+        try:
+            assignment.delete()
+        except ProtectedError as exc:
+            raise ValidationError(
+                ASSIGNMENT_HAS_SUBMISSION_MESSAGE,
+                code=ASSIGNMENT_HAS_SUBMISSION_CODE,
+            ) from exc
 
 
 def _percentage_for(earned, possible):

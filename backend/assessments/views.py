@@ -30,13 +30,30 @@ from .serializers import ChoiceReadSerializer
 from .serializers import ChoiceWriteSerializer
 from .serializers import QuestionReadSerializer
 from .serializers import QuestionWriteSerializer
+from .serializers import AssignableAssessmentSerializer
+from .serializers import AssignStudentInputSerializer
 from .serializers import StudentAssessmentDetailSerializer
 from .serializers import StudentAssignmentListItemSerializer
 from .serializers import SubmissionInputSerializer
 from .serializers import SubmissionResultSerializer
+from .serializers import TeacherAssignmentListItemSerializer
+from .services import ASSESSMENT_NOT_PUBLISHED_CODE
+from .services import ASSESSMENT_NOT_PUBLISHED_MESSAGE
+from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
+from .services import ASSIGNMENT_ALREADY_EXISTS_MESSAGE
+from .services import ASSIGNMENT_HAS_SUBMISSION_CODE
+from .services import ASSIGNMENT_HAS_SUBMISSION_MESSAGE
+from .services import ASSIGNMENT_INVALID_CODE
+from .services import ASSIGNMENT_INVALID_MESSAGE
+from .services import STUDENT_INELIGIBLE_CODE
+from .services import STUDENT_INELIGIBLE_MESSAGE
+from .services import assign_student
 from .services import compute_skill_breakdown
+from .services import list_assignable_assessments
+from .services import list_teacher_assignments
 from .services import publish_assessment
 from .services import submit_assessment_answers
+from .services import unassign_student
 from .services import validate_assessment_structure
 
 
@@ -44,6 +61,20 @@ SAFE_CONFLICT_MESSAGE = "The request conflicts with existing assessment data."
 SUBMISSION_CONFLICT_CODE = "submission.already_submitted"
 GENERIC_ANSWER_ERROR_CODE = "answers.invalid"
 NOT_SUBMITTED_CODE = "submission.not_found"
+
+# Fixed, safe detail text per assignment error code. The exception's own
+# message is never used as API detail (see _assignment_error_response); an
+# unrecognized code always falls back to the generic assignment.invalid pair.
+ASSIGNMENT_ERROR_DETAILS = {
+    ASSIGNMENT_ALREADY_EXISTS_CODE: ASSIGNMENT_ALREADY_EXISTS_MESSAGE,
+    ASSIGNMENT_HAS_SUBMISSION_CODE: ASSIGNMENT_HAS_SUBMISSION_MESSAGE,
+    ASSESSMENT_NOT_PUBLISHED_CODE: ASSESSMENT_NOT_PUBLISHED_MESSAGE,
+    STUDENT_INELIGIBLE_CODE: STUDENT_INELIGIBLE_MESSAGE,
+}
+ASSIGNMENT_CONFLICT_CODES = {
+    ASSIGNMENT_ALREADY_EXISTS_CODE,
+    ASSIGNMENT_HAS_SUBMISSION_CODE,
+}
 
 
 def _owned_drafts(user):
@@ -168,6 +199,82 @@ class AssessmentPublishView(AuthoringAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(result.as_dict())
+
+
+def _assignment_error_response(exc):
+    """Turn an assignment ValidationError into a safe machine-readable error.
+
+    Unlike ``_submission_error_response``, the exception's own message text
+    is never used: only ``exc.code`` is read, and it is looked up in the
+    fixed ``ASSIGNMENT_ERROR_DETAILS`` table. An unrecognized code falls back
+    to the generic ``assignment.invalid`` pair, so no raw model/field
+    message, database id, or model name can ever reach the response body.
+    """
+    code = getattr(exc, "code", None)
+    if code not in ASSIGNMENT_ERROR_DETAILS:
+        code = ASSIGNMENT_INVALID_CODE
+    detail = ASSIGNMENT_ERROR_DETAILS.get(code, ASSIGNMENT_INVALID_MESSAGE)
+    payload = {"code": code, "detail": detail}
+    if code in ASSIGNMENT_CONFLICT_CODES:
+        return Response(payload, status=status.HTTP_409_CONFLICT)
+    return Response(payload, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AssignableAssessmentListView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request):
+        assessments = list_assignable_assessments(request.user)
+        return Response(
+            AssignableAssessmentSerializer(assessments, many=True).data
+        )
+
+
+class TeacherAssignmentListCreateView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request, assessment_id):
+        assignments = list_teacher_assignments(assessment_id, request.user)
+        return Response(
+            TeacherAssignmentListItemSerializer(assignments, many=True).data
+        )
+
+    def post(self, request, assessment_id):
+        serializer = AssignStudentInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            assignment = assign_student(
+                assessment_id,
+                request.user,
+                serializer.validated_data["student_id"],
+            )
+        except DjangoValidationError as exc:
+            return _assignment_error_response(exc)
+
+        assignment = (
+            StudentAssessmentAssignment.objects.select_related("student")
+            .annotate(
+                is_submitted=Exists(
+                    Submission.objects.filter(assignment=OuterRef("pk")),
+                ),
+            )
+            .get(pk=assignment.pk)
+        )
+        return Response(
+            TeacherAssignmentListItemSerializer(assignment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TeacherAssignmentDetailView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def delete(self, request, assessment_id, assignment_id):
+        try:
+            unassign_student(assessment_id, request.user, assignment_id)
+        except DjangoValidationError as exc:
+            return _assignment_error_response(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class QuestionListCreateView(AuthoringAPIView):

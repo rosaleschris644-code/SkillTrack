@@ -224,6 +224,32 @@ export interface AssessmentValidationReport {
   errors: AssessmentValidationError[];
 }
 
+export interface AssignableAssessmentListItem {
+  id: number;
+  title: string;
+  subject: string;
+  assigned_student_count: number;
+}
+
+export interface TeacherAssignmentListItem {
+  id: number;
+  student_id: number;
+  student_username: string;
+  student_first_name: string;
+  student_last_name: string;
+  assigned_at: string;
+  is_submitted: boolean;
+}
+
+export interface AssignmentApiError {
+  code: string;
+  detail: string;
+}
+
+export interface AssignStudentInput {
+  student_id: number;
+}
+
 export type SuccessParser<T> = (value: unknown) => T | null;
 
 const SAFE_VALIDATION_ERROR_CODE = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -385,6 +411,96 @@ export function parseAssessmentList(
   value: unknown,
 ): AssessmentListItem[] | null {
   return parseArray(value, parseAssessmentListItem);
+}
+
+export function parseAssignableAssessmentListItem(
+  value: unknown,
+): AssignableAssessmentListItem | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, title, subject, assigned_student_count } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(title) ||
+    !isString(subject) ||
+    !isIntegerAtLeast(assigned_student_count, 0)
+  ) {
+    return null;
+  }
+
+  return { id, title, subject, assigned_student_count };
+}
+
+export function parseAssignableAssessmentList(
+  value: unknown,
+): AssignableAssessmentListItem[] | null {
+  return parseArray(value, parseAssignableAssessmentListItem);
+}
+
+export function parseTeacherAssignmentListItem(
+  value: unknown,
+): TeacherAssignmentListItem | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const {
+    id,
+    student_id,
+    student_username,
+    student_first_name,
+    student_last_name,
+    assigned_at,
+    is_submitted,
+  } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isIntegerAtLeast(student_id, 1) ||
+    !isString(student_username) ||
+    !isString(student_first_name) ||
+    !isString(student_last_name) ||
+    !isNonEmptyString(assigned_at) ||
+    typeof is_submitted !== "boolean"
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    student_id,
+    student_username,
+    student_first_name,
+    student_last_name,
+    assigned_at,
+    is_submitted,
+  };
+}
+
+export function parseTeacherAssignmentList(
+  value: unknown,
+): TeacherAssignmentListItem[] | null {
+  return parseArray(value, parseTeacherAssignmentListItem);
+}
+
+export function parseAssignmentApiError(
+  value: unknown,
+): AssignmentApiError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { code, detail } = value;
+  if (
+    !isNonEmptyString(code) ||
+    !SAFE_VALIDATION_ERROR_CODE.test(code) ||
+    !isNonEmptyString(detail)
+  ) {
+    return null;
+  }
+
+  return { code, detail };
 }
 
 export function parseAssessmentDetail(

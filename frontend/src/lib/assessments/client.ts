@@ -2,18 +2,25 @@ import {
   parseAssessmentDetail,
   parseAssessmentList,
   parseAssessmentValidationReport,
+  parseAssignableAssessmentList,
+  parseAssignmentApiError,
   parseChoiceRecord,
   parseQuestionRecord,
   parseStudentAssessmentDetail,
   parseStudentAssignmentList,
   parseStudentDeliveryApiError,
   parseSubmissionResult,
+  parseTeacherAssignmentList,
+  parseTeacherAssignmentListItem,
   type AssessmentDetail,
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
   type AssessmentMetadataInput,
   type AssessmentListItem,
   type AssessmentValidationReport,
+  type AssignableAssessmentListItem,
+  type AssignmentApiError,
+  type AssignStudentInput,
   type ChoiceCorrectUpdateInput,
   type ChoiceInput,
   type ChoiceInputField,
@@ -31,6 +38,7 @@ import {
   type SubmissionAnswerInput,
   type SubmissionResult,
   type SuccessParser,
+  type TeacherAssignmentListItem,
 } from "@/lib/assessments/types";
 
 const METADATA_FIELDS = new Set<AssessmentMetadataField>([
@@ -611,4 +619,111 @@ export async function publishAssessment(
   return report
     ? { ok: true, status: response.status, report }
     : { ok: false, status: 502, report: null };
+}
+
+export type TeacherAssignmentResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; error: AssignmentApiError | null };
+
+/**
+ * Teacher assignment management reports failure as a flat `{code, detail}`
+ * body, the same shape as student delivery errors, so this mirrors
+ * `requestStudentDelivery` rather than the field-keyed `requestAssessment`
+ * used by authoring mutations.
+ */
+async function requestTeacherAssignment<T>(
+  path: string,
+  parser: SuccessParser<T>,
+  options: {
+    method?: "GET" | "POST" | "DELETE";
+    body?: object;
+    signal: AbortSignal;
+  },
+): Promise<TeacherAssignmentResult<T>> {
+  const method = options.method ?? "GET";
+  const response = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: options.signal,
+    ...(options.body
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(options.body),
+        }
+      : {}),
+  });
+
+  if (response.status === 204) {
+    return { ok: true, status: response.status, data: undefined as T };
+  }
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      error: null,
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseAssignmentApiError(value),
+    };
+  }
+
+  const data = parser(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export function loadAssignableAssessments(
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<AssignableAssessmentListItem[]>> {
+  return requestTeacherAssignment(
+    "/api/assessments/assignable",
+    parseAssignableAssessmentList,
+    { signal },
+  );
+}
+
+export function loadTeacherAssignments(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<TeacherAssignmentListItem[]>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/assignments`,
+    parseTeacherAssignmentList,
+    { signal },
+  );
+}
+
+export function assignStudentToAssessment(
+  assessmentId: number,
+  input: AssignStudentInput,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<TeacherAssignmentListItem>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/assignments`,
+    parseTeacherAssignmentListItem,
+    { method: "POST", body: input, signal },
+  );
+}
+
+export function unassignStudentFromAssessment(
+  assessmentId: number,
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<void>> {
+  return requestTeacherAssignment<void>(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}`,
+    (): void | null => undefined,
+    { method: "DELETE", signal },
+  );
 }

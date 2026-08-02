@@ -4,6 +4,7 @@ from .views import AssessmentDetailView
 from .views import AssessmentListCreateView
 from .views import AssessmentPublishView
 from .views import AssessmentValidationView
+from .views import AssignableAssessmentListView
 from .views import ChoiceDetailView
 from .views import ChoiceListCreateView
 from .views import QuestionDetailView
@@ -12,11 +13,18 @@ from .views import StudentAssignedAssessmentListView
 from .views import StudentAssignmentDetailView
 from .views import StudentResultView
 from .views import StudentSubmitAssignmentView
+from .views import TeacherAssignmentDetailView
+from .views import TeacherAssignmentListCreateView
 
 app_name = "assessments"
 
 urlpatterns = [
     path("", AssessmentListCreateView.as_view(), name="list-create"),
+    path(
+        "assignable/",
+        AssignableAssessmentListView.as_view(),
+        name="assignable-list",
+    ),
     path(
         "<int:assessment_id>/validate/",
         AssessmentValidationView.as_view(),
@@ -49,6 +57,16 @@ urlpatterns = [
         ),
         ChoiceDetailView.as_view(),
         name="choice-detail",
+    ),
+    path(
+        "<int:assessment_id>/assignments/",
+        TeacherAssignmentListCreateView.as_view(),
+        name="assignment-list-create",
+    ),
+    path(
+        "<int:assessment_id>/assignments/<int:assignment_id>/",
+        TeacherAssignmentDetailView.as_view(),
+        name="assignment-detail",
     ),
     path(
         "assigned/",
