@@ -1,7 +1,10 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import Count
+from django.db.models import Exists
 from django.db.models import IntegerField
+from django.db.models import OuterRef
 from django.db.models import Sum
 from django.db.models import Value
 from django.db.models.functions import Coalesce
@@ -12,11 +15,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.permissions import IsStudentRole
 from accounts.permissions import IsTeacherOrAdmin
 
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import StudentAssessmentAssignment
+from .models import Submission
 from .serializers import AssessmentDetailSerializer
 from .serializers import AssessmentListSerializer
 from .serializers import AssessmentWriteSerializer
@@ -24,11 +30,20 @@ from .serializers import ChoiceReadSerializer
 from .serializers import ChoiceWriteSerializer
 from .serializers import QuestionReadSerializer
 from .serializers import QuestionWriteSerializer
+from .serializers import StudentAssessmentDetailSerializer
+from .serializers import StudentAssignmentListItemSerializer
+from .serializers import SubmissionInputSerializer
+from .serializers import SubmissionResultSerializer
+from .services import compute_skill_breakdown
 from .services import publish_assessment
+from .services import submit_assessment_answers
 from .services import validate_assessment_structure
 
 
 SAFE_CONFLICT_MESSAGE = "The request conflicts with existing assessment data."
+SUBMISSION_CONFLICT_CODE = "submission.already_submitted"
+GENERIC_ANSWER_ERROR_CODE = "answers.invalid"
+NOT_SUBMITTED_CODE = "submission.not_found"
 
 
 def _owned_drafts(user):
@@ -308,3 +323,111 @@ class ChoiceDetailView(AuthoringAPIView):
         with transaction.atomic():
             choice.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _result_response(submission):
+    """Return a scored submission together with its skill breakdown."""
+    serializer = SubmissionResultSerializer(
+        submission,
+        context={"skill_breakdown": compute_skill_breakdown(submission)},
+    )
+    return Response(serializer.data)
+
+
+def _submission_error_response(exc):
+    """Turn a scoring ValidationError into a safe machine-readable error.
+
+    Only the exception's own code, its own message, and the whitelisted
+    ``question_ids`` are echoed back, so no internal detail can ride out on
+    an unexpected params entry.
+    """
+    code = getattr(exc, "code", None) or GENERIC_ANSWER_ERROR_CODE
+    params = getattr(exc, "params", None) or {}
+    payload = {"code": code, "detail": exc.messages[0]}
+    question_ids = params.get("question_ids")
+    if question_ids:
+        payload["question_ids"] = [int(value) for value in question_ids]
+    if code == SUBMISSION_CONFLICT_CODE:
+        # A real state conflict, not a malformed request.
+        return Response(payload, status=status.HTTP_409_CONFLICT)
+    return Response(payload, status=status.HTTP_400_BAD_REQUEST)
+
+
+class StudentDeliveryAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsStudentRole)
+
+    def get_assignment(self, assignment_id, *, nested=False):
+        queryset = StudentAssessmentAssignment.objects.filter(
+            student=self.request.user,
+        ).select_related("assessment")
+        if nested:
+            queryset = queryset.prefetch_related(
+                "assessment__questions__choices",
+            )
+        return get_object_or_404(queryset, pk=assignment_id)
+
+
+class StudentAssignedAssessmentListView(StudentDeliveryAPIView):
+    def get(self, request):
+        # Keeps StudentAssessmentAssignment's own ordering (newest first),
+        # which is what a student wants at the top of the list.
+        assignments = (
+            StudentAssessmentAssignment.objects.filter(student=request.user)
+            .select_related("assessment")
+            .annotate(
+                is_submitted=Exists(
+                    Submission.objects.filter(assignment=OuterRef("pk")),
+                ),
+            )
+        )
+        return Response(
+            StudentAssignmentListItemSerializer(assignments, many=True).data
+        )
+
+
+class StudentAssignmentDetailView(StudentDeliveryAPIView):
+    def get(self, request, assignment_id):
+        # Readable after submitting too: this view carries no answer key, so
+        # reviewing what was asked reveals nothing about the score.
+        assignment = self.get_assignment(assignment_id, nested=True)
+        return Response(
+            StudentAssessmentDetailSerializer(assignment.assessment).data
+        )
+
+
+class StudentSubmitAssignmentView(StudentDeliveryAPIView):
+    def post(self, request, assignment_id):
+        serializer = SubmissionInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            submission = submit_assessment_answers(
+                assignment_id,
+                request.user,
+                serializer.validated_data["answers"],
+            )
+        except DjangoValidationError as exc:
+            return _submission_error_response(exc)
+        # 200, not 201: the useful payload is the score, not the new row.
+        return _result_response(submission)
+
+
+class StudentResultView(StudentDeliveryAPIView):
+    def get(self, request, assignment_id):
+        assignment = self.get_assignment(assignment_id)
+        submission = (
+            Submission.objects.select_related("assignment__assessment")
+            .filter(assignment=assignment)
+            .first()
+        )
+        if submission is None:
+            # Ownership is already proven here, so saying "not submitted yet"
+            # discloses nothing the student cannot see on their own list, and
+            # it stops a waiting result reading as a wrong assignment id.
+            return Response(
+                {
+                    "code": NOT_SUBMITTED_CODE,
+                    "detail": "This assessment has not been submitted yet.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return _result_response(submission)

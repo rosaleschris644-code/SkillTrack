@@ -6,6 +6,11 @@ from academics.serializers import SkillListSerializer
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import StudentAssessmentAssignment
+from .models import Submission
+# Imported rather than reimplemented: the breakdown and the overall score
+# must round the same way, so there is only ever one rounding rule.
+from .services import _percentage_for
 
 
 class ChoiceReadSerializer(serializers.ModelSerializer):
@@ -229,3 +234,149 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+
+MAX_ANSWERS_PER_SUBMISSION = 200
+
+
+class StudentChoiceSerializer(serializers.ModelSerializer):
+    """A choice as the student sitting the assessment may see it.
+
+    Deliberately narrower than ``ChoiceReadSerializer``: ``is_correct`` is
+    authoring data and must never reach a student.
+    """
+
+    class Meta:
+        model = Choice
+        fields = ("id", "text", "position")
+        read_only_fields = fields
+
+
+class StudentQuestionSerializer(serializers.ModelSerializer):
+    """A question to answer: no explanation, no skill tags, no answer key."""
+
+    choices = StudentChoiceSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Question
+        fields = ("id", "prompt", "position", "points", "choices")
+        read_only_fields = fields
+
+
+class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
+    total_points = serializers.SerializerMethodField()
+    questions = StudentQuestionSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Assessment
+        fields = (
+            "id",
+            "title",
+            "description",
+            "instructions",
+            "duration_minutes",
+            "total_points",
+            "questions",
+        )
+        read_only_fields = fields
+
+    def get_total_points(self, obj):
+        return sum(question.points for question in obj.questions.all())
+
+
+class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
+    assessment_id = serializers.IntegerField(read_only=True)
+    assessment_title = serializers.CharField(
+        source="assessment.title",
+        read_only=True,
+    )
+    # Annotated by the view, matching AssessmentListSerializer's approach to
+    # computed list fields rather than querying once per row.
+    is_submitted = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = StudentAssessmentAssignment
+        fields = (
+            "id",
+            "assessment_id",
+            "assessment_title",
+            "assigned_at",
+            "is_submitted",
+        )
+        read_only_fields = fields
+
+
+class SkillBreakdownEntrySerializer(serializers.Serializer):
+    """Serializes services.SkillBreakdownEntry instances."""
+
+    skill_id = serializers.IntegerField(read_only=True)
+    skill_name = serializers.CharField(read_only=True)
+    earned = serializers.IntegerField(read_only=True)
+    possible = serializers.IntegerField(read_only=True)
+    percentage = serializers.IntegerField(read_only=True)
+    level = serializers.CharField(read_only=True)
+
+
+class SubmissionResultSerializer(serializers.ModelSerializer):
+    """A scored submission plus its per-skill breakdown.
+
+    The caller supplies the breakdown through ``context["skill_breakdown"]``
+    so the view stays the one place that invokes the scoring services.
+    """
+
+    assignment_id = serializers.IntegerField(read_only=True)
+    assessment_id = serializers.IntegerField(
+        source="assignment.assessment_id",
+        read_only=True,
+    )
+    assessment_title = serializers.CharField(
+        source="assignment.assessment.title",
+        read_only=True,
+    )
+    percentage = serializers.SerializerMethodField()
+    skill_breakdown = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Submission
+        fields = (
+            "id",
+            "assignment_id",
+            "assessment_id",
+            "assessment_title",
+            "status",
+            "submitted_at",
+            "earned_points",
+            "total_points",
+            "percentage",
+            "skill_breakdown",
+        )
+        read_only_fields = fields
+
+    def get_percentage(self, obj):
+        return _percentage_for(obj.earned_points, obj.total_points)
+
+    def get_skill_breakdown(self, obj):
+        return SkillBreakdownEntrySerializer(
+            self.context["skill_breakdown"],
+            many=True,
+        ).data
+
+
+class StudentAnswerInputSerializer(serializers.Serializer):
+    question_id = serializers.IntegerField(min_value=1)
+    choice_id = serializers.IntegerField(min_value=1)
+
+
+class SubmissionInputSerializer(serializers.Serializer):
+    """Shape guard for the submit body.
+
+    Only the envelope is checked here so a malformed request fails as a 400
+    before reaching the service; which questions and choices are acceptable
+    remains submit_assessment_answers' decision.
+    """
+
+    answers = serializers.ListField(
+        child=StudentAnswerInputSerializer(),
+        allow_empty=False,
+        max_length=MAX_ANSWERS_PER_SUBMISSION,
+    )

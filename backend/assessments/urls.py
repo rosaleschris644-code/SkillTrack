@@ -8,6 +8,10 @@ from .views import ChoiceDetailView
 from .views import ChoiceListCreateView
 from .views import QuestionDetailView
 from .views import QuestionListCreateView
+from .views import StudentAssignedAssessmentListView
+from .views import StudentAssignmentDetailView
+from .views import StudentResultView
+from .views import StudentSubmitAssignmentView
 
 app_name = "assessments"
 
@@ -45,6 +49,26 @@ urlpatterns = [
         ),
         ChoiceDetailView.as_view(),
         name="choice-detail",
+    ),
+    path(
+        "assigned/",
+        StudentAssignedAssessmentListView.as_view(),
+        name="assigned-list",
+    ),
+    path(
+        "assigned/<int:assignment_id>/",
+        StudentAssignmentDetailView.as_view(),
+        name="assigned-detail",
+    ),
+    path(
+        "assigned/<int:assignment_id>/submit/",
+        StudentSubmitAssignmentView.as_view(),
+        name="assigned-submit",
+    ),
+    path(
+        "assigned/<int:assignment_id>/result/",
+        StudentResultView.as_view(),
+        name="assigned-result",
     ),
     path(
         "<int:assessment_id>/",
