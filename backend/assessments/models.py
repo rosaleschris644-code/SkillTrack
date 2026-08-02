@@ -204,3 +204,57 @@ class QuestionSkill(models.Model):
 
     def __str__(self):
         return f"{self.question} — {self.skill}"
+
+
+class StudentAssessmentAssignment(models.Model):
+    assessment = models.ForeignKey(
+        Assessment,
+        on_delete=models.PROTECT,
+        related_name="student_assignments",
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="assessment_assignments",
+    )
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-assigned_at", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("assessment", "student"),
+                name="studentassessmentassignment_assessment_student_uniq",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        # Each reference is checked only when it is set, so a partially filled
+        # form does not report a missing assessment as an ineligible student.
+        if self.assessment_id and not Assessment.objects.filter(
+            pk=self.assessment_id,
+            status=Assessment.Status.PUBLISHED,
+        ).exists():
+            errors.setdefault("assessment", []).append(
+                "Select a published assessment."
+            )
+
+        if self.student_id:
+            user_model = self._meta.get_field("student").remote_field.model
+            if not user_model.objects.filter(
+                pk=self.student_id,
+                is_active=True,
+                role=user_model.Role.STUDENT,
+            ).exists():
+                errors.setdefault("student", []).append(
+                    "Select an active student."
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.student} — {self.assessment}"

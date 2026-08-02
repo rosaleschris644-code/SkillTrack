@@ -1,9 +1,44 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import StudentAssessmentAssignment
+
+
+class StudentAssessmentAssignmentAdminForm(forms.ModelForm):
+    class Meta:
+        model = StudentAssessmentAssignment
+        fields = ("assessment", "student")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        assessment_query = Q(status=Assessment.Status.PUBLISHED)
+        if self.instance.assessment_id is not None:
+            assessment_query |= Q(pk=self.instance.assessment_id)
+        self.fields["assessment"].queryset = Assessment.objects.filter(
+            assessment_query
+        ).order_by("title", "id")
+        self.fields["assessment"].error_messages["invalid_choice"] = (
+            "Select a published assessment."
+        )
+
+        user_model = StudentAssessmentAssignment._meta.get_field(
+            "student"
+        ).remote_field.model
+        student_query = Q(is_active=True, role=user_model.Role.STUDENT)
+        if self.instance.student_id is not None:
+            student_query |= Q(pk=self.instance.student_id)
+        self.fields["student"].queryset = user_model.objects.filter(
+            student_query
+        ).order_by("last_name", "first_name", "username", "id")
+        self.fields["student"].error_messages["invalid_choice"] = (
+            "Select an active student."
+        )
 
 
 class QuestionInline(admin.TabularInline):
@@ -74,3 +109,20 @@ class ChoiceAdmin(admin.ModelAdmin):
     @admin.display(description="Choice text", ordering="text")
     def text_preview(self, obj):
         return obj.text[:80]
+
+
+@admin.register(StudentAssessmentAssignment)
+class StudentAssessmentAssignmentAdmin(admin.ModelAdmin):
+    form = StudentAssessmentAssignmentAdminForm
+    list_display = ("student", "assessment", "assigned_at")
+    list_filter = ("assessment__subject", "assessment__grade_level")
+    search_fields = (
+        "student__username",
+        "student__first_name",
+        "student__last_name",
+        "student__email",
+        "assessment__title",
+    )
+    readonly_fields = ("assigned_at",)
+    ordering = StudentAssessmentAssignment._meta.ordering
+    list_select_related = ("assessment", "student")
