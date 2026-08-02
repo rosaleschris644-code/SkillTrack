@@ -3085,19 +3085,45 @@ Verification evidence:
 
 TeachingClass is complete. The next task is read-only product clarification to decide whether teacher assignment or student enrolment should be designed first; neither is implemented or selected yet.
 
+### 12.26 TeacherClassAssignment foundation
+
+Implemented and committed the bounded TeacherClassAssignment foundation in the `academics` app, resolving the teacher-assignment-versus-student-enrolment product decision in favour of teacher assignment.
+
+- The technical model is `TeacherClassAssignment`, a dated staffing-history record between an eligible teacher and a TeachingClass, with user-facing labels `Teacher class assignment` and `Teacher class assignments`.
+- It contains exactly five business fields plus Django `id`: `teaching_class` (required `ForeignKey` to TeachingClass, `on_delete=models.PROTECT`, `related_name="teacher_assignments"`), `teacher` (required `ForeignKey` to the user model, `on_delete=models.PROTECT`, `related_name="teaching_class_assignments"`), `role` (`PRIMARY` or `CO_TEACHER`, no default), `start_date` (required), and `end_date` (optional; a blank end date resolves to the class's AcademicYear end date through `effective_end_date`).
+- It has no `is_active`, `status`, `is_current`, timestamps, notes, reason, schedule, room, permission field, Assessment relationship, student relationship, usage flag, generated identifier, or custom manager.
+- Validation enforces: end date not before start date; both dates within the class's AcademicYear; active-teacher and active-class eligibility (skipped only for genuinely historical ENDED corrections); no overlapping PRIMARY assignments on the same class; no overlapping assignments for the same teacher on the same class; and every CO_TEACHER date range fully covered by PRIMARY coverage on that class, evaluated inclusively so adjacent ranges (one ending the day before the next begins) count as continuous.
+- All of the above is evaluated against the *projected* state of the class (and, for identity changes, the *old* class as well) — not just the row being saved — so moving, retyping, or deleting a PRIMARY assignment is rejected whenever it would leave an existing CO_TEACHER assignment uncovered.
+- `save()` and `delete()` both route through this projected-state validation; the only bypass is an internal `_skip_assignment_validation` flag used exclusively by the transactional service layer after it has already run `full_clean()` itself.
+- A new `academics/services.py` module provides `create_teacher_class_assignment`, `update_teacher_class_assignment`, and `delete_teacher_class_assignment`, each wrapping validation in `transaction.atomic()` with a deterministic lock order — TeachingClass rows, then teacher rows, then assignment rows, each sorted by primary key — via `lock_teacher_assignment_scope`. Update/delete resolve scope before taking the assignment lock, then reload the target from the locked set, so eligibility and coverage are re-evaluated against the post-lock state.
+- `accounts.User.save()` now shares the same lock scope when a role change away from `TEACHER` or a deactivation is attempted, and re-checks for Current/Upcoming assignments after acquiring the teacher lock; it raises `ValidationError` on `role` and/or `is_active` when a blocking assignment still exists, and is skipped entirely when `update_fields` excludes both fields.
+- `TeacherClassAssignmentAdmin` filters teacher/class choices to active-and-eligible while retaining an existing invalid reference on edit, routes `save_model`/`delete_model` through the transactional services, and removes the `delete_selected` bulk action (`get_actions`) without adding a `delete_queryset()` override; single-record deletion remains available and still enforces coverage.
+- Migration `academics.0005_teacherclassassignment` depends on `academics.0004_teachingclass`, contains exactly one `CreateModel` with the approved fields, choices, labels, ordering, protected foreign keys, related names, and one end-date `CheckConstraint`. It has no data, SQL, extension, trigger, seed, or unrelated operation.
+
+Verification evidence:
+
+- `academics.0005_teacherclassassignment` is applied; applied migrations are `0001_initial`, `0002_section`, `0003_subject`, `0004_teachingclass`, and `0005_teacherclassassignment`.
+- The combined academics + accounts inventory is 262 tests: `academics/test_models.py` 124, `academics/test_services.py` 14, `academics/test_admin.py` 62, `academics/test_migrations.py` 38, `accounts/tests.py` 11, `accounts/test_authentication.py` 9, `accounts/test_permissions.py` 4.
+- An initial implementation pass and two read-only reviews found a fixture defect (a claimed one-calendar-day coverage gap that did not actually leave a gap) and missing meaningful regression coverage for projected-state moves, role transitions, lock ordering, and post-lock eligibility rechecks. A test-only correction pass fixed the fixture and strengthened coverage across all four test files while holding the exact discovered method counts constant and leaving production code, the migration, and `test_migrations.py` byte-for-byte unchanged (verified by hash comparison before and after).
+- `manage.py check` passed with 0 issues; `makemigrations --check --dry-run` reported no changes.
+- `python manage.py test academics accounts` was executed in a separate terminal session with `CREATEDB` temporarily granted to `skilltrack_user`: `Ran 262 tests in 108.413s` — `OK`. `CREATEDB` was revoked again immediately afterward, restoring `skilltrack_user` to `rolcreatedb = false`.
+- Source commit: `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`. The working tree was clean immediately after that commit and no push occurred.
+
+TeacherClassAssignment is complete. No milestone is currently in progress. The next planned milestone is assessment delivery — the student-facing assessment-taking flow (assigned-assessment list, instructions, start, navigation, auto-save, submission) — which has not yet been started or designed.
+
 ---
 
 ## 13. Work Currently in Progress
 
-### 13.1 Assessment removal, deletion, accounts-inspection, and TeachingClass foundation milestones completed
+### 13.1 No milestone currently in progress
 
 #### Current state
 
-The `academics` app reference-data foundation is fully implemented, verified, and committed through the existing backend and Django-admin contracts. `AcademicYear`, `GradeLevel`, `Section`, `Subject`, and `TeachingClass` now provide the bounded academic reference layer, while teacher assignment, student enrolment, and other academic relationships remain pending.
+The `academics` app now provides the full bounded academic reference and staffing layer: `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, and `TeacherClassAssignment` are all implemented, verified, and committed through the existing backend and Django-admin contracts. Student enrolment and other academic relationships remain pending.
 
-Current task: update this project handoff after the completed TeachingClass foundation. That documentation update is the only current unstaged change.
+No implementation work is currently in progress. The latest committed source checkpoint is `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`; the prior handoff documentation commit is `de55f2f4530ea3b26ee4095ce437921a8801234e docs: update handoff after teaching class foundation`. The working tree was clean immediately after the TeacherClassAssignment commit; staged and untracked counts are zero. No push has occurred.
 
-The latest committed source checkpoint is `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`; the prior handoff documentation commit is `53546ebb869b92a2a822d5166ab96bca866e8198 docs: update handoff after subject foundation`. The current working tree contains this one unstaged handoff update; staged count is zero and untracked count is zero. A clean tree is expected after this documentation update is committed.
+The next planned milestone is assessment delivery — the student-facing assessment-taking flow — which has not yet been started or designed.
 
 Backend files, admin workflows, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged outside the new `academics` app and the `backend/config/settings.py` app-registration update. This handoff-only update records the verified result without altering any unrelated source paths.
 
@@ -3109,7 +3135,7 @@ Validation:
 - The full Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create the temporary test database while `CREATEDB=false`; privileges were intentionally unchanged.
 - Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
 
-The academic reference-data foundation, including TeachingClass, is complete. The remaining academic-structure work stays pending. Current `HEAD` is `8d59d997433a4f94be567b6aa197e0a679c2e810`; do not reopen completed changes without a confirmed defect. The immediate next milestone is read-only product clarification to decide whether teacher assignment or student enrolment should be designed first.
+The academic reference-data foundation, including TeachingClass and TeacherClassAssignment, is complete. Current `HEAD` is `0fe57cd9712fbac4b16989a70384e5c2e2b98899`; do not reopen completed changes without a confirmed defect. No milestone is currently in progress; the next planned milestone is assessment delivery (the student-facing assessment-taking flow), which has not yet been started or designed.
 
 #### Risks
 
@@ -3125,9 +3151,9 @@ The academic reference-data foundation, including TeachingClass, is complete. Th
 
 ### 14.1 Immediate next task
 
-#### A. Bounded academic-structure inspection
+#### A. Assessment delivery scoping
 
-Determine whether teacher assignment or student enrolment should be designed first, then define the smallest correct implementation order and dependencies for the selected relationship and verified parent-student links. Define exact minimal model scope before creating any migration. Do not implement either relationship yet, and do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
+Teacher assignment is now implemented and committed (`TeacherClassAssignment`, Section 12.26); that product decision is resolved. The immediate next task is to scope and design assessment delivery — the student-facing assessment-taking flow (assigned-assessment list, instructions, start within schedule, previous/next navigation, auto-save, progress indicator, final submission confirmation, submission lock). This has not yet been started or designed. Define exact minimal model and API scope before creating any migration. Student enrolment remains a separate, still-pending piece of academic structure and is not required to begin assessment-delivery scoping unless the design work reveals a hard dependency.
 
 ### 14.2 High priority
 
@@ -4552,7 +4578,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is the TeachingClass foundation recorded in Section 12.25. It confirmed that the new `academics` app, `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, PostgreSQL-backed constraints, Django-admin workflows, and focused model/admin/migration tests provide the current bounded reference-data layer. The latest committed source checkpoint is `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`; the current working tree contains this one unstaged handoff update, with staged and untracked counts at zero. A clean tree is expected after the future documentation commit.
+The latest completed work is the TeacherClassAssignment foundation recorded in Section 12.26. It confirmed that `TeacherClassAssignment` (a dated staffing-history record between an eligible teacher and a TeachingClass), the transactional `academics/services.py` layer with deterministic lock ordering, the `accounts.User` teacher-assignment transition guard, admin integration with bulk deletion disabled, migration `academics.0005_teacherclassassignment`, and a 262-test academics+accounts regression suite are all implemented, corrected, and committed. The latest committed source checkpoint is `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`. The working tree was clean immediately after that commit, staged and untracked counts are zero, and no push has occurred.
 
 Current visual-login behavior:
 
@@ -4674,11 +4700,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, and TeachingClass are committed and verified, and bounded clarification of teacher assignment versus student enrolment is the next task. The current working tree contains this one unstaged handoff update; staged and untracked counts are zero. A clean tree is expected after the future documentation commit.
+No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, and TeacherClassAssignment are all committed and verified. The working tree was clean immediately after the TeacherClassAssignment commit (`0fe57cd9712fbac4b16989a70384e5c2e2b98899`); staged and untracked counts are zero, and no push has occurred. This documentation update is the current unstaged change.
 
 ### 22.3 What is the exact next task?
 
-Perform read-only product clarification and technical planning to decide whether teacher assignment or student enrolment should be designed first. Begin with that unresolved product decision before creating any migration. Assessment status transitions remain deferred until the necessary academic structure and assignment relationships exist.
+Scope and design assessment delivery — the student-facing assessment-taking flow (assigned-assessment list, instructions, start within schedule, navigation, auto-save, progress indicator, final submission confirmation, submission lock). This has not yet been started or designed; define exact minimal model and API scope before creating any migration.
 
 ### 22.4 Which file should be opened first?
 
@@ -4750,11 +4776,12 @@ After confirming the clean committed state, inspect the teacher-assignment versu
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD`: `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`
-- Parent commit: `53546ebb869b92a2a822d5166ab96bca866e8198`
-- Academic reference foundation: `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, Django-admin workflows, and applied migrations `0001_initial`, `0002_section`, `0003_subject`, and `0004_teachingclass`
-- Current working tree: exactly one unstaged file, `docs/SKILLTRACK_PROJECT_HANDOFF.md`; staged count 0; untracked count 0
-- Expected after the future handoff documentation commit: clean working tree
+- Current `HEAD`: `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`
+- Parent commit: `de55f2f4530ea3b26ee4095ce437921a8801234e docs: update handoff after teaching class foundation`
+- Academic and staffing foundation: `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`, Django-admin workflows, and applied migrations `0001_initial`, `0002_section`, `0003_subject`, `0004_teachingclass`, and `0005_teacherclassassignment`
+- Test suite: 262 academics + accounts tests, `Ran 262 tests in 108.413s — OK` (executed with `CREATEDB` temporarily granted to `skilltrack_user` and revoked immediately afterward)
+- Current working tree (before this documentation update): clean; staged count 0; untracked count 0; no push performed
+- Expected after this handoff documentation commit: clean working tree
 
 ---
 
