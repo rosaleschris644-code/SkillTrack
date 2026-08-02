@@ -8,6 +8,10 @@ from django.db import transaction
 from django.http import Http404
 
 from .models import Assessment
+from .models import Question
+from .models import StudentAnswer
+from .models import StudentAssessmentAssignment
+from .models import Submission
 
 
 @dataclass(frozen=True)
@@ -244,3 +248,226 @@ def publish_assessment(assessment_id, actor) -> AssessmentValidationResult:
         assessment.status = Assessment.Status.PUBLISHED
         assessment.save(update_fields=["status", "updated_at"])
         return result
+
+
+PROFICIENT_THRESHOLD = 80
+DEVELOPING_THRESHOLD = 60
+
+
+@dataclass(frozen=True)
+class SkillBreakdownEntry:
+    skill_id: int
+    skill_name: str
+    earned: int
+    possible: int
+    percentage: int
+    level: str
+
+    def as_dict(self):
+        return asdict(self)
+
+
+def _read_answer_entry(entry):
+    """Normalise one submitted answer into a (question_id, choice_id) pair."""
+    try:
+        return int(entry["question_id"]), int(entry["choice_id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValidationError(
+            "Each answer must name a question and the choice selected for it.",
+            code="answers.malformed_entry",
+        ) from exc
+
+
+def submit_assessment_answers(assignment_id, student, answers) -> Submission:
+    """Score a student's answers for their own assignment, exactly once.
+
+    ``answers`` is an iterable of ``{"question_id": int, "choice_id": int}``
+    mappings; turning request JSON into that shape is the API layer's job.
+
+    The caller must not pre-fetch the assignment: this reloads and locks the
+    row itself so the ownership check and the submission write cannot be
+    separated by a concurrent submit of the same assignment.
+    """
+    with transaction.atomic():
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .filter(pk=assignment_id, student=student)
+            .first()
+        )
+        # A missing assignment and someone else's assignment are reported
+        # identically, so submitting cannot be used to probe for either.
+        if assignment is None:
+            raise Http404
+
+        if Submission.objects.filter(assignment=assignment).exists():
+            raise ValidationError(
+                "This assessment has already been submitted.",
+                code="submission.already_submitted",
+            )
+
+        # StudentAssessmentAssignment.clean() enforces this when the
+        # assignment is created; re-check because the assessment may have
+        # left PUBLISHED since then.
+        assessment = (
+            Assessment.objects.prefetch_related("questions__choices")
+            .filter(
+                pk=assignment.assessment_id,
+                status=Assessment.Status.PUBLISHED,
+            )
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        questions = {
+            question.pk: question for question in assessment.questions.all()
+        }
+        choices = {
+            question.pk: {
+                choice.pk: choice for choice in question.choices.all()
+            }
+            for question in assessment.questions.all()
+        }
+
+        submitted = [_read_answer_entry(entry) for entry in answers]
+
+        # Duplicates are rejected first: they make "exactly one answer per
+        # question" ambiguous, and would otherwise hide as a valid set.
+        seen = set()
+        duplicated = set()
+        for question_id, _ in submitted:
+            if question_id in seen:
+                duplicated.add(question_id)
+            seen.add(question_id)
+        if duplicated:
+            raise ValidationError(
+                "Each question may be answered only once.",
+                code="answers.duplicate_questions",
+                params={"question_ids": sorted(duplicated)},
+            )
+
+        unknown = sorted(seen - questions.keys())
+        if unknown:
+            raise ValidationError(
+                "Some answers do not belong to this assessment.",
+                code="answers.unknown_questions",
+                params={"question_ids": unknown},
+            )
+
+        missing = sorted(questions.keys() - seen)
+        if missing:
+            raise ValidationError(
+                "Answer every question before submitting.",
+                code="answers.missing_questions",
+                params={"question_ids": missing},
+            )
+
+        mismatched = sorted(
+            question_id
+            for question_id, choice_id in submitted
+            if choice_id not in choices[question_id]
+        )
+        if mismatched:
+            raise ValidationError(
+                "Each answer must select a choice from its own question.",
+                code="answers.choice_question_mismatch",
+                params={"question_ids": mismatched},
+            )
+
+        earned_points = 0
+        total_points = 0
+        scored = []
+        for question_id, choice_id in submitted:
+            question = questions[question_id]
+            choice = choices[question_id][choice_id]
+            points_awarded = question.points if choice.is_correct else 0
+            earned_points += points_awarded
+            total_points += question.points
+            scored.append((question, choice, points_awarded))
+
+        submission = Submission.objects.create(
+            assignment=assignment,
+            status=Submission.Status.SCORED,
+            earned_points=earned_points,
+            total_points=total_points,
+        )
+        StudentAnswer.objects.bulk_create(
+            StudentAnswer(
+                submission=submission,
+                question=question,
+                selected_choice=choice,
+                is_correct=choice.is_correct,
+                points_awarded=points_awarded,
+            )
+            for question, choice, points_awarded in scored
+        )
+        return submission
+
+
+def _percentage_for(earned, possible):
+    """Percent of the points available for a skill that were earned.
+
+    Python's ``round`` breaks exact .5 ties toward the even integer; the
+    breakdown is a coarse indicator, so that bias is accepted rather than
+    special-cased, and it is the only rounding used here.
+    """
+    if not possible:
+        return 0
+    return round(earned / possible * 100)
+
+
+def _level_for(percentage):
+    if percentage >= PROFICIENT_THRESHOLD:
+        return "Proficient"
+    if percentage >= DEVELOPING_THRESHOLD:
+        return "Developing"
+    return "Needs Improvement"
+
+
+def compute_skill_breakdown(submission) -> list[SkillBreakdownEntry]:
+    """Summarise a scored submission per active skill.
+
+    Computed on demand from the submission's answers and the assessment's
+    question/skill tags; nothing here is persisted. A question tagged with
+    several skills contributes its full points to each of them, so the
+    per-skill totals deliberately do not sum to the submission total.
+    """
+    awarded_by_question = {
+        answer.question_id: answer.points_awarded
+        for answer in submission.answers.all()
+    }
+    questions = Question.objects.filter(
+        assessment_id=submission.assignment.assessment_id,
+    ).prefetch_related("skills")
+
+    totals = {}
+    for question in questions:
+        for skill in question.skills.all():
+            # Same "active skill" rule as validate_assessment_structure's
+            # question.missing_skill check.
+            if not skill.is_active:
+                continue
+            bucket = totals.setdefault(
+                skill.pk,
+                {"skill_name": skill.name, "earned": 0, "possible": 0},
+            )
+            bucket["possible"] += question.points
+            bucket["earned"] += awarded_by_question.get(question.pk, 0)
+
+    entries = []
+    for skill_id, bucket in totals.items():
+        percentage = _percentage_for(bucket["earned"], bucket["possible"])
+        entries.append(
+            SkillBreakdownEntry(
+                skill_id=skill_id,
+                skill_name=bucket["skill_name"],
+                earned=bucket["earned"],
+                possible=bucket["possible"],
+                percentage=percentage,
+                level=_level_for(percentage),
+            )
+        )
+    return sorted(
+        entries,
+        key=lambda entry: (entry.skill_name, entry.skill_id),
+    )

@@ -258,3 +258,66 @@ class StudentAssessmentAssignment(models.Model):
 
     def __str__(self):
         return f"{self.student} — {self.assessment}"
+
+
+class Submission(models.Model):
+    class Status(models.TextChoices):
+        NOT_STARTED = "NOT_STARTED", "Not started"
+        IN_PROGRESS = "IN_PROGRESS", "In progress"
+        SUBMITTED = "SUBMITTED", "Submitted"
+        SCORED = "SCORED", "Scored"
+        RESULT_PUBLISHED = "RESULT_PUBLISHED", "Result published"
+
+    assignment = models.OneToOneField(
+        StudentAssessmentAssignment,
+        on_delete=models.PROTECT,
+        related_name="submission",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.NOT_STARTED,
+    )
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    earned_points = models.PositiveIntegerField()
+    total_points = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ("-submitted_at", "id")
+
+    def __str__(self):
+        return (
+            f"{self.assignment} — {self.earned_points}/{self.total_points}"
+        )
+
+
+class StudentAnswer(models.Model):
+    submission = models.ForeignKey(
+        Submission,
+        on_delete=models.CASCADE,
+        related_name="answers",
+    )
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.PROTECT,
+        related_name="student_answers",
+    )
+    selected_choice = models.ForeignKey(
+        Choice,
+        on_delete=models.PROTECT,
+        related_name="student_answers",
+    )
+    is_correct = models.BooleanField()
+    points_awarded = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ("question__position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("submission", "question"),
+                name="studentanswer_submission_question_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.question} — {self.points_awarded}"

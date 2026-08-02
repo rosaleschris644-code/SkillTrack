@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.test import TestCase
 
@@ -9,7 +10,13 @@ from .models import Assessment
 from .models import Choice
 from .models import Question
 from .models import QuestionSkill
+from .models import StudentAnswer
+from .models import StudentAssessmentAssignment
+from .models import Submission
+from .services import _percentage_for
+from .services import compute_skill_breakdown
 from .services import publish_assessment
+from .services import submit_assessment_answers
 from .services import validate_assessment_structure
 
 
@@ -519,3 +526,424 @@ class AssessmentPublishServiceTests(TestCase):
         question.refresh_from_db()
         self.assertEqual(before, after)
         self.assertEqual(question.position, 1)
+
+
+class SubmissionServiceTestCase(TestCase):
+    """Shared fixtures for the two submission-scoring services."""
+
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.teacher = user_model.objects.create_user(
+            username="submit-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.student = user_model.objects.create_user(
+            username="submit-student",
+            password="test-password",
+            role=user_model.Role.STUDENT,
+        )
+        cls.other_student = user_model.objects.create_user(
+            username="submit-other-student",
+            password="test-password",
+            role=user_model.Role.STUDENT,
+        )
+        cls.skill = Skill.objects.create(name="Fractions")
+
+    def make_assessment(self, **overrides):
+        values = {
+            "created_by": self.teacher,
+            "title": "Submission assessment",
+            "subject": "Mathematics",
+            "duration_minutes": 30,
+            "status": Assessment.Status.PUBLISHED,
+        }
+        values.update(overrides)
+        return Assessment.objects.create(**values)
+
+    def add_question(self, assessment, position=1, points=1, skills=None):
+        question = Question.objects.create(
+            assessment=assessment,
+            prompt=f"Question {position}?",
+            position=position,
+            points=points,
+        )
+        Choice.objects.create(
+            question=question,
+            text="Correct",
+            position=1,
+            is_correct=True,
+        )
+        Choice.objects.create(question=question, text="Wrong", position=2)
+        for skill in (self.skill,) if skills is None else skills:
+            QuestionSkill.objects.create(question=question, skill=skill)
+        return question
+
+    def assign(self, assessment, student=None):
+        return StudentAssessmentAssignment.objects.create(
+            assessment=assessment,
+            student=student or self.student,
+        )
+
+    def answer(self, question, correct=True):
+        choice = question.choices.get(is_correct=correct)
+        return {"question_id": question.pk, "choice_id": choice.pk}
+
+
+class SubmitAssessmentAnswersServiceTests(SubmissionServiceTestCase):
+    def test_full_valid_submission_is_scored(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment, points=3)
+        assignment = self.assign(assessment)
+
+        submission = submit_assessment_answers(
+            assignment.pk,
+            self.student,
+            [self.answer(question)],
+        )
+
+        self.assertEqual(submission.status, Submission.Status.SCORED)
+        self.assertEqual(submission.earned_points, 3)
+        self.assertEqual(submission.total_points, 3)
+        answer = submission.answers.get()
+        self.assertEqual(answer.question_id, question.pk)
+        self.assertTrue(answer.is_correct)
+        self.assertEqual(answer.points_awarded, 3)
+
+    def test_points_sum_across_questions_with_different_values(self):
+        assessment = self.make_assessment()
+        first = self.add_question(assessment, position=1, points=2)
+        second = self.add_question(assessment, position=2, points=5)
+        assignment = self.assign(assessment)
+
+        submission = submit_assessment_answers(
+            assignment.pk,
+            self.student,
+            [self.answer(first), self.answer(second)],
+        )
+
+        self.assertEqual(submission.earned_points, 7)
+        self.assertEqual(submission.total_points, 7)
+
+    def test_incorrect_answer_awards_zero_but_still_counts_toward_total(self):
+        assessment = self.make_assessment()
+        correct = self.add_question(assessment, position=1, points=2)
+        missed = self.add_question(assessment, position=2, points=5)
+        assignment = self.assign(assessment)
+
+        submission = submit_assessment_answers(
+            assignment.pk,
+            self.student,
+            [self.answer(correct), self.answer(missed, correct=False)],
+        )
+
+        self.assertEqual(submission.earned_points, 2)
+        self.assertEqual(submission.total_points, 7)
+        missed_answer = submission.answers.get(question=missed)
+        self.assertFalse(missed_answer.is_correct)
+        self.assertEqual(missed_answer.points_awarded, 0)
+
+    def test_already_submitted_assignment_is_rejected(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment)
+        assignment = self.assign(assessment)
+        payload = [self.answer(question)]
+        submit_assessment_answers(assignment.pk, self.student, payload)
+
+        with self.assertRaises(ValidationError) as raised:
+            submit_assessment_answers(assignment.pk, self.student, payload)
+
+        self.assertEqual(raised.exception.code, "submission.already_submitted")
+        self.assertEqual(Submission.objects.count(), 1)
+        self.assertEqual(StudentAnswer.objects.count(), 1)
+
+    def test_missing_question_answers_are_rejected(self):
+        assessment = self.make_assessment()
+        answered = self.add_question(assessment, position=1)
+        skipped = self.add_question(assessment, position=2)
+        assignment = self.assign(assessment)
+
+        with self.assertRaises(ValidationError) as raised:
+            submit_assessment_answers(
+                assignment.pk,
+                self.student,
+                [self.answer(answered)],
+            )
+
+        self.assertEqual(raised.exception.code, "answers.missing_questions")
+        self.assertEqual(
+            raised.exception.params["question_ids"],
+            [skipped.pk],
+        )
+
+    def test_answers_outside_the_assessment_are_rejected(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment)
+        unrelated = self.add_question(self.make_assessment(title="Other"))
+        assignment = self.assign(assessment)
+
+        with self.assertRaises(ValidationError) as raised:
+            submit_assessment_answers(
+                assignment.pk,
+                self.student,
+                [self.answer(question), self.answer(unrelated)],
+            )
+
+        self.assertEqual(raised.exception.code, "answers.unknown_questions")
+        self.assertEqual(
+            raised.exception.params["question_ids"],
+            [unrelated.pk],
+        )
+
+    def test_choice_from_another_question_is_rejected(self):
+        assessment = self.make_assessment()
+        first = self.add_question(assessment, position=1)
+        second = self.add_question(assessment, position=2)
+        assignment = self.assign(assessment)
+        crossed = self.answer(first)
+        crossed["choice_id"] = second.choices.first().pk
+
+        with self.assertRaises(ValidationError) as raised:
+            submit_assessment_answers(
+                assignment.pk,
+                self.student,
+                [crossed, self.answer(second)],
+            )
+
+        self.assertEqual(
+            raised.exception.code,
+            "answers.choice_question_mismatch",
+        )
+        self.assertEqual(
+            raised.exception.params["question_ids"],
+            [first.pk],
+        )
+
+    def test_duplicate_question_in_the_payload_is_rejected(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment)
+        assignment = self.assign(assessment)
+
+        with self.assertRaises(ValidationError) as raised:
+            submit_assessment_answers(
+                assignment.pk,
+                self.student,
+                [self.answer(question), self.answer(question, correct=False)],
+            )
+
+        self.assertEqual(raised.exception.code, "answers.duplicate_questions")
+        self.assertEqual(
+            raised.exception.params["question_ids"],
+            [question.pk],
+        )
+
+    def test_another_students_assignment_raises_http404(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment)
+        assignment = self.assign(assessment, student=self.other_student)
+
+        with self.assertRaises(Http404):
+            submit_assessment_answers(
+                assignment.pk,
+                self.student,
+                [self.answer(question)],
+            )
+
+        self.assertFalse(Submission.objects.exists())
+
+    def test_missing_assignment_raises_http404(self):
+        with self.assertRaises(Http404):
+            submit_assessment_answers(999_999, self.student, [])
+
+    def test_assessment_no_longer_published_raises_http404(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment)
+        assignment = self.assign(assessment)
+        Assessment.objects.filter(pk=assessment.pk).update(
+            status=Assessment.Status.CLOSED,
+        )
+
+        with self.assertRaises(Http404):
+            submit_assessment_answers(
+                assignment.pk,
+                self.student,
+                [self.answer(question)],
+            )
+
+    def test_a_validation_failure_leaves_no_rows_behind(self):
+        assessment = self.make_assessment()
+        answered = self.add_question(assessment, position=1)
+        self.add_question(assessment, position=2)
+        assignment = self.assign(assessment)
+
+        with self.assertRaises(ValidationError):
+            submit_assessment_answers(
+                assignment.pk,
+                self.student,
+                [self.answer(answered)],
+            )
+
+        # The service is one atomic block, so a rejected payload must not
+        # leave a partially scored submission behind.
+        self.assertEqual(Submission.objects.count(), 0)
+        self.assertEqual(StudentAnswer.objects.count(), 0)
+
+
+class SkillBreakdownServiceTests(SubmissionServiceTestCase):
+    def submit(self, assessment, results):
+        assignment = self.assign(assessment)
+        return submit_assessment_answers(
+            assignment.pk,
+            self.student,
+            [
+                self.answer(question, correct=correct)
+                for question, correct in results
+            ],
+        )
+
+    def test_single_skill_question_computes_correctly(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment, points=4)
+
+        breakdown = compute_skill_breakdown(
+            self.submit(assessment, [(question, True)])
+        )
+
+        self.assertEqual(len(breakdown), 1)
+        entry = breakdown[0]
+        self.assertEqual(entry.skill_id, self.skill.pk)
+        self.assertEqual(entry.skill_name, "Fractions")
+        self.assertEqual(entry.earned, 4)
+        self.assertEqual(entry.possible, 4)
+        self.assertEqual(entry.percentage, 100)
+        self.assertEqual(entry.level, "Proficient")
+
+    def test_multi_skill_question_contributes_full_points_to_each_skill(self):
+        other = Skill.objects.create(name="Estimation")
+        assessment = self.make_assessment()
+        question = self.add_question(
+            assessment,
+            points=4,
+            skills=(self.skill, other),
+        )
+
+        breakdown = compute_skill_breakdown(
+            self.submit(assessment, [(question, True)])
+        )
+
+        # Points are counted in full against each tagged skill rather than
+        # split between them, so the per-skill totals exceed the question.
+        self.assertEqual(
+            [
+                (entry.skill_name, entry.earned, entry.possible)
+                for entry in breakdown
+            ],
+            [("Estimation", 4, 4), ("Fractions", 4, 4)],
+        )
+
+    def test_question_tagged_only_with_an_inactive_skill_is_excluded(self):
+        retired = Skill.objects.create(name="Retired skill", is_active=False)
+        assessment = self.make_assessment()
+        active = self.add_question(assessment, position=1, points=2)
+        inactive_only = self.add_question(
+            assessment,
+            position=2,
+            points=6,
+            skills=(retired,),
+        )
+
+        breakdown = compute_skill_breakdown(
+            self.submit(assessment, [(active, True), (inactive_only, True)])
+        )
+
+        self.assertEqual(
+            [entry.skill_name for entry in breakdown],
+            ["Fractions"],
+        )
+        self.assertEqual(breakdown[0].possible, 2)
+
+    def test_zero_possible_points_does_not_divide_by_zero(self):
+        # Question points are constrained to >= 1, so this guard is only
+        # reachable directly; it still must never raise.
+        self.assertEqual(_percentage_for(0, 0), 0)
+
+    def test_proficient_threshold_is_inclusive_at_eighty(self):
+        assessment = self.make_assessment()
+        earned = self.add_question(assessment, position=1, points=80)
+        missed = self.add_question(assessment, position=2, points=20)
+
+        breakdown = compute_skill_breakdown(
+            self.submit(assessment, [(earned, True), (missed, False)])
+        )
+
+        self.assertEqual(breakdown[0].percentage, 80)
+        self.assertEqual(breakdown[0].level, "Proficient")
+
+    def test_seventy_nine_percent_is_developing(self):
+        assessment = self.make_assessment()
+        earned = self.add_question(assessment, position=1, points=79)
+        missed = self.add_question(assessment, position=2, points=21)
+
+        breakdown = compute_skill_breakdown(
+            self.submit(assessment, [(earned, True), (missed, False)])
+        )
+
+        self.assertEqual(breakdown[0].percentage, 79)
+        self.assertEqual(breakdown[0].level, "Developing")
+
+    def test_developing_threshold_is_inclusive_at_sixty(self):
+        assessment = self.make_assessment()
+        earned = self.add_question(assessment, position=1, points=60)
+        missed = self.add_question(assessment, position=2, points=40)
+
+        breakdown = compute_skill_breakdown(
+            self.submit(assessment, [(earned, True), (missed, False)])
+        )
+
+        self.assertEqual(breakdown[0].percentage, 60)
+        self.assertEqual(breakdown[0].level, "Developing")
+
+    def test_fifty_nine_percent_needs_improvement(self):
+        assessment = self.make_assessment()
+        earned = self.add_question(assessment, position=1, points=59)
+        missed = self.add_question(assessment, position=2, points=41)
+
+        breakdown = compute_skill_breakdown(
+            self.submit(assessment, [(earned, True), (missed, False)])
+        )
+
+        self.assertEqual(breakdown[0].percentage, 59)
+        self.assertEqual(breakdown[0].level, "Needs Improvement")
+
+    def test_results_are_ordered_by_skill_name(self):
+        zebra = Skill.objects.create(name="Zebra patterns")
+        alpha = Skill.objects.create(name="Alpha counting")
+        assessment = self.make_assessment()
+        first = self.add_question(assessment, position=1, skills=(zebra,))
+        second = self.add_question(assessment, position=2, skills=(alpha,))
+        third = self.add_question(assessment, position=3)
+
+        breakdown = compute_skill_breakdown(
+            self.submit(
+                assessment,
+                [(first, True), (second, True), (third, True)],
+            )
+        )
+
+        self.assertEqual(
+            [entry.skill_name for entry in breakdown],
+            ["Alpha counting", "Fractions", "Zebra patterns"],
+        )
+
+    def test_breakdown_is_not_persisted(self):
+        assessment = self.make_assessment()
+        question = self.add_question(assessment, points=4)
+        submission = self.submit(assessment, [(question, True)])
+
+        compute_skill_breakdown(submission)
+
+        # Nothing is stored for the breakdown in this pass: it stays derived
+        # from the submission's answers and the questions' skill tags.
+        self.assertEqual(StudentAnswer.objects.count(), 1)
+        self.assertEqual(Submission.objects.count(), 1)
