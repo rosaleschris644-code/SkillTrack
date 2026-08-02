@@ -1,3 +1,5 @@
+import { parseSkillList, type SkillRecord } from "@/lib/academics/types";
+
 export const ASSESSMENT_STATUSES = [
   "DRAFT",
   "FOR_REVIEW",
@@ -40,11 +42,13 @@ export interface QuestionInput {
   prompt: string;
   position: number;
   points: number;
+  skillIds: number[];
 }
 
 export interface QuestionUpdateInput {
   prompt: string;
   points: number;
+  skillIds: number[];
 }
 
 export interface QuestionPositionUpdateInput {
@@ -91,6 +95,7 @@ export interface QuestionRecord {
   points: number;
   explanation: string;
   choices: ChoiceRecord[];
+  skills: SkillRecord[];
 }
 
 export interface AssessmentListItem {
@@ -224,6 +229,7 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
 
   const { id, prompt, position, points, explanation } = value;
   const choices = parseChoiceList(value.choices);
+  const skills = parseSkillList(value.skills);
   if (
     !isIntegerAtLeast(id, 1) ||
     !isString(prompt) ||
@@ -231,12 +237,13 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
     !isIntegerAtLeast(points, 1) ||
     points > 100 ||
     !isString(explanation) ||
-    !choices
+    !choices ||
+    !skills
   ) {
     return null;
   }
 
-  return { id, prompt, position, points, explanation, choices };
+  return { id, prompt, position, points, explanation, choices, skills };
 }
 
 export function parseQuestionList(value: unknown): QuestionRecord[] | null {

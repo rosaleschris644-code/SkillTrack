@@ -182,11 +182,35 @@ async function requestAssessmentNoContent(
       };
 }
 
-const QUESTION_FIELDS = new Set<QuestionInputField>([
+// The backend names this field `skill_ids`; every other authoring field already
+// shares its wire name, so this is the one key that needs translating.
+const BACKEND_SKILL_IDS_FIELD = "skill_ids";
+
+type QuestionWireField = QuestionInputField | typeof BACKEND_SKILL_IDS_FIELD;
+
+const QUESTION_FIELDS = new Set<QuestionWireField>([
   "prompt",
   "position",
   "points",
+  BACKEND_SKILL_IDS_FIELD,
 ]);
+
+function withTranslatedSkillErrors<T>(
+  result: AuthoringClientResult<T, QuestionWireField>,
+): AuthoringClientResult<T, QuestionInputField> {
+  if (result.ok) {
+    return result;
+  }
+
+  const { skill_ids: skillIdsError, ...rest } = result.fieldErrors;
+  return {
+    ...result,
+    fieldErrors: {
+      ...(rest as Partial<Record<QuestionInputField, string>>),
+      ...(skillIdsError ? { skillIds: skillIdsError } : {}),
+    },
+  };
+}
 
 const CHOICE_FIELDS = new Set<ChoiceInputField>([
   "text",
@@ -264,39 +288,43 @@ export function deleteAssessment(
   );
 }
 
-export function createQuestion(
+export async function createQuestion(
   assessmentId: number,
   input: QuestionInput,
   signal: AbortSignal,
 ): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
-  return requestAssessment(
+  const { skillIds, ...rest } = input;
+  const result = await requestAssessment(
     `/api/assessments/${assessmentId}/questions`,
     parseQuestionRecord,
     {
       method: "POST",
-      body: input,
+      body: { ...rest, [BACKEND_SKILL_IDS_FIELD]: skillIds },
       signal,
       errorFields: QUESTION_FIELDS,
     },
   );
+  return withTranslatedSkillErrors(result);
 }
 
-export function updateQuestion(
+export async function updateQuestion(
   assessmentId: number,
   questionId: number,
   input: QuestionUpdateInput,
   signal: AbortSignal,
 ): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
-  return requestAssessment(
+  const { skillIds, ...rest } = input;
+  const result = await requestAssessment(
     `/api/assessments/${assessmentId}/questions/${questionId}`,
     parseQuestionRecord,
     {
       method: "PATCH",
-      body: input,
+      body: { ...rest, [BACKEND_SKILL_IDS_FIELD]: skillIds },
       signal,
       errorFields: QUESTION_FIELDS,
     },
   );
+  return withTranslatedSkillErrors(result);
 }
 
 export function updateQuestionPosition(
@@ -428,4 +456,45 @@ export function validateAssessmentStructure(
       errorFields: NO_FIELDS,
     },
   );
+}
+
+export type PublishClientResult =
+  | { ok: true; status: number; report: AssessmentValidationReport }
+  | { ok: false; status: number; report: AssessmentValidationReport | null };
+
+/**
+ * Publishing rejects an incomplete draft with HTTP 400 *and* a validation
+ * report body, so this cannot reuse `requestAssessment`, which discards the
+ * body of any non-OK response.
+ */
+export async function publishAssessment(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<PublishClientResult> {
+  const response = await fetch(`/api/assessments/${assessmentId}/publish`, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      report: null,
+    };
+  }
+
+  const report = parseAssessmentValidationReport(value);
+  if (!response.ok) {
+    return { ok: false, status: response.status, report };
+  }
+
+  return report
+    ? { ok: true, status: response.status, report }
+    : { ok: false, status: 502, report: null };
 }

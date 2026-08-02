@@ -1151,3 +1151,253 @@ class AssessmentAuthoringAPITests(APITestCase):
         body = json.dumps(response.data).lower()
         for forbidden in ("password", "token", "cookie", "email", "username"):
             self.assertNotIn(forbidden, body)
+
+    def test_question_detail_exposes_linked_skills(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        self.authenticate()
+
+        response = self.client.get(self.question_url(assessment, question))
+
+        self.assertEqual(
+            response.data["skills"],
+            [{"id": self.skill.pk, "name": "Fractions"}],
+        )
+
+    def test_assessment_detail_exposes_nested_question_skills(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        self.authenticate()
+
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(
+            response.data["questions"][0]["skills"],
+            [{"id": self.skill.pk, "name": "Fractions"}],
+        )
+
+    def test_question_without_skills_exposes_an_empty_list(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.authenticate()
+
+        response = self.client.get(self.question_url(assessment, question))
+
+        self.assertEqual(response.data["skills"], [])
+
+    def test_creating_a_question_links_provided_skill_ids(self):
+        assessment = self.make_assessment()
+        other_skill = Skill.objects.create(name="Decimals")
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {
+                "prompt": "Tagged question",
+                "position": 1,
+                "points": 2,
+                "skill_ids": [self.skill.pk, other_skill.pk],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        question = Question.objects.get(pk=response.data["id"])
+        self.assertEqual(
+            sorted(question.skills.values_list("pk", flat=True)),
+            sorted([self.skill.pk, other_skill.pk]),
+        )
+        self.assertEqual(
+            QuestionSkill.objects.filter(question=question).count(),
+            2,
+        )
+
+    def test_updating_a_question_replaces_its_skill_links(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        replacement = Skill.objects.create(name="Decimals")
+        self.authenticate()
+
+        response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": [replacement.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            list(question.skills.values_list("pk", flat=True)),
+            [replacement.pk],
+        )
+
+    def test_patch_without_skill_ids_keeps_existing_links(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        self.authenticate()
+
+        response = self.client.patch(
+            self.question_url(assessment, question),
+            {"prompt": "Renamed prompt"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        question.refresh_from_db()
+        self.assertEqual(question.prompt, "Renamed prompt")
+        self.assertEqual(
+            list(question.skills.values_list("pk", flat=True)),
+            [self.skill.pk],
+        )
+
+    def test_empty_skill_ids_clears_existing_links(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        self.authenticate()
+
+        response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": []},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(question.skills.count(), 0)
+
+    def test_unknown_skill_id_is_rejected_with_400(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {
+                "prompt": "Bad skill",
+                "position": 1,
+                "points": 2,
+                "skill_ids": [999_999],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("skill_ids", response.data)
+        self.assertFalse(Question.objects.filter(prompt="Bad skill").exists())
+
+    def test_non_integer_skill_id_is_rejected_with_400(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {
+                "prompt": "Bad skill",
+                "position": 1,
+                "points": 2,
+                "skill_ids": ["not-an-id"],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("skill_ids", response.data)
+
+    def test_unrelated_inactive_skill_is_rejected_on_create(self):
+        assessment = self.make_assessment()
+        inactive = Skill.objects.create(name="Retired skill", is_active=False)
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {
+                "prompt": "Inactive skill",
+                "position": 1,
+                "points": 2,
+                "skill_ids": [inactive.pk],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["skill_ids"],
+            [
+                "Select only active skills or retain skills already linked to this question."
+            ],
+        )
+
+    def test_unrelated_inactive_skill_is_rejected_when_added_on_update(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        inactive = Skill.objects.create(name="Retired skill", is_active=False)
+        self.authenticate()
+
+        response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": [self.skill.pk, inactive.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["skill_ids"],
+            [
+                "Select only active skills or retain skills already linked to this question."
+            ],
+        )
+
+    def test_linked_inactive_skill_can_be_retained_on_update(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        Skill.objects.filter(pk=self.skill.pk).update(is_active=False)
+        self.authenticate()
+
+        response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": [self.skill.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        question.refresh_from_db()
+        self.assertEqual(
+            list(question.skills.values_list("pk", flat=True)),
+            [self.skill.pk],
+        )
+
+    def test_duplicate_skill_ids_are_linked_once(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(
+            self.question_collection_url(assessment),
+            {
+                "prompt": "Repeated skill",
+                "position": 1,
+                "points": 2,
+                "skill_ids": [self.skill.pk, self.skill.pk],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        question = Question.objects.get(pk=response.data["id"])
+        self.assertEqual(
+            QuestionSkill.objects.filter(question=question).count(),
+            1,
+        )
+
+    def test_skill_ids_is_write_only(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        self.authenticate()
+
+        response = self.client.get(self.question_url(assessment, question))
+
+        self.assertNotIn("skill_ids", response.data)

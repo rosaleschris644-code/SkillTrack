@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
@@ -8,11 +9,17 @@ import { AssessmentPageShell } from "@/components/assessments/assessment-page-sh
 import { AssessmentQuestionAuthoring } from "@/components/assessments/assessment-question-authoring";
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
 import { Button } from "@/components/ui/button";
+import { loadSkillList } from "@/lib/academics/client";
+import type { SkillRecord } from "@/lib/academics/types";
 import {
   loadAssessment,
   parseAssessmentRouteId,
+  publishAssessment,
 } from "@/lib/assessments/client";
-import type { AssessmentDetail } from "@/lib/assessments/types";
+import type {
+  AssessmentDetail,
+  AssessmentValidationReport,
+} from "@/lib/assessments/types";
 
 function editLoadError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -28,6 +35,20 @@ function editLoadError(status: number): string {
   return "We could not load this assessment draft. Please try again.";
 }
 
+function publishError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Publishing is available only to teachers and administrators.";
+  }
+  if (status === 404) {
+    return "This draft assessment is unavailable or no longer editable.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not publish this assessment. Please try again.";
+}
+
 interface AssessmentEditPageProps {
   assessmentId: string;
   created: boolean;
@@ -37,6 +58,7 @@ export function AssessmentEditPage({
   assessmentId: rawAssessmentId,
   created,
 }: AssessmentEditPageProps) {
+  const router = useRouter();
   const assessmentId = parseAssessmentRouteId(rawAssessmentId);
   const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,7 +67,13 @@ export function AssessmentEditPage({
   const [successMessage, setSuccessMessage] = useState<string | null>(
     created ? "Assessment draft created." : null,
   );
+  const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([]);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [publishReport, setPublishReport] =
+    useState<AssessmentValidationReport | null>(null);
+  const [publishFailure, setPublishFailure] = useState<string | null>(null);
   const generationRef = useRef(0);
+  const publishingRef = useRef(false);
 
   useEffect(() => {
     if (!assessmentId) {
@@ -84,6 +112,58 @@ export function AssessmentEditPage({
 
     return () => controller.abort();
   }, [assessmentId, requestVersion]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadSkillList(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        // A skill-list failure must not block authoring; the picker simply
+        // shows its empty state and publishing still reports the real reason.
+        setAvailableSkills(result.ok ? result.data : []);
+      })
+      .catch(() => {
+        // Same rationale as above: authoring stays usable without skills.
+      });
+
+    return () => controller.abort();
+  }, [requestVersion]);
+
+  async function handlePublish() {
+    if (!assessment || publishingRef.current) {
+      return;
+    }
+
+    publishingRef.current = true;
+    setIsPublishing(true);
+    setPublishReport(null);
+    setPublishFailure(null);
+    setSuccessMessage(null);
+
+    const controller = new AbortController();
+    try {
+      const result = await publishAssessment(assessment.id, controller.signal);
+      if (result.ok) {
+        router.push("/workspace/assessments?published=1");
+        return;
+      }
+      if (result.report && !result.report.valid) {
+        setPublishReport(result.report);
+        return;
+      }
+      setPublishFailure(publishError(result.status));
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      setPublishFailure(publishError(0));
+    } finally {
+      publishingRef.current = false;
+      setIsPublishing(false);
+    }
+  }
 
   let content: React.ReactNode;
   if (isLoading) {
@@ -203,10 +283,17 @@ export function AssessmentEditPage({
 
         <AssessmentQuestionAuthoring
           assessment={assessment}
+          availableSkills={availableSkills}
           onAssessmentChanged={(updated) => {
             setAssessment(updated);
             setSuccessMessage(null);
+            setPublishReport(null);
+            setPublishFailure(null);
           }}
+          onPublish={() => void handlePublish()}
+          isPublishing={isPublishing}
+          publishReport={publishReport}
+          publishError={publishFailure}
         />
       </div>
     );

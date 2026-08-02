@@ -1,6 +1,12 @@
 "use client";
 
-import { CircleAlert, CircleCheck, LoaderCircle, ScanSearch } from "lucide-react";
+import {
+  CircleAlert,
+  CircleCheck,
+  LoaderCircle,
+  ScanSearch,
+  Send,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { AssessmentValidationReport } from "@/lib/assessments/types";
@@ -11,6 +17,10 @@ interface AssessmentStructureValidationProps {
   isPending: boolean;
   isDisabled?: boolean;
   onCheck: () => void;
+  onPublish: () => void;
+  isPublishing: boolean;
+  publishReport: AssessmentValidationReport | null;
+  publishError: string | null;
 }
 
 export function AssessmentStructureValidation({
@@ -19,7 +29,16 @@ export function AssessmentStructureValidation({
   isPending,
   isDisabled = false,
   onCheck,
+  onPublish,
+  isPublishing,
+  publishReport,
+  publishError,
 }: AssessmentStructureValidationProps) {
+  // A rejected publish returns the same report shape, so the newer publish
+  // result simply supersedes any earlier structure-check result.
+  const visibleReport = publishReport ?? report;
+  const visibleError = publishError ?? error;
+
   return (
     <section className="rounded-2xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -33,35 +52,51 @@ export function AssessmentStructureValidation({
             status.
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          disabled={isPending || isDisabled}
-          onClick={onCheck}
-          className="h-11 shrink-0 rounded-xl border-sky-300 bg-white px-4 text-sky-950 hover:bg-sky-100 focus-visible:ring-sky-500/30"
-        >
-          {isPending ? (
-            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-          ) : (
-            <ScanSearch aria-hidden="true" className="size-4" />
-          )}
-          {isPending ? "Checking structure…" : "Check draft structure"}
-        </Button>
+        <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            disabled={isPending || isPublishing || isDisabled}
+            onClick={onCheck}
+            className="h-11 shrink-0 rounded-xl border-sky-300 bg-white px-4 text-sky-950 hover:bg-sky-100 focus-visible:ring-sky-500/30"
+          >
+            {isPending ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <ScanSearch aria-hidden="true" className="size-4" />
+            )}
+            {isPending ? "Checking structure…" : "Check draft structure"}
+          </Button>
+          <Button
+            type="button"
+            size="lg"
+            disabled={isPending || isPublishing || isDisabled}
+            onClick={onPublish}
+            className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800"
+          >
+            {isPublishing ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <Send aria-hidden="true" className="size-4" />
+            )}
+            {isPublishing ? "Publishing…" : "Publish assessment"}
+          </Button>
+        </div>
       </div>
 
-      {error ? (
+      {visibleError ? (
         <div
           role="alert"
           aria-live="assertive"
           className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          <p>{error}</p>
+          <p>{visibleError}</p>
         </div>
       ) : null}
 
-      {report?.valid ? (
+      {visibleReport?.valid ? (
         <div
           role="status"
           aria-live="polite"
@@ -75,7 +110,7 @@ export function AssessmentStructureValidation({
         </div>
       ) : null}
 
-      {report && !report.valid ? (
+      {visibleReport && !visibleReport.valid ? (
         <div
           role="status"
           aria-live="polite"
@@ -94,7 +129,7 @@ export function AssessmentStructureValidation({
             </div>
           </div>
           <ul className="mt-3 list-disc space-y-1 pl-9 text-sm leading-6">
-            {report.errors.map((issue, index) => (
+            {visibleReport.errors.map((issue, index) => (
               <li
                 key={`${issue.code}-${issue.question_id ?? "assessment"}-${issue.choice_id ?? index}`}
               >

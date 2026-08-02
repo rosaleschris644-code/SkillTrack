@@ -56,7 +56,10 @@ class AuthoringAPIView(APIView):
             "created_by"
         )
         if nested:
-            queryset = queryset.prefetch_related("questions__choices")
+            queryset = queryset.prefetch_related(
+                "questions__choices",
+                "questions__skills",
+            )
         return get_object_or_404(queryset, pk=assessment_id)
 
     def get_question(self, assessment, question_id):
@@ -155,7 +158,10 @@ class AssessmentPublishView(AuthoringAPIView):
 class QuestionListCreateView(AuthoringAPIView):
     def get(self, request, assessment_id):
         assessment = self.get_assessment(assessment_id)
-        questions = assessment.questions.prefetch_related("choices").all()
+        questions = assessment.questions.prefetch_related(
+            "choices",
+            "skills",
+        ).all()
         return Response(QuestionReadSerializer(questions, many=True).data)
 
     def post(self, request, assessment_id):
@@ -176,7 +182,7 @@ class QuestionDetailView(AuthoringAPIView):
     def get(self, request, assessment_id, question_id):
         assessment = self.get_assessment(assessment_id)
         question = self.get_question(assessment, question_id)
-        question = Question.objects.prefetch_related("choices").get(
+        question = Question.objects.prefetch_related("choices", "skills").get(
             pk=question.pk
         )
         return Response(QuestionReadSerializer(question).data)

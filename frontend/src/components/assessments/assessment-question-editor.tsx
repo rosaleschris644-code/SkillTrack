@@ -13,10 +13,12 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+import type { SkillRecord } from "@/lib/academics/types";
 import {
   QUESTION_LIMITS,
   type AssessmentValidationError,
@@ -44,11 +46,13 @@ export interface EditorSubmitResult<TField extends string> {
 interface QuestionValues {
   prompt: string;
   points: string;
+  skillIds: number[];
 }
 
 interface QuestionFormProps {
   idPrefix: string;
   initialValues: QuestionValues;
+  availableSkills: SkillRecord[];
   isPending: boolean;
   submitLabel: string;
   pendingLabel: string;
@@ -56,12 +60,14 @@ interface QuestionFormProps {
   onSubmit: (values: {
     prompt: string;
     points: number;
+    skillIds: number[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
 }
 
 function QuestionForm({
   idPrefix,
   initialValues,
+  availableSkills,
   isPending,
   submitLabel,
   pendingLabel,
@@ -79,8 +85,7 @@ function QuestionForm({
     window.requestAnimationFrame(() => summaryRef.current?.focus());
   }
 
-  function updateValue(field: keyof QuestionValues, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
+  function clearFieldError(field: QuestionInputField) {
     setFieldErrors((current) => {
       if (!current[field]) return current;
       const next = { ...current };
@@ -88,6 +93,21 @@ function QuestionForm({
       return next;
     });
     setFormError(null);
+  }
+
+  function updateValue(field: "prompt" | "points", value: string) {
+    setValues((current) => ({ ...current, [field]: value }));
+    clearFieldError(field);
+  }
+
+  function toggleSkill(skillId: number) {
+    setValues((current) => ({
+      ...current,
+      skillIds: current.skillIds.includes(skillId)
+        ? current.skillIds.filter((item) => item !== skillId)
+        : [...current.skillIds, skillId],
+    }));
+    clearFieldError("skillIds");
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -115,7 +135,11 @@ function QuestionForm({
       return;
     }
 
-    const result = await onSubmit({ prompt, points });
+    const result = await onSubmit({
+      prompt,
+      points,
+      skillIds: values.skillIds,
+    });
     if (!result.ok) {
       setFieldErrors(result.fieldErrors);
       setFormError(result.message);
@@ -125,6 +149,7 @@ function QuestionForm({
 
   const promptError = fieldErrors.prompt;
   const pointsError = fieldErrors.points;
+  const skillsError = fieldErrors.skillIds;
 
   return (
     <form noValidate onSubmit={(event) => void handleSubmit(event)}>
@@ -184,6 +209,64 @@ function QuestionForm({
             </p>
           ) : null}
         </div>
+      </div>
+
+      <div className="mt-4">
+        <Label htmlFor={`${idPrefix}-skills`}>Skills</Label>
+        <p
+          id={`${idPrefix}-skills-hint`}
+          className="mt-1 text-sm leading-6 text-slate-600"
+        >
+          Publishing requires every question to carry at least one active skill.
+        </p>
+        {availableSkills.length === 0 ? (
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            No active skills are available yet. An administrator adds skills in
+            the Django admin.
+          </p>
+        ) : (
+          <div
+            id={`${idPrefix}-skills`}
+            role="group"
+            aria-label="Skills"
+            aria-describedby={
+              skillsError
+                ? `${idPrefix}-skills-hint ${idPrefix}-skills-error`
+                : `${idPrefix}-skills-hint`
+            }
+            className="mt-2 flex flex-wrap gap-2"
+          >
+            {availableSkills.map((skill) => {
+              const selected = values.skillIds.includes(skill.id);
+              return (
+                <button
+                  key={skill.id}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={isPending}
+                  onClick={() => toggleSkill(skill.id)}
+                  className={cn(
+                    badgeVariants({ variant: "outline" }),
+                    "h-8 cursor-pointer px-3 transition disabled:cursor-not-allowed disabled:opacity-70",
+                    selected
+                      ? "border-sky-900 bg-sky-900 text-white hover:bg-sky-800"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                  )}
+                >
+                  {selected ? (
+                    <Check aria-hidden="true" className="size-3.5" />
+                  ) : null}
+                  {skill.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {skillsError ? (
+          <p id={`${idPrefix}-skills-error`} className="mt-2 text-sm text-red-700">
+            {skillsError}
+          </p>
+        ) : null}
       </div>
 
       <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -326,15 +409,18 @@ function ChoiceForm({
 }
 
 interface NewQuestionEditorProps {
+  availableSkills: SkillRecord[];
   isPending: boolean;
   onCancel: () => void;
   onSave: (values: {
     prompt: string;
     points: number;
+    skillIds: number[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
 }
 
 export function NewQuestionEditor({
+  availableSkills,
   isPending,
   onCancel,
   onSave,
@@ -349,7 +435,8 @@ export function NewQuestionEditor({
       <div className="mt-5">
         <QuestionForm
           idPrefix="new-question"
-          initialValues={{ prompt: "", points: "1" }}
+          initialValues={{ prompt: "", points: "1", skillIds: [] }}
+          availableSkills={availableSkills}
           isPending={isPending}
           submitLabel="Save question"
           pendingLabel="Saving question…"
@@ -363,6 +450,7 @@ export function NewQuestionEditor({
 
 interface AssessmentQuestionEditorProps {
   question: QuestionRecord;
+  availableSkills: SkillRecord[];
   activeEditor: ActiveContentEditor;
   isPending: boolean;
   isContentDisabled: boolean;
@@ -379,6 +467,7 @@ interface AssessmentQuestionEditorProps {
   onSaveQuestion: (values: {
     prompt: string;
     points: number;
+    skillIds: number[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
   onAddChoice: (
     text: string,
@@ -392,6 +481,7 @@ interface AssessmentQuestionEditorProps {
 
 export function AssessmentQuestionEditor({
   question,
+  availableSkills,
   activeEditor,
   isPending,
   isContentDisabled,
@@ -438,6 +528,23 @@ export function AssessmentQuestionEditor({
             <h3 className="mt-3 break-words whitespace-pre-wrap text-base font-semibold leading-7 text-slate-950">
               {question.prompt}
             </h3>
+          ) : null}
+          {!editingQuestion ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {question.skills.length === 0 ? (
+                <span className="text-sm text-slate-600">No skills tagged.</span>
+              ) : (
+                question.skills.map((skill) => (
+                  <Badge
+                    key={skill.id}
+                    variant="outline"
+                    className="border-sky-200 bg-sky-50 text-sky-800"
+                  >
+                    {skill.name}
+                  </Badge>
+                ))
+              )}
+            </div>
           ) : null}
         </div>
         {!editingQuestion && !confirmingQuestionRemoval ? (
@@ -518,7 +625,9 @@ export function AssessmentQuestionEditor({
             initialValues={{
               prompt: question.prompt,
               points: question.points.toString(),
+              skillIds: question.skills.map((skill) => skill.id),
             }}
+            availableSkills={availableSkills}
             isPending={isPending}
             submitLabel="Save changes"
             pendingLabel="Saving changes…"

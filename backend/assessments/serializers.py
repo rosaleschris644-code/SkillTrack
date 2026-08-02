@@ -1,5 +1,8 @@
 from rest_framework import serializers
 
+from academics.models import Skill
+from academics.serializers import SkillListSerializer
+
 from .models import Assessment
 from .models import Choice
 from .models import Question
@@ -56,6 +59,7 @@ class ChoiceWriteSerializer(serializers.ModelSerializer):
 
 class QuestionReadSerializer(serializers.ModelSerializer):
     choices = ChoiceReadSerializer(many=True, read_only=True)
+    skills = SkillListSerializer(many=True, read_only=True)
 
     class Meta:
         model = Question
@@ -66,14 +70,21 @@ class QuestionReadSerializer(serializers.ModelSerializer):
             "points",
             "explanation",
             "choices",
+            "skills",
         )
         read_only_fields = fields
 
 
 class QuestionWriteSerializer(serializers.ModelSerializer):
+    skill_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        write_only=True,
+    )
+
     class Meta:
         model = Question
-        fields = ("prompt", "position", "points", "explanation")
+        fields = ("prompt", "position", "points", "explanation", "skill_ids")
         validators = ()
 
     def validate_position(self, value):
@@ -86,6 +97,49 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
                 "A question already uses this position."
             )
         return value
+
+    def validate_skill_ids(self, value):
+        skill_ids = list(dict.fromkeys(value))
+        known_ids = set(
+            Skill.objects.filter(pk__in=skill_ids).values_list("pk", flat=True)
+        )
+        if any(skill_id not in known_ids for skill_id in skill_ids):
+            raise serializers.ValidationError("Select only existing skills.")
+        active_ids = set(
+            Skill.objects.filter(
+                pk__in=skill_ids,
+                is_active=True,
+            ).values_list("pk", flat=True)
+        )
+        retained_ids = set()
+        if self.instance is not None:
+            retained_ids = set(
+                self.instance.skills.filter(
+                    pk__in=skill_ids,
+                ).values_list("pk", flat=True)
+            )
+        if any(
+            skill_id not in active_ids and skill_id not in retained_ids
+            for skill_id in skill_ids
+        ):
+            raise serializers.ValidationError(
+                "Select only active skills or retain skills already linked to this question."
+            )
+        return skill_ids
+
+    def create(self, validated_data):
+        skill_ids = validated_data.pop("skill_ids", None)
+        question = super().create(validated_data)
+        if skill_ids is not None:
+            question.skills.set(skill_ids)
+        return question
+
+    def update(self, instance, validated_data):
+        skill_ids = validated_data.pop("skill_ids", None)
+        question = super().update(instance, validated_data)
+        if skill_ids is not None:
+            question.skills.set(skill_ids)
+        return question
 
 
 class AssessmentListSerializer(serializers.ModelSerializer):

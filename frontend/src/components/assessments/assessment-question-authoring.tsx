@@ -31,6 +31,7 @@ import {
   validateAssessmentStructure,
   type AuthoringClientResult,
 } from "@/lib/assessments/client";
+import type { SkillRecord } from "@/lib/academics/types";
 import type {
   AssessmentDetail,
   AssessmentValidationReport,
@@ -42,7 +43,12 @@ import type {
 
 interface AssessmentQuestionAuthoringProps {
   assessment: AssessmentDetail;
+  availableSkills: SkillRecord[];
   onAssessmentChanged: (assessment: AssessmentDetail) => void;
+  onPublish: () => void;
+  isPublishing: boolean;
+  publishReport: AssessmentValidationReport | null;
+  publishError: string | null;
 }
 
 type PendingOperation =
@@ -314,7 +320,12 @@ function removalError(status: number, target: "question" | "choice") {
 
 export function AssessmentQuestionAuthoring({
   assessment,
+  availableSkills,
   onAssessmentChanged,
+  onPublish,
+  isPublishing,
+  publishReport,
+  publishError,
 }: AssessmentQuestionAuthoringProps) {
   const [activeEditor, setActiveEditor] = useState<ActiveContentEditor>(null);
   const [pendingOperation, setPendingOperation] =
@@ -791,6 +802,7 @@ export function AssessmentQuestionAuthoring({
   async function saveNewQuestion(values: {
     prompt: string;
     points: number;
+    skillIds: number[];
   }): Promise<EditorSubmitResult<QuestionInputField>> {
     const controller = beginRequest("save");
     if (!controller) {
@@ -833,7 +845,7 @@ export function AssessmentQuestionAuthoring({
 
   async function saveQuestion(
     questionId: number,
-    values: { prompt: string; points: number },
+    values: { prompt: string; points: number; skillIds: number[] },
   ): Promise<EditorSubmitResult<QuestionInputField>> {
     const controller = beginRequest("save");
     if (!controller) {
@@ -1611,6 +1623,7 @@ export function AssessmentQuestionAuthoring({
         <div className="mt-6 grid gap-5">
           {activeEditor?.kind === "new-question" ? (
             <NewQuestionEditor
+              availableSkills={availableSkills}
               isPending={isPending}
               onCancel={() => setActiveEditor(null)}
               onSave={saveNewQuestion}
@@ -1633,6 +1646,7 @@ export function AssessmentQuestionAuthoring({
             <AssessmentQuestionEditor
               key={question.id}
               question={question}
+              availableSkills={availableSkills}
               activeEditor={activeEditor}
               isPending={isPending}
               isContentDisabled={isReloadRequired}
@@ -1692,6 +1706,10 @@ export function AssessmentQuestionAuthoring({
           isPending || isReloadRequired || activeEditor !== null
         }
         onCheck={() => void checkStructure()}
+        onPublish={onPublish}
+        isPublishing={isPublishing}
+        publishReport={publishReport}
+        publishError={publishError}
       />
     </div>
   );
