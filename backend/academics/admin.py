@@ -6,6 +6,7 @@ from django.db.models import Q
 from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
+from .models import Skill
 from .models import Subject
 from .models import TeachingClass
 from .models import TeacherClassAssignment
@@ -189,6 +190,14 @@ class SectionAdmin(admin.ModelAdmin):
 
 @admin.register(Subject)
 class SubjectAdmin(admin.ModelAdmin):
+    list_display = ("name", "is_active")
+    list_filter = ("is_active",)
+    search_fields = ("name",)
+    ordering = ("name", "id")
+
+
+@admin.register(Skill)
+class SkillAdmin(admin.ModelAdmin):
     list_display = ("name", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)

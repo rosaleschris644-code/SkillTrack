@@ -24,6 +24,7 @@ from .serializers import ChoiceReadSerializer
 from .serializers import ChoiceWriteSerializer
 from .serializers import QuestionReadSerializer
 from .serializers import QuestionWriteSerializer
+from .services import publish_assessment
 from .services import validate_assessment_structure
 
 
@@ -137,6 +138,17 @@ class AssessmentValidationView(AuthoringAPIView):
     def post(self, request, assessment_id):
         assessment = self.get_assessment(assessment_id, nested=True)
         result = validate_assessment_structure(assessment)
+        return Response(result.as_dict())
+
+
+class AssessmentPublishView(AuthoringAPIView):
+    def post(self, request, assessment_id):
+        result = publish_assessment(assessment_id, request.user)
+        if not result.valid:
+            return Response(
+                result.as_dict(),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(result.as_dict())
 
 

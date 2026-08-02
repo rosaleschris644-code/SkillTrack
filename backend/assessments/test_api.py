@@ -7,9 +7,12 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from academics.models import Skill
+
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import QuestionSkill
 
 
 class AssessmentAuthoringAPITests(APITestCase):
@@ -41,6 +44,7 @@ class AssessmentAuthoringAPITests(APITestCase):
             password="test-password",
             role=user_model.Role.PARENT,
         )
+        cls.skill = Skill.objects.create(name="Fractions")
 
     def authenticate(self, user=None):
         self.client.force_authenticate(user=user or self.teacher)
@@ -116,9 +120,28 @@ class AssessmentAuthoringAPITests(APITestCase):
             },
         )
 
+    def link_skill(self, question, skill=None):
+        return QuestionSkill.objects.create(
+            question=question,
+            skill=skill or self.skill,
+        )
+
+    def make_publishable_question(self, assessment):
+        question = self.make_question(assessment)
+        self.make_choice(question, text="Two", position=1, is_correct=True)
+        self.make_choice(question, text="Three", position=2)
+        self.link_skill(question)
+        return question
+
     def validation_url(self, assessment):
         return reverse(
             "assessments:validate",
+            kwargs={"assessment_id": assessment.pk},
+        )
+
+    def publish_url(self, assessment):
+        return reverse(
+            "assessments:publish",
             kwargs={"assessment_id": assessment.pk},
         )
 
@@ -808,6 +831,15 @@ class AssessmentAuthoringAPITests(APITestCase):
 
     def test_valid_structure_returns_valid_true(self):
         assessment = self.make_assessment()
+        self.make_publishable_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(self.validation_url(assessment))
+
+        self.assertEqual(response.data, {"valid": True, "errors": []})
+
+    def test_question_without_a_skill_is_reported_by_validation(self):
+        assessment = self.make_assessment()
         question = self.make_question(assessment)
         self.make_choice(question, text="Two", position=1, is_correct=True)
         self.make_choice(question, text="Three", position=2)
@@ -815,7 +847,11 @@ class AssessmentAuthoringAPITests(APITestCase):
 
         response = self.client.post(self.validation_url(assessment))
 
-        self.assertEqual(response.data, {"valid": True, "errors": []})
+        self.assertFalse(response.data["valid"])
+        self.assertIn(
+            "question.missing_skill",
+            [error["code"] for error in response.data["errors"]],
+        )
 
     def test_invalid_structure_returns_safe_errors(self):
         assessment = self.make_assessment()
@@ -984,3 +1020,134 @@ class AssessmentAuthoringAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertTrue(Assessment.objects.filter(pk=other.pk).exists())
+
+    def test_owner_can_publish_a_valid_draft(self):
+        assessment = self.make_assessment()
+        self.make_publishable_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, {"valid": True, "errors": []})
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.PUBLISHED)
+
+    def test_publishing_an_invalid_draft_returns_400_with_the_report(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(response.data["valid"])
+        self.assertEqual(
+            response.data["errors"][0]["code"],
+            "assessment.no_questions",
+        )
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_publishing_without_a_question_skill_returns_400(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.make_choice(question, text="Two", position=1, is_correct=True)
+        self.make_choice(question, text="Three", position=2)
+        self.authenticate()
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            "question.missing_skill",
+            [error["code"] for error in response.data["errors"]],
+        )
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_another_user_cannot_publish_assessment(self):
+        assessment = self.make_assessment(owner=self.other_teacher)
+        self.make_publishable_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_non_draft_publish_returns_404(self):
+        assessment = self.make_assessment(
+            status_value=Assessment.Status.PUBLISHED
+        )
+        self.authenticate()
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_student_cannot_use_publish_endpoint(self):
+        assessment = self.make_assessment()
+        self.authenticate(self.student)
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_parent_cannot_use_publish_endpoint(self):
+        assessment = self.make_assessment()
+        self.authenticate(self.parent)
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_unauthenticated_publish_returns_401(self):
+        assessment = self.make_assessment()
+
+        response = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_publish_route_rejects_get(self):
+        assessment = self.make_assessment()
+        self.authenticate()
+
+        response = self.client.get(self.publish_url(assessment))
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def test_publishing_twice_returns_404_the_second_time(self):
+        assessment = self.make_assessment()
+        self.make_publishable_question(assessment)
+        self.authenticate()
+
+        first = self.client.post(self.publish_url(assessment))
+        second = self.client.post(self.publish_url(assessment))
+
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertEqual(second.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_published_assessment_is_no_longer_editable(self):
+        assessment = self.make_assessment()
+        self.make_publishable_question(assessment)
+        self.authenticate()
+
+        self.client.post(self.publish_url(assessment))
+        response = self.client.get(self.assessment_url(assessment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_publish_response_does_not_expose_sensitive_fields(self):
+        assessment = self.make_assessment()
+        self.make_publishable_question(assessment)
+        self.authenticate()
+
+        response = self.client.post(self.publish_url(assessment))
+
+        body = json.dumps(response.data).lower()
+        for forbidden in ("password", "token", "cookie", "email", "username"):
+            self.assertNotIn(forbidden, body)

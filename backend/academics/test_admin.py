@@ -11,6 +11,7 @@ from .admin import AcademicYearAdmin
 from .admin import AcademicYearAdminForm
 from .admin import SectionAdmin
 from .admin import SectionAdminForm
+from .admin import SkillAdmin
 from .admin import SubjectAdmin
 from .admin import TeachingClassAdmin
 from .admin import TeachingClassAdminForm
@@ -19,6 +20,7 @@ from .admin import TeacherClassAssignmentAdminForm
 from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
+from .models import Skill
 from .models import Subject
 from .models import TeachingClass
 from .models import TeacherClassAssignment
@@ -527,6 +529,79 @@ class SubjectAdminTests(TestCase):
         self.model_admin.delete_model(self.request, subject)
 
         self.assertFalse(Subject.objects.filter(pk=subject.pk).exists())
+
+
+class SkillAdminTests(TestCase):
+    def setUp(self):
+        self.request = RequestFactory().post("/admin/academics/skill/")
+        self.model_admin = admin.site._registry[Skill]
+
+    def make_skill(self, **overrides):
+        values = {"name": "Fractions"}
+        values.update(overrides)
+        return Skill.objects.create(**values)
+
+    def form(self, *, data=None, instance=None):
+        form_class = self.model_admin.get_form(
+            self.request,
+            obj=instance,
+            change=instance is not None,
+        )
+        return form_class(data=data, instance=instance)
+
+    def test_skill_is_registered(self):
+        self.assertIn(Skill, admin.site._registry)
+        self.assertIsInstance(self.model_admin, SkillAdmin)
+
+    def test_skill_admin_configuration(self):
+        self.assertEqual(self.model_admin.list_display, ("name", "is_active"))
+        self.assertEqual(self.model_admin.list_filter, ("is_active",))
+        self.assertEqual(self.model_admin.search_fields, ("name",))
+        self.assertEqual(self.model_admin.ordering, ("name", "id"))
+
+    def test_valid_skill_creation_through_generated_admin_form(self):
+        form = self.form(data={"name": "Fractions", "is_active": True})
+
+        self.assertTrue(form.is_valid())
+        skill = form.save()
+
+        self.assertEqual(skill.name, "Fractions")
+        self.assertTrue(skill.is_active)
+
+    def test_case_insensitive_duplicate_form_rejection(self):
+        self.make_skill()
+        form = self.form(data={"name": "fractions", "is_active": True})
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["name"],
+            ["A skill with this name already exists."],
+        )
+
+    def test_whitespace_only_form_rejection(self):
+        form = self.form(data={"name": "   ", "is_active": True})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("Enter a skill name.", form.errors["name"])
+
+    def test_is_active_can_be_toggled_through_ordinary_admin_form(self):
+        skill = self.make_skill()
+        form = self.form(
+            instance=skill,
+            data={"name": skill.name, "is_active": False},
+        )
+
+        self.assertTrue(form.is_valid())
+        updated = form.save()
+
+        self.assertFalse(updated.is_active)
+
+    def test_unused_skill_deletion_remains_available(self):
+        skill = self.make_skill()
+
+        self.model_admin.delete_model(self.request, skill)
+
+        self.assertFalse(Skill.objects.filter(pk=skill.pk).exists())
 
 
 class TeachingClassAdminTests(TestCase):

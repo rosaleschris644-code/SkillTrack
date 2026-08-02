@@ -1,7 +1,13 @@
 from dataclasses import asdict
 from dataclasses import dataclass
 
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.http import Http404
+
+from .models import Assessment
 
 
 @dataclass(frozen=True)
@@ -112,6 +118,18 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
                 )
             )
 
+        active_skills = [
+            skill for skill in question.skills.all() if skill.is_active
+        ]
+        if not active_skills:
+            errors.append(
+                AssessmentStructureError(
+                    code="question.missing_skill",
+                    message="Each question must have at least one active skill.",
+                    **identity,
+                )
+            )
+
         choices = sorted(
             question.choices.all(),
             key=lambda choice: (choice.position, choice.pk or 0),
@@ -180,3 +198,49 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
         valid=not errors,
         errors=tuple(errors),
     )
+
+
+def publish_assessment(assessment_id, actor) -> AssessmentValidationResult:
+    """Publish an owned draft after re-validating it under a row lock.
+
+    The caller must not pre-fetch the assessment: this reloads and locks the
+    row itself so the ownership/status check and the status write cannot be
+    separated by a concurrent update.
+    """
+    user_model = get_user_model()
+    allowed_roles = {
+        user_model.Role.ADMIN,
+        user_model.Role.TEACHER,
+    }
+    if getattr(actor, "role", None) not in allowed_roles:
+        raise PermissionDenied
+
+    with transaction.atomic():
+        assessment = (
+            Assessment.objects.select_for_update()
+            .filter(
+                pk=assessment_id,
+                created_by=actor,
+                status=Assessment.Status.DRAFT,
+            )
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        assessment = (
+            Assessment.objects.prefetch_related(
+                "questions__choices",
+                "questions__skills",
+            )
+            .filter(pk=assessment.pk)
+            .get()
+        )
+
+        result = validate_assessment_structure(assessment)
+        if not result.valid:
+            return result
+
+        assessment.status = Assessment.Status.PUBLISHED
+        assessment.save(update_fields=["status", "updated_at"])
+        return result

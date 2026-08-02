@@ -1,9 +1,15 @@
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from django.test import TestCase
+
+from academics.models import Skill
 
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import QuestionSkill
+from .services import publish_assessment
 from .services import validate_assessment_structure
 
 
@@ -15,6 +21,7 @@ class AssessmentStructureServiceTests(TestCase):
             password="test-password",
             role=get_user_model().Role.TEACHER,
         )
+        cls.skill = Skill.objects.create(name="Fractions")
 
     def make_assessment(self, **overrides):
         values = {
@@ -37,6 +44,7 @@ class AssessmentStructureServiceTests(TestCase):
         return Question.objects.create(**values)
 
     def make_complete_question(self, assessment, **overrides):
+        skill = overrides.pop("skill", None) or self.skill
         question = self.make_question(assessment, **overrides)
         Choice.objects.create(
             question=question,
@@ -49,6 +57,7 @@ class AssessmentStructureServiceTests(TestCase):
             text="Incorrect",
             position=2,
         )
+        QuestionSkill.objects.create(question=question, skill=skill)
         return question
 
     def codes(self, assessment):
@@ -278,3 +287,235 @@ class AssessmentStructureServiceTests(TestCase):
 
         self.assertEqual(result.errors[0].code, "assessment.invalid")
         self.assertNotIn("title", result.errors[0].as_dict())
+
+    def test_question_without_any_skill_is_reported(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        Choice.objects.create(
+            question=question,
+            text="Correct",
+            position=1,
+            is_correct=True,
+        )
+        Choice.objects.create(question=question, text="Incorrect", position=2)
+
+        result = validate_assessment_structure(assessment)
+        missing = [
+            error
+            for error in result.errors
+            if error.code == "question.missing_skill"
+        ]
+
+        self.assertFalse(result.valid)
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(
+            missing[0].message,
+            "Each question must have at least one active skill.",
+        )
+        self.assertEqual(missing[0].question_id, question.pk)
+        self.assertEqual(missing[0].question_position, question.position)
+
+    def test_question_with_only_inactive_skills_is_reported(self):
+        assessment = self.make_assessment()
+        inactive = Skill.objects.create(name="Retired skill", is_active=False)
+        self.make_complete_question(assessment, skill=inactive)
+
+        self.assertIn("question.missing_skill", self.codes(assessment))
+
+    def test_question_with_an_active_skill_passes_the_skill_check(self):
+        assessment = self.make_assessment()
+        inactive = Skill.objects.create(name="Retired skill", is_active=False)
+        question = self.make_complete_question(assessment)
+        QuestionSkill.objects.create(question=question, skill=inactive)
+
+        result = validate_assessment_structure(assessment)
+
+        self.assertTrue(result.valid)
+        self.assertNotIn("question.missing_skill", self.codes(assessment))
+
+    def test_saving_a_question_without_skills_still_succeeds(self):
+        assessment = self.make_assessment()
+
+        question = self.make_question(assessment)
+
+        question.refresh_from_db()
+        self.assertEqual(question.skills.count(), 0)
+
+    def test_existing_error_codes_are_unchanged(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment, position=2, points=100)
+        Choice.objects.create(question=question, text="Only", position=3)
+        question.points = 101
+        assessment._prefetched_objects_cache = {"questions": [question]}
+
+        codes = self.codes(assessment)
+
+        self.assertEqual(
+            codes,
+            [
+                "question.position_gap",
+                "question.invalid_points",
+                "question.missing_skill",
+                "question.insufficient_choices",
+                "choice.position_gap",
+                "question.missing_correct_choice",
+            ],
+        )
+
+
+class AssessmentPublishServiceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.teacher = user_model.objects.create_user(
+            username="publish-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.other_teacher = user_model.objects.create_user(
+            username="publish-other-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.student = user_model.objects.create_user(
+            username="publish-student",
+            password="test-password",
+            role=user_model.Role.STUDENT,
+        )
+        cls.skill = Skill.objects.create(name="Fractions")
+
+    def make_assessment(self, **overrides):
+        values = {
+            "created_by": self.teacher,
+            "title": "Publish assessment",
+            "subject": "Mathematics",
+            "duration_minutes": 30,
+        }
+        values.update(overrides)
+        return Assessment.objects.create(**values)
+
+    def make_publishable(self, assessment):
+        question = Question.objects.create(
+            assessment=assessment,
+            prompt="What is one half plus one half?",
+            position=1,
+            points=2,
+        )
+        Choice.objects.create(
+            question=question,
+            text="One",
+            position=1,
+            is_correct=True,
+        )
+        Choice.objects.create(question=question, text="Two", position=2)
+        QuestionSkill.objects.create(question=question, skill=self.skill)
+        return question
+
+    def test_valid_draft_becomes_published(self):
+        assessment = self.make_assessment()
+        self.make_publishable(assessment)
+
+        result = publish_assessment(assessment.pk, self.teacher)
+
+        self.assertTrue(result.valid)
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.PUBLISHED)
+
+    def test_invalid_draft_is_not_published_and_returns_the_report(self):
+        assessment = self.make_assessment()
+
+        result = publish_assessment(assessment.pk, self.teacher)
+
+        self.assertFalse(result.valid)
+        self.assertEqual(
+            [error.code for error in result.errors],
+            ["assessment.no_questions"],
+        )
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_question_missing_a_skill_blocks_publication(self):
+        assessment = self.make_assessment()
+        question = Question.objects.create(
+            assessment=assessment,
+            prompt="Unskilled question",
+            position=1,
+            points=2,
+        )
+        Choice.objects.create(
+            question=question,
+            text="One",
+            position=1,
+            is_correct=True,
+        )
+        Choice.objects.create(question=question, text="Two", position=2)
+
+        result = publish_assessment(assessment.pk, self.teacher)
+
+        self.assertFalse(result.valid)
+        self.assertIn(
+            "question.missing_skill",
+            [error.code for error in result.errors],
+        )
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_another_owners_draft_raises_http404(self):
+        assessment = self.make_assessment(created_by=self.other_teacher)
+        self.make_publishable(assessment)
+
+        with self.assertRaises(Http404):
+            publish_assessment(assessment.pk, self.teacher)
+
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_non_draft_assessment_raises_http404(self):
+        assessment = self.make_assessment(status=Assessment.Status.PUBLISHED)
+        self.make_publishable(assessment)
+
+        with self.assertRaises(Http404):
+            publish_assessment(assessment.pk, self.teacher)
+
+    def test_missing_assessment_raises_http404(self):
+        with self.assertRaises(Http404):
+            publish_assessment(999_999, self.teacher)
+
+    def test_disallowed_role_is_rejected_before_any_lookup(self):
+        assessment = self.make_assessment()
+        self.make_publishable(assessment)
+
+        with self.assertRaises(PermissionDenied):
+            publish_assessment(assessment.pk, self.student)
+
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.DRAFT)
+
+    def test_publishing_twice_raises_http404_the_second_time(self):
+        assessment = self.make_assessment()
+        self.make_publishable(assessment)
+
+        publish_assessment(assessment.pk, self.teacher)
+
+        with self.assertRaises(Http404):
+            publish_assessment(assessment.pk, self.teacher)
+
+    def test_publication_does_not_alter_questions_or_choices(self):
+        assessment = self.make_assessment()
+        question = self.make_publishable(assessment)
+        before = list(
+            Choice.objects.filter(question=question).values(
+                "id", "text", "position", "is_correct"
+            )
+        )
+
+        publish_assessment(assessment.pk, self.teacher)
+
+        after = list(
+            Choice.objects.filter(question=question).values(
+                "id", "text", "position", "is_correct"
+            )
+        )
+        question.refresh_from_db()
+        self.assertEqual(before, after)
+        self.assertEqual(question.position, 1)

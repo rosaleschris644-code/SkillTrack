@@ -114,6 +114,12 @@ class Question(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(100)],
     )
     explanation = models.TextField(blank=True)
+    skills = models.ManyToManyField(
+        "academics.Skill",
+        through="QuestionSkill",
+        related_name="questions",
+        blank=True,
+    )
 
     class Meta:
         ordering = ("position", "id")
@@ -174,3 +180,27 @@ class Choice(models.Model):
     def __str__(self):
         text_preview = self.text[:60]
         return f"Choice {self.position}: {text_preview}"
+
+
+class QuestionSkill(models.Model):
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.CASCADE,
+        related_name="question_skills",
+    )
+    skill = models.ForeignKey(
+        "academics.Skill",
+        on_delete=models.PROTECT,
+        related_name="question_links",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("question", "skill"),
+                name="questionskill_question_skill_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.question} — {self.skill}"

@@ -12,6 +12,7 @@ from django.test import TestCase
 from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
+from .models import Skill
 from .models import Subject
 from .models import TeachingClass
 from .models import TeacherClassAssignment
@@ -816,6 +817,137 @@ class SubjectModelTests(TestCase):
         subject.delete()
 
         self.assertFalse(Subject.objects.filter(pk=subject.pk).exists())
+
+
+class SkillModelTests(TestCase):
+    def make_skill(self, **overrides):
+        values = {"name": "Fractions"}
+        values.update(overrides)
+        return Skill(**values)
+
+    def create_skill(self, **overrides):
+        skill = self.make_skill(**overrides)
+        skill.full_clean()
+        skill.save()
+        return skill
+
+    def test_exact_field_inventory(self):
+        self.assertEqual(
+            [field.name for field in Skill._meta.fields],
+            ["id", "name", "is_active"],
+        )
+        self.assertEqual(Skill._meta.get_field("name").max_length, 100)
+        self.assertTrue(Skill._meta.get_field("is_active").default)
+
+    def test_save_trims_name(self):
+        skill = self.make_skill(name="  Fractions  ")
+
+        skill.save()
+
+        self.assertEqual(skill.name, "Fractions")
+
+    def test_full_clean_rejects_whitespace_only_name(self):
+        skill = self.make_skill(name="   ")
+
+        with self.assertRaises(ValidationError) as raised:
+            skill.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["name"],
+            ["Enter a skill name."],
+        )
+
+    def test_full_clean_rejects_case_insensitive_duplicate(self):
+        self.create_skill()
+        duplicate = self.make_skill(name="fractions")
+
+        with self.assertRaises(ValidationError) as raised:
+            duplicate.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["name"],
+            ["A skill with this name already exists."],
+        )
+
+    def test_database_rejects_case_insensitive_duplicate(self):
+        Skill.objects.create(name="Fractions")
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Skill.objects.create(name="fractions")
+
+        self.assertEqual(Skill.objects.count(), 1)
+
+    def test_update_excludes_same_skill_from_duplicate_validation(self):
+        skill = self.create_skill()
+
+        skill.name = "Fractions"
+        skill.full_clean()
+
+    def test_database_rejects_direct_whitespace_padded_storage(self):
+        skill = self.create_skill()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Skill.objects.filter(pk=skill.pk).update(name=" Fractions ")
+
+        skill.refresh_from_db()
+        self.assertEqual(skill.name, "Fractions")
+
+    def test_is_active_defaults_to_true(self):
+        skill = self.create_skill()
+
+        self.assertTrue(skill.is_active)
+
+    def test_explicitly_inactive_skill_creation_is_allowed(self):
+        skill = self.create_skill(is_active=False)
+
+        self.assertFalse(skill.is_active)
+
+    def test_deactivation_and_reactivation_work(self):
+        skill = self.create_skill()
+
+        skill.is_active = False
+        skill.save()
+        skill.refresh_from_db()
+        self.assertFalse(skill.is_active)
+
+        skill.is_active = True
+        skill.save()
+        skill.refresh_from_db()
+        self.assertTrue(skill.is_active)
+
+    def test_name_editing_while_inactive_works(self):
+        skill = self.create_skill(is_active=False)
+
+        skill.name = "Decimals"
+        skill.full_clean()
+        skill.save()
+
+        self.assertEqual(skill.name, "Decimals")
+
+    def test_default_ordering_is_name_then_id(self):
+        fractions = self.create_skill()
+        algebra = self.create_skill(name="Algebra")
+        rounding = self.create_skill(name="Rounding")
+
+        self.assertEqual(Skill._meta.ordering, ("name", "id"))
+        self.assertEqual(
+            list(Skill.objects.all()),
+            [algebra, fractions, rounding],
+        )
+
+    def test_string_representation(self):
+        skill = self.create_skill()
+
+        self.assertEqual(str(skill), "Fractions")
+
+    def test_unused_skill_can_be_deleted(self):
+        skill = self.create_skill()
+
+        skill.delete()
+
+        self.assertFalse(Skill.objects.filter(pk=skill.pk).exists())
 
 
 class TeachingClassModelTests(TestCase):

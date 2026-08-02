@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import AssessmentDetailView
 from .views import AssessmentListCreateView
+from .views import AssessmentPublishView
 from .views import AssessmentValidationView
 from .views import ChoiceDetailView
 from .views import ChoiceListCreateView
@@ -16,6 +17,11 @@ urlpatterns = [
         "<int:assessment_id>/validate/",
         AssessmentValidationView.as_view(),
         name="validate",
+    ),
+    path(
+        "<int:assessment_id>/publish/",
+        AssessmentPublishView.as_view(),
+        name="publish",
     ),
     path(
         "<int:assessment_id>/questions/",
