@@ -2,7 +2,7 @@
 
 **Project:** SkillTrack
 **Full name:** SkillTrack: A Teacher-Led AI-Assisted Student Skills Assessment and Recommendation Platform
-**Handoff date:** 31 July 2026
+**Handoff date:** 2 August 2026
 **Local project root:** `C:\Users\dmin\Projects\SkillTrack`
 **Current Git branch:** `main`
 **Authoritative source-of-truth hierarchy:**
@@ -3109,7 +3109,30 @@ Verification evidence:
 - `python manage.py test academics accounts` was executed in a separate terminal session with `CREATEDB` temporarily granted to `skilltrack_user`: `Ran 262 tests in 108.413s` — `OK`. `CREATEDB` was revoked again immediately afterward, restoring `skilltrack_user` to `rolcreatedb = false`.
 - Source commit: `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`. The working tree was clean immediately after that commit and no push occurred.
 
-TeacherClassAssignment is complete. No milestone is currently in progress. The next planned milestone is assessment delivery — the student-facing assessment-taking flow (assigned-assessment list, instructions, start, navigation, auto-save, submission) — which has not yet been started or designed.
+TeacherClassAssignment is complete.
+
+### 12.27 Student assessment delivery frontend
+
+Implemented and committed the student-facing assessment delivery flow on top of the existing `StudentAssessmentAssignment`/`Submission` backend foundation:
+
+- Assigned-assessment list and ownership-scoped detail loading, so a student sees only their own assignments and the correct not-submitted-vs-submitted state.
+- Student take form: exactly one answer per question, native accessible radios/fieldset/legend, live progress count, and submit disabled until every question is answered.
+- Submit flow with duplicate-submit protection (`pendingRef`) and, on success, immediate deterministic result display without a page reload.
+- Persisted-result reopening and refresh behavior: revisiting or refreshing an already-submitted assignment loads the stored result instead of the take form.
+- Score and skill breakdown shown to the student are backend-authoritative (deterministic Python scoring), not computed or trusted from the client.
+- Student-only navigation and presentation gating; Teacher/Admin/Parent do not mount the student delivery UI or send its requests.
+- Backend/BFF ownership and role enforcement remain authoritative — cross-owner and unassigned access return a generic unavailable state rather than leaking existence or ownership.
+- Structured backend validation codes (`answers.duplicate_questions`, `answers.unknown_questions`, `answers.missing_questions`, `answers.choice_question_mismatch`, `answers.malformed_entry`) and the `submission.already_submitted` 409 conflict are handled with safe, code-aware recovery. The BFF forwards only a sanitized structured payload — `code`, `detail`, and `question_ids` — and the browser client uses that machine-readable `code` and `question_ids` internally to choose the correct recovery path and map affected questions to their visible positions; it does not trust raw or unvalidated backend payloads. The machine-readable code, raw backend `detail`, and raw database question IDs are never displayed to the student in the UI — only safe, human-readable messages and mapped question positions are shown.
+- Logout and protected-route rejection behavior were verified against the new delivery routes.
+- Frontend production build passed with all new routes present; targeted lint showed no new errors (only the pre-existing, unrelated `use-mobile.ts` warning remained).
+- The full Django test suite passed: 513 tests, `OK`.
+- Temporary QA users, skills, assessments, assignments, submissions, answers, JWT tokens, and manifest files created for verification were removed; ports `3000` and `8000` were clear afterward; PostgreSQL `CREATEDB` was `false`; `test_skilltrack_db` did not exist.
+- Testing limitation: the structured 400 error branches and the duplicate-submit 409 recovery path were source-reviewed. They were not deliberately triggered during interactive browser runtime QA. Exhaustive runtime/browser coverage of those branches is not claimed.
+- Committed as `1dca0ee203a013bd0988f5dbc63e5662d8517fff feat: add student assessment delivery frontend` (17 frontend files changed).
+
+Draft/in-progress answer persistence (auto-save while a student is still answering) was not implemented in this milestone — the take form holds answers only in component state until final submit. Assignment creation itself remains Django-admin-only; no teacher-facing assignment API or UI was added in this milestone.
+
+No implementation milestone is currently in progress as of `HEAD` `1dca0ee203a013bd0988f5dbc63e5662d8517fff`.
 
 ---
 
@@ -3119,23 +3142,15 @@ TeacherClassAssignment is complete. No milestone is currently in progress. The n
 
 #### Current state
 
-The `academics` app now provides the full bounded academic reference and staffing layer: `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, and `TeacherClassAssignment` are all implemented, verified, and committed through the existing backend and Django-admin contracts. Student enrolment and other academic relationships remain pending.
+The `academics` app provides the full bounded academic reference and staffing layer (`AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`), and the student-facing assessment delivery frontend (Section 12.27) is now implemented, verified, and committed. `TeacherClassAssignment` (staffing) is already complete; however, assessment *assignment* (`StudentAssessmentAssignment`, linking a student to an assessment) is still Django-admin-only, with no teacher-facing API or UI. Student enrolment and other academic relationships remain pending.
 
-No implementation work is currently in progress. The latest committed source checkpoint is `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`; the prior handoff documentation commit is `de55f2f4530ea3b26ee4095ce437921a8801234e docs: update handoff after teaching class foundation`. The working tree was clean immediately after the TeacherClassAssignment commit; staged and untracked counts are zero. No push has occurred.
+No implementation work is currently in progress. The latest committed source checkpoint is `1dca0ee203a013bd0988f5dbc63e5662d8517fff feat: add student assessment delivery frontend`; the prior milestone commit is `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred.
 
-The next planned milestone is assessment delivery — the student-facing assessment-taking flow — which has not yet been started or designed.
+Assessment delivery is complete — it is no longer a planned or in-progress milestone. See Section 12.27 for the full verification record. Next milestone selection and scoping: teacher-facing assignment workflow (see Section 14.1).
 
-Backend files, admin workflows, tests, package/lock files, environment configuration, migrations, global styles, and middleware were unchanged outside the new `academics` app and the `backend/config/settings.py` app-registration update. This handoff-only update records the verified result without altering any unrelated source paths.
+Backend files, admin workflows, migrations, environment configuration, and middleware were unchanged outside the committed frontend files listed in Section 12.27. This handoff-only update records the verified result without altering any unrelated source paths.
 
-Validation:
-
-- Targeted ESLint, TypeScript no-emit checking, the production build, zero-vulnerability production dependency audit, Django system check, and `git diff --check` passed.
-- Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events, including partial-failure and retry recovery paths.
-- Manual browser QA passed Teacher/Administrator owned-draft removal, ownership/status isolation, deletion variants, compaction, validation-linked gap repair, Student/Parent no-fetch gating, responsive layout, and keyboard/focus behavior.
-- The full Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create the temporary test database while `CREATEDB=false`; privileges were intentionally unchanged.
-- Exact-ID cleanup removed all temporary removal-QA application and token records plus the manifest, credentials, and harness; counts remain `0/0/0/0/0/0`, ports `3000` and `8000` have no listeners, `CREATEDB` remains `false`, and `test_skilltrack_db` does not exist.
-
-The academic reference-data foundation, including TeachingClass and TeacherClassAssignment, is complete. Current `HEAD` is `0fe57cd9712fbac4b16989a70384e5c2e2b98899`; do not reopen completed changes without a confirmed defect. No milestone is currently in progress; the next planned milestone is assessment delivery (the student-facing assessment-taking flow), which has not yet been started or designed.
+Current `HEAD` is `1dca0ee203a013bd0988f5dbc63e5662d8517fff`; do not reopen the completed student-delivery milestone without a confirmed defect. No milestone is currently in progress.
 
 #### Risks
 
@@ -3151,9 +3166,11 @@ The academic reference-data foundation, including TeachingClass and TeacherClass
 
 ### 14.1 Immediate next task
 
-#### A. Assessment delivery scoping
+#### A. Next milestone selection and scoping: teacher-facing assignment workflow
 
-Teacher assignment is now implemented and committed (`TeacherClassAssignment`, Section 12.26); that product decision is resolved. The immediate next task is to scope and design assessment delivery — the student-facing assessment-taking flow (assigned-assessment list, instructions, start within schedule, previous/next navigation, auto-save, progress indicator, final submission confirmation, submission lock). This has not yet been started or designed. Define exact minimal model and API scope before creating any migration. Student enrolment remains a separate, still-pending piece of academic structure and is not required to begin assessment-delivery scoping unless the design work reveals a hard dependency.
+The student assessment delivery frontend is now implemented and committed (Section 12.27); that milestone is resolved, and neither scoring nor result display should be re-scoped as a next milestone since both already exist in the completed student-delivery flow.
+
+The `StudentAssessmentAssignment` model, its `assessment`/`student` uniqueness constraint, and its `StudentAssessmentAssignmentAdmin` are already implemented (`backend/assessments/models.py`, `backend/assessments/admin.py`) and are how the student-delivery flow reads assigned assessments today. However, creating an assignment is currently Django-admin-only — there is no teacher-facing REST endpoint or frontend UI to assign a published assessment to a student. The likely next milestone is a teacher-facing assessment assignment workflow built on this existing model/admin foundation, but the exact scope (single-student vs. class-wide assignment, unassignment, re-assignment, and whether it depends on student enrolment) has not yet been confirmed and must be verified against the repository before implementation begins. Define the exact minimal API/UI scope before writing any migration or route.
 
 ### 14.2 High priority
 
@@ -3241,13 +3258,14 @@ Use Django admin for initial management.
 
 #### I. Student flow
 
-- Assigned list
-- Start
-- Save
-- Submit
-- Lock
-- Deterministic score
-- Skill calculation
+- Assigned list: complete and manually verified
+- Start/take: complete and manually verified
+- Save (in-progress answer persistence/auto-save): **open** — the take form holds answers only in component state; no persistent save-progress feature exists
+- Submit: complete and manually verified
+- Lock (prevention/recovery for repeat submission): complete — duplicate submission returns `submission.already_submitted`, and the client recovers by fetching and displaying the existing result
+- Deterministic score: complete — backend-authoritative, displayed immediately on submit and on reopening
+- Skill calculation: complete — backend-authoritative skill breakdown displayed with the result
+- Result display and reopening: complete and manually verified
 
 #### J. Result and recommendation flow
 
@@ -4578,7 +4596,9 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is the TeacherClassAssignment foundation recorded in Section 12.26. It confirmed that `TeacherClassAssignment` (a dated staffing-history record between an eligible teacher and a TeachingClass), the transactional `academics/services.py` layer with deterministic lock ordering, the `accounts.User` teacher-assignment transition guard, admin integration with bulk deletion disabled, migration `academics.0005_teacherclassassignment`, and a 262-test academics+accounts regression suite are all implemented, corrected, and committed. The latest committed source checkpoint is `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`. The working tree was clean immediately after that commit, staged and untracked counts are zero, and no push has occurred.
+The latest completed work is the student assessment delivery frontend recorded in Section 12.27: assigned-assessment list and ownership-scoped detail loading, a one-answer-per-question take form with completion gating, a submit flow with duplicate-submit protection, immediate deterministic result display, persisted-result reopening/refresh, backend-authoritative score and skill breakdown, student-only navigation/presentation gating, authoritative backend/BFF ownership and role enforcement, and safe code-aware handling of the structured submission error codes. The frontend production build passed, and the full Django suite passed 513 tests. The latest committed source checkpoint is `1dca0ee203a013bd0988f5dbc63e5662d8517fff feat: add student assessment delivery frontend` (17 frontend files changed). Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred.
+
+Before that, the TeacherClassAssignment foundation (Section 12.26) confirmed that `TeacherClassAssignment` (a dated staffing-history record between an eligible teacher and a TeachingClass), the transactional `academics/services.py` layer with deterministic lock ordering, the `accounts.User` teacher-assignment transition guard, admin integration with bulk deletion disabled, migration `academics.0005_teacherclassassignment`, and a 262-test academics+accounts regression suite were implemented, corrected, and committed as `0fe57cd9712fbac4b16989a70384e5c2e2b98899`.
 
 Current visual-login behavior:
 
@@ -4700,11 +4720,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, and TeacherClassAssignment are all committed and verified. The working tree was clean immediately after the TeacherClassAssignment commit (`0fe57cd9712fbac4b16989a70384e5c2e2b98899`); staged and untracked counts are zero, and no push has occurred. This documentation update is the current unstaged change.
+No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment, and the student assessment delivery frontend are all committed and verified, following the commit `1dca0ee203a013bd0988f5dbc63e5662d8517fff`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is the current unstaged change.
 
 ### 22.3 What is the exact next task?
 
-Scope and design assessment delivery — the student-facing assessment-taking flow (assigned-assessment list, instructions, start within schedule, navigation, auto-save, progress indicator, final submission confirmation, submission lock). This has not yet been started or designed; define exact minimal model and API scope before creating any migration.
+Next milestone selection and scoping: teacher-facing assignment workflow. The `StudentAssessmentAssignment` model and its Django-admin integration already exist and are what the student-delivery flow reads from; what is missing is a teacher-facing way to create/manage those assignments (currently admin-only). Verify the exact scope (single-student vs. class-wide assignment, unassignment, dependency on student enrolment) against the repository before defining any migration or API/UI surface — do not assume this scope has already been decided, and do not re-scope scoring or result display since both are already implemented in the completed student-delivery flow.
 
 ### 22.4 Which file should be opened first?
 
@@ -4754,7 +4774,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-After confirming the clean committed state, inspect the teacher-assignment versus student-enrolment dependencies and selected scope. Do not stage or recreate the completed assessment-removal, assessment-deletion, or TeachingClass work.
+After confirming the clean committed state, inspect the teacher-facing assessment-assignment workflow to be built on `StudentAssessmentAssignment`: whether student enrolment is a hard dependency, and the selected minimal scope. `TeacherClassAssignment` (staffing) is already complete and is not an open decision. Do not stage or recreate the completed assessment-removal, assessment-deletion, TeachingClass, TeacherClassAssignment, or student-delivery work.
 
 ### 22.7 Which decisions are still pending?
 
@@ -4776,12 +4796,12 @@ After confirming the clean committed state, inspect the teacher-assignment versu
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD`: `0fe57cd9712fbac4b16989a70384e5c2e2b98899 feat: add TeacherClassAssignment model, admin, and services with regression coverage`
-- Parent commit: `de55f2f4530ea3b26ee4095ce437921a8801234e docs: update handoff after teaching class foundation`
-- Academic and staffing foundation: `AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`, Django-admin workflows, and applied migrations `0001_initial`, `0002_section`, `0003_subject`, `0004_teachingclass`, and `0005_teacherclassassignment`
-- Test suite: 262 academics + accounts tests, `Ran 262 tests in 108.413s — OK` (executed with `CREATEDB` temporarily granted to `skilltrack_user` and revoked immediately afterward)
-- Current working tree (before this documentation update): clean; staged count 0; untracked count 0; no push performed
-- Expected after this handoff documentation commit: clean working tree
+- Current `HEAD`: `1dca0ee203a013bd0988f5dbc63e5662d8517fff feat: add student assessment delivery frontend`
+- Parent commit: `732fd9ed2c8b49004407ecefd7112ed00dc1d6af feat: add student delivery API (assigned list, detail, submit, result)`
+- Student assessment delivery: assigned-assessment list, take form, submit, deterministic result display and reopening, skill breakdown, student-only gating, 17 frontend files changed (Section 12.27)
+- Test suite: full Django suite, 513 tests, `OK`
+- Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0; no push performed
+- Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0
 
 ---
 
@@ -4895,13 +4915,17 @@ CURRENT FOUNDATION
 - Bare-login fallback to /workspace is manually verified and committed separately as c82693a; unsafe next values remain rejected
 - The bounded accounts-phase inspection confirmed the current custom User, exact roles, authentication, permissions, and Django UserAdmin are sufficient; no TeacherProfile, StudentProfile, ParentProfile, account field, or migration is required now
 - Optional account test hardening is non-blocking; academic-structure dependencies must be inspected before any new migration
+- Academic reference and staffing foundation (AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment) is fully implemented, verified, and committed as 0fe57cd9712fbac4b16989a70384e5c2e2b98899, with a 262-test academics+accounts regression suite passing
+- The student assessment delivery frontend (assigned-assessment list, ownership-scoped detail, one-answer-per-question take form, submit with duplicate-submit protection, immediate deterministic result display, persisted-result reopening, backend-authoritative score/skill breakdown, student-only gating, and safe code-aware structured-error handling) is fully implemented, verified, and committed as 1dca0ee203a013bd0988f5dbc63e5662d8517fff (17 frontend files changed)
+- The full Django suite passed 513 tests for this milestone; the frontend production build passed with all delivery routes present
+- Assignment creation (StudentAssessmentAssignment) remains Django-admin-only; no teacher-facing assignment API or UI exists yet
+- In-progress answer auto-save/persistence was not implemented; the take form holds answers only in component state until final submit
 
 CURRENT WORKING TREE
 
-- Latest committed checkpoint: `8d59d997433a4f94be567b6aa197e0a679c2e810 feat: add teaching class foundation`
-- Current working tree contains exactly one unstaged handoff update: `docs/SKILLTRACK_PROJECT_HANDOFF.md`
-- Staged count is 0; untracked count is 0
-- Expected after the future handoff documentation commit: clean working tree
+- Latest committed checkpoint: `1dca0ee203a013bd0988f5dbc63e5662d8517fff feat: add student assessment delivery frontend`
+- Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0
+- Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0
 
 CURRENT AUTHENTICATION ENDPOINTS
 - POST /api/auth/login/
@@ -4925,8 +4949,15 @@ CURRENT ASSESSMENT AUTHORING ENDPOINTS
 - GET/POST /api/assessments/<assessment_id>/questions/<question_id>/choices/
 - GET/PUT/PATCH/DELETE /api/assessments/<assessment_id>/questions/<question_id>/choices/<choice_id>/
 
+CURRENT STUDENT DELIVERY ENDPOINTS
+- GET /api/assessments/assigned/ (Django) and /api/assessments/assigned (Next.js)
+- GET /api/assessments/assigned/<assignment_id>/ (Django) and /api/assessments/assigned/<assignmentId> (Next.js)
+- POST /api/assessments/assigned/<assignment_id>/submit/ (Django) and /api/assessments/assigned/<assignmentId>/submit (Next.js)
+- GET /api/assessments/assigned/<assignment_id>/result/ (Django) and /api/assessments/assigned/<assignmentId>/result (Next.js)
+- Assignment creation itself has no dedicated endpoint yet; it is Django-admin-only via StudentAssessmentAssignmentAdmin
+
 FIRST TASK
-Inspect the actual repository, recent Git history, this updated handoff, and the academic-structure dependencies. Decide whether teacher assignment or student enrolment should be designed first, then determine the exact minimal model scope before creating any migration. Keep assessment status transitions deferred until the necessary academic structure and assignment relationships exist.
+Inspect the actual repository, recent Git history, and this updated handoff. Teacher assignment (TeacherClassAssignment) and student assessment delivery are both complete and committed. Verify and scope the teacher-facing assessment assignment workflow: confirm whether it should build directly on the existing StudentAssessmentAssignment model/admin, decide single-student vs. class-wide assignment and whether student enrolment is a hard dependency, then determine the exact minimal API/UI scope before creating any migration. Keep assessment status transitions (approve/publish/close/archive) deferred until this assignment workflow scope is confirmed.
 
 Do not modify files yet.
 Do not stage or commit before developer review.
@@ -5160,7 +5191,8 @@ C:\Users\dmin\Projects\SkillTrack
 - Temporary users, assessment records, and token rows were removed; counts returned to `0/0/0/0/0/0`, no listeners remained, and `CREATEDB=false`
 - Teacher/admin assessment metadata list/create/edit UI fully implemented and manually browser-verified through the same-origin BFF
 - Academic reference foundation through `TeachingClass` is implemented, verified, and committed as `8d59d997433a4f94be567b6aa197e0a679c2e810`
-- TeachingClass uses protected Section and Subject foreign keys, unconditional Section+Subject identity, active-parent validation, deterministic academic ordering, and the reviewed Django-admin workflow; teacher assignment and student enrolment remain unimplemented
+- TeachingClass uses protected Section and Subject foreign keys, unconditional Section+Subject identity, active-parent validation, deterministic academic ordering, and the reviewed Django-admin workflow
+- TeacherClassAssignment (dated staffing-history record with projected-state coverage/eligibility validation and transactional services) is fully implemented, verified, and committed as `0fe57cd9712fbac4b16989a70384e5c2e2b98899`; a 262-test academics+accounts regression suite passed; student enrolment remains unimplemented
 - Lists preserve server ordering and show owned `DRAFT` metadata, question counts, and total points; create/edit forms expose only allowed metadata fields
 - Phase 1 ordered question/choice display, create/edit/cancel flows, safe validation, correct-answer selection/switching, authoritative total refresh, and structural-validation UI are fully implemented, manually verified, and committed as `0391780`
 - Cross-owner/non-draft access shares a safe unavailable state; Student/Parent direct access mounts no assessment data UI and sends no `/api/assessments` request
@@ -5175,14 +5207,19 @@ C:\Users\dmin\Projects\SkillTrack
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; targeted lint, TypeScript no-emit, production build, zero-vulnerability production audit, Django system check, and `git diff --check` passed
 - The current full Django run discovered 112 tests but did not execute because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed and the suite is not claimed as passed for this milestone
 - Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero counts; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb=false` with no `test_skilltrack_db`
-- The latest committed checkpoint is `8d59d997433a4f94be567b6aa197e0a679c2e810`; the current working tree contains exactly one unstaged handoff update, with staged and untracked counts at zero. After the future handoff documentation commit, the expected working tree will be clean.
+- Student assessment delivery frontend (assigned-assessment list, ownership-scoped detail, one-answer-per-question take form, submit with duplicate-submit protection, immediate deterministic result display, persisted-result reopening/refresh, backend-authoritative score/skill breakdown, student-only navigation/presentation gating, and safe code-aware structured-error handling) is fully implemented, verified, and committed as `1dca0ee203a013bd0988f5dbc63e5662d8517fff` (17 frontend files changed)
+- The full Django suite passed 513 tests for this milestone; the frontend production build passed with all delivery routes present; targeted lint showed no new errors
+- Structured submission error codes and the duplicate-submit 409 conflict were source-reviewed and handled with safe, code-aware messages; they were not deliberately forced during browser runtime testing, so exhaustive browser coverage of every error branch is not claimed
+- Temporary QA users, skills, assessments, assignments, submissions, answers, JWT tokens, and manifest files were removed; ports `3000`/`8000` were clear, `CREATEDB=false`, and `test_skilltrack_db` did not exist
+- Assignment creation (`StudentAssessmentAssignment`) remains Django-admin-only; no teacher-facing assignment API or UI exists yet; in-progress answer auto-save/persistence ("Save") is not implemented
+- The latest committed checkpoint is `1dca0ee203a013bd0988f5dbc63e5662d8517fff`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0.
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- Arbitrary reorder/drag-and-drop, assessment status transitions, review/publish workflow, academic assignment relationships, student attempts, scoring, AI generation, and recommendations remain unimplemented
+- Arbitrary reorder/drag-and-drop, assessment status transitions, review/publish workflow, a teacher-facing assessment assignment workflow, student enrolment, AI generation, and recommendations remain unimplemented
 
 ### Immediate next step
 
-Perform read-only product clarification and technical planning to decide whether teacher assignment or student enrolment should be designed first. Do not implement either yet, and do not select assessment status transitions as the immediate next milestone; they remain deferred until the necessary academic structure and assignment relationships exist.
+Next milestone selection and scoping: teacher-facing assignment workflow. Verify and scope a teacher-facing way to create/manage `StudentAssessmentAssignment` records (currently Django-admin-only) before implementing it — confirm single-student vs. class-wide assignment, unassignment, and whether student enrolment is a hard dependency. Do not implement yet, and do not select scoring, result display, or assessment status transitions as the next milestone; scoring and result display already exist in the completed student-delivery flow, and status transitions remain deferred until the assignment workflow scope is confirmed.
 
 ### Important files
 
@@ -5211,8 +5248,24 @@ backend/assessments/serializers.py
 backend/assessments/services.py
 backend/assessments/urls.py
 backend/assessments/views.py
+backend/assessments/models.py
+backend/assessments/admin.py
 backend/assessments/test_api.py
+backend/assessments/test_api_student.py
 backend/assessments/test_services.py
+frontend/src/components/assessments/student-assignment-list-page.tsx
+frontend/src/components/assessments/student-assignment-list.tsx
+frontend/src/components/assessments/student-assignment-detail-page.tsx
+frontend/src/components/assessments/student-assessment-take-form.tsx
+frontend/src/components/assessments/student-assessment-result.tsx
+frontend/src/components/assessments/student-delivery-gate.tsx
+frontend/src/components/workspace/workspace-shell.tsx
+frontend/src/app/api/assessments/assigned/route.ts
+frontend/src/app/api/assessments/assigned/[assignmentId]/route.ts
+frontend/src/app/api/assessments/assigned/[assignmentId]/submit/route.ts
+frontend/src/app/api/assessments/assigned/[assignmentId]/result/route.ts
+frontend/src/app/(protected)/workspace/assigned/page.tsx
+frontend/src/app/(protected)/workspace/assigned/[assignmentId]/page.tsx
 backend/requirements.txt
 frontend/package.json
 ```
