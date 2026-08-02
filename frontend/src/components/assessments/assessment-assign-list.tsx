@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, RotateCw, Users } from "lucide-react";
+import { ClipboardList, LineChart, RotateCw, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -63,7 +63,7 @@ function AssignableAssessmentCard({
                 : "students assigned"}
             </p>
           </div>
-          <div className="w-full shrink-0 sm:w-auto">
+          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto">
             <Link
               id={`assignable-assessment-${assessment.id}-manage`}
               href={`/workspace/assessments/assign/${assessment.id}`}
@@ -71,6 +71,15 @@ function AssignableAssessmentCard({
             >
               <ClipboardList aria-hidden="true" className="size-4" />
               Manage assignments
+              <span className="sr-only"> for {assessment.title}</span>
+            </Link>
+            <Link
+              id={`assignable-assessment-${assessment.id}-results`}
+              href={`/workspace/assessments/assign/${assessment.id}/results`}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto"
+            >
+              <LineChart aria-hidden="true" className="size-4" />
+              Review results
               <span className="sr-only"> for {assessment.title}</span>
             </Link>
           </div>

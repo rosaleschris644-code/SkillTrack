@@ -409,6 +409,110 @@ class SubmissionResultSerializer(serializers.ModelSerializer):
         ).data
 
 
+class TeacherResultListItemSerializer(serializers.ModelSerializer):
+    """One submitted result row for a teacher/admin reviewing their own assessment.
+
+    Deliberately carries explicit ``assignment_id``/``submission_id`` rather
+    than an ambiguous bare ``id``, since the detail route is keyed by
+    assignment id while this row is a ``Submission``.
+    """
+
+    submission_id = serializers.IntegerField(source="id", read_only=True)
+    assignment_id = serializers.IntegerField(read_only=True)
+    assessment_id = serializers.IntegerField(
+        source="assignment.assessment_id",
+        read_only=True,
+    )
+    assessment_title = serializers.CharField(
+        source="assignment.assessment.title",
+        read_only=True,
+    )
+    student_id = serializers.IntegerField(
+        source="assignment.student_id",
+        read_only=True,
+    )
+    student_username = serializers.CharField(
+        source="assignment.student.username",
+        read_only=True,
+    )
+    student_first_name = serializers.CharField(
+        source="assignment.student.first_name",
+        read_only=True,
+    )
+    student_last_name = serializers.CharField(
+        source="assignment.student.last_name",
+        read_only=True,
+    )
+    percentage = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Submission
+        fields = (
+            "assignment_id",
+            "submission_id",
+            "assessment_id",
+            "assessment_title",
+            "student_id",
+            "student_username",
+            "student_first_name",
+            "student_last_name",
+            "status",
+            "submitted_at",
+            "earned_points",
+            "total_points",
+            "percentage",
+        )
+        read_only_fields = fields
+
+    def get_percentage(self, obj):
+        return _percentage_for(obj.earned_points, obj.total_points)
+
+
+class TeacherResultDetailSerializer(SubmissionResultSerializer):
+    """A teacher/admin's read-only view of one owned, submitted result.
+
+    Subclasses ``SubmissionResultSerializer`` so the score/percentage/skill
+    breakdown fields and rounding stay identical to the student's own result;
+    only the student-identity fields are added on top.
+    """
+
+    student_id = serializers.IntegerField(
+        source="assignment.student_id",
+        read_only=True,
+    )
+    student_username = serializers.CharField(
+        source="assignment.student.username",
+        read_only=True,
+    )
+    student_first_name = serializers.CharField(
+        source="assignment.student.first_name",
+        read_only=True,
+    )
+    student_last_name = serializers.CharField(
+        source="assignment.student.last_name",
+        read_only=True,
+    )
+
+    class Meta(SubmissionResultSerializer.Meta):
+        fields = (
+            "id",
+            "assignment_id",
+            "assessment_id",
+            "assessment_title",
+            "student_id",
+            "student_username",
+            "student_first_name",
+            "student_last_name",
+            "status",
+            "submitted_at",
+            "earned_points",
+            "total_points",
+            "percentage",
+            "skill_breakdown",
+        )
+        read_only_fields = fields
+
+
 class StudentAnswerInputSerializer(serializers.Serializer):
     question_id = serializers.IntegerField(min_value=1)
     choice_id = serializers.IntegerField(min_value=1)

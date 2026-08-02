@@ -246,6 +246,39 @@ export interface AssignmentApiError {
   detail: string;
 }
 
+export interface TeacherResultListItem {
+  assignment_id: number;
+  submission_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  student_id: number;
+  student_username: string;
+  student_first_name: string;
+  student_last_name: string;
+  status: SubmissionStatus;
+  submitted_at: string;
+  earned_points: number;
+  total_points: number;
+  percentage: number;
+}
+
+export interface TeacherResultDetail {
+  id: number;
+  assignment_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  student_id: number;
+  student_username: string;
+  student_first_name: string;
+  student_last_name: string;
+  status: SubmissionStatus;
+  submitted_at: string;
+  earned_points: number;
+  total_points: number;
+  percentage: number;
+  skill_breakdown: SkillBreakdownEntry[];
+}
+
 export interface AssignStudentInput {
   student_id: number;
 }
@@ -482,6 +515,129 @@ export function parseTeacherAssignmentList(
   value: unknown,
 ): TeacherAssignmentListItem[] | null {
   return parseArray(value, parseTeacherAssignmentListItem);
+}
+
+export function parseTeacherResultListItem(
+  value: unknown,
+): TeacherResultListItem | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const {
+    assignment_id,
+    submission_id,
+    assessment_id,
+    assessment_title,
+    student_id,
+    student_username,
+    student_first_name,
+    student_last_name,
+    status,
+    submitted_at,
+    earned_points,
+    total_points,
+    percentage,
+  } = value;
+  if (
+    !isIntegerAtLeast(assignment_id, 1) ||
+    !isIntegerAtLeast(submission_id, 1) ||
+    !isIntegerAtLeast(assessment_id, 1) ||
+    !isString(assessment_title) ||
+    !isIntegerAtLeast(student_id, 1) ||
+    !isString(student_username) ||
+    !isString(student_first_name) ||
+    !isString(student_last_name) ||
+    !isSubmissionStatus(status) ||
+    !isNonEmptyString(submitted_at) ||
+    !isIntegerAtLeast(earned_points, 0) ||
+    !isIntegerAtLeast(total_points, 0) ||
+    !isIntegerAtLeast(percentage, 0)
+  ) {
+    return null;
+  }
+
+  return {
+    assignment_id,
+    submission_id,
+    assessment_id,
+    assessment_title,
+    student_id,
+    student_username,
+    student_first_name,
+    student_last_name,
+    status,
+    submitted_at,
+    earned_points,
+    total_points,
+    percentage,
+  };
+}
+
+export function parseTeacherResultList(
+  value: unknown,
+): TeacherResultListItem[] | null {
+  return parseArray(value, parseTeacherResultListItem);
+}
+
+export function parseTeacherResultDetail(
+  value: unknown,
+): TeacherResultDetail | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const skillBreakdown = parseSkillBreakdown(value.skill_breakdown);
+  const {
+    id,
+    assignment_id,
+    assessment_id,
+    assessment_title,
+    student_id,
+    student_username,
+    student_first_name,
+    student_last_name,
+    status,
+    submitted_at,
+    earned_points,
+    total_points,
+    percentage,
+  } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isIntegerAtLeast(assignment_id, 1) ||
+    !isIntegerAtLeast(assessment_id, 1) ||
+    !isString(assessment_title) ||
+    !isIntegerAtLeast(student_id, 1) ||
+    !isString(student_username) ||
+    !isString(student_first_name) ||
+    !isString(student_last_name) ||
+    !isSubmissionStatus(status) ||
+    !isNonEmptyString(submitted_at) ||
+    !isIntegerAtLeast(earned_points, 0) ||
+    !isIntegerAtLeast(total_points, 0) ||
+    !isIntegerAtLeast(percentage, 0) ||
+    !skillBreakdown
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    assignment_id,
+    assessment_id,
+    assessment_title,
+    student_id,
+    student_username,
+    student_first_name,
+    student_last_name,
+    status,
+    submitted_at,
+    earned_points,
+    total_points,
+    percentage,
+    skill_breakdown: skillBreakdown,
+  };
 }
 
 export function parseAssignmentApiError(

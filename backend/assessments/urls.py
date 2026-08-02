@@ -15,6 +15,8 @@ from .views import StudentResultView
 from .views import StudentSubmitAssignmentView
 from .views import TeacherAssignmentDetailView
 from .views import TeacherAssignmentListCreateView
+from .views import TeacherResultDetailView
+from .views import TeacherResultListView
 
 app_name = "assessments"
 
@@ -67,6 +69,16 @@ urlpatterns = [
         "<int:assessment_id>/assignments/<int:assignment_id>/",
         TeacherAssignmentDetailView.as_view(),
         name="assignment-detail",
+    ),
+    path(
+        "<int:assessment_id>/results/",
+        TeacherResultListView.as_view(),
+        name="teacher-result-list",
+    ),
+    path(
+        "<int:assessment_id>/assignments/<int:assignment_id>/result/",
+        TeacherResultDetailView.as_view(),
+        name="teacher-result-detail",
     ),
     path(
         "assigned/",

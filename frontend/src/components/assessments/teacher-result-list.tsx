@@ -1,0 +1,114 @@
+"use client";
+
+import { CalendarClock, ClipboardCheck, Eye } from "lucide-react";
+import Link from "next/link";
+
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import type { TeacherResultListItem } from "@/lib/assessments/types";
+
+function formatSubmittedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return "Date unavailable";
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
+
+function studentDisplayName(result: TeacherResultListItem): string {
+  const fullName = [result.student_first_name.trim(), result.student_last_name.trim()]
+    .filter(Boolean)
+    .join(" ");
+  return fullName || result.student_username;
+}
+
+interface TeacherResultListProps {
+  assessmentId: number;
+  results: TeacherResultListItem[];
+}
+
+export function TeacherResultList({
+  assessmentId,
+  results,
+}: TeacherResultListProps) {
+  if (results.length === 0) {
+    return (
+      <section className="rounded-2xl border border-dashed border-sky-300 bg-white px-6 py-12 text-center">
+        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+          <ClipboardCheck aria-hidden="true" className="size-6" />
+        </span>
+        <h2 className="mt-5 text-xl font-semibold text-slate-950 sm:text-2xl">
+          No submitted results yet.
+        </h2>
+        <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600">
+          Results appear here once an assigned student submits this
+          assessment.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-labelledby="teacher-results-heading">
+      <div className="flex items-end justify-between gap-4">
+        <h2
+          id="teacher-results-heading"
+          className="text-xl font-semibold text-slate-950"
+        >
+          Submitted results
+        </h2>
+        <p className="text-sm text-slate-500">
+          {results.length} {results.length === 1 ? "result" : "results"}
+        </p>
+      </div>
+      <div className="mt-4 space-y-3">
+        {results.map((result) => (
+          <Card
+            key={result.assignment_id}
+            className="gap-0 rounded-2xl border border-sky-100 bg-white py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0"
+          >
+            <CardContent className="p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      variant="outline"
+                      className="border-sky-200 bg-sky-50 font-semibold text-sky-900"
+                    >
+                      {result.earned_points}/{result.total_points} pts (
+                      {result.percentage}%)
+                    </Badge>
+                  </div>
+                  <h3 className="mt-2 break-words text-lg font-semibold tracking-tight text-slate-950">
+                    {studentDisplayName(result)}
+                  </h3>
+                  <p className="text-sm text-slate-500">
+                    {result.student_username}
+                  </p>
+                  <p className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                    <CalendarClock aria-hidden="true" className="size-4" />
+                    Submitted {formatSubmittedAt(result.submitted_at)}
+                  </p>
+                </div>
+                <div className="w-full shrink-0 sm:w-auto">
+                  <Link
+                    href={`/workspace/assessments/assign/${assessmentId}/results/${result.assignment_id}`}
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto"
+                  >
+                    <Eye aria-hidden="true" className="size-4" />
+                    View result
+                    <span className="sr-only">
+                      {" "}
+                      for {studentDisplayName(result)}
+                    </span>
+                  </Link>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </section>
+  );
+}

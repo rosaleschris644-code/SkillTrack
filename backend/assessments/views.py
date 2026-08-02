@@ -37,6 +37,8 @@ from .serializers import StudentAssignmentListItemSerializer
 from .serializers import SubmissionInputSerializer
 from .serializers import SubmissionResultSerializer
 from .serializers import TeacherAssignmentListItemSerializer
+from .serializers import TeacherResultDetailSerializer
+from .serializers import TeacherResultListItemSerializer
 from .services import ASSESSMENT_NOT_PUBLISHED_CODE
 from .services import ASSESSMENT_NOT_PUBLISHED_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
@@ -49,8 +51,10 @@ from .services import STUDENT_INELIGIBLE_CODE
 from .services import STUDENT_INELIGIBLE_MESSAGE
 from .services import assign_student
 from .services import compute_skill_breakdown
+from .services import get_teacher_result
 from .services import list_assignable_assessments
 from .services import list_teacher_assignments
+from .services import list_teacher_results
 from .services import publish_assessment
 from .services import submit_assessment_answers
 from .services import unassign_student
@@ -275,6 +279,32 @@ class TeacherAssignmentDetailView(APIView):
         except DjangoValidationError as exc:
             return _assignment_error_response(exc)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TeacherResultListView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request, assessment_id):
+        submissions = list_teacher_results(assessment_id, request.user)
+        return Response(
+            TeacherResultListItemSerializer(submissions, many=True).data
+        )
+
+
+class TeacherResultDetailView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request, assessment_id, assignment_id):
+        submission = get_teacher_result(
+            assessment_id,
+            assignment_id,
+            request.user,
+        )
+        serializer = TeacherResultDetailSerializer(
+            submission,
+            context={"skill_breakdown": compute_skill_breakdown(submission)},
+        )
+        return Response(serializer.data)
 
 
 class QuestionListCreateView(AuthoringAPIView):

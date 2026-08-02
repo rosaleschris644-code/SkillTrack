@@ -606,6 +606,47 @@ def unassign_student(assessment_id, actor, assignment_id) -> None:
             ) from exc
 
 
+def list_teacher_results(assessment_id, actor):
+    """Submitted results for one of the actor's own assessments, newest first.
+
+    Ownership is checked the same way ``list_teacher_assignments`` checks it;
+    an unowned or nonexistent assessment raises ``Http404`` identically.
+    """
+    assessment = _owned_assessment(assessment_id, actor)
+    if assessment is None:
+        raise Http404
+
+    return (
+        Submission.objects.filter(assignment__assessment=assessment)
+        .select_related("assignment__student", "assignment__assessment")
+        .order_by("-submitted_at", "-assignment_id")
+    )
+
+
+def get_teacher_result(assessment_id, assignment_id, actor):
+    """One submitted result for one of the actor's own assessments.
+
+    Cross-owner assessments, assignments that belong to a different
+    assessment, and assignments with no submission yet all raise ``Http404``
+    identically, so none of those cases is distinguishable from outside.
+    """
+    assessment = _owned_assessment(assessment_id, actor)
+    if assessment is None:
+        raise Http404
+
+    submission = (
+        Submission.objects.select_related(
+            "assignment__student",
+            "assignment__assessment",
+        )
+        .filter(assignment_id=assignment_id, assignment__assessment=assessment)
+        .first()
+    )
+    if submission is None:
+        raise Http404
+    return submission
+
+
 def _percentage_for(earned, possible):
     """Percent of the points available for a skill that were earned.
 

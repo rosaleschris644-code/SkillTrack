@@ -12,6 +12,8 @@ import {
   parseSubmissionResult,
   parseTeacherAssignmentList,
   parseTeacherAssignmentListItem,
+  parseTeacherResultDetail,
+  parseTeacherResultList,
   type AssessmentDetail,
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
@@ -39,6 +41,8 @@ import {
   type SubmissionResult,
   type SuccessParser,
   type TeacherAssignmentListItem,
+  type TeacherResultDetail,
+  type TeacherResultListItem,
 } from "@/lib/assessments/types";
 
 const METADATA_FIELDS = new Set<AssessmentMetadataField>([
@@ -725,5 +729,33 @@ export function unassignStudentFromAssessment(
     `/api/assessments/${assessmentId}/assignments/${assignmentId}`,
     (): void | null => undefined,
     { method: "DELETE", signal },
+  );
+}
+
+/**
+ * Teacher/admin results review. Read-only, so this reuses
+ * `requestTeacherAssignment`'s flat `{code, detail}` error shape rather than
+ * introducing a new one.
+ */
+export function loadTeacherResults(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<TeacherResultListItem[]>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/results`,
+    parseTeacherResultList,
+    { signal },
+  );
+}
+
+export function loadTeacherResultDetail(
+  assessmentId: number,
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<TeacherResultDetail>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}/result`,
+    parseTeacherResultDetail,
+    { signal },
   );
 }
