@@ -249,6 +249,15 @@ class Subject(models.Model):
 
 
 class CurriculumSubject(models.Model):
+    class CourseType(models.TextChoices):
+        CORE = "CORE", "Core"
+        ACADEMIC_ELECTIVE = "ACADEMIC_ELECTIVE", "Academic elective"
+        TECH_PRO_ELECTIVE = "TECH_PRO_ELECTIVE", "Tech-Pro elective"
+
+    class Track(models.TextChoices):
+        ACADEMIC = "ACADEMIC", "Academic"
+        TECH_PRO = "TECH_PRO", "Tech-Pro"
+
     framework = models.ForeignKey(
         CurriculumFramework,
         on_delete=models.PROTECT,
@@ -265,6 +274,19 @@ class CurriculumSubject(models.Model):
         related_name="curriculum_subjects",
     )
     is_active = models.BooleanField(default=True)
+    course_type = models.CharField(
+        max_length=30,
+        choices=CourseType.choices,
+        null=True,
+        blank=True,
+    )
+    track = models.CharField(
+        max_length=20,
+        choices=Track.choices,
+        null=True,
+        blank=True,
+    )
+    cluster = models.CharField(max_length=150, blank=True)
 
     class Meta:
         verbose_name = "Curriculum subject"
@@ -283,7 +305,94 @@ class CurriculumSubject(models.Model):
                 fields=("framework", "subject", "grade_level"),
                 name="academics_curriculum_subject_framework_subject_grade_uniq",
             ),
+            models.CheckConstraint(
+                # Mirrors clean()'s course_type/track/cluster rules as a
+                # database-level backstop for each of the four valid states.
+                condition=(
+                    Q(
+                        course_type__isnull=True,
+                        track__isnull=True,
+                        cluster="",
+                    )
+                    | Q(
+                        course_type="CORE",
+                        track__isnull=True,
+                        cluster="",
+                    )
+                    | (
+                        Q(
+                            course_type="ACADEMIC_ELECTIVE",
+                            track="ACADEMIC",
+                        )
+                        & Q(course_type__isnull=False)
+                        & Q(track__isnull=False)
+                        & Q(cluster=Trim(F("cluster")))
+                        & ~Q(cluster="")
+                    )
+                    | (
+                        Q(
+                            course_type="TECH_PRO_ELECTIVE",
+                            track="TECH_PRO",
+                        )
+                        & Q(course_type__isnull=False)
+                        & Q(track__isnull=False)
+                        & Q(cluster=Trim(F("cluster")))
+                        & ~Q(cluster="")
+                    )
+                ),
+                name="academics_curriculum_subject_metadata_state",
+            ),
         ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        self.cluster = self.cluster.strip()
+
+        if self.course_type is None:
+            if self.track is not None:
+                errors.setdefault("track", []).append(
+                    "Leave the track empty when there is no course type."
+                )
+            if self.cluster:
+                errors.setdefault("cluster", []).append(
+                    "Leave the cluster empty when there is no course type."
+                )
+        elif self.course_type == self.CourseType.CORE:
+            if self.track is not None:
+                errors.setdefault("track", []).append(
+                    "Leave the track empty for a core subject."
+                )
+            if self.cluster:
+                errors.setdefault("cluster", []).append(
+                    "Leave the cluster empty for a core subject."
+                )
+        elif self.course_type == self.CourseType.ACADEMIC_ELECTIVE:
+            if self.track != self.Track.ACADEMIC:
+                errors.setdefault("track", []).append(
+                    "An academic elective must use the academic track."
+                )
+            if not self.cluster:
+                errors.setdefault("cluster", []).append(
+                    "Enter a cluster for an academic elective."
+                )
+        elif self.course_type == self.CourseType.TECH_PRO_ELECTIVE:
+            if self.track != self.Track.TECH_PRO:
+                errors.setdefault("track", []).append(
+                    "A Tech-Pro elective must use the Tech-Pro track."
+                )
+            if not self.cluster:
+                errors.setdefault("cluster", []).append(
+                    "Enter a cluster for a Tech-Pro elective."
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.cluster = self.cluster.strip()
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.framework} / {self.subject} / {self.grade_level}"

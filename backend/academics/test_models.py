@@ -1204,6 +1204,241 @@ class CurriculumSubjectModelTests(TestCase):
         with self.assertRaises(ProtectedError):
             curriculum_subject.grade_level.delete()
 
+    def test_no_metadata_remains_valid(self):
+        curriculum_subject = self.make_curriculum_subject()
+
+        curriculum_subject.full_clean()
+        curriculum_subject.save()
+
+        self.assertIsNone(curriculum_subject.course_type)
+        self.assertIsNone(curriculum_subject.track)
+        self.assertEqual(curriculum_subject.cluster, "")
+
+    def test_core_with_no_track_and_blank_cluster_is_valid(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.CORE,
+        )
+
+        curriculum_subject.full_clean()
+        curriculum_subject.save()
+
+        self.assertEqual(curriculum_subject.course_type, "CORE")
+        self.assertIsNone(curriculum_subject.track)
+        self.assertEqual(curriculum_subject.cluster, "")
+
+    def test_academic_elective_with_academic_track_and_cluster_is_valid(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.ACADEMIC_ELECTIVE,
+            track=CurriculumSubject.Track.ACADEMIC,
+            cluster="Business and Entrepreneurship",
+        )
+
+        curriculum_subject.full_clean()
+        curriculum_subject.save()
+
+        self.assertEqual(curriculum_subject.course_type, "ACADEMIC_ELECTIVE")
+        self.assertEqual(curriculum_subject.track, "ACADEMIC")
+        self.assertEqual(curriculum_subject.cluster, "Business and Entrepreneurship")
+
+    def test_tech_pro_elective_with_tech_pro_track_and_cluster_is_valid(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.TECH_PRO_ELECTIVE,
+            track=CurriculumSubject.Track.TECH_PRO,
+            cluster="Industrial Technologies",
+        )
+
+        curriculum_subject.full_clean()
+        curriculum_subject.save()
+
+        self.assertEqual(curriculum_subject.course_type, "TECH_PRO_ELECTIVE")
+        self.assertEqual(curriculum_subject.track, "TECH_PRO")
+        self.assertEqual(curriculum_subject.cluster, "Industrial Technologies")
+
+    def test_save_trims_cluster_whitespace(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.ACADEMIC_ELECTIVE,
+            track=CurriculumSubject.Track.ACADEMIC,
+            cluster="  Business and Entrepreneurship  ",
+        )
+
+        curriculum_subject.save()
+
+        self.assertEqual(curriculum_subject.cluster, "Business and Entrepreneurship")
+
+    def test_full_clean_rejects_null_course_type_with_track(self):
+        curriculum_subject = self.make_curriculum_subject(
+            track=CurriculumSubject.Track.ACADEMIC,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("track", raised.exception.message_dict)
+
+    def test_full_clean_rejects_null_course_type_with_cluster(self):
+        curriculum_subject = self.make_curriculum_subject(
+            cluster="Business and Entrepreneurship",
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("cluster", raised.exception.message_dict)
+
+    def test_full_clean_rejects_core_with_track(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.CORE,
+            track=CurriculumSubject.Track.ACADEMIC,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("track", raised.exception.message_dict)
+
+    def test_full_clean_rejects_core_with_cluster(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.CORE,
+            cluster="Business and Entrepreneurship",
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("cluster", raised.exception.message_dict)
+
+    def test_full_clean_rejects_academic_elective_with_tech_pro_track(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.ACADEMIC_ELECTIVE,
+            track=CurriculumSubject.Track.TECH_PRO,
+            cluster="Business and Entrepreneurship",
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("track", raised.exception.message_dict)
+
+    def test_full_clean_rejects_academic_elective_with_blank_cluster(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.ACADEMIC_ELECTIVE,
+            track=CurriculumSubject.Track.ACADEMIC,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("cluster", raised.exception.message_dict)
+
+    def test_full_clean_rejects_academic_elective_with_whitespace_only_cluster(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.ACADEMIC_ELECTIVE,
+            track=CurriculumSubject.Track.ACADEMIC,
+            cluster="   ",
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("cluster", raised.exception.message_dict)
+
+    def test_full_clean_rejects_tech_pro_elective_with_academic_track(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.TECH_PRO_ELECTIVE,
+            track=CurriculumSubject.Track.ACADEMIC,
+            cluster="Industrial Technologies",
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("track", raised.exception.message_dict)
+
+    def test_full_clean_rejects_tech_pro_elective_with_blank_cluster(self):
+        curriculum_subject = self.make_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.TECH_PRO_ELECTIVE,
+            track=CurriculumSubject.Track.TECH_PRO,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            curriculum_subject.full_clean()
+
+        self.assertIn("cluster", raised.exception.message_dict)
+
+    def test_database_rejects_whitespace_only_academic_elective_cluster_when_bypassed(self):
+        curriculum_subject = self.create_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.ACADEMIC_ELECTIVE,
+            track=CurriculumSubject.Track.ACADEMIC,
+            cluster="Business and Entrepreneurship",
+        )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                CurriculumSubject.objects.filter(pk=curriculum_subject.pk).update(
+                    cluster="   ",
+                )
+
+    def test_database_rejects_whitespace_only_tech_pro_elective_cluster_when_bypassed(self):
+        curriculum_subject = self.create_curriculum_subject(
+            course_type=CurriculumSubject.CourseType.TECH_PRO_ELECTIVE,
+            track=CurriculumSubject.Track.TECH_PRO,
+            cluster="Industrial Technologies",
+        )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                CurriculumSubject.objects.filter(pk=curriculum_subject.pk).update(
+                    cluster="   ",
+                )
+
+    def test_database_rejects_invalid_metadata_state_when_validation_bypassed(self):
+        cases = (
+            {"track": "ACADEMIC"},
+            {"cluster": "Business and Entrepreneurship"},
+            {"cluster": "   "},
+            {"course_type": "CORE", "track": "ACADEMIC"},
+            {"course_type": "CORE", "cluster": "Business and Entrepreneurship"},
+            {
+                "course_type": "ACADEMIC_ELECTIVE",
+                "track": "TECH_PRO",
+                "cluster": "Business and Entrepreneurship",
+            },
+            {"course_type": "ACADEMIC_ELECTIVE", "track": "ACADEMIC"},
+            {
+                "course_type": "ACADEMIC_ELECTIVE",
+                "track": "ACADEMIC",
+                "cluster": "   ",
+            },
+            {
+                "course_type": "TECH_PRO_ELECTIVE",
+                "track": "ACADEMIC",
+                "cluster": "Industrial Technologies",
+            },
+            {"course_type": "TECH_PRO_ELECTIVE", "track": "TECH_PRO"},
+            {
+                "course_type": "TECH_PRO_ELECTIVE",
+                "track": "TECH_PRO",
+                "cluster": "   ",
+            },
+        )
+
+        framework = self.make_framework()
+        grade_level = self.make_grade()
+
+        for index, overrides in enumerate(cases):
+            with self.subTest(overrides=overrides):
+                curriculum_subject = self.create_curriculum_subject(
+                    framework=framework,
+                    grade_level=grade_level,
+                    subject=self.make_subject(name=f"Bypassed Subject {index}"),
+                )
+
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        CurriculumSubject.objects.filter(
+                            pk=curriculum_subject.pk,
+                        ).update(**overrides)
+
 
 class TeachingClassModelTests(TestCase):
     def make_year(self, **overrides):
