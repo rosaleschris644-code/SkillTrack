@@ -18,6 +18,8 @@ import {
   ROLE_WORKSPACE_CONFIG,
   type RoleWorkspaceConfig,
 } from "@/components/workspace/role-workspace-config";
+import { StudentDashboardSummaryPanel } from "@/components/workspace/student-dashboard-summary";
+import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -67,8 +69,7 @@ function PlannedModules({
           </h2>
         </div>
         <p className="max-w-md text-sm leading-6 text-slate-600">
-          These areas are previews only and will be connected through separate,
-          tested milestones.
+          These features are planned for a future SkillTrack update.
         </p>
       </div>
 
@@ -134,6 +135,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canAuthorAssessments =
     user.role === "TEACHER" || user.role === "ADMIN";
   const canViewAssignedAssessments = user.role === "STUDENT";
+  const hasLiveWorkspaceSummary =
+    user.role === "TEACHER" || user.role === "STUDENT";
   const workspaceIsCurrent = pathname === "/workspace";
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",
@@ -313,14 +316,49 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                   id="foundation-status-heading"
                   className="font-semibold text-sky-950"
                 >
-                  Workspace foundation ready
+                  Your workspace is ready
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-sky-900/80">
-                  This workspace shell is ready. Functional modules will be
-                  connected through separate, tested development milestones.
+                  {hasLiveWorkspaceSummary
+                    ? "Use the navigation and live summaries below to access the tools available for your role."
+                    : "Use the workspace navigation below to review the areas available for your role."}
                 </p>
               </div>
             </section>
+
+            {user.role === "TEACHER" ? (
+              <section aria-labelledby="workspace-summary-heading" className="mt-8">
+                <p className="text-sm font-semibold text-sky-800">
+                  Your workspace at a glance
+                </p>
+                <h2
+                  id="workspace-summary-heading"
+                  className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl"
+                >
+                  Live summary
+                </h2>
+                <div className="mt-5">
+                  <TeacherDashboardSummaryPanel />
+                </div>
+              </section>
+            ) : null}
+
+            {user.role === "STUDENT" ? (
+              <section aria-labelledby="workspace-summary-heading" className="mt-8">
+                <p className="text-sm font-semibold text-sky-800">
+                  Your workspace at a glance
+                </p>
+                <h2
+                  id="workspace-summary-heading"
+                  className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl"
+                >
+                  Live summary
+                </h2>
+                <div className="mt-5">
+                  <StudentDashboardSummaryPanel />
+                </div>
+              </section>
+            ) : null}
 
             <PlannedModules modules={config.plannedModules} />
 
@@ -343,10 +381,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 </Avatar>
                 <div className="min-w-0">
                   <h2 id="identity-heading" className="font-semibold">
-                    Signed-in identity
+                    Account details
                   </h2>
                   <p className="text-sm text-slate-500">
-                    Verified by the existing SkillTrack session provider
+                    You are signed in to your SkillTrack account.
                   </p>
                 </div>
               </div>
@@ -392,9 +430,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             ) : null}
 
             <p className="mt-6 text-xs leading-5 text-slate-500">
-              Workspace presentation supports navigation and orientation only.
-              Backend APIs remain responsible for authentication and
-              authorization.
+              Use the workspace navigation to access the features available to
+              your role.
             </p>
               </>
             ) : (

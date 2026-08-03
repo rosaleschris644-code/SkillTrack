@@ -10,7 +10,7 @@ export interface RoleWorkspaceConfig {
   eyebrow: string;
   heading: string;
   description: string;
-  plannedModules: readonly [PlannedModule, PlannedModule, PlannedModule];
+  plannedModules: readonly PlannedModule[];
 }
 
 export const ROLE_WORKSPACE_CONFIG = {
@@ -44,11 +44,6 @@ export const ROLE_WORKSPACE_CONFIG = {
       "Your workspace will support assessment creation, student skill review, and teacher-approved recommendations.",
     plannedModules: [
       {
-        name: "Assessment authoring",
-        description:
-          "Draft metadata, questions, and answer choices are available for assessments you own.",
-      },
-      {
         name: "Student skill progress",
         description:
           "Review evidence of student strengths and development areas.",
@@ -56,7 +51,7 @@ export const ROLE_WORKSPACE_CONFIG = {
       {
         name: "Recommendation review",
         description:
-          "Approve or revise AI-assisted learning recommendations.",
+          "A dedicated recommendation review list here is planned. For now, open an individual submitted result to approve, edit, or reject its recommendation.",
       },
     ],
   },
@@ -68,17 +63,14 @@ export const ROLE_WORKSPACE_CONFIG = {
       "Your workspace will help you complete assigned assessments and review teacher-approved learning guidance.",
     plannedModules: [
       {
-        name: "Assigned assessments",
-        description: "View and complete assessments assigned by teachers.",
-      },
-      {
         name: "Skill progress",
         description:
           "Review understandable summaries of your developing skills.",
       },
       {
         name: "Learning recommendations",
-        description: "See guidance reviewed and approved by your teacher.",
+        description:
+          "A dedicated learning recommendations list here is planned. For now, open an individual submitted result to view guidance approved by your teacher.",
       },
     ],
   },

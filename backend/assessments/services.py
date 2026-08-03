@@ -910,3 +910,34 @@ def get_student_recommendation(assignment_id, student) -> ResultRecommendation:
     if recommendation is None:
         raise Http404
     return recommendation
+
+
+def get_teacher_dashboard_summary(actor) -> dict:
+    """Small, owner-scoped counts for the teacher/admin workspace landing.
+
+    Every count is filtered to the actor's own assessments, the same
+    ``created_by=actor`` scoping every other teacher view in this module
+    uses. There is no not-found case: a teacher who owns nothing simply
+    gets all-zero counts.
+    """
+    assessments = Assessment.objects.filter(created_by=actor)
+
+    return {
+        "assessments_total": assessments.count(),
+        "assessments_draft": assessments.filter(
+            status=Assessment.Status.DRAFT,
+        ).count(),
+        "assessments_published": assessments.filter(
+            status=Assessment.Status.PUBLISHED,
+        ).count(),
+        "assignments_total": StudentAssessmentAssignment.objects.filter(
+            assessment__created_by=actor,
+        ).count(),
+        "submissions_total": Submission.objects.filter(
+            assignment__assessment__created_by=actor,
+        ).count(),
+        "recommendations_pending": ResultRecommendation.objects.filter(
+            submission__assignment__assessment__created_by=actor,
+            status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
+        ).count(),
+    }

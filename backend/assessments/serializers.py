@@ -603,3 +603,19 @@ class StudentRecommendationSerializer(serializers.Serializer):
 
     def get_is_teacher_revised(self, obj):
         return obj.final_content != obj.generated_content
+
+
+class TeacherDashboardSummarySerializer(serializers.Serializer):
+    """Small, owner-scoped counts for the teacher/admin workspace landing.
+
+    A plain ``Serializer`` rather than a ``ModelSerializer``: the source is
+    a synthetic dict of counts (see ``get_teacher_dashboard_summary``), not
+    a single model instance.
+    """
+
+    assessments_total = serializers.IntegerField()
+    assessments_draft = serializers.IntegerField()
+    assessments_published = serializers.IntegerField()
+    assignments_total = serializers.IntegerField()
+    submissions_total = serializers.IntegerField()
+    recommendations_pending = serializers.IntegerField()

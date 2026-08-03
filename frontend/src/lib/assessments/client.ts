@@ -14,6 +14,7 @@ import {
   parseSubmissionResult,
   parseTeacherAssignmentList,
   parseTeacherAssignmentListItem,
+  parseTeacherDashboardSummary,
   parseTeacherRecommendation,
   parseTeacherResultDetail,
   parseTeacherResultList,
@@ -47,6 +48,7 @@ import {
   type SubmissionResult,
   type SuccessParser,
   type TeacherAssignmentListItem,
+  type TeacherDashboardSummary,
   type TeacherRecommendation,
   type TeacherResultDetail,
   type TeacherResultListItem,
@@ -496,6 +498,16 @@ export function loadAssignedAssessments(
   return requestAssessment(
     "/api/assessments/assigned",
     parseStudentAssignmentList,
+    { signal, errorFields: NO_FIELDS },
+  );
+}
+
+export function loadTeacherDashboardSummary(
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<TeacherDashboardSummary, never>> {
+  return requestAssessment(
+    "/api/assessments/dashboard-summary",
+    parseTeacherDashboardSummary,
     { signal, errorFields: NO_FIELDS },
   );
 }

@@ -135,6 +135,15 @@ export interface StudentAssignmentListItem {
   is_submitted: boolean;
 }
 
+export interface TeacherDashboardSummary {
+  assessments_total: number;
+  assessments_draft: number;
+  assessments_published: number;
+  assignments_total: number;
+  submissions_total: number;
+  recommendations_pending: number;
+}
+
 export interface StudentChoiceRecord {
   id: number;
   text: string;
@@ -960,6 +969,61 @@ export function parseStudentAssignmentList(
   value: unknown,
 ): StudentAssignmentListItem[] | null {
   return parseArray(value, parseStudentAssignmentListItem);
+}
+
+const TEACHER_DASHBOARD_SUMMARY_KEYS = [
+  "assessments_total",
+  "assessments_draft",
+  "assessments_published",
+  "assignments_total",
+  "submissions_total",
+  "recommendations_pending",
+] as const;
+
+export function parseTeacherDashboardSummary(
+  value: unknown,
+): TeacherDashboardSummary | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  // Exactly these six keys: an extra/unexpected field is rejected the same
+  // way a missing one is, rather than silently ignored.
+  const keys = Object.keys(value);
+  if (
+    keys.length !== TEACHER_DASHBOARD_SUMMARY_KEYS.length ||
+    !TEACHER_DASHBOARD_SUMMARY_KEYS.every((key) => key in value)
+  ) {
+    return null;
+  }
+
+  const {
+    assessments_total,
+    assessments_draft,
+    assessments_published,
+    assignments_total,
+    submissions_total,
+    recommendations_pending,
+  } = value;
+  if (
+    !isIntegerAtLeast(assessments_total, 0) ||
+    !isIntegerAtLeast(assessments_draft, 0) ||
+    !isIntegerAtLeast(assessments_published, 0) ||
+    !isIntegerAtLeast(assignments_total, 0) ||
+    !isIntegerAtLeast(submissions_total, 0) ||
+    !isIntegerAtLeast(recommendations_pending, 0)
+  ) {
+    return null;
+  }
+
+  return {
+    assessments_total,
+    assessments_draft,
+    assessments_published,
+    assignments_total,
+    submissions_total,
+    recommendations_pending,
+  };
 }
 
 export function parseStudentChoiceRecord(

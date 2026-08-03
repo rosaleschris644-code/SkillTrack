@@ -39,6 +39,7 @@ from .serializers import StudentRecommendationSerializer
 from .serializers import SubmissionInputSerializer
 from .serializers import SubmissionResultSerializer
 from .serializers import TeacherAssignmentListItemSerializer
+from .serializers import TeacherDashboardSummarySerializer
 from .serializers import TeacherRecommendationSerializer
 from .serializers import TeacherResultDetailSerializer
 from .serializers import TeacherResultListItemSerializer
@@ -64,6 +65,7 @@ from .services import compute_skill_breakdown
 from .services import generate_recommendation
 from .services import get_recommendation
 from .services import get_student_recommendation
+from .services import get_teacher_dashboard_summary
 from .services import get_teacher_result
 from .services import list_assignable_assessments
 from .services import list_teacher_assignments
@@ -698,3 +700,11 @@ class StudentRecommendationView(APIView):
     def get(self, request, assignment_id):
         recommendation = get_student_recommendation(assignment_id, request.user)
         return Response(StudentRecommendationSerializer(recommendation).data)
+
+
+class TeacherDashboardSummaryView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request):
+        summary = get_teacher_dashboard_summary(request.user)
+        return Response(TeacherDashboardSummarySerializer(summary).data)
