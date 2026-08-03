@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { StudentAssessmentResult } from "@/components/assessments/student-assessment-result";
 import { StudentAssessmentTakeForm } from "@/components/assessments/student-assessment-take-form";
+import { StudentRecommendationPanel } from "@/components/assessments/student-recommendation-panel";
 import { Button } from "@/components/ui/button";
 import {
   loadAssignedAssessmentDetail,
@@ -185,7 +186,12 @@ export function StudentAssignmentDetailPage({
       </section>
     );
   } else if (phase.kind === "result") {
-    content = <StudentAssessmentResult result={phase.result} />;
+    content = (
+      <>
+        <StudentAssessmentResult result={phase.result} />
+        <StudentRecommendationPanel assignmentId={assignmentId as number} />
+      </>
+    );
   } else {
     content = (
       <StudentAssessmentTakeForm

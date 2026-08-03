@@ -11,9 +11,11 @@ from django.db.models import Exists
 from django.db.models import OuterRef
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
+from django.utils import timezone
 
 from .models import Assessment
 from .models import Question
+from .models import ResultRecommendation
 from .models import StudentAnswer
 from .models import StudentAssessmentAssignment
 from .models import Submission
@@ -714,3 +716,197 @@ def compute_skill_breakdown(submission) -> list[SkillBreakdownEntry]:
         entries,
         key=lambda entry: (entry.skill_name, entry.skill_id),
     )
+
+
+# Fixed, safe recommendation error codes and messages, following the same
+# convention as the assignment error codes above: only these codes/messages
+# may reach the API for a recommendation failure.
+RECOMMENDATION_ALREADY_EXISTS_CODE = "recommendation.already_exists"
+RECOMMENDATION_ALREADY_EXISTS_MESSAGE = (
+    "A recommendation already exists for this result."
+)
+RECOMMENDATION_INVALID_TRANSITION_CODE = "recommendation.invalid_transition"
+RECOMMENDATION_INVALID_TRANSITION_MESSAGE = (
+    "This recommendation has already been reviewed."
+)
+
+
+def _owned_submission_for_recommendation(
+    assessment_id,
+    assignment_id,
+    actor,
+    *,
+    for_update=False,
+):
+    """The Submission for one of the actor's owned assessments' assignment.
+
+    Raises ``Http404`` identically for a cross-owner or nonexistent
+    assessment, an assignment that belongs to a different assessment, and an
+    assignment with no submission yet, so none of those cases is
+    distinguishable from outside — the same generic-unavailable contract
+    ``get_teacher_result`` already uses.
+    """
+    assessment = _owned_assessment(assessment_id, actor)
+    if assessment is None:
+        raise Http404
+
+    queryset = Submission.objects.select_related(
+        "assignment__assessment",
+    ).filter(
+        assignment_id=assignment_id,
+        assignment__assessment=assessment,
+    )
+    if for_update:
+        queryset = queryset.select_for_update()
+    submission = queryset.first()
+    if submission is None:
+        raise Http404
+    return submission
+
+
+def generate_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendation:
+    """Create one PENDING_TEACHER_REVIEW recommendation for an owned, submitted result.
+
+    The Gemini/rule-based call runs before any transaction is opened, so a
+    slow or blocked provider request never holds a database lock. The
+    ``ResultRecommendation.submission`` OneToOne constraint is the final
+    defense against two concurrent generate requests both creating a row for
+    the same submission; the explicit pre-check below only avoids paying for
+    a provider call in the common non-racing case.
+    """
+    # Imported locally to avoid a circular import: recommendations.py reads
+    # `_percentage_for`/`compute_skill_breakdown` from this module.
+    from .recommendations import generate_recommendation_content
+
+    submission = _owned_submission_for_recommendation(
+        assessment_id, assignment_id, actor,
+    )
+
+    if ResultRecommendation.objects.filter(submission=submission).exists():
+        raise ValidationError(
+            RECOMMENDATION_ALREADY_EXISTS_MESSAGE,
+            code=RECOMMENDATION_ALREADY_EXISTS_CODE,
+        )
+
+    content, source = generate_recommendation_content(submission)
+
+    try:
+        with transaction.atomic():
+            recommendation = ResultRecommendation.objects.create(
+                submission=submission,
+                status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
+                source=source,
+                generated_content=content,
+            )
+    except IntegrityError as exc:
+        raise ValidationError(
+            RECOMMENDATION_ALREADY_EXISTS_MESSAGE,
+            code=RECOMMENDATION_ALREADY_EXISTS_CODE,
+        ) from exc
+    return recommendation
+
+
+def get_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendation:
+    """One owned result's recommendation, in any status, for teacher/admin review."""
+    submission = _owned_submission_for_recommendation(
+        assessment_id, assignment_id, actor,
+    )
+    recommendation = ResultRecommendation.objects.select_related(
+        "reviewed_by",
+    ).filter(submission=submission).first()
+    if recommendation is None:
+        raise Http404
+    return recommendation
+
+
+def _locked_pending_recommendation(assessment_id, assignment_id, actor):
+    submission = _owned_submission_for_recommendation(
+        assessment_id, assignment_id, actor, for_update=True,
+    )
+    recommendation = (
+        ResultRecommendation.objects.select_for_update()
+        .filter(submission=submission)
+        .first()
+    )
+    if recommendation is None:
+        raise Http404
+    if recommendation.status != ResultRecommendation.Status.PENDING_TEACHER_REVIEW:
+        # APPROVED and REJECTED are both terminal in v1: neither may be
+        # edited, rejected, approved again, or regenerated.
+        raise ValidationError(
+            RECOMMENDATION_INVALID_TRANSITION_MESSAGE,
+            code=RECOMMENDATION_INVALID_TRANSITION_CODE,
+        )
+    return recommendation
+
+
+def approve_recommendation(
+    assessment_id,
+    assignment_id,
+    actor,
+    *,
+    content=None,
+) -> ResultRecommendation:
+    """Approve a pending recommendation, optionally with teacher-edited content.
+
+    ``content`` must already be validated by the caller (see
+    ``recommendation_content.validate_recommendation_content``) before it
+    reaches here. When ``None``, the already-validated ``generated_content``
+    is copied into ``final_content`` unchanged.
+    """
+    with transaction.atomic():
+        recommendation = _locked_pending_recommendation(
+            assessment_id, assignment_id, actor,
+        )
+        recommendation.final_content = (
+            content if content is not None else recommendation.generated_content
+        )
+        recommendation.status = ResultRecommendation.Status.APPROVED
+        recommendation.reviewed_by = actor
+        recommendation.reviewed_at = timezone.now()
+        recommendation.full_clean()
+        recommendation.save()
+    return recommendation
+
+
+def reject_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendation:
+    """Reject a pending recommendation. ``final_content`` stays null."""
+    with transaction.atomic():
+        recommendation = _locked_pending_recommendation(
+            assessment_id, assignment_id, actor,
+        )
+        recommendation.status = ResultRecommendation.Status.REJECTED
+        recommendation.reviewed_by = actor
+        recommendation.reviewed_at = timezone.now()
+        recommendation.full_clean()
+        recommendation.save()
+    return recommendation
+
+
+def get_student_recommendation(assignment_id, student) -> ResultRecommendation:
+    """The student's own APPROVED recommendation, or ``Http404``.
+
+    Ownership is proven the same way ``StudentDeliveryAPIView`` proves it:
+    filtering the assignment by ``student`` first. A missing assignment,
+    someone else's assignment, an unsubmitted assignment, a missing
+    recommendation, and a PENDING/REJECTED recommendation are all reported
+    identically, so a student can never learn which of those is true.
+    """
+    assignment = StudentAssessmentAssignment.objects.filter(
+        pk=assignment_id,
+        student=student,
+    ).first()
+    if assignment is None:
+        raise Http404
+
+    submission = Submission.objects.filter(assignment=assignment).first()
+    if submission is None:
+        raise Http404
+
+    recommendation = ResultRecommendation.objects.filter(
+        submission=submission,
+        status=ResultRecommendation.Status.APPROVED,
+    ).first()
+    if recommendation is None:
+        raise Http404
+    return recommendation

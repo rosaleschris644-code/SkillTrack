@@ -321,3 +321,119 @@ class StudentAnswer(models.Model):
 
     def __str__(self):
         return f"{self.question} — {self.points_awarded}"
+
+
+class ResultRecommendation(models.Model):
+    class Status(models.TextChoices):
+        PENDING_TEACHER_REVIEW = "PENDING_TEACHER_REVIEW", "Pending teacher review"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+
+    class Source(models.TextChoices):
+        GEMINI = "GEMINI", "Gemini"
+        RULE_BASED = "RULE_BASED", "Rule-based"
+
+    submission = models.OneToOneField(
+        Submission,
+        on_delete=models.PROTECT,
+        related_name="result_recommendation",
+    )
+    status = models.CharField(
+        max_length=32,
+        choices=Status.choices,
+        default=Status.PENDING_TEACHER_REVIEW,
+    )
+    source = models.CharField(max_length=20, choices=Source.choices)
+    generated_content = models.JSONField()
+    final_content = models.JSONField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reviewed_recommendations",
+        null=True,
+        blank=True,
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at", "id")
+        constraints = [
+            # Mirrors clean()'s per-status rules as a database-level backstop:
+            # each status may only combine with the reviewer/timestamp/final
+            # content shape that status's lifecycle allows.
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        status="PENDING_TEACHER_REVIEW",
+                        final_content__isnull=True,
+                        reviewed_by__isnull=True,
+                        reviewed_at__isnull=True,
+                    )
+                    | Q(
+                        status="APPROVED",
+                        final_content__isnull=False,
+                        reviewed_by__isnull=False,
+                        reviewed_at__isnull=False,
+                    )
+                    | Q(
+                        status="REJECTED",
+                        final_content__isnull=True,
+                        reviewed_by__isnull=False,
+                        reviewed_at__isnull=False,
+                    )
+                ),
+                name="resultrecommendation_lifecycle_invariant",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        if self.status == self.Status.PENDING_TEACHER_REVIEW:
+            if self.final_content is not None:
+                errors.setdefault("final_content", []).append(
+                    "Must be empty while pending review."
+                )
+            if self.reviewed_by_id:
+                errors.setdefault("reviewed_by", []).append(
+                    "Must be empty while pending review."
+                )
+            if self.reviewed_at:
+                errors.setdefault("reviewed_at", []).append(
+                    "Must be empty while pending review."
+                )
+        elif self.status == self.Status.APPROVED:
+            if self.final_content is None:
+                errors.setdefault("final_content", []).append(
+                    "Required once approved."
+                )
+            if not self.reviewed_by_id:
+                errors.setdefault("reviewed_by", []).append(
+                    "Required once approved."
+                )
+            if not self.reviewed_at:
+                errors.setdefault("reviewed_at", []).append(
+                    "Required once approved."
+                )
+        elif self.status == self.Status.REJECTED:
+            if self.final_content is not None:
+                errors.setdefault("final_content", []).append(
+                    "Must be empty when rejected."
+                )
+            if not self.reviewed_by_id:
+                errors.setdefault("reviewed_by", []).append(
+                    "Required once rejected."
+                )
+            if not self.reviewed_at:
+                errors.setdefault("reviewed_at", []).append(
+                    "Required once rejected."
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.submission} — {self.status}"

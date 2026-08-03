@@ -1,0 +1,797 @@
+"use client";
+
+import {
+  CircleAlert,
+  CircleCheck,
+  LoaderCircle,
+  RotateCw,
+  Sparkles,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  approveRecommendation,
+  approveRecommendationWithEdits,
+  generateRecommendation,
+  loadTeacherRecommendation,
+  rejectRecommendation,
+} from "@/lib/assessments/client";
+import type {
+  RecommendationApiError,
+  RecommendationContent,
+  TeacherRecommendation,
+} from "@/lib/assessments/types";
+
+const TEXTAREA_CLASS =
+  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-950 outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70";
+
+const KNOWN_RECOMMENDATION_ERROR_CODES = new Set([
+  "recommendation.already_exists",
+  "recommendation.invalid_transition",
+  "recommendation.invalid_content",
+  "recommendation.invalid",
+]);
+
+function panelLoadError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Recommendations are available only to teachers and administrators.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not load this recommendation. Please try again.";
+}
+
+function actionErrorMessage(
+  status: number,
+  error: RecommendationApiError | null,
+): string {
+  if (error && KNOWN_RECOMMENDATION_ERROR_CODES.has(error.code)) {
+    return error.detail;
+  }
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "You do not have permission to manage this recommendation.";
+  }
+  if (status === 404) return "This result is no longer available.";
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not complete this action. Please try again.";
+}
+
+function sourceLabel(source: TeacherRecommendation["source"]): string {
+  return source === "GEMINI" ? "Gemini" : "Rule-based fallback";
+}
+
+interface EditableContent {
+  summary: string;
+  strengths: string;
+  focusAreas: string;
+  recommendedActions: string;
+}
+
+function toEditable(content: RecommendationContent): EditableContent {
+  return {
+    summary: content.summary,
+    strengths: content.strengths.join("\n"),
+    focusAreas: content.focus_areas.join("\n"),
+    recommendedActions: content.recommended_actions.join("\n"),
+  };
+}
+
+function linesToList(value: string): string[] {
+  return value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+function toContent(form: EditableContent): RecommendationContent {
+  return {
+    summary: form.summary.trim(),
+    strengths: linesToList(form.strengths),
+    focus_areas: linesToList(form.focusAreas),
+    recommended_actions: linesToList(form.recommendedActions),
+  };
+}
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "unavailable"; message: string }
+  | { kind: "none" }
+  | { kind: "ready"; recommendation: TeacherRecommendation };
+
+type MutationKind = "generate" | "approve" | "approve-edit" | "reject";
+
+interface TeacherRecommendationPanelProps {
+  assessmentId: number;
+  assignmentId: number;
+}
+
+export function TeacherRecommendationPanel({
+  assessmentId,
+  assignmentId,
+}: TeacherRecommendationPanelProps) {
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [mutationPending, setMutationPending] = useState<MutationKind | null>(
+    null,
+  );
+  const [actionError, setActionError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  async function reload(controller: AbortController) {
+    let result;
+    try {
+      result = await loadTeacherRecommendation(
+        assessmentId,
+        assignmentId,
+        controller.signal,
+      );
+    } catch (reason: unknown) {
+      // An aborted signal is an intentional cancellation (unmount, ID
+      // change, or a caller starting a fresh request), not a failure — it
+      // must resolve normally rather than reject, so every caller of
+      // `reload` (including bare `void reload(controller)` call sites)
+      // never has to attach its own AbortError-only catch handler.
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      throw reason;
+    }
+    if (controller.signal.aborted || !mountedRef.current) {
+      return;
+    }
+    if (result.ok) {
+      setPhase({ kind: "ready", recommendation: result.data });
+    } else if (result.status === 404) {
+      setPhase({ kind: "none" });
+    } else {
+      setPhase({ kind: "unavailable", message: panelLoadError(result.status) });
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    // Inlined as a `.then()` callback (rather than `void reload(controller)`)
+    // so the state update happens in response to the fetch's own external
+    // callback, not synchronously in the effect body.
+    void loadTeacherRecommendation(
+      assessmentId,
+      assignmentId,
+      controller.signal,
+    )
+      .then((result) => {
+        if (controller.signal.aborted || !mountedRef.current) {
+          return;
+        }
+        if (result.ok) {
+          setPhase({ kind: "ready", recommendation: result.data });
+        } else if (result.status === 404) {
+          setPhase({ kind: "none" });
+        } else {
+          setPhase({
+            kind: "unavailable",
+            message: panelLoadError(result.status),
+          });
+        }
+      })
+      .catch((reason: unknown) => {
+        // The cleanup below aborts this request on unmount or on every
+        // assessmentId/assignmentId change (including React Strict Mode's
+        // deliberate mount/cleanup/mount cycle in development); that abort
+        // rejects this promise and must be treated as a normal, silent
+        // cancellation rather than an unhandled error.
+        if (
+          controller.signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError")
+        ) {
+          return;
+        }
+        if (mountedRef.current) {
+          setPhase({ kind: "unavailable", message: panelLoadError(0) });
+        }
+      });
+
+    return () => controller.abort();
+  }, [assessmentId, assignmentId]);
+
+  async function handleGenerate() {
+    if (mutationPending) return;
+    setMutationPending("generate");
+    setActionError(null);
+    const controller = new AbortController();
+    try {
+      const result = await generateRecommendation(
+        assessmentId,
+        assignmentId,
+        controller.signal,
+      );
+      if (!mountedRef.current) return;
+      if (result.ok) {
+        setPhase({ kind: "ready", recommendation: result.data });
+      } else {
+        setActionError(actionErrorMessage(result.status, result.error));
+        if (result.error?.code === "recommendation.already_exists") {
+          await reload(controller);
+        }
+      }
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      if (mountedRef.current) {
+        setActionError(actionErrorMessage(0, null));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setMutationPending(null);
+      }
+    }
+  }
+
+  async function handleApprove(content: RecommendationContent | null) {
+    if (mutationPending) return;
+    setMutationPending(content ? "approve-edit" : "approve");
+    setActionError(null);
+    const controller = new AbortController();
+    try {
+      const result = content
+        ? await approveRecommendationWithEdits(
+            assessmentId,
+            assignmentId,
+            content,
+            controller.signal,
+          )
+        : await approveRecommendation(
+            assessmentId,
+            assignmentId,
+            controller.signal,
+          );
+      if (!mountedRef.current) return;
+      if (result.ok) {
+        setPhase({ kind: "ready", recommendation: result.data });
+      } else {
+        setActionError(actionErrorMessage(result.status, result.error));
+        if (result.error?.code === "recommendation.invalid_transition") {
+          await reload(controller);
+        }
+      }
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      if (mountedRef.current) {
+        setActionError(actionErrorMessage(0, null));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setMutationPending(null);
+      }
+    }
+  }
+
+  async function handleReject() {
+    if (mutationPending) return;
+    setMutationPending("reject");
+    setActionError(null);
+    const controller = new AbortController();
+    try {
+      const result = await rejectRecommendation(
+        assessmentId,
+        assignmentId,
+        controller.signal,
+      );
+      if (!mountedRef.current) return;
+      if (result.ok) {
+        setPhase({ kind: "ready", recommendation: result.data });
+      } else {
+        setActionError(actionErrorMessage(result.status, result.error));
+        if (result.error?.code === "recommendation.invalid_transition") {
+          await reload(controller);
+        }
+      }
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      if (mountedRef.current) {
+        setActionError(actionErrorMessage(0, null));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setMutationPending(null);
+      }
+    }
+  }
+
+  const mutating = mutationPending !== null;
+
+  if (phase.kind === "loading") {
+    return (
+      <section
+        aria-labelledby="recommendation-panel-heading"
+        className="mt-6 rounded-2xl border border-sky-100 bg-white p-5 sm:p-6"
+      >
+        <h2
+          id="recommendation-panel-heading"
+          className="text-lg font-semibold text-slate-950"
+        >
+          AI recommendation
+        </h2>
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-4 flex items-center gap-2 text-sm text-slate-600"
+        >
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700" />
+          Loading recommendation.
+        </div>
+      </section>
+    );
+  }
+
+  if (phase.kind === "unavailable") {
+    return (
+      <section
+        aria-labelledby="recommendation-panel-heading"
+        className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-6"
+      >
+        <h2
+          id="recommendation-panel-heading"
+          className="text-lg font-semibold text-amber-950"
+        >
+          AI recommendation
+        </h2>
+        <p
+          role="alert"
+          className="mt-2 flex items-start gap-2 text-sm leading-6 text-amber-950"
+        >
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {phase.message}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={() => {
+            const controller = new AbortController();
+            setPhase({ kind: "loading" });
+            void reload(controller);
+          }}
+          className="mt-4 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+        >
+          <RotateCw aria-hidden="true" className="size-4" />
+          Try again
+        </Button>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="recommendation-panel-heading"
+      className="mt-6 rounded-2xl border border-sky-100 bg-white p-5 sm:p-6"
+    >
+      <h2
+        id="recommendation-panel-heading"
+        className="flex items-center gap-2 text-lg font-semibold text-slate-950"
+      >
+        <Sparkles aria-hidden="true" className="size-5 text-sky-800" />
+        AI recommendation
+      </h2>
+
+      {actionError ? (
+        <p
+          role="alert"
+          aria-live="assertive"
+          className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
+        >
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {actionError}
+        </p>
+      ) : null}
+
+      {phase.kind === "none" ? (
+        <div className="mt-4">
+          <p className="text-sm leading-6 text-slate-600">
+            No recommendation has been generated for this result yet.
+            Generating one does not make it visible to the student — you
+            must review and approve it first.
+          </p>
+          <Button
+            type="button"
+            size="lg"
+            disabled={mutating}
+            onClick={() => void handleGenerate()}
+            className="mt-4 h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+          >
+            {mutationPending === "generate" ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <Sparkles aria-hidden="true" className="size-4" />
+            )}
+            {mutationPending === "generate"
+              ? "Generating..."
+              : "Generate recommendation"}
+          </Button>
+        </div>
+      ) : null}
+
+      {phase.kind === "ready" ? (
+        <RecommendationReview
+          key={phase.recommendation.id}
+          recommendation={phase.recommendation}
+          mutating={mutating}
+          mutationPending={mutationPending}
+          onApprove={() => void handleApprove(null)}
+          onSaveEditsAndApprove={(content) => void handleApprove(content)}
+          onReject={() => void handleReject()}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+interface RecommendationReviewProps {
+  recommendation: TeacherRecommendation;
+  mutating: boolean;
+  mutationPending: MutationKind | null;
+  onApprove: () => void;
+  onSaveEditsAndApprove: (content: RecommendationContent) => void;
+  onReject: () => void;
+}
+
+/**
+ * Given `key={recommendation.id}` by the parent, so its local edit/confirm
+ * state always starts fresh for a newly generated recommendation, without
+ * needing an effect to reset state derived from a prop.
+ */
+function RecommendationReview({
+  recommendation,
+  mutating,
+  mutationPending,
+  onApprove,
+  onSaveEditsAndApprove,
+  onReject,
+}: RecommendationReviewProps) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editForm, setEditForm] = useState<EditableContent>(() =>
+    toEditable(recommendation.generated_content),
+  );
+  const [confirmingReject, setConfirmingReject] = useState(false);
+
+  if (recommendation.status === "APPROVED" && recommendation.final_content) {
+    const content = recommendation.final_content;
+    return (
+      <div className="mt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            variant="outline"
+            className="border-emerald-200 bg-emerald-50 text-emerald-900"
+          >
+            <CircleCheck aria-hidden="true" className="size-3" />
+            {recommendation.is_teacher_revised
+              ? "Teacher revised"
+              : "Teacher reviewed"}
+          </Badge>
+        </div>
+        <ContentSummary content={content} />
+      </div>
+    );
+  }
+
+  if (recommendation.status === "REJECTED") {
+    return (
+      <div className="mt-4">
+        <Badge
+          variant="outline"
+          className="border-slate-300 bg-slate-50 text-slate-700"
+        >
+          Rejected — not shown to the student
+        </Badge>
+        <p className="mt-3 text-sm leading-6 text-slate-600">
+          This recommendation was reviewed and rejected. It will not be shown
+          to the student. Rejection is final for this result in this
+          version.
+        </p>
+      </div>
+    );
+  }
+
+  // PENDING_TEACHER_REVIEW
+  const content = recommendation.generated_content;
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge
+          variant="outline"
+          className="border-sky-200 bg-sky-50 text-sky-900"
+        >
+          {sourceLabel(recommendation.source)}
+        </Badge>
+        <Badge
+          variant="outline"
+          className="border-amber-200 bg-amber-50 text-amber-900"
+        >
+          Pending teacher review
+        </Badge>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-slate-500">
+        Not visible to the student until you approve it.
+      </p>
+
+      {!isEditing ? (
+        <>
+          <ContentSummary content={content} />
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Button
+              type="button"
+              size="lg"
+              disabled={mutating}
+              onClick={onApprove}
+              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+            >
+              {mutationPending === "approve" ? (
+                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+              ) : (
+                <CircleCheck aria-hidden="true" className="size-4" />
+              )}
+              Approve
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={mutating}
+              onClick={() => setIsEditing(true)}
+              className="h-11 rounded-xl border-sky-200 bg-white px-5 text-sky-900 hover:bg-sky-50"
+            >
+              Edit before approving
+            </Button>
+            {!confirmingReject ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={mutating}
+                onClick={() => setConfirmingReject(true)}
+                className="h-11 rounded-xl border-red-200 bg-white px-5 text-red-800 hover:bg-red-50"
+              >
+                Reject
+              </Button>
+            ) : (
+              <div
+                role="alertdialog"
+                aria-label="Confirm rejection"
+                className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2"
+              >
+                <span className="text-sm text-red-900">Reject this recommendation?</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={mutating}
+                  onClick={onReject}
+                  className="h-9 rounded-lg bg-red-800 px-3 text-white hover:bg-red-900"
+                >
+                  {mutationPending === "reject" ? (
+                    <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                  ) : (
+                    "Confirm reject"
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={mutating}
+                  onClick={() => setConfirmingReject(false)}
+                  className="h-9 rounded-lg border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </Button>
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <EditForm
+          form={editForm}
+          mutating={mutating}
+          savingLabel={mutationPending === "approve-edit"}
+          onChange={setEditForm}
+          onCancel={() => {
+            setIsEditing(false);
+            setEditForm(toEditable(recommendation.generated_content));
+          }}
+          onSaveAndApprove={() => onSaveEditsAndApprove(toContent(editForm))}
+        />
+      )}
+    </div>
+  );
+}
+
+function ContentSummary({ content }: { content: RecommendationContent }) {
+  return (
+    <div className="mt-3 space-y-4">
+      <p className="text-sm leading-6 text-slate-700">{content.summary}</p>
+      {content.strengths.length > 0 ? (
+        <div>
+          <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            Strengths
+          </h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+            {content.strengths.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {content.focus_areas.length > 0 ? (
+        <div>
+          <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            Focus areas
+          </h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+            {content.focus_areas.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div>
+        <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+          Recommended actions
+        </h3>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+          {content.recommended_actions.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function EditForm({
+  form,
+  mutating,
+  savingLabel,
+  onChange,
+  onCancel,
+  onSaveAndApprove,
+}: {
+  form: EditableContent;
+  mutating: boolean;
+  savingLabel: boolean;
+  onChange: (form: EditableContent) => void;
+  onCancel: () => void;
+  onSaveAndApprove: () => void;
+}) {
+  const summaryValid = form.summary.trim().length > 0;
+  const actionsValid = linesToList(form.recommendedActions).length > 0;
+  const canSave = summaryValid && actionsValid && !mutating;
+
+  return (
+    <form
+      className="mt-3 space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canSave) {
+          onSaveAndApprove();
+        }
+      }}
+    >
+      <div>
+        <Label htmlFor="recommendation-summary">Summary</Label>
+        <textarea
+          id="recommendation-summary"
+          rows={2}
+          maxLength={400}
+          disabled={mutating}
+          value={form.summary}
+          onChange={(event) =>
+            onChange({ ...form, summary: event.target.value })
+          }
+          className={TEXTAREA_CLASS}
+        />
+        {!summaryValid ? (
+          <p role="alert" className="mt-1 text-xs text-red-700">
+            Summary must not be empty.
+          </p>
+        ) : null}
+      </div>
+
+      <div>
+        <Label htmlFor="recommendation-strengths">
+          Strengths (up to 3, one per line)
+        </Label>
+        <textarea
+          id="recommendation-strengths"
+          rows={3}
+          disabled={mutating}
+          value={form.strengths}
+          onChange={(event) =>
+            onChange({ ...form, strengths: event.target.value })
+          }
+          className={TEXTAREA_CLASS}
+        />
+      </div>
+
+      <div>
+        <Label htmlFor="recommendation-focus-areas">
+          Focus areas (up to 3, one per line)
+        </Label>
+        <textarea
+          id="recommendation-focus-areas"
+          rows={3}
+          disabled={mutating}
+          value={form.focusAreas}
+          onChange={(event) =>
+            onChange({ ...form, focusAreas: event.target.value })
+          }
+          className={TEXTAREA_CLASS}
+        />
+      </div>
+
+      <div>
+        <Label htmlFor="recommendation-actions">
+          Recommended actions (1 to 3, one per line)
+        </Label>
+        <textarea
+          id="recommendation-actions"
+          rows={3}
+          disabled={mutating}
+          value={form.recommendedActions}
+          onChange={(event) =>
+            onChange({ ...form, recommendedActions: event.target.value })
+          }
+          className={TEXTAREA_CLASS}
+        />
+        {!actionsValid ? (
+          <p role="alert" className="mt-1 text-xs text-red-700">
+            At least one recommended action is required.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <Button
+          type="submit"
+          size="lg"
+          disabled={!canSave}
+          className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+        >
+          {savingLabel ? (
+            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+          ) : (
+            <CircleCheck aria-hidden="true" className="size-4" />
+          )}
+          Save edits and approve
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          disabled={mutating}
+          onClick={onCancel}
+          className="h-11 rounded-xl border-slate-200 bg-white px-5 text-slate-700 hover:bg-slate-50"
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}

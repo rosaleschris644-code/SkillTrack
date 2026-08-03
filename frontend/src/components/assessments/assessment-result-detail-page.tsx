@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { TeacherRecommendationPanel } from "@/components/assessments/teacher-recommendation-panel";
 import { TeacherResultDetailView } from "@/components/assessments/teacher-result-detail-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -172,7 +173,15 @@ export function AssessmentResultDetailPage({
       </section>
     );
   } else {
-    content = <TeacherResultDetailView result={phase.result} />;
+    content = (
+      <>
+        <TeacherResultDetailView result={phase.result} />
+        <TeacherRecommendationPanel
+          assessmentId={assessmentId as number}
+          assignmentId={assignmentId as number}
+        />
+      </>
+    );
   }
 
   return (

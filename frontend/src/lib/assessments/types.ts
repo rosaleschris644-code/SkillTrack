@@ -279,6 +279,47 @@ export interface TeacherResultDetail {
   skill_breakdown: SkillBreakdownEntry[];
 }
 
+export const RECOMMENDATION_STATUSES = [
+  "PENDING_TEACHER_REVIEW",
+  "APPROVED",
+  "REJECTED",
+] as const;
+
+export type RecommendationStatus = (typeof RECOMMENDATION_STATUSES)[number];
+
+export const RECOMMENDATION_SOURCES = ["GEMINI", "RULE_BASED"] as const;
+
+export type RecommendationSource = (typeof RECOMMENDATION_SOURCES)[number];
+
+export interface RecommendationContent {
+  summary: string;
+  strengths: string[];
+  focus_areas: string[];
+  recommended_actions: string[];
+}
+
+export interface TeacherRecommendation {
+  id: number;
+  status: RecommendationStatus;
+  source: RecommendationSource;
+  generated_content: RecommendationContent;
+  final_content: RecommendationContent | null;
+  is_teacher_revised: boolean;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentRecommendation {
+  content: RecommendationContent;
+  is_teacher_revised: boolean;
+}
+
+export interface RecommendationApiError {
+  code: string;
+  detail: string;
+}
+
 export interface AssignStudentInput {
   student_id: number;
 }
@@ -638,6 +679,178 @@ export function parseTeacherResultDetail(
     percentage,
     skill_breakdown: skillBreakdown,
   };
+}
+
+// Mirrors backend/assessments/recommendation_content.py exactly, so a
+// malformed upstream payload is rejected here rather than rendered.
+const RECOMMENDATION_MAX_SUMMARY_LENGTH = 400;
+const RECOMMENDATION_MAX_ITEM_LENGTH = 200;
+const RECOMMENDATION_MAX_STRENGTHS = 3;
+const RECOMMENDATION_MAX_FOCUS_AREAS = 3;
+const RECOMMENDATION_MIN_RECOMMENDED_ACTIONS = 1;
+const RECOMMENDATION_MAX_RECOMMENDED_ACTIONS = 3;
+
+function isBoundedNonEmptyString(value: unknown, maxLength: number): value is string {
+  return isNonEmptyString(value) && value.length <= maxLength;
+}
+
+function parseBoundedStringList(
+  value: unknown,
+  { minimum, maximum }: { minimum: number; maximum: number },
+): string[] | null {
+  if (!Array.isArray(value) || value.length < minimum || value.length > maximum) {
+    return null;
+  }
+  const items: string[] = [];
+  for (const item of value) {
+    if (!isBoundedNonEmptyString(item, RECOMMENDATION_MAX_ITEM_LENGTH)) {
+      return null;
+    }
+    items.push(item);
+  }
+  return items;
+}
+
+function isRecommendationStatus(value: unknown): value is RecommendationStatus {
+  return (
+    typeof value === "string" &&
+    RECOMMENDATION_STATUSES.some((status) => status === value)
+  );
+}
+
+function isRecommendationSource(value: unknown): value is RecommendationSource {
+  return (
+    typeof value === "string" &&
+    RECOMMENDATION_SOURCES.some((source) => source === value)
+  );
+}
+
+export function parseRecommendationContent(
+  value: unknown,
+): RecommendationContent | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { summary, strengths, focus_areas, recommended_actions } = value;
+  if (!isBoundedNonEmptyString(summary, RECOMMENDATION_MAX_SUMMARY_LENGTH)) {
+    return null;
+  }
+
+  const parsedStrengths = parseBoundedStringList(strengths, {
+    minimum: 0,
+    maximum: RECOMMENDATION_MAX_STRENGTHS,
+  });
+  const parsedFocusAreas = parseBoundedStringList(focus_areas, {
+    minimum: 0,
+    maximum: RECOMMENDATION_MAX_FOCUS_AREAS,
+  });
+  const parsedActions = parseBoundedStringList(recommended_actions, {
+    minimum: RECOMMENDATION_MIN_RECOMMENDED_ACTIONS,
+    maximum: RECOMMENDATION_MAX_RECOMMENDED_ACTIONS,
+  });
+  if (!parsedStrengths || !parsedFocusAreas || !parsedActions) {
+    return null;
+  }
+
+  return {
+    summary,
+    strengths: parsedStrengths,
+    focus_areas: parsedFocusAreas,
+    recommended_actions: parsedActions,
+  };
+}
+
+export function parseTeacherRecommendation(
+  value: unknown,
+): TeacherRecommendation | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const {
+    id,
+    status,
+    source,
+    generated_content,
+    final_content,
+    is_teacher_revised,
+    reviewed_at,
+    created_at,
+    updated_at,
+  } = value;
+
+  const generatedContent = parseRecommendationContent(generated_content);
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isRecommendationStatus(status) ||
+    !isRecommendationSource(source) ||
+    !generatedContent ||
+    typeof is_teacher_revised !== "boolean" ||
+    !isNonEmptyString(created_at) ||
+    !isNonEmptyString(updated_at)
+  ) {
+    return null;
+  }
+
+  let finalContent: RecommendationContent | null = null;
+  if (final_content !== null) {
+    finalContent = parseRecommendationContent(final_content);
+    if (!finalContent) {
+      return null;
+    }
+  }
+
+  if (reviewed_at !== null && !isNonEmptyString(reviewed_at)) {
+    return null;
+  }
+
+  return {
+    id,
+    status,
+    source,
+    generated_content: generatedContent,
+    final_content: finalContent,
+    is_teacher_revised,
+    reviewed_at: reviewed_at === null ? null : reviewed_at,
+    created_at,
+    updated_at,
+  };
+}
+
+export function parseStudentRecommendation(
+  value: unknown,
+): StudentRecommendation | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { content, is_teacher_revised } = value;
+  const parsedContent = parseRecommendationContent(content);
+  if (!parsedContent || typeof is_teacher_revised !== "boolean") {
+    return null;
+  }
+
+  return { content: parsedContent, is_teacher_revised };
+}
+
+export function parseRecommendationApiError(
+  value: unknown,
+): RecommendationApiError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { code, detail } = value;
+  if (
+    !isNonEmptyString(code) ||
+    !SAFE_VALIDATION_ERROR_CODE.test(code) ||
+    !isNonEmptyString(detail)
+  ) {
+    return null;
+  }
+
+  return { code, detail };
 }
 
 export function parseAssignmentApiError(

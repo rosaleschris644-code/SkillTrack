@@ -6,12 +6,15 @@ import {
   parseAssignmentApiError,
   parseChoiceRecord,
   parseQuestionRecord,
+  parseRecommendationApiError,
   parseStudentAssessmentDetail,
   parseStudentAssignmentList,
   parseStudentDeliveryApiError,
+  parseStudentRecommendation,
   parseSubmissionResult,
   parseTeacherAssignmentList,
   parseTeacherAssignmentListItem,
+  parseTeacherRecommendation,
   parseTeacherResultDetail,
   parseTeacherResultList,
   type AssessmentDetail,
@@ -34,13 +37,17 @@ import {
   type QuestionPositionUpdateInput,
   type QuestionRecord,
   type QuestionUpdateInput,
+  type RecommendationApiError,
+  type RecommendationContent,
   type StudentAssessmentDetail,
   type StudentAssignmentListItem,
   type StudentDeliveryApiError,
+  type StudentRecommendation,
   type SubmissionAnswerInput,
   type SubmissionResult,
   type SuccessParser,
   type TeacherAssignmentListItem,
+  type TeacherRecommendation,
   type TeacherResultDetail,
   type TeacherResultListItem,
 } from "@/lib/assessments/types";
@@ -756,6 +763,142 @@ export function loadTeacherResultDetail(
   return requestTeacherAssignment(
     `/api/assessments/${assessmentId}/assignments/${assignmentId}/result`,
     parseTeacherResultDetail,
+    { signal },
+  );
+}
+
+export type RecommendationResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; error: RecommendationApiError | null };
+
+/**
+ * Teacher recommendation review. A dedicated request helper — rather than
+ * reusing `requestTeacherAssignment` — so a recommendation failure body is
+ * always parsed as a `RecommendationApiError`, not coincidentally reused
+ * from the unrelated assignment-error domain.
+ */
+async function requestRecommendation<T>(
+  path: string,
+  parser: SuccessParser<T>,
+  options: {
+    method?: "GET" | "POST" | "PATCH";
+    body?: object;
+    signal: AbortSignal;
+  },
+): Promise<RecommendationResult<T>> {
+  const method = options.method ?? "GET";
+  const response = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: options.signal,
+    ...(options.body
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(options.body),
+        }
+      : {}),
+  });
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      error: null,
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseRecommendationApiError(value),
+    };
+  }
+
+  const data = parser(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export function loadTeacherRecommendation(
+  assessmentId: number,
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}/recommendation`,
+    parseTeacherRecommendation,
+    { signal },
+  );
+}
+
+export function generateRecommendation(
+  assessmentId: number,
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}/recommendation/generate`,
+    parseTeacherRecommendation,
+    { method: "POST", signal },
+  );
+}
+
+export function approveRecommendation(
+  assessmentId: number,
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}/recommendation`,
+    parseTeacherRecommendation,
+    { method: "PATCH", body: { action: "approve" }, signal },
+  );
+}
+
+export function approveRecommendationWithEdits(
+  assessmentId: number,
+  assignmentId: number,
+  content: RecommendationContent,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}/recommendation`,
+    parseTeacherRecommendation,
+    { method: "PATCH", body: { action: "approve", content }, signal },
+  );
+}
+
+export function rejectRecommendation(
+  assessmentId: number,
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}/recommendation`,
+    parseTeacherRecommendation,
+    { method: "PATCH", body: { action: "reject" }, signal },
+  );
+}
+
+/**
+ * The student's own approved recommendation. A missing/pending/rejected
+ * recommendation surfaces as an ordinary `ok: false` result — callers must
+ * treat that as "no approved recommendation to display," never as an error
+ * banner, and never let it replace the existing result page.
+ */
+export function loadStudentRecommendation(
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<StudentRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/assigned/${assignmentId}/recommendation`,
+    parseStudentRecommendation,
     { signal },
   );
 }

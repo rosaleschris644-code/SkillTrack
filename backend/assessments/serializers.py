@@ -6,6 +6,7 @@ from academics.serializers import SkillListSerializer
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import ResultRecommendation
 from .models import StudentAssessmentAssignment
 from .models import Submission
 # Imported rather than reimplemented: the breakdown and the overall score
@@ -531,3 +532,74 @@ class SubmissionInputSerializer(serializers.Serializer):
         allow_empty=False,
         max_length=MAX_ANSWERS_PER_SUBMISSION,
     )
+
+
+class RecommendationActionSerializer(serializers.Serializer):
+    """Shape guard for the teacher PATCH body.
+
+    Only ``action`` and an optional ``content`` are ever accepted; any other
+    top-level field is rejected here so no client-supplied status, source,
+    reviewer, timestamp, submission, or ID can reach the service layer.
+    """
+
+    action = serializers.ChoiceField(choices=("approve", "reject"))
+    content = serializers.JSONField(required=False)
+
+    def validate(self, attrs):
+        allowed_fields = {"action", "content"}
+        unknown = set(self.initial_data.keys()) - allowed_fields
+        if unknown:
+            raise serializers.ValidationError(
+                "This request has unknown fields."
+            )
+        if attrs.get("action") == "reject" and "content" in attrs:
+            raise serializers.ValidationError(
+                "A reject action must not include content."
+            )
+        return attrs
+
+
+class TeacherRecommendationSerializer(serializers.ModelSerializer):
+    """A teacher/admin's full view of one recommendation, in any status."""
+
+    is_teacher_revised = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ResultRecommendation
+        fields = (
+            "id",
+            "status",
+            "source",
+            "generated_content",
+            "final_content",
+            "is_teacher_revised",
+            "reviewed_at",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_is_teacher_revised(self, obj):
+        return (
+            obj.status == ResultRecommendation.Status.APPROVED
+            and obj.final_content != obj.generated_content
+        )
+
+
+class StudentRecommendationSerializer(serializers.Serializer):
+    """A student's own view of one APPROVED recommendation.
+
+    Deliberately narrower than ``TeacherRecommendationSerializer``:
+    ``id``, ``status``, ``source``, and ``generated_content`` are never
+    exposed to the student — only the reviewed content a teacher approved,
+    plus whether it was edited before approval.
+    """
+
+    content = serializers.SerializerMethodField()
+    is_teacher_revised = serializers.SerializerMethodField()
+
+    def get_content(self, obj):
+        return obj.final_content
+
+    def get_is_teacher_revised(self, obj):
+        return obj.final_content != obj.generated_content

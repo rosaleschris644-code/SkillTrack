@@ -164,3 +164,9 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
 ]
+
+# Server-side only. Never forwarded to the browser. Empty/missing values are
+# treated as "Gemini not configured" and the recommendation service falls
+# back to the deterministic RULE_BASED provider (see assessments/recommendations.py).
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "")

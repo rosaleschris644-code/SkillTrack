@@ -9,8 +9,11 @@ from .views import ChoiceDetailView
 from .views import ChoiceListCreateView
 from .views import QuestionDetailView
 from .views import QuestionListCreateView
+from .views import RecommendationDetailView
+from .views import RecommendationGenerateView
 from .views import StudentAssignedAssessmentListView
 from .views import StudentAssignmentDetailView
+from .views import StudentRecommendationView
 from .views import StudentResultView
 from .views import StudentSubmitAssignmentView
 from .views import TeacherAssignmentDetailView
@@ -81,6 +84,16 @@ urlpatterns = [
         name="teacher-result-detail",
     ),
     path(
+        "<int:assessment_id>/assignments/<int:assignment_id>/recommendation/generate/",
+        RecommendationGenerateView.as_view(),
+        name="recommendation-generate",
+    ),
+    path(
+        "<int:assessment_id>/assignments/<int:assignment_id>/recommendation/",
+        RecommendationDetailView.as_view(),
+        name="recommendation-detail",
+    ),
+    path(
         "assigned/",
         StudentAssignedAssessmentListView.as_view(),
         name="assigned-list",
@@ -99,6 +112,11 @@ urlpatterns = [
         "assigned/<int:assignment_id>/result/",
         StudentResultView.as_view(),
         name="assigned-result",
+    ),
+    path(
+        "assigned/<int:assignment_id>/recommendation/",
+        StudentRecommendationView.as_view(),
+        name="assigned-recommendation",
     ),
     path(
         "<int:assessment_id>/",

@@ -32,13 +32,18 @@ from .serializers import QuestionReadSerializer
 from .serializers import QuestionWriteSerializer
 from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
+from .serializers import RecommendationActionSerializer
 from .serializers import StudentAssessmentDetailSerializer
 from .serializers import StudentAssignmentListItemSerializer
+from .serializers import StudentRecommendationSerializer
 from .serializers import SubmissionInputSerializer
 from .serializers import SubmissionResultSerializer
 from .serializers import TeacherAssignmentListItemSerializer
+from .serializers import TeacherRecommendationSerializer
 from .serializers import TeacherResultDetailSerializer
 from .serializers import TeacherResultListItemSerializer
+from .recommendation_content import RecommendationContentError
+from .recommendation_content import validate_recommendation_content
 from .services import ASSESSMENT_NOT_PUBLISHED_CODE
 from .services import ASSESSMENT_NOT_PUBLISHED_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
@@ -49,13 +54,22 @@ from .services import ASSIGNMENT_INVALID_CODE
 from .services import ASSIGNMENT_INVALID_MESSAGE
 from .services import STUDENT_INELIGIBLE_CODE
 from .services import STUDENT_INELIGIBLE_MESSAGE
+from .services import RECOMMENDATION_ALREADY_EXISTS_CODE
+from .services import RECOMMENDATION_ALREADY_EXISTS_MESSAGE
+from .services import RECOMMENDATION_INVALID_TRANSITION_CODE
+from .services import RECOMMENDATION_INVALID_TRANSITION_MESSAGE
+from .services import approve_recommendation
 from .services import assign_student
 from .services import compute_skill_breakdown
+from .services import generate_recommendation
+from .services import get_recommendation
+from .services import get_student_recommendation
 from .services import get_teacher_result
 from .services import list_assignable_assessments
 from .services import list_teacher_assignments
 from .services import list_teacher_results
 from .services import publish_assessment
+from .services import reject_recommendation
 from .services import submit_assessment_answers
 from .services import unassign_student
 from .services import validate_assessment_structure
@@ -75,6 +89,23 @@ ASSIGNMENT_ERROR_DETAILS = {
     ASSESSMENT_NOT_PUBLISHED_CODE: ASSESSMENT_NOT_PUBLISHED_MESSAGE,
     STUDENT_INELIGIBLE_CODE: STUDENT_INELIGIBLE_MESSAGE,
 }
+RECOMMENDATION_INVALID_CODE = "recommendation.invalid"
+RECOMMENDATION_INVALID_CONTENT_CODE = "recommendation.invalid_content"
+RECOMMENDATION_INVALID_CONTENT_MESSAGE = (
+    "The recommendation content is invalid."
+)
+
+# Same convention as ASSIGNMENT_ERROR_DETAILS: only these fixed code/message
+# pairs may reach the API for a recommendation conflict.
+RECOMMENDATION_ERROR_DETAILS = {
+    RECOMMENDATION_ALREADY_EXISTS_CODE: RECOMMENDATION_ALREADY_EXISTS_MESSAGE,
+    RECOMMENDATION_INVALID_TRANSITION_CODE: RECOMMENDATION_INVALID_TRANSITION_MESSAGE,
+}
+RECOMMENDATION_CONFLICT_CODES = {
+    RECOMMENDATION_ALREADY_EXISTS_CODE,
+    RECOMMENDATION_INVALID_TRANSITION_CODE,
+}
+
 ASSIGNMENT_CONFLICT_CODES = {
     ASSIGNMENT_ALREADY_EXISTS_CODE,
     ASSIGNMENT_HAS_SUBMISSION_CODE,
@@ -305,6 +336,97 @@ class TeacherResultDetailView(APIView):
             context={"skill_breakdown": compute_skill_breakdown(submission)},
         )
         return Response(serializer.data)
+
+
+def _recommendation_error_response(exc):
+    """Turn a recommendation ValidationError into a safe machine-readable error.
+
+    Same convention as ``_assignment_error_response``: only ``exc.code`` is
+    read and looked up in the fixed ``RECOMMENDATION_ERROR_DETAILS`` table,
+    so no raw model/field message can ever reach the response body.
+    """
+    code = getattr(exc, "code", None)
+    if code not in RECOMMENDATION_ERROR_DETAILS:
+        code = RECOMMENDATION_INVALID_CODE
+    detail = RECOMMENDATION_ERROR_DETAILS.get(
+        code,
+        "The recommendation request could not be completed.",
+    )
+    payload = {"code": code, "detail": detail}
+    if code in RECOMMENDATION_CONFLICT_CODES:
+        return Response(payload, status=status.HTTP_409_CONFLICT)
+    return Response(payload, status=status.HTTP_400_BAD_REQUEST)
+
+
+class RecommendationGenerateView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def post(self, request, assessment_id, assignment_id):
+        try:
+            recommendation = generate_recommendation(
+                assessment_id,
+                assignment_id,
+                request.user,
+            )
+        except DjangoValidationError as exc:
+            return _recommendation_error_response(exc)
+        return Response(
+            TeacherRecommendationSerializer(recommendation).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class RecommendationDetailView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request, assessment_id, assignment_id):
+        recommendation = get_recommendation(
+            assessment_id,
+            assignment_id,
+            request.user,
+        )
+        return Response(TeacherRecommendationSerializer(recommendation).data)
+
+    def patch(self, request, assessment_id, assignment_id):
+        serializer = RecommendationActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        action = serializer.validated_data["action"]
+
+        if action == "reject":
+            try:
+                recommendation = reject_recommendation(
+                    assessment_id,
+                    assignment_id,
+                    request.user,
+                )
+            except DjangoValidationError as exc:
+                return _recommendation_error_response(exc)
+            return Response(TeacherRecommendationSerializer(recommendation).data)
+
+        raw_content = serializer.validated_data.get("content")
+        content = None
+        if raw_content is not None:
+            try:
+                content = validate_recommendation_content(raw_content)
+            except RecommendationContentError:
+                return Response(
+                    {
+                        "code": RECOMMENDATION_INVALID_CONTENT_CODE,
+                        "detail": RECOMMENDATION_INVALID_CONTENT_MESSAGE,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        try:
+            recommendation = approve_recommendation(
+                assessment_id,
+                assignment_id,
+                request.user,
+                content=content,
+            )
+        except DjangoValidationError as exc:
+            return _recommendation_error_response(exc)
+        return Response(TeacherRecommendationSerializer(recommendation).data)
 
 
 class QuestionListCreateView(AuthoringAPIView):
@@ -568,3 +690,11 @@ class StudentResultView(StudentDeliveryAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return _result_response(submission)
+
+
+class StudentRecommendationView(APIView):
+    permission_classes = (IsAuthenticated, IsStudentRole)
+
+    def get(self, request, assignment_id):
+        recommendation = get_student_recommendation(assignment_id, request.user)
+        return Response(StudentRecommendationSerializer(recommendation).data)
