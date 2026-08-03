@@ -619,3 +619,154 @@ class TeacherDashboardSummarySerializer(serializers.Serializer):
     assignments_total = serializers.IntegerField()
     submissions_total = serializers.IntegerField()
     recommendations_pending = serializers.IntegerField()
+
+
+AI_QUESTION_DRAFT_DIFFICULTIES = ("easy", "medium", "hard")
+AI_QUESTION_DRAFT_REQUIRED_CHOICE_COUNT = 4
+
+
+class AiQuestionDraftGenerateRequestSerializer(serializers.Serializer):
+    """Shape guard for the AI question-draft generation request body.
+
+    Only these five fields are ever accepted; any other top-level field is
+    rejected here, the same convention ``RecommendationActionSerializer``
+    already uses.
+    """
+
+    ALLOWED_FIELDS = frozenset(
+        {"topic", "learner_level", "skill_id", "difficulty", "count"}
+    )
+
+    topic = serializers.CharField(max_length=200)
+    learner_level = serializers.CharField(
+        max_length=80, required=False, allow_blank=True, default="",
+    )
+    skill_id = serializers.IntegerField(min_value=1)
+    difficulty = serializers.ChoiceField(choices=AI_QUESTION_DRAFT_DIFFICULTIES)
+    count = serializers.IntegerField(min_value=1, max_value=3)
+
+    def validate_skill_id(self, value):
+        if not Skill.objects.filter(pk=value, is_active=True).exists():
+            raise serializers.ValidationError("Select an active skill.")
+        return value
+
+    def validate(self, attrs):
+        unknown = set(self.initial_data.keys()) - self.ALLOWED_FIELDS
+        if unknown:
+            raise serializers.ValidationError("This request has unknown fields.")
+        return attrs
+
+
+class StrictBooleanField(serializers.BooleanField):
+    """A boolean field that accepts only an actual JSON/Python boolean.
+
+    ``serializers.BooleanField`` deliberately coerces many truthy/falsy
+    string and numeric representations (``"yes"``, ``"true"``, ``"0"``,
+    ``1``, ...) to support form-encoded input; the AI question-draft
+    approval contract requires ``is_correct`` to be exactly ``true`` or
+    ``false`` and nothing else, so every other type — including numbers,
+    lists, objects, and ``null`` — must be rejected rather than coerced.
+    Used only for this one field; every other boolean field in this module
+    (including the manually-authored ``ChoiceWriteSerializer.is_correct``)
+    keeps DRF's normal, lenient ``BooleanField`` behavior unchanged.
+    """
+
+    def to_internal_value(self, data):
+        if type(data) is not bool:
+            self.fail("invalid", input=data)
+        return data
+
+
+class AiQuestionDraftChoiceInputSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=200)
+    is_correct = StrictBooleanField()
+
+
+class AiQuestionDraftApproveRequestSerializer(serializers.Serializer):
+    """Shape guard for the AI question-draft approval request body.
+
+    ``draft_id`` is accepted for safe client correlation only — it is never
+    read again by the view or persisted anywhere.
+    """
+
+    ALLOWED_FIELDS = frozenset(
+        {"draft_id", "prompt", "points", "skill_id", "choices"}
+    )
+
+    draft_id = serializers.CharField(max_length=64)
+    prompt = serializers.CharField(max_length=500)
+    points = serializers.IntegerField(min_value=1, max_value=100)
+    skill_id = serializers.IntegerField(min_value=1)
+    choices = AiQuestionDraftChoiceInputSerializer(many=True)
+
+    def validate_skill_id(self, value):
+        if not Skill.objects.filter(pk=value, is_active=True).exists():
+            raise serializers.ValidationError("Select an active skill.")
+        return value
+
+    def validate_choices(self, value):
+        if len(value) != AI_QUESTION_DRAFT_REQUIRED_CHOICE_COUNT:
+            raise serializers.ValidationError(
+                "Exactly four choices are required."
+            )
+        correct_count = sum(1 for choice in value if choice["is_correct"])
+        if correct_count != 1:
+            raise serializers.ValidationError(
+                "Exactly one choice must be marked correct."
+            )
+        seen = set()
+        for choice in value:
+            key = choice["text"].strip().casefold()
+            if key in seen:
+                raise serializers.ValidationError(
+                    "Choices must not duplicate each other."
+                )
+            seen.add(key)
+        return value
+
+    def validate(self, attrs):
+        unknown = set(self.initial_data.keys()) - self.ALLOWED_FIELDS
+        if unknown:
+            raise serializers.ValidationError("This request has unknown fields.")
+        return attrs
+
+
+class AiQuestionDraftSkillSerializer(serializers.Serializer):
+    """The trusted skill identity attached to a generated draft.
+
+    A plain ``Serializer``: the source is a small synthetic dict built by
+    the view from the already-validated, active ``Skill`` — never from
+    unvalidated provider output.
+    """
+
+    id = serializers.IntegerField()
+    code = serializers.CharField()
+    name = serializers.CharField()
+
+
+class AiQuestionDraftChoiceOutputSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    is_correct = serializers.BooleanField()
+
+
+class AiQuestionDraftItemSerializer(serializers.Serializer):
+    """One ephemeral generated question draft, as returned to the teacher.
+
+    Never backed by a model: ``draft_id`` is a temporary, non-persisted
+    identifier, and ``points``/``difficulty``/``skill`` are backend-trusted
+    values, never taken verbatim from the provider.
+    """
+
+    draft_id = serializers.CharField()
+    prompt = serializers.CharField()
+    points = serializers.IntegerField()
+    explanation = serializers.CharField()
+    difficulty = serializers.CharField()
+    skill = AiQuestionDraftSkillSerializer()
+    choices = AiQuestionDraftChoiceOutputSerializer(many=True)
+
+
+class AiQuestionDraftGenerateResponseSerializer(serializers.Serializer):
+    source = serializers.CharField()
+    fallback_reason = serializers.CharField(allow_null=True)
+    drafts = AiQuestionDraftItemSerializer(many=True)

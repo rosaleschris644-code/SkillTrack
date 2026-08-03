@@ -1,0 +1,743 @@
+"use client";
+
+import {
+  CircleAlert,
+  CircleCheck,
+  LoaderCircle,
+  RotateCw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { SkillRecord } from "@/lib/academics/types";
+import {
+  approveAiQuestionDraft,
+  generateAiQuestionDrafts,
+} from "@/lib/assessments/client";
+import {
+  AI_QUESTION_DRAFT_COUNTS,
+  AI_QUESTION_DRAFT_DIFFICULTIES,
+  type AiQuestionDraft,
+  type AiQuestionDraftApiError,
+  type AiQuestionDraftChoice,
+  type AiQuestionDraftCount,
+  type AiQuestionDraftDifficulty,
+  type AiQuestionDraftSource,
+  type QuestionRecord,
+} from "@/lib/assessments/types";
+
+const SELECT_CLASS =
+  "mt-2 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-950 outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70";
+
+const TEXTAREA_CLASS =
+  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-950 outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70";
+
+const KNOWN_AI_DRAFT_ERROR_CODES = new Set([
+  "ai_draft.invalid_request",
+  "ai_draft.invalid_topic",
+  "ai_draft.invalid_learner_level",
+  "ai_draft.invalid_skill",
+  "ai_draft.invalid_difficulty",
+  "ai_draft.invalid_count",
+  "ai_draft.invalid_approval_content",
+  "ai_draft.generation_unavailable",
+  "ai_draft.conflict",
+]);
+
+function aiDraftErrorMessage(
+  status: number,
+  error: AiQuestionDraftApiError | null,
+): string {
+  if (error && KNOWN_AI_DRAFT_ERROR_CODES.has(error.code)) {
+    return error.detail;
+  }
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "The AI question assistant is available only to the teacher who owns this draft.";
+  }
+  if (status === 404) {
+    return "This draft assessment is unavailable or no longer editable.";
+  }
+  if (status === 503) {
+    return "Question generation is temporarily unavailable. Please try again.";
+  }
+  return "We could not complete this action. Please try again.";
+}
+
+interface DraftForm {
+  draftId: string;
+  prompt: string;
+  points: number;
+  explanation: string;
+  skillId: number;
+  skillName: string;
+  choices: AiQuestionDraftChoice[];
+  editing: boolean;
+}
+
+function toDraftForm(draft: AiQuestionDraft): DraftForm {
+  return {
+    draftId: draft.draft_id,
+    prompt: draft.prompt,
+    points: draft.points,
+    explanation: draft.explanation,
+    skillId: draft.skill.id,
+    skillName: draft.skill.name,
+    choices: draft.choices.map((choice) => ({ ...choice })),
+    editing: false,
+  };
+}
+
+function canSubmitDraft(draft: DraftForm): boolean {
+  if (!draft.prompt.trim()) return false;
+  if (!Number.isInteger(draft.points) || draft.points < 1 || draft.points > 100) {
+    return false;
+  }
+  if (draft.choices.length !== 4) return false;
+  if (draft.choices.some((choice) => !choice.text.trim())) return false;
+  if (draft.choices.filter((choice) => choice.is_correct).length !== 1) return false;
+  return true;
+}
+
+type PendingAction = { kind: "generate" } | { kind: "add"; draftId: string };
+
+interface AssessmentAiQuestionAssistantProps {
+  assessmentId: number;
+  availableSkills: SkillRecord[];
+  onQuestionAdded: (question: QuestionRecord) => void;
+}
+
+export function AssessmentAiQuestionAssistant({
+  assessmentId,
+  availableSkills,
+  onQuestionAdded,
+}: AssessmentAiQuestionAssistantProps) {
+  const [topic, setTopic] = useState("");
+  const [learnerLevel, setLearnerLevel] = useState("");
+  const [skillId, setSkillId] = useState("");
+  const [difficulty, setDifficulty] = useState<AiQuestionDraftDifficulty>("medium");
+  const [count, setCount] = useState<AiQuestionDraftCount>(1);
+
+  const [source, setSource] = useState<AiQuestionDraftSource | null>(null);
+  const [drafts, setDrafts] = useState<DraftForm[]>([]);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [addErrors, setAddErrors] = useState<Record<string, string>>({});
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+
+  const mountedRef = useRef(true);
+  const originalsRef = useRef<Map<string, DraftForm>>(new Map());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Derived at render time rather than synced via an effect: once the
+  // teacher picks a skill, `skillId` itself takes over; until then, the
+  // first available skill is used as the select's value without an extra
+  // render pass.
+  const defaultSkillId = availableSkills.length > 0 ? String(availableSkills[0].id) : "";
+  const selectedSkillId = skillId || defaultSkillId;
+
+  const disabled = pendingAction !== null;
+  const canGenerate = Boolean(topic.trim()) && Boolean(selectedSkillId);
+
+  async function runGenerate() {
+    if (pendingAction) return;
+    const trimmedTopic = topic.trim();
+    const parsedSkillId = Number(selectedSkillId);
+    if (!trimmedTopic || !Number.isInteger(parsedSkillId) || parsedSkillId < 1) {
+      return;
+    }
+
+    setPendingAction({ kind: "generate" });
+    setGenerateError(null);
+    const controller = new AbortController();
+    try {
+      const trimmedLevel = learnerLevel.trim();
+      const result = await generateAiQuestionDrafts(
+        assessmentId,
+        {
+          topic: trimmedTopic,
+          ...(trimmedLevel ? { learner_level: trimmedLevel } : {}),
+          skill_id: parsedSkillId,
+          difficulty,
+          count,
+        },
+        controller.signal,
+      );
+      if (!mountedRef.current) return;
+      if (result.ok) {
+        const forms = result.data.drafts.map(toDraftForm);
+        originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
+        setSource(result.data.source);
+        setDrafts(forms);
+        setAddErrors({});
+      } else {
+        setGenerateError(aiDraftErrorMessage(result.status, result.error));
+      }
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      if (mountedRef.current) {
+        setGenerateError(aiDraftErrorMessage(0, null));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setPendingAction(null);
+      }
+    }
+  }
+
+  async function handleAdd(draftId: string) {
+    if (pendingAction) return;
+    const draft = drafts.find((item) => item.draftId === draftId);
+    if (!draft) return;
+
+    setPendingAction({ kind: "add", draftId });
+    setAddErrors((prev) => {
+      const next = { ...prev };
+      delete next[draftId];
+      return next;
+    });
+    const controller = new AbortController();
+    try {
+      const result = await approveAiQuestionDraft(
+        assessmentId,
+        {
+          draft_id: draft.draftId,
+          prompt: draft.prompt.trim(),
+          points: draft.points,
+          skill_id: draft.skillId,
+          choices: draft.choices.map((choice) => ({
+            text: choice.text.trim(),
+            is_correct: choice.is_correct,
+          })),
+        },
+        controller.signal,
+      );
+      if (!mountedRef.current) return;
+      if (result.ok) {
+        originalsRef.current.delete(draftId);
+        setDrafts((prev) => prev.filter((item) => item.draftId !== draftId));
+        onQuestionAdded(result.data);
+      } else {
+        setAddErrors((prev) => ({
+          ...prev,
+          [draftId]: aiDraftErrorMessage(result.status, result.error),
+        }));
+      }
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      if (mountedRef.current) {
+        setAddErrors((prev) => ({
+          ...prev,
+          [draftId]: aiDraftErrorMessage(0, null),
+        }));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setPendingAction(null);
+      }
+    }
+  }
+
+  function handleDiscard(draftId: string) {
+    if (pendingAction) return;
+    originalsRef.current.delete(draftId);
+    setDrafts((prev) => prev.filter((item) => item.draftId !== draftId));
+    setAddErrors((prev) => {
+      const next = { ...prev };
+      delete next[draftId];
+      return next;
+    });
+  }
+
+  function updateDraft(draftId: string, patch: Partial<DraftForm>) {
+    setDrafts((prev) =>
+      prev.map((item) => (item.draftId === draftId ? { ...item, ...patch } : item)),
+    );
+  }
+
+  function updateChoiceText(draftId: string, index: number, text: string) {
+    setDrafts((prev) =>
+      prev.map((item) => {
+        if (item.draftId !== draftId) return item;
+        const choices = item.choices.map((choice, choiceIndex) =>
+          choiceIndex === index ? { ...choice, text } : choice,
+        );
+        return { ...item, choices };
+      }),
+    );
+  }
+
+  function setCorrectChoice(draftId: string, index: number) {
+    setDrafts((prev) =>
+      prev.map((item) => {
+        if (item.draftId !== draftId) return item;
+        const choices = item.choices.map((choice, choiceIndex) => ({
+          ...choice,
+          is_correct: choiceIndex === index,
+        }));
+        return { ...item, choices };
+      }),
+    );
+  }
+
+  function cancelEditing(draftId: string) {
+    const original = originalsRef.current.get(draftId);
+    if (!original) {
+      updateDraft(draftId, { editing: false });
+      return;
+    }
+    setDrafts((prev) =>
+      prev.map((item) =>
+        item.draftId === draftId ? { ...original, editing: false } : item,
+      ),
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="ai-question-assistant-heading"
+      className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7"
+    >
+      <h2
+        id="ai-question-assistant-heading"
+        className="flex items-center gap-2 text-xl font-semibold text-slate-950"
+      >
+        <Sparkles aria-hidden="true" className="size-5 text-sky-800" />
+        AI question assistant
+      </h2>
+      <p className="mt-2 text-sm leading-6 text-slate-600">
+        Generate draft multiple-choice questions for this assessment. Nothing
+        is added to the assessment until you review a draft and choose to add
+        it.
+      </p>
+
+      <form
+        className="mt-5 grid gap-4 sm:grid-cols-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void runGenerate();
+        }}
+      >
+        <div className="sm:col-span-2">
+          <Label htmlFor="ai-draft-topic">Topic</Label>
+          <Input
+            id="ai-draft-topic"
+            value={topic}
+            maxLength={200}
+            disabled={disabled}
+            onChange={(event) => setTopic(event.target.value)}
+            placeholder="e.g. Adding fractions with unlike denominators"
+            className="mt-2"
+          />
+        </div>
+
+        <div>
+          <Label htmlFor="ai-draft-learner-level">Learner level (optional)</Label>
+          <Input
+            id="ai-draft-learner-level"
+            value={learnerLevel}
+            maxLength={80}
+            disabled={disabled}
+            onChange={(event) => setLearnerLevel(event.target.value)}
+            placeholder="e.g. Grade 5"
+            className="mt-2"
+          />
+        </div>
+
+        <div>
+          <Label htmlFor="ai-draft-skill">Skill</Label>
+          {availableSkills.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-500">
+              No active skills are available yet.
+            </p>
+          ) : (
+            <select
+              id="ai-draft-skill"
+              value={selectedSkillId}
+              disabled={disabled}
+              onChange={(event) => setSkillId(event.target.value)}
+              className={SELECT_CLASS}
+            >
+              {availableSkills.map((skill) => (
+                <option key={skill.id} value={skill.id}>
+                  {skill.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div>
+          <Label htmlFor="ai-draft-difficulty">Difficulty</Label>
+          <select
+            id="ai-draft-difficulty"
+            value={difficulty}
+            disabled={disabled}
+            onChange={(event) =>
+              setDifficulty(event.target.value as AiQuestionDraftDifficulty)
+            }
+            className={SELECT_CLASS}
+          >
+            {AI_QUESTION_DRAFT_DIFFICULTIES.map((value) => (
+              <option key={value} value={value}>
+                {value.charAt(0).toUpperCase() + value.slice(1)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <Label htmlFor="ai-draft-count">Number of drafts</Label>
+          <select
+            id="ai-draft-count"
+            value={count}
+            disabled={disabled}
+            onChange={(event) =>
+              setCount(Number(event.target.value) as AiQuestionDraftCount)
+            }
+            className={SELECT_CLASS}
+          >
+            {AI_QUESTION_DRAFT_COUNTS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="sm:col-span-2">
+          <Button
+            type="submit"
+            size="lg"
+            disabled={!canGenerate || disabled}
+            className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+          >
+            {pendingAction?.kind === "generate" ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <Sparkles aria-hidden="true" className="size-4" />
+            )}
+            {pendingAction?.kind === "generate" ? "Generating drafts..." : "Generate drafts"}
+          </Button>
+        </div>
+      </form>
+
+      {pendingAction?.kind === "generate" ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-4 flex items-center gap-2 text-sm text-slate-600"
+        >
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700" />
+          Generating question drafts.
+        </div>
+      ) : null}
+
+      {generateError ? (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="mt-4 flex flex-wrap items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
+        >
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span className="flex-1">{generateError}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => void runGenerate()}
+            className="h-8 rounded-lg border-red-300 bg-white px-3 text-red-900 hover:bg-red-100"
+          >
+            <RotateCw aria-hidden="true" className="size-3.5" />
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
+      {source !== null && drafts.length > 0 ? (
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <Badge
+            variant="outline"
+            className={
+              source === "GEMINI"
+                ? "border-sky-200 bg-sky-50 text-sky-900"
+                : "border-amber-200 bg-amber-50 text-amber-900"
+            }
+          >
+            {source === "GEMINI" ? "Gemini" : "Rule-based template fallback"}
+          </Badge>
+          {source === "RULE_BASED" ? (
+            <span className="text-xs font-medium text-amber-800">
+              Template fallback — review carefully before adding.
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {drafts.length > 0 ? (
+        <ul className="mt-4 space-y-4">
+          {drafts.map((draft) => (
+            <li key={draft.draftId}>
+              <DraftCard
+                draft={draft}
+                source={source}
+                pending={
+                  pendingAction?.kind === "add" && pendingAction.draftId === draft.draftId
+                }
+                disabled={disabled}
+                error={addErrors[draft.draftId] ?? null}
+                canSubmit={canSubmitDraft(draft)}
+                onEdit={() => updateDraft(draft.draftId, { editing: true })}
+                onCancelEdit={() => cancelEditing(draft.draftId)}
+                onDiscard={() => handleDiscard(draft.draftId)}
+                onAdd={() => void handleAdd(draft.draftId)}
+                onChangePrompt={(value) => updateDraft(draft.draftId, { prompt: value })}
+                onChangePoints={(value) => updateDraft(draft.draftId, { points: value })}
+                onChangeChoiceText={(index, value) =>
+                  updateChoiceText(draft.draftId, index, value)
+                }
+                onSelectCorrectChoice={(index) => setCorrectChoice(draft.draftId, index)}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+interface DraftCardProps {
+  draft: DraftForm;
+  source: AiQuestionDraftSource | null;
+  pending: boolean;
+  disabled: boolean;
+  error: string | null;
+  canSubmit: boolean;
+  onEdit: () => void;
+  onCancelEdit: () => void;
+  onDiscard: () => void;
+  onAdd: () => void;
+  onChangePrompt: (value: string) => void;
+  onChangePoints: (value: number) => void;
+  onChangeChoiceText: (index: number, value: string) => void;
+  onSelectCorrectChoice: (index: number) => void;
+}
+
+function DraftCard({
+  draft,
+  source,
+  pending,
+  disabled,
+  error,
+  canSubmit,
+  onEdit,
+  onCancelEdit,
+  onDiscard,
+  onAdd,
+  onChangePrompt,
+  onChangePoints,
+  onChangeChoiceText,
+  onSelectCorrectChoice,
+}: DraftCardProps) {
+  // A rule-based fallback draft is generic template content the teacher has
+  // not yet reviewed; it must not be addable straight from the read-only
+  // preview. Gemini drafts keep the direct Add action, now also gated on
+  // canSubmit for consistency with the editing-mode Add button.
+  const requiresReviewBeforeAdd = source === "RULE_BASED";
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+      {error ? (
+        <p
+          role="alert"
+          className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm leading-6 text-red-900"
+        >
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {error}
+        </p>
+      ) : null}
+
+      {draft.editing ? (
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor={`ai-draft-prompt-${draft.draftId}`}>Prompt</Label>
+            <textarea
+              id={`ai-draft-prompt-${draft.draftId}`}
+              rows={2}
+              maxLength={500}
+              disabled={disabled}
+              value={draft.prompt}
+              onChange={(event) => onChangePrompt(event.target.value)}
+              className={TEXTAREA_CLASS}
+            />
+          </div>
+
+          <div>
+            <Label htmlFor={`ai-draft-points-${draft.draftId}`}>Points</Label>
+            <Input
+              id={`ai-draft-points-${draft.draftId}`}
+              type="number"
+              min={1}
+              max={100}
+              disabled={disabled}
+              value={draft.points}
+              onChange={(event) => onChangePoints(Number(event.target.value))}
+              className="mt-2 w-24"
+            />
+          </div>
+
+          <fieldset>
+            <legend className="text-sm font-medium text-slate-950">
+              Choices (select the correct answer)
+            </legend>
+            <div className="mt-2 space-y-2">
+              {draft.choices.map((choice, index) => (
+                <div key={index} className="flex items-center gap-3">
+                  <input
+                    type="radio"
+                    name={`ai-draft-correct-${draft.draftId}`}
+                    aria-label={`Choice ${index + 1} is correct`}
+                    checked={choice.is_correct}
+                    disabled={disabled}
+                    onChange={() => onSelectCorrectChoice(index)}
+                    className="size-4 shrink-0 accent-sky-800"
+                  />
+                  <Input
+                    aria-label={`Choice ${index + 1} text`}
+                    maxLength={200}
+                    disabled={disabled}
+                    value={choice.text}
+                    onChange={(event) => onChangeChoiceText(index, event.target.value)}
+                  />
+                </div>
+              ))}
+            </div>
+          </fieldset>
+
+          <ExplanationNote explanation={draft.explanation} />
+
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="button"
+              size="lg"
+              disabled={disabled || !canSubmit}
+              onClick={onAdd}
+              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+            >
+              {pending ? (
+                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+              ) : null}
+              Add to assessment
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={disabled}
+              onClick={onCancelEdit}
+              className="h-11 rounded-xl border-slate-200 bg-white px-5 text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-sm leading-6 text-slate-900">{draft.prompt}</p>
+          <p className="text-xs font-medium text-slate-500">
+            {draft.points} point{draft.points === 1 ? "" : "s"} • {draft.skillName}
+          </p>
+          <ul className="space-y-1 text-sm text-slate-700">
+            {draft.choices.map((choice, index) => (
+              <li key={index} className="flex items-center gap-2">
+                {choice.is_correct ? (
+                  <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-emerald-700" />
+                ) : (
+                  <span aria-hidden="true" className="size-4 shrink-0" />
+                )}
+                {choice.text}
+              </li>
+            ))}
+          </ul>
+
+          <ExplanationNote explanation={draft.explanation} />
+
+          <div className="flex flex-wrap gap-3">
+            {requiresReviewBeforeAdd ? (
+              <Button
+                type="button"
+                size="lg"
+                disabled={disabled}
+                onClick={onEdit}
+                className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+              >
+                Review and edit
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={disabled || !canSubmit}
+                  onClick={onAdd}
+                  className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+                >
+                  {pending ? (
+                    <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                  ) : null}
+                  Add to assessment
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={disabled}
+                  onClick={onEdit}
+                  className="h-11 rounded-xl border-sky-200 bg-white px-5 text-sky-900 hover:bg-sky-50"
+                >
+                  Edit and add
+                </Button>
+              </>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={disabled}
+              onClick={onDiscard}
+              className="h-11 rounded-xl border-red-200 bg-white px-5 text-red-800 hover:bg-red-50"
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+              Discard
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExplanationNote({ explanation }: { explanation: string }) {
+  return (
+    <div>
+      <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+        AI rationale — not saved to the assessment
+      </h3>
+      <p className="mt-1 text-sm leading-6 text-slate-600">{explanation}</p>
+    </div>
+  );
+}

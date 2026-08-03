@@ -1,0 +1,551 @@
+import json
+from unittest.mock import MagicMock
+from unittest.mock import patch
+
+from django.test import SimpleTestCase
+from django.test import override_settings
+
+from .ai_question_draft_content import AiQuestionDraftContentError
+from .ai_question_draft_content import validate_question_draft
+from .ai_question_draft_content import validate_question_draft_batch
+from .ai_question_drafts import FALLBACK_REASON_EMPTY_RESPONSE
+from .ai_question_drafts import FALLBACK_REASON_INVALID_JSON
+from .ai_question_drafts import FALLBACK_REASON_INVALID_SCHEMA
+from .ai_question_drafts import FALLBACK_REASON_NOT_CONFIGURED
+from .ai_question_drafts import FALLBACK_REASON_REQUEST_FAILED
+from .ai_question_drafts import build_generation_prompt
+from .ai_question_drafts import generate_question_drafts
+from .ai_question_drafts import generate_rule_based
+from .ai_question_drafts import generate_with_gemini
+from .ai_question_drafts import skill_code_for
+
+VALID_DRAFT = {
+    "prompt": "Which of these is a prime number?",
+    "explanation": "7 is only divisible by 1 and itself.",
+    "choices": [
+        {"text": "6", "is_correct": False},
+        {"text": "7", "is_correct": True},
+        {"text": "8", "is_correct": False},
+        {"text": "9", "is_correct": False},
+    ],
+}
+
+VALID_BATCH = {"drafts": [VALID_DRAFT]}
+
+
+class QuestionDraftContentValidatorTests(SimpleTestCase):
+    def test_valid_draft_passes(self):
+        cleaned = validate_question_draft(VALID_DRAFT)
+        self.assertEqual(cleaned["prompt"], VALID_DRAFT["prompt"])
+        self.assertEqual(len(cleaned["choices"]), 4)
+
+    def test_unknown_top_level_field_rejected(self):
+        payload = {**VALID_DRAFT, "extra": "nope"}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_missing_field_rejected(self):
+        payload = {"prompt": "X", "choices": VALID_DRAFT["choices"]}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_blank_prompt_rejected(self):
+        payload = {**VALID_DRAFT, "prompt": "   "}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_overlong_prompt_rejected(self):
+        payload = {**VALID_DRAFT, "prompt": "x" * 501}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_overlong_explanation_rejected(self):
+        payload = {**VALID_DRAFT, "explanation": "x" * 401}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_overlong_choice_rejected(self):
+        choices = list(VALID_DRAFT["choices"])
+        choices[0] = {"text": "x" * 201, "is_correct": False}
+        payload = {**VALID_DRAFT, "choices": choices}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_too_few_choices_rejected(self):
+        payload = {**VALID_DRAFT, "choices": VALID_DRAFT["choices"][:2]}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_too_many_choices_rejected(self):
+        extra = VALID_DRAFT["choices"] + [{"text": "10", "is_correct": False}]
+        payload = {**VALID_DRAFT, "choices": extra}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_zero_correct_choices_rejected(self):
+        choices = [{**choice, "is_correct": False} for choice in VALID_DRAFT["choices"]]
+        payload = {**VALID_DRAFT, "choices": choices}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_multiple_correct_choices_rejected(self):
+        choices = [{**choice, "is_correct": True} for choice in VALID_DRAFT["choices"]]
+        payload = {**VALID_DRAFT, "choices": choices}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_duplicate_choices_rejected_case_insensitive_trimmed(self):
+        choices = [
+            {"text": " Seven ", "is_correct": True},
+            {"text": "seven", "is_correct": False},
+            {"text": "8", "is_correct": False},
+            {"text": "9", "is_correct": False},
+        ]
+        payload = {**VALID_DRAFT, "choices": choices}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_malformed_is_correct_rejected(self):
+        choices = list(VALID_DRAFT["choices"])
+        choices[0] = {"text": "6", "is_correct": "true"}
+        payload = {**VALID_DRAFT, "choices": choices}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(payload)
+
+    def test_batch_valid(self):
+        drafts = validate_question_draft_batch(VALID_BATCH, expected_count=1)
+        self.assertEqual(len(drafts), 1)
+
+    def test_batch_unknown_top_level_field_rejected(self):
+        payload = {**VALID_BATCH, "extra": "nope"}
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft_batch(payload, expected_count=1)
+
+    def test_batch_wrong_count_rejected(self):
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft_batch(VALID_BATCH, expected_count=2)
+
+    def test_batch_not_a_dict_rejected(self):
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft_batch([VALID_DRAFT], expected_count=1)
+
+    def test_batch_one_invalid_draft_rejects_whole_batch(self):
+        bad_batch = {
+            "drafts": [
+                VALID_DRAFT,
+                {**VALID_DRAFT, "prompt": ""},
+            ]
+        }
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft_batch(bad_batch, expected_count=2)
+
+
+class SkillCodeForTests(SimpleTestCase):
+    def test_derives_stable_uppercase_slug(self):
+        self.assertEqual(skill_code_for("Basic Addition"), "BASIC_ADDITION")
+
+    def test_strips_non_alphanumeric_characters(self):
+        self.assertEqual(skill_code_for("Fractions & Decimals!"), "FRACTIONS_DECIMALS")
+
+    def test_falls_back_to_placeholder_for_empty_name(self):
+        self.assertEqual(skill_code_for("   "), "SKILL")
+
+
+class BuildGenerationPromptTests(SimpleTestCase):
+    def test_prompt_contains_no_forbidden_data_or_identifiers(self):
+        prompt = build_generation_prompt(
+            topic="Fractions",
+            learner_level="Grade 5",
+            skill_name="Fraction addition",
+            skill_code="FRACTION_ADDITION",
+            difficulty="medium",
+            count=2,
+        )
+        lowered = prompt.lower()
+
+        # build_generation_prompt never receives student identity,
+        # submission, answer, score, teacher identity, or credential data as
+        # parameters at all, so these concrete sample values could only
+        # appear here if a future change accidentally threaded such data
+        # into the prompt. Generic role words ("student", "teacher") are
+        # deliberately NOT included in this list: the safety instruction
+        # legitimately uses them to tell the provider not to reference a
+        # real person, and their bare presence is not a privacy violation.
+        forbidden_concrete_values = (
+            "jamie rivera",  # sample student name
+            "jrivera2025",  # sample student username
+            "jrivera2025@example.com",  # sample student email
+            "stu-00482",  # sample student number
+            "the mitochondria is the powerhouse of the cell",  # submission text
+            "student selected choice b",  # student answer
+            "87%",  # score value
+            "earned_points",  # score payload key
+            "ms.chen@example.com",  # teacher email
+            "ms.chen",  # teacher username
+            "eyjhbgcioijiuzi1niisint",  # jwt-like token fragment
+            "sessionid=",  # cookie value
+            "4471",  # sample assessment database id
+            "982",  # sample skill database id
+        )
+        for forbidden in forbidden_concrete_values:
+            self.assertNotIn(forbidden, lowered)
+
+        # No JSON key for either database id ever appears — only the
+        # skill's name and a derived, non-numeric code are ever embedded.
+        self.assertNotIn("assessment_id", lowered)
+        self.assertNotIn("skill_id", lowered)
+
+        # Generic role words remain allowed: the safety instruction
+        # deliberately tells the provider not to reference a student,
+        # teacher, or other real person by name.
+        self.assertIn("student", lowered)
+        self.assertIn("teacher", lowered)
+
+        self.assertIn("Fractions", prompt)
+        self.assertIn("Fraction addition", prompt)
+        self.assertIn("FRACTION_ADDITION", prompt)
+        self.assertIn("medium", prompt)
+
+    def test_prompt_requests_exact_count(self):
+        prompt = build_generation_prompt(
+            topic="Fractions",
+            learner_level="",
+            skill_name="Fraction addition",
+            skill_code="FRACTION_ADDITION",
+            difficulty="easy",
+            count=3,
+        )
+        self.assertIn("exactly 3", prompt)
+
+
+class RuleBasedFallbackTests(SimpleTestCase):
+    def test_generates_exact_requested_count(self):
+        drafts = generate_rule_based(
+            topic="Fractions",
+            learner_level="",
+            skill_name="Fraction addition",
+            difficulty="easy",
+            count=3,
+        )
+        self.assertEqual(len(drafts), 3)
+
+    def test_each_draft_has_four_unique_choices_and_one_correct(self):
+        drafts = generate_rule_based(
+            topic="Fractions",
+            learner_level="Grade 5",
+            skill_name="Fraction addition",
+            difficulty="hard",
+            count=2,
+        )
+        for draft in drafts:
+            self.assertEqual(len(draft["choices"]), 4)
+            correct = [choice for choice in draft["choices"] if choice["is_correct"]]
+            self.assertEqual(len(correct), 1)
+            texts = {choice["text"].casefold() for choice in draft["choices"]}
+            self.assertEqual(len(texts), 4)
+
+    def test_is_deterministic_for_identical_input(self):
+        kwargs = dict(
+            topic="Fractions",
+            learner_level="Grade 5",
+            skill_name="Fraction addition",
+            difficulty="medium",
+            count=2,
+        )
+        self.assertEqual(generate_rule_based(**kwargs), generate_rule_based(**kwargs))
+
+    def test_never_claims_gemini_source(self):
+        # generate_rule_based returns only draft content, never a source
+        # label; the source label is assigned exclusively by
+        # generate_question_drafts, verified in the orchestration tests
+        # below.
+        drafts = generate_rule_based(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            difficulty="easy", count=1,
+        )
+        for draft in drafts:
+            self.assertNotIn("source", draft)
+
+
+class GenerateWithGeminiTests(SimpleTestCase):
+    @override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
+    def test_missing_configuration_returns_not_configured(self):
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_NOT_CONFIGURED)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_provider_exception_returns_request_failed(self, mock_client_factory):
+        mock_client = MagicMock()
+        mock_client.models.generate_content.side_effect = RuntimeError("network down")
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_provider_timeout_returns_request_failed(self, mock_client_factory):
+        mock_client = MagicMock()
+        mock_client.models.generate_content.side_effect = TimeoutError("timed out")
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_empty_response_returns_empty_response(self, mock_client_factory):
+        mock_response = MagicMock()
+        mock_response.text = ""
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_EMPTY_RESPONSE)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_malformed_json_returns_invalid_json(self, mock_client_factory):
+        mock_response = MagicMock()
+        mock_response.text = "not valid json {"
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_JSON)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_missing_keys_returns_invalid_schema(self, mock_client_factory):
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [{"prompt": "Only a prompt."}]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_unknown_keys_returns_invalid_schema(self, mock_client_factory):
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [VALID_DRAFT], "extra": "nope"})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_wrong_batch_count_returns_invalid_schema(self, mock_client_factory):
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [VALID_DRAFT, VALID_DRAFT]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_too_few_or_many_choices_returns_invalid_schema(self, mock_client_factory):
+        bad_draft = {**VALID_DRAFT, "choices": VALID_DRAFT["choices"][:2]}
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [bad_draft]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_duplicate_choices_returns_invalid_schema(self, mock_client_factory):
+        bad_draft = {
+            **VALID_DRAFT,
+            "choices": [
+                {"text": "7", "is_correct": True},
+                {"text": "7", "is_correct": False},
+                {"text": "8", "is_correct": False},
+                {"text": "9", "is_correct": False},
+            ],
+        }
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [bad_draft]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_zero_correct_choices_returns_invalid_schema(self, mock_client_factory):
+        bad_draft = {
+            **VALID_DRAFT,
+            "choices": [{**choice, "is_correct": False} for choice in VALID_DRAFT["choices"]],
+        }
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [bad_draft]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_multiple_correct_choices_returns_invalid_schema(self, mock_client_factory):
+        bad_draft = {
+            **VALID_DRAFT,
+            "choices": [{**choice, "is_correct": True} for choice in VALID_DRAFT["choices"]],
+        }
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [bad_draft]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_overlong_fields_returns_invalid_schema(self, mock_client_factory):
+        bad_draft = {**VALID_DRAFT, "prompt": "x" * 501}
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [bad_draft]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNone(drafts)
+        self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_valid_response_returns_drafts(self, mock_client_factory):
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [VALID_DRAFT]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, reason = generate_with_gemini(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertIsNotNone(drafts)
+        self.assertIsNone(reason)
+        self.assertEqual(drafts[0]["prompt"], VALID_DRAFT["prompt"])
+
+
+class GenerateQuestionDraftsOrchestrationTests(SimpleTestCase):
+    @override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
+    def test_missing_configuration_falls_back_truthfully(self):
+        drafts, source, fallback_reason = generate_question_drafts(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=2,
+        )
+        self.assertEqual(len(drafts), 2)
+        self.assertEqual(source, "RULE_BASED")
+        self.assertEqual(fallback_reason, FALLBACK_REASON_NOT_CONFIGURED)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_invalid_batch_falls_back_to_full_requested_count(self, mock_client_factory):
+        # A wrong batch count from Gemini must never be partially accepted;
+        # the entire requested count is regenerated via the deterministic
+        # fallback instead.
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [VALID_DRAFT]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, source, fallback_reason = generate_question_drafts(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=3,
+        )
+        self.assertEqual(len(drafts), 3)
+        self.assertEqual(source, "RULE_BASED")
+        self.assertEqual(fallback_reason, FALLBACK_REASON_INVALID_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_valid_gemini_batch_is_used_as_is(self, mock_client_factory):
+        mock_response = MagicMock()
+        mock_response.text = json.dumps({"drafts": [VALID_DRAFT]})
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = mock_response
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        drafts, source, fallback_reason = generate_question_drafts(
+            topic="Fractions", learner_level="", skill_name="Skill",
+            skill_code="SKILL", difficulty="easy", count=1,
+        )
+        self.assertEqual(source, "GEMINI")
+        self.assertIsNone(fallback_reason)
+        self.assertEqual(drafts[0]["prompt"], VALID_DRAFT["prompt"])

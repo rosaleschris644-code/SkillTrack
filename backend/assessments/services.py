@@ -8,13 +8,18 @@ from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import Count
 from django.db.models import Exists
+from django.db.models import Max
 from django.db.models import OuterRef
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
 from django.utils import timezone
 
+from academics.models import Skill
+
 from .models import Assessment
+from .models import Choice
 from .models import Question
+from .models import QuestionSkill
 from .models import ResultRecommendation
 from .models import StudentAnswer
 from .models import StudentAssessmentAssignment
@@ -941,3 +946,87 @@ def get_teacher_dashboard_summary(actor) -> dict:
             status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
         ).count(),
     }
+
+
+# Fixed, safe AI-draft-approval error codes and messages, following the same
+# convention as the assignment/recommendation error codes above: only these
+# codes/messages may reach the API for an AI draft approval failure.
+AI_DRAFT_INVALID_SKILL_CODE = "ai_draft.invalid_skill"
+AI_DRAFT_INVALID_SKILL_MESSAGE = "Select an active skill."
+AI_DRAFT_CONFLICT_CODE = "ai_draft.conflict"
+AI_DRAFT_CONFLICT_MESSAGE = "The request conflicts with existing assessment data."
+
+
+def approve_ai_question_draft(
+    assessment_id,
+    actor,
+    *,
+    prompt,
+    points,
+    skill_id,
+    choices,
+) -> Question:
+    """Persist one Teacher-reviewed AI (or hand-edited) MCQ draft.
+
+    Creates exactly one ``Question``, its ``Choice`` rows (contiguous
+    positions starting at 1), and one ``QuestionSkill`` link, atomically.
+    ``prompt``/``points``/``skill_id``/``choices`` must already be validated
+    by the caller (shape, length, exactly one correct choice, no duplicate
+    choices); this function re-validates only what can change between
+    generation and approval — the assessment's ownership/DRAFT state and
+    the skill's active state — under a row lock.
+
+    The caller must not pre-fetch the assessment: this locks the row itself,
+    the same way ``publish_assessment``/``assign_student`` do, so the
+    ownership/DRAFT check and the write cannot be separated by a concurrent
+    publish, and two concurrent approvals for the same assessment cannot
+    race for the same next question position.
+    """
+    with transaction.atomic():
+        assessment = (
+            Assessment.objects.select_for_update()
+            .filter(
+                pk=assessment_id,
+                created_by=actor,
+                status=Assessment.Status.DRAFT,
+            )
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        skill = Skill.objects.filter(pk=skill_id, is_active=True).first()
+        if skill is None:
+            raise ValidationError(
+                AI_DRAFT_INVALID_SKILL_MESSAGE,
+                code=AI_DRAFT_INVALID_SKILL_CODE,
+            )
+
+        next_position = (
+            assessment.questions.aggregate(latest=Max("position"))["latest"] or 0
+        ) + 1
+
+        try:
+            question = Question.objects.create(
+                assessment=assessment,
+                prompt=prompt,
+                position=next_position,
+                points=points,
+            )
+            Choice.objects.bulk_create(
+                Choice(
+                    question=question,
+                    text=choice["text"],
+                    position=choice_position,
+                    is_correct=choice["is_correct"],
+                )
+                for choice_position, choice in enumerate(choices, start=1)
+            )
+            QuestionSkill.objects.create(question=question, skill=skill)
+        except IntegrityError as exc:
+            raise ValidationError(
+                AI_DRAFT_CONFLICT_MESSAGE,
+                code=AI_DRAFT_CONFLICT_CODE,
+            ) from exc
+
+    return Question.objects.prefetch_related("choices", "skills").get(pk=question.pk)

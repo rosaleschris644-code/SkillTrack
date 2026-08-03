@@ -1292,3 +1292,253 @@ export function parseAssessmentValidationReport(
 
   return { valid: value.valid, errors };
 }
+
+export const AI_QUESTION_DRAFT_DIFFICULTIES = ["easy", "medium", "hard"] as const;
+
+export type AiQuestionDraftDifficulty =
+  (typeof AI_QUESTION_DRAFT_DIFFICULTIES)[number];
+
+export const AI_QUESTION_DRAFT_SOURCES = ["GEMINI", "RULE_BASED"] as const;
+
+export type AiQuestionDraftSource = (typeof AI_QUESTION_DRAFT_SOURCES)[number];
+
+export const AI_QUESTION_DRAFT_COUNTS = [1, 2, 3] as const;
+
+export type AiQuestionDraftCount = (typeof AI_QUESTION_DRAFT_COUNTS)[number];
+
+export interface AiQuestionDraftGenerateInput {
+  topic: string;
+  learner_level?: string;
+  skill_id: number;
+  difficulty: AiQuestionDraftDifficulty;
+  count: AiQuestionDraftCount;
+}
+
+export interface AiQuestionDraftChoice {
+  text: string;
+  is_correct: boolean;
+}
+
+export interface AiQuestionDraftSkill {
+  id: number;
+  code: string;
+  name: string;
+}
+
+export interface AiQuestionDraft {
+  draft_id: string;
+  prompt: string;
+  points: number;
+  explanation: string;
+  difficulty: AiQuestionDraftDifficulty;
+  skill: AiQuestionDraftSkill;
+  choices: AiQuestionDraftChoice[];
+}
+
+export interface AiQuestionDraftGenerateResult {
+  source: AiQuestionDraftSource;
+  fallback_reason: string | null;
+  drafts: AiQuestionDraft[];
+}
+
+export interface AiQuestionDraftApproveInput {
+  draft_id: string;
+  prompt: string;
+  points: number;
+  skill_id: number;
+  choices: AiQuestionDraftChoice[];
+}
+
+export interface AiQuestionDraftApiError {
+  code: string;
+  detail: string;
+}
+
+const AI_QUESTION_DRAFT_REQUIRED_CHOICE_COUNT = 4;
+const AI_QUESTION_DRAFT_CHOICE_KEYS = ["text", "is_correct"] as const;
+
+function isAiQuestionDraftDifficulty(
+  value: unknown,
+): value is AiQuestionDraftDifficulty {
+  return (
+    typeof value === "string" &&
+    AI_QUESTION_DRAFT_DIFFICULTIES.some((difficulty) => difficulty === value)
+  );
+}
+
+function isAiQuestionDraftSource(value: unknown): value is AiQuestionDraftSource {
+  return (
+    typeof value === "string" &&
+    AI_QUESTION_DRAFT_SOURCES.some((source) => source === value)
+  );
+}
+
+// A backend-issued temporary identifier used only to correlate a draft card
+// with its own generate response; it is never persisted server-side, so
+// this only needs to reject the empty/oversized/non-string/unsafe-character
+// cases sufficiently for safe client use, not enforce byte-exact UUID
+// grammar.
+const AI_QUESTION_DRAFT_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+
+function isAiQuestionDraftId(value: unknown): value is string {
+  return typeof value === "string" && AI_QUESTION_DRAFT_ID_PATTERN.test(value);
+}
+
+function parseAiQuestionDraftChoice(
+  value: unknown,
+): AiQuestionDraftChoice | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const keys = Object.keys(value);
+  if (
+    keys.length !== AI_QUESTION_DRAFT_CHOICE_KEYS.length ||
+    !AI_QUESTION_DRAFT_CHOICE_KEYS.every((key) => key in value)
+  ) {
+    return null;
+  }
+
+  const { text, is_correct } = value;
+  if (!isNonEmptyString(text) || typeof is_correct !== "boolean") {
+    return null;
+  }
+
+  return { text, is_correct };
+}
+
+function parseAiQuestionDraftChoiceList(
+  value: unknown,
+): AiQuestionDraftChoice[] | null {
+  const choices = parseArray(value, parseAiQuestionDraftChoice);
+  if (!choices || choices.length !== AI_QUESTION_DRAFT_REQUIRED_CHOICE_COUNT) {
+    return null;
+  }
+
+  const correctCount = choices.filter((choice) => choice.is_correct).length;
+  if (correctCount !== 1) {
+    return null;
+  }
+
+  return choices;
+}
+
+const AI_QUESTION_DRAFT_SKILL_KEYS = ["id", "code", "name"] as const;
+
+function parseAiQuestionDraftSkill(value: unknown): AiQuestionDraftSkill | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const keys = Object.keys(value);
+  if (
+    keys.length !== AI_QUESTION_DRAFT_SKILL_KEYS.length ||
+    !AI_QUESTION_DRAFT_SKILL_KEYS.every((key) => key in value)
+  ) {
+    return null;
+  }
+
+  const { id, code, name } = value;
+  if (!isIntegerAtLeast(id, 1) || !isNonEmptyString(code) || !isNonEmptyString(name)) {
+    return null;
+  }
+
+  return { id, code, name };
+}
+
+const AI_QUESTION_DRAFT_KEYS = [
+  "draft_id",
+  "prompt",
+  "points",
+  "explanation",
+  "difficulty",
+  "skill",
+  "choices",
+] as const;
+
+export function parseAiQuestionDraft(value: unknown): AiQuestionDraft | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const keys = Object.keys(value);
+  if (
+    keys.length !== AI_QUESTION_DRAFT_KEYS.length ||
+    !AI_QUESTION_DRAFT_KEYS.every((key) => key in value)
+  ) {
+    return null;
+  }
+
+  const { draft_id, prompt, points, explanation, difficulty } = value;
+  const skill = parseAiQuestionDraftSkill(value.skill);
+  const choices = parseAiQuestionDraftChoiceList(value.choices);
+  if (
+    !isAiQuestionDraftId(draft_id) ||
+    !isNonEmptyString(prompt) ||
+    !isIntegerAtLeast(points, 1) ||
+    !isString(explanation) ||
+    !isAiQuestionDraftDifficulty(difficulty) ||
+    !skill ||
+    !choices
+  ) {
+    return null;
+  }
+
+  return { draft_id, prompt, points, explanation, difficulty, skill, choices };
+}
+
+function parseAiQuestionDraftList(value: unknown): AiQuestionDraft[] | null {
+  return parseArray(value, parseAiQuestionDraft);
+}
+
+const AI_QUESTION_DRAFT_RESULT_KEYS = ["source", "fallback_reason", "drafts"] as const;
+const SAFE_FALLBACK_REASON = /^[A-Za-z0-9_]{1,60}$/;
+
+export function parseAiQuestionDraftGenerateResult(
+  value: unknown,
+): AiQuestionDraftGenerateResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const keys = Object.keys(value);
+  if (
+    keys.length !== AI_QUESTION_DRAFT_RESULT_KEYS.length ||
+    !AI_QUESTION_DRAFT_RESULT_KEYS.every((key) => key in value)
+  ) {
+    return null;
+  }
+
+  const { source, fallback_reason } = value;
+  const drafts = parseAiQuestionDraftList(value.drafts);
+  if (!isAiQuestionDraftSource(source) || !drafts) {
+    return null;
+  }
+  if (
+    fallback_reason !== null &&
+    !(typeof fallback_reason === "string" && SAFE_FALLBACK_REASON.test(fallback_reason))
+  ) {
+    return null;
+  }
+
+  return { source, fallback_reason: fallback_reason as string | null, drafts };
+}
+
+export function parseAiQuestionDraftApiError(
+  value: unknown,
+): AiQuestionDraftApiError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { code, detail } = value;
+  if (
+    !isNonEmptyString(code) ||
+    !SAFE_VALIDATION_ERROR_CODE.test(code) ||
+    !isNonEmptyString(detail)
+  ) {
+    return null;
+  }
+
+  return { code, detail };
+}

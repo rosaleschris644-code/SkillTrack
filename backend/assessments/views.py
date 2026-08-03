@@ -1,3 +1,5 @@
+import uuid
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db import transaction
@@ -15,14 +17,23 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from academics.models import Skill
+
 from accounts.permissions import IsStudentRole
 from accounts.permissions import IsTeacherOrAdmin
+from accounts.permissions import IsTeacherRole
 
+from .ai_question_drafts import AiQuestionDraftGenerationError
+from .ai_question_drafts import generate_question_drafts
+from .ai_question_drafts import skill_code_for
 from .models import Assessment
 from .models import Choice
 from .models import Question
 from .models import StudentAssessmentAssignment
 from .models import Submission
+from .serializers import AiQuestionDraftApproveRequestSerializer
+from .serializers import AiQuestionDraftGenerateRequestSerializer
+from .serializers import AiQuestionDraftGenerateResponseSerializer
 from .serializers import AssessmentDetailSerializer
 from .serializers import AssessmentListSerializer
 from .serializers import AssessmentWriteSerializer
@@ -45,6 +56,10 @@ from .serializers import TeacherResultDetailSerializer
 from .serializers import TeacherResultListItemSerializer
 from .recommendation_content import RecommendationContentError
 from .recommendation_content import validate_recommendation_content
+from .services import AI_DRAFT_CONFLICT_CODE
+from .services import AI_DRAFT_CONFLICT_MESSAGE
+from .services import AI_DRAFT_INVALID_SKILL_CODE
+from .services import AI_DRAFT_INVALID_SKILL_MESSAGE
 from .services import ASSESSMENT_NOT_PUBLISHED_CODE
 from .services import ASSESSMENT_NOT_PUBLISHED_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
@@ -59,6 +74,7 @@ from .services import RECOMMENDATION_ALREADY_EXISTS_CODE
 from .services import RECOMMENDATION_ALREADY_EXISTS_MESSAGE
 from .services import RECOMMENDATION_INVALID_TRANSITION_CODE
 from .services import RECOMMENDATION_INVALID_TRANSITION_MESSAGE
+from .services import approve_ai_question_draft
 from .services import approve_recommendation
 from .services import assign_student
 from .services import compute_skill_breakdown
@@ -708,3 +724,212 @@ class TeacherDashboardSummaryView(APIView):
     def get(self, request):
         summary = get_teacher_dashboard_summary(request.user)
         return Response(TeacherDashboardSummarySerializer(summary).data)
+
+
+AI_DRAFT_INVALID_REQUEST_CODE = "ai_draft.invalid_request"
+AI_DRAFT_INVALID_REQUEST_MESSAGE = "This request could not be completed."
+AI_DRAFT_GENERATION_UNAVAILABLE_CODE = "ai_draft.generation_unavailable"
+AI_DRAFT_GENERATION_UNAVAILABLE_MESSAGE = (
+    "Question generation is temporarily unavailable. Please try again."
+)
+
+# Fixed, safe code/message pairs for a generate-request field failure. Only
+# one pair is ever returned per request — the first field below (in this
+# priority order) that has an error — so the client always receives exactly
+# one safe {code, detail} body, never a raw per-field validation dict.
+GENERATE_FIELD_ERROR_DETAILS = {
+    "topic": ("ai_draft.invalid_topic", "Enter a topic from 1 to 200 characters."),
+    "learner_level": (
+        "ai_draft.invalid_learner_level",
+        "Learner level must be 80 characters or fewer.",
+    ),
+    "skill_id": (AI_DRAFT_INVALID_SKILL_CODE, AI_DRAFT_INVALID_SKILL_MESSAGE),
+    "difficulty": (
+        "ai_draft.invalid_difficulty",
+        "Select easy, medium, or hard difficulty.",
+    ),
+    "count": (
+        "ai_draft.invalid_count",
+        "Select a draft count from 1 to 3.",
+    ),
+    "non_field_errors": (AI_DRAFT_INVALID_REQUEST_CODE, AI_DRAFT_INVALID_REQUEST_MESSAGE),
+}
+GENERATE_FIELD_ERROR_PRIORITY = (
+    "topic",
+    "learner_level",
+    "skill_id",
+    "difficulty",
+    "count",
+    "non_field_errors",
+)
+
+# Same convention for the approve-request field failures.
+APPROVE_FIELD_ERROR_DETAILS = {
+    "draft_id": (AI_DRAFT_INVALID_REQUEST_CODE, AI_DRAFT_INVALID_REQUEST_MESSAGE),
+    "prompt": (
+        "ai_draft.invalid_approval_content",
+        "Enter a question prompt from 1 to 500 characters.",
+    ),
+    "points": (
+        "ai_draft.invalid_approval_content",
+        "Points must be a whole number from 1 to 100.",
+    ),
+    "skill_id": (AI_DRAFT_INVALID_SKILL_CODE, AI_DRAFT_INVALID_SKILL_MESSAGE),
+    "choices": (
+        "ai_draft.invalid_approval_content",
+        (
+            "Provide exactly four choices with exactly one correct answer "
+            "and no duplicates."
+        ),
+    ),
+    "non_field_errors": (AI_DRAFT_INVALID_REQUEST_CODE, AI_DRAFT_INVALID_REQUEST_MESSAGE),
+}
+APPROVE_FIELD_ERROR_PRIORITY = (
+    "draft_id",
+    "prompt",
+    "points",
+    "skill_id",
+    "choices",
+    "non_field_errors",
+)
+
+AI_DRAFT_ERROR_DETAILS = {
+    AI_DRAFT_INVALID_SKILL_CODE: AI_DRAFT_INVALID_SKILL_MESSAGE,
+    AI_DRAFT_CONFLICT_CODE: AI_DRAFT_CONFLICT_MESSAGE,
+}
+AI_DRAFT_CONFLICT_CODES = {AI_DRAFT_CONFLICT_CODE}
+
+
+def _first_field_error(errors, *, details, priority):
+    for field in priority:
+        if field in errors:
+            return details[field]
+    return AI_DRAFT_INVALID_REQUEST_CODE, AI_DRAFT_INVALID_REQUEST_MESSAGE
+
+
+def _ai_draft_error_response(exc):
+    """Turn an AI-draft-approval ValidationError into a safe machine-readable error.
+
+    Same convention as ``_assignment_error_response``/``_recommendation_error_response``:
+    only ``exc.code`` is read and looked up in the fixed ``AI_DRAFT_ERROR_DETAILS``
+    table, so no raw model/field message can ever reach the response body.
+    """
+    code = getattr(exc, "code", None)
+    if code not in AI_DRAFT_ERROR_DETAILS:
+        code = AI_DRAFT_INVALID_REQUEST_CODE
+    detail = AI_DRAFT_ERROR_DETAILS.get(code, AI_DRAFT_INVALID_REQUEST_MESSAGE)
+    payload = {"code": code, "detail": detail}
+    if code in AI_DRAFT_CONFLICT_CODES:
+        return Response(payload, status=status.HTTP_409_CONFLICT)
+    return Response(payload, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AiQuestionDraftAPIView(AuthoringAPIView):
+    """Base for the AI question-draft endpoints.
+
+    Teacher-only, unlike every other authoring endpoint in this module
+    (which also allows ADMIN via ``IsTeacherOrAdmin``): the approved product
+    contract for this feature explicitly restricts it to the TEACHER role,
+    so ADMIN receives 403 here even though ADMIN may otherwise author
+    assessments. Still reuses ``AuthoringAPIView.get_assessment`` for the
+    owned-DRAFT lookup, so ownership/status scoping and the generic 404 for
+    a cross-owner, nonexistent, or non-DRAFT assessment stay identical to
+    every other authoring endpoint.
+    """
+
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+
+
+class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
+    def post(self, request, assessment_id):
+        # Owned-DRAFT scoping happens first, the same order every other
+        # authoring endpoint already uses.
+        self.get_assessment(assessment_id)
+
+        serializer = AiQuestionDraftGenerateRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            code, detail = _first_field_error(
+                serializer.errors,
+                details=GENERATE_FIELD_ERROR_DETAILS,
+                priority=GENERATE_FIELD_ERROR_PRIORITY,
+            )
+            return Response(
+                {"code": code, "detail": detail},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        data = serializer.validated_data
+
+        skill = Skill.objects.get(pk=data["skill_id"])
+        skill_code = skill_code_for(skill.name)
+
+        try:
+            drafts, source, fallback_reason = generate_question_drafts(
+                topic=data["topic"],
+                learner_level=data["learner_level"],
+                skill_name=skill.name,
+                skill_code=skill_code,
+                difficulty=data["difficulty"],
+                count=data["count"],
+            )
+        except AiQuestionDraftGenerationError:
+            return Response(
+                {
+                    "code": AI_DRAFT_GENERATION_UNAVAILABLE_CODE,
+                    "detail": AI_DRAFT_GENERATION_UNAVAILABLE_MESSAGE,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        payload = {
+            "source": source,
+            "fallback_reason": fallback_reason,
+            "drafts": [
+                {
+                    "draft_id": str(uuid.uuid4()),
+                    "prompt": draft["prompt"],
+                    "points": 1,
+                    "explanation": draft["explanation"],
+                    "difficulty": data["difficulty"],
+                    "skill": {
+                        "id": skill.id,
+                        "code": skill_code,
+                        "name": skill.name,
+                    },
+                    "choices": draft["choices"],
+                }
+                for draft in drafts
+            ],
+        }
+        return Response(AiQuestionDraftGenerateResponseSerializer(payload).data)
+
+
+class AiQuestionDraftApproveView(AiQuestionDraftAPIView):
+    def post(self, request, assessment_id):
+        serializer = AiQuestionDraftApproveRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            code, detail = _first_field_error(
+                serializer.errors,
+                details=APPROVE_FIELD_ERROR_DETAILS,
+                priority=APPROVE_FIELD_ERROR_PRIORITY,
+            )
+            return Response(
+                {"code": code, "detail": detail},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        data = serializer.validated_data
+
+        try:
+            question = approve_ai_question_draft(
+                assessment_id,
+                request.user,
+                prompt=data["prompt"],
+                points=data["points"],
+                skill_id=data["skill_id"],
+                choices=data["choices"],
+            )
+        except DjangoValidationError as exc:
+            return _ai_draft_error_response(exc)
+        return Response(
+            QuestionReadSerializer(question).data,
+            status=status.HTTP_201_CREATED,
+        )

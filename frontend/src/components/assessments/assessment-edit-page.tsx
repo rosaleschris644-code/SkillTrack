@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { AssessmentAiQuestionAssistant } from "@/components/assessments/assessment-ai-question-assistant";
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { AssessmentQuestionAuthoring } from "@/components/assessments/assessment-question-authoring";
@@ -280,6 +281,17 @@ export function AssessmentEditPage({
             </p>
           </aside>
         </div>
+
+        <AssessmentAiQuestionAssistant
+          assessmentId={assessment.id}
+          availableSkills={availableSkills}
+          onQuestionAdded={() => {
+            setSuccessMessage("Question added.");
+            setPublishReport(null);
+            setPublishFailure(null);
+            setRequestVersion((value) => value + 1);
+          }}
+        />
 
         <AssessmentQuestionAuthoring
           assessment={assessment}

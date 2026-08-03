@@ -1,0 +1,141 @@
+"""Reusable validator for AI-generated (or rule-based) question draft content.
+
+Mirrors ``recommendation_content.py``'s role for recommendations: this is
+the single place that decides whether a question-draft payload — from
+Gemini or from the deterministic fallback — is well-formed. Nothing else may
+accept or return draft content that has not passed through here.
+"""
+
+MAX_PROMPT_LENGTH = 500
+MAX_EXPLANATION_LENGTH = 400
+MAX_CHOICE_LENGTH = 200
+REQUIRED_CHOICE_COUNT = 4
+
+ALLOWED_BATCH_FIELDS = frozenset({"drafts"})
+ALLOWED_DRAFT_FIELDS = frozenset({"prompt", "explanation", "choices"})
+ALLOWED_CHOICE_FIELDS = frozenset({"text", "is_correct"})
+
+
+class AiQuestionDraftContentError(Exception):
+    """Raised when a question-draft content payload fails validation.
+
+    Callers must show only a fixed, safe message for this exception; its own
+    text is diagnostic detail and is not guaranteed safe to display.
+    """
+
+
+def _clean_text(value, *, field, max_length):
+    # bool is a subclass of int, not of str, so True/False are already
+    # rejected by this isinstance check without a separate bool guard.
+    if not isinstance(value, str):
+        raise AiQuestionDraftContentError(f"{field} must be a string.")
+    cleaned = value.strip()
+    if not cleaned:
+        raise AiQuestionDraftContentError(f"{field} must not be blank.")
+    if len(cleaned) > max_length:
+        raise AiQuestionDraftContentError(f"{field} is too long.")
+    return cleaned
+
+
+def _clean_choice(value):
+    if not isinstance(value, dict):
+        raise AiQuestionDraftContentError("Each choice must be an object.")
+
+    keys = set(value.keys())
+    unknown = keys - ALLOWED_CHOICE_FIELDS
+    if unknown:
+        raise AiQuestionDraftContentError("A choice has unknown fields.")
+    missing = ALLOWED_CHOICE_FIELDS - keys
+    if missing:
+        raise AiQuestionDraftContentError("A choice is missing required fields.")
+
+    text = _clean_text(value["text"], field="choice text", max_length=MAX_CHOICE_LENGTH)
+    is_correct = value["is_correct"]
+    if not isinstance(is_correct, bool):
+        raise AiQuestionDraftContentError("is_correct must be a boolean.")
+    return {"text": text, "is_correct": is_correct}
+
+
+def _clean_choices(value):
+    if not isinstance(value, list):
+        raise AiQuestionDraftContentError("choices must be a list.")
+    if len(value) != REQUIRED_CHOICE_COUNT:
+        raise AiQuestionDraftContentError("Exactly four choices are required.")
+
+    cleaned = [_clean_choice(item) for item in value]
+
+    correct_count = sum(1 for choice in cleaned if choice["is_correct"])
+    if correct_count != 1:
+        raise AiQuestionDraftContentError(
+            "Exactly one choice must be marked correct."
+        )
+
+    seen = set()
+    for choice in cleaned:
+        key = choice["text"].casefold()
+        if key in seen:
+            raise AiQuestionDraftContentError(
+                "Choices must not duplicate each other."
+            )
+        seen.add(key)
+
+    return cleaned
+
+
+def validate_question_draft(value):
+    """Validate and normalise one question draft.
+
+    Returns a new ``dict`` with only outer whitespace trimmed from every
+    string. Raises ``AiQuestionDraftContentError`` — never a raw
+    ``KeyError``/``TypeError`` — on any violation: unknown top-level fields,
+    missing fields, wrong types, blank/oversized text, a choice count other
+    than exactly four, zero or multiple correct choices, and duplicate
+    choices (compared trimmed and case-insensitively).
+    """
+    if not isinstance(value, dict):
+        raise AiQuestionDraftContentError("Each draft must be an object.")
+
+    keys = set(value.keys())
+    unknown = keys - ALLOWED_DRAFT_FIELDS
+    if unknown:
+        raise AiQuestionDraftContentError("A draft has unknown fields.")
+    missing = ALLOWED_DRAFT_FIELDS - keys
+    if missing:
+        raise AiQuestionDraftContentError("A draft is missing required fields.")
+
+    prompt = _clean_text(value["prompt"], field="prompt", max_length=MAX_PROMPT_LENGTH)
+    explanation = _clean_text(
+        value["explanation"], field="explanation", max_length=MAX_EXPLANATION_LENGTH,
+    )
+    choices = _clean_choices(value["choices"])
+
+    return {"prompt": prompt, "explanation": explanation, "choices": choices}
+
+
+def validate_question_draft_batch(value, *, expected_count):
+    """Validate a full provider payload: exact top-level keys and draft count.
+
+    ``expected_count`` enforces "the number of drafts exactly equals the
+    requested count" — a batch with too many, too few, or zero drafts is
+    rejected in full, never partially accepted.
+    """
+    if not isinstance(value, dict):
+        raise AiQuestionDraftContentError("Content must be an object.")
+
+    keys = set(value.keys())
+    unknown = keys - ALLOWED_BATCH_FIELDS
+    if unknown:
+        raise AiQuestionDraftContentError("Content has unknown fields.")
+    missing = ALLOWED_BATCH_FIELDS - keys
+    if missing:
+        raise AiQuestionDraftContentError("Content is missing required fields.")
+
+    drafts = value["drafts"]
+    if not isinstance(drafts, list):
+        raise AiQuestionDraftContentError("drafts must be a list.")
+    if len(drafts) != expected_count:
+        raise AiQuestionDraftContentError(
+            "Batch count does not match the requested count."
+        )
+
+    return [validate_question_draft(draft) for draft in drafts]

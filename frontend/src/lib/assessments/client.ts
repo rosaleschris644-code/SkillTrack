@@ -1,4 +1,5 @@
 import {
+  parseAiQuestionDraftApiError,
   parseAssessmentDetail,
   parseAssessmentList,
   parseAssessmentValidationReport,
@@ -12,12 +13,17 @@ import {
   parseStudentDeliveryApiError,
   parseStudentRecommendation,
   parseSubmissionResult,
+  parseAiQuestionDraftGenerateResult,
   parseTeacherAssignmentList,
   parseTeacherAssignmentListItem,
   parseTeacherDashboardSummary,
   parseTeacherRecommendation,
   parseTeacherResultDetail,
   parseTeacherResultList,
+  type AiQuestionDraftApiError,
+  type AiQuestionDraftApproveInput,
+  type AiQuestionDraftGenerateInput,
+  type AiQuestionDraftGenerateResult,
   type AssessmentDetail,
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
@@ -912,5 +918,80 @@ export function loadStudentRecommendation(
     `/api/assessments/assigned/${assignmentId}/recommendation`,
     parseStudentRecommendation,
     { signal },
+  );
+}
+
+export type AiQuestionDraftResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; error: AiQuestionDraftApiError | null };
+
+/**
+ * AI question-draft generation/approval. A dedicated request helper — like
+ * `requestRecommendation` — because every failure from these two endpoints
+ * (including basic field-validation failures) is reported as one fixed
+ * `{code, detail}` body, never the field-keyed shape `requestAssessment`
+ * expects. A 404 (unavailable/non-owned/non-DRAFT assessment) has no such
+ * body; callers must fall back to a status-based message for that case.
+ */
+async function requestAiQuestionDraft<T>(
+  path: string,
+  parser: SuccessParser<T>,
+  options: { body: object; signal: AbortSignal },
+): Promise<AiQuestionDraftResult<T>> {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal: options.signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(options.body),
+  });
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      error: null,
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseAiQuestionDraftApiError(value),
+    };
+  }
+
+  const data = parser(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export function generateAiQuestionDrafts(
+  assessmentId: number,
+  input: AiQuestionDraftGenerateInput,
+  signal: AbortSignal,
+): Promise<AiQuestionDraftResult<AiQuestionDraftGenerateResult>> {
+  return requestAiQuestionDraft(
+    `/api/assessments/${assessmentId}/ai-question-drafts/generate`,
+    parseAiQuestionDraftGenerateResult,
+    { body: input, signal },
+  );
+}
+
+export function approveAiQuestionDraft(
+  assessmentId: number,
+  input: AiQuestionDraftApproveInput,
+  signal: AbortSignal,
+): Promise<AiQuestionDraftResult<QuestionRecord>> {
+  return requestAiQuestionDraft(
+    `/api/assessments/${assessmentId}/ai-question-drafts/approve`,
+    parseQuestionRecord,
+    { body: input, signal },
   );
 }
