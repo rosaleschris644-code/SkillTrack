@@ -132,9 +132,72 @@ class AcademicYear(models.Model):
         return self.name
 
 
+class CurriculumFramework(models.Model):
+    code = models.CharField(max_length=50)
+    name = models.CharField(max_length=150)
+    is_deped_standard = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("name", "id")
+        constraints = [
+            models.UniqueConstraint(
+                Lower("code"),
+                name="academics_curriculum_framework_code_ci_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(code=Trim(F("code"))) & ~Q(code=""),
+                name="academics_curriculum_framework_code_trimmed",
+            ),
+            models.CheckConstraint(
+                condition=Q(name=Trim(F("name"))) & ~Q(name=""),
+                name="academics_curriculum_framework_name_trimmed",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        self.code = self.code.strip()
+        self.name = self.name.strip()
+
+        if not self.code:
+            errors["code"] = "Enter a stable curriculum framework code."
+        else:
+            duplicates = CurriculumFramework.objects.filter(code__iexact=self.code)
+            if self.pk:
+                duplicates = duplicates.exclude(pk=self.pk)
+            if duplicates.exists():
+                errors["code"] = (
+                    "A curriculum framework with this code already exists."
+                )
+
+        if not self.name:
+            errors["name"] = "Enter a curriculum framework name."
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.code = self.code.strip()
+        self.name = self.name.strip()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class Subject(models.Model):
     name = models.CharField(max_length=100)
     is_active = models.BooleanField(default=True)
+    parent_subject = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="components",
+    )
 
     class Meta:
         ordering = ("name", "id")
@@ -146,6 +209,10 @@ class Subject(models.Model):
             models.CheckConstraint(
                 condition=Q(name=Trim(F("name"))) & ~Q(name=""),
                 name="academics_subject_name_trimmed",
+            ),
+            models.CheckConstraint(
+                condition=~Q(parent_subject=F("id")),
+                name="academics_subject_parent_not_self",
             ),
         ]
 
@@ -163,6 +230,13 @@ class Subject(models.Model):
             if duplicates.exists():
                 errors["name"] = "A subject with this name already exists."
 
+        if (
+            self.parent_subject_id is not None
+            and self.pk is not None
+            and self.parent_subject_id == self.pk
+        ):
+            errors["parent_subject"] = "A subject cannot be its own parent."
+
         if errors:
             raise ValidationError(errors)
 
@@ -174,9 +248,55 @@ class Subject(models.Model):
         return self.name
 
 
+class CurriculumSubject(models.Model):
+    framework = models.ForeignKey(
+        CurriculumFramework,
+        on_delete=models.PROTECT,
+        related_name="curriculum_subjects",
+    )
+    subject = models.ForeignKey(
+        Subject,
+        on_delete=models.PROTECT,
+        related_name="curriculum_subjects",
+    )
+    grade_level = models.ForeignKey(
+        GradeLevel,
+        on_delete=models.PROTECT,
+        related_name="curriculum_subjects",
+    )
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "Curriculum subject"
+        verbose_name_plural = "Curriculum subjects"
+        ordering = (
+            "framework__name",
+            "framework__id",
+            "grade_level__position",
+            "grade_level__id",
+            "subject__name",
+            "subject__id",
+            "id",
+        )
+        constraints = [
+            models.UniqueConstraint(
+                fields=("framework", "subject", "grade_level"),
+                name="academics_curriculum_subject_framework_subject_grade_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.framework} / {self.subject} / {self.grade_level}"
+
+
 class Skill(models.Model):
     name = models.CharField(max_length=100)
     is_active = models.BooleanField(default=True)
+    curriculum_subjects = models.ManyToManyField(
+        CurriculumSubject,
+        related_name="skills",
+        blank=True,
+    )
 
     class Meta:
         ordering = ("name", "id")

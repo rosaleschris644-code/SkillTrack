@@ -10,6 +10,8 @@ from django.db import transaction
 from django.test import TestCase
 
 from .models import AcademicYear
+from .models import CurriculumFramework
+from .models import CurriculumSubject
 from .models import GradeLevel
 from .models import Section
 from .models import Skill
@@ -818,6 +820,45 @@ class SubjectModelTests(TestCase):
 
         self.assertFalse(Subject.objects.filter(pk=subject.pk).exists())
 
+    def test_full_clean_rejects_direct_self_parent(self):
+        subject = self.create_subject()
+        subject.parent_subject_id = subject.pk
+
+        with self.assertRaises(ValidationError) as raised:
+            subject.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["parent_subject"],
+            ["A subject cannot be its own parent."],
+        )
+
+    def test_database_rejects_direct_self_parent(self):
+        subject = self.create_subject()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Subject.objects.filter(pk=subject.pk).update(
+                    parent_subject_id=subject.pk,
+                )
+
+    def test_child_subject_can_reference_parent(self):
+        parent = self.create_subject(name="MAPEH")
+        child = self.make_subject(name="Music and Arts", parent_subject=parent)
+
+        child.full_clean()
+        child.save()
+        child.refresh_from_db()
+
+        self.assertEqual(child.parent_subject_id, parent.pk)
+        self.assertIn(child, parent.components.all())
+
+    def test_deleting_parent_subject_with_components_is_protected(self):
+        parent = self.create_subject(name="MAPEH")
+        self.create_subject(name="Music and Arts", parent_subject=parent)
+
+        with self.assertRaises(ProtectedError):
+            parent.delete()
+
 
 class SkillModelTests(TestCase):
     def make_skill(self, **overrides):
@@ -948,6 +989,220 @@ class SkillModelTests(TestCase):
         skill.delete()
 
         self.assertFalse(Skill.objects.filter(pk=skill.pk).exists())
+
+    def test_skill_remains_valid_with_no_curriculum_subjects(self):
+        skill = self.create_skill()
+
+        skill.full_clean()
+
+        self.assertEqual(skill.curriculum_subjects.count(), 0)
+
+    def test_skill_can_link_multiple_curriculum_subjects(self):
+        skill = self.create_skill()
+        framework = CurriculumFramework.objects.create(
+            code="K12", name="Revised K-12",
+        )
+        grade = GradeLevel.objects.create(name="Grade 7", position=7)
+        mathematics = Subject.objects.create(name="Mathematics")
+        english = Subject.objects.create(name="English")
+        math_offering = CurriculumSubject.objects.create(
+            framework=framework, subject=mathematics, grade_level=grade,
+        )
+        english_offering = CurriculumSubject.objects.create(
+            framework=framework, subject=english, grade_level=grade,
+        )
+
+        skill.curriculum_subjects.set([math_offering, english_offering])
+
+        self.assertEqual(skill.curriculum_subjects.count(), 2)
+        self.assertIn(skill, math_offering.skills.all())
+        self.assertIn(skill, english_offering.skills.all())
+
+
+class CurriculumFrameworkModelTests(TestCase):
+    def make_framework(self, **overrides):
+        values = {"code": "K12", "name": "Revised K-12"}
+        values.update(overrides)
+        return CurriculumFramework(**values)
+
+    def create_framework(self, **overrides):
+        framework = self.make_framework(**overrides)
+        framework.full_clean()
+        framework.save()
+        return framework
+
+    def test_save_trims_code_and_name(self):
+        framework = self.make_framework(code="  K12  ", name="  Revised K-12  ")
+
+        framework.save()
+
+        self.assertEqual(framework.code, "K12")
+        self.assertEqual(framework.name, "Revised K-12")
+
+    def test_full_clean_rejects_whitespace_only_code(self):
+        framework = self.make_framework(code="   ")
+
+        with self.assertRaises(ValidationError) as raised:
+            framework.full_clean()
+
+        self.assertIn("code", raised.exception.message_dict)
+
+    def test_full_clean_rejects_case_insensitive_duplicate_code(self):
+        self.create_framework()
+        duplicate = self.make_framework(code="k12", name="Another K-12 label")
+
+        with self.assertRaises(ValidationError) as raised:
+            duplicate.full_clean()
+
+        self.assertEqual(
+            raised.exception.message_dict["code"],
+            ["A curriculum framework with this code already exists."],
+        )
+
+    def test_database_rejects_case_insensitive_duplicate_code(self):
+        CurriculumFramework.objects.create(code="K12", name="Revised K-12")
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                CurriculumFramework.objects.create(
+                    code="k12", name="Another K-12 label",
+                )
+
+    def test_is_deped_standard_and_is_active_default(self):
+        framework = self.create_framework()
+
+        self.assertFalse(framework.is_deped_standard)
+        self.assertTrue(framework.is_active)
+
+    def test_string_representation(self):
+        framework = self.create_framework()
+
+        self.assertEqual(str(framework), "Revised K-12")
+
+    def test_unused_framework_can_be_deleted(self):
+        framework = self.create_framework()
+
+        framework.delete()
+
+        self.assertFalse(
+            CurriculumFramework.objects.filter(pk=framework.pk).exists(),
+        )
+
+
+class CurriculumSubjectModelTests(TestCase):
+    def make_framework(self, **overrides):
+        values = {"code": "K12", "name": "Revised K-12"}
+        values.update(overrides)
+        return CurriculumFramework.objects.create(**values)
+
+    def make_grade(self, **overrides):
+        values = {"name": "Grade 7", "position": 7}
+        values.update(overrides)
+        return GradeLevel.objects.create(**values)
+
+    def make_subject(self, **overrides):
+        values = {"name": "Mathematics"}
+        values.update(overrides)
+        return Subject.objects.create(**values)
+
+    def make_curriculum_subject(self, **overrides):
+        framework = overrides.pop("framework", None) or self.make_framework()
+        subject = overrides.pop("subject", None) or self.make_subject()
+        grade_level = overrides.pop("grade_level", None) or self.make_grade()
+        values = {
+            "framework": framework,
+            "subject": subject,
+            "grade_level": grade_level,
+        }
+        values.update(overrides)
+        return CurriculumSubject(**values)
+
+    def create_curriculum_subject(self, **overrides):
+        curriculum_subject = self.make_curriculum_subject(**overrides)
+        curriculum_subject.full_clean()
+        curriculum_subject.save()
+        return curriculum_subject
+
+    def test_full_clean_rejects_duplicate_combination(self):
+        existing = self.create_curriculum_subject()
+        duplicate = self.make_curriculum_subject(
+            framework=existing.framework,
+            subject=existing.subject,
+            grade_level=existing.grade_level,
+        )
+
+        with self.assertRaises(ValidationError) as raised:
+            duplicate.full_clean()
+
+        self.assertIn("__all__", raised.exception.message_dict)
+
+    def test_database_rejects_duplicate_combination(self):
+        existing = self.create_curriculum_subject()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                CurriculumSubject.objects.create(
+                    framework=existing.framework,
+                    subject=existing.subject,
+                    grade_level=existing.grade_level,
+                )
+
+    def test_same_subject_allowed_in_another_grade_level(self):
+        existing = self.create_curriculum_subject()
+        other_grade = self.make_grade(name="Grade 8", position=8)
+
+        other = self.make_curriculum_subject(
+            framework=existing.framework,
+            subject=existing.subject,
+            grade_level=other_grade,
+        )
+
+        other.full_clean()
+
+    def test_is_active_defaults_to_true(self):
+        curriculum_subject = self.create_curriculum_subject()
+
+        self.assertTrue(curriculum_subject.is_active)
+
+    def test_string_representation(self):
+        framework = self.make_framework()
+        subject = self.make_subject()
+        grade = self.make_grade()
+        curriculum_subject = self.create_curriculum_subject(
+            framework=framework, subject=subject, grade_level=grade,
+        )
+
+        self.assertEqual(
+            str(curriculum_subject),
+            f"{framework} / {subject} / {grade}",
+        )
+
+    def test_unused_curriculum_subject_can_be_deleted(self):
+        curriculum_subject = self.create_curriculum_subject()
+
+        curriculum_subject.delete()
+
+        self.assertFalse(
+            CurriculumSubject.objects.filter(pk=curriculum_subject.pk).exists(),
+        )
+
+    def test_deleting_referenced_framework_is_protected(self):
+        curriculum_subject = self.create_curriculum_subject()
+
+        with self.assertRaises(ProtectedError):
+            curriculum_subject.framework.delete()
+
+    def test_deleting_referenced_subject_is_protected(self):
+        curriculum_subject = self.create_curriculum_subject()
+
+        with self.assertRaises(ProtectedError):
+            curriculum_subject.subject.delete()
+
+    def test_deleting_referenced_grade_level_is_protected(self):
+        curriculum_subject = self.create_curriculum_subject()
+
+        with self.assertRaises(ProtectedError):
+            curriculum_subject.grade_level.delete()
 
 
 class TeachingClassModelTests(TestCase):

@@ -8,6 +8,11 @@ from django.db.models.deletion import ProtectedError
 from django.test import TestCase
 from django.utils import timezone
 
+from academics.models import CurriculumFramework
+from academics.models import CurriculumSubject
+from academics.models import GradeLevel
+from academics.models import Subject
+
 from .models import Assessment
 from .models import StudentAssessmentAssignment
 
@@ -249,3 +254,66 @@ class StudentAssessmentAssignmentModelTests(TestCase):
         with self.assertRaises(ProtectedError):
             with transaction.atomic():
                 self.student.delete()
+
+
+class AssessmentCurriculumSubjectModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.teacher = user_model.objects.create_user(
+            username="curriculum-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.framework = CurriculumFramework.objects.create(
+            code="K12", name="Revised K-12",
+        )
+        cls.grade = GradeLevel.objects.create(name="Grade 9", position=9)
+        cls.subject = Subject.objects.create(name="MAPEH")
+        cls.curriculum_subject = CurriculumSubject.objects.create(
+            framework=cls.framework,
+            subject=cls.subject,
+            grade_level=cls.grade,
+        )
+
+    def test_assessment_can_reference_curriculum_subject(self):
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="MAPEH Quarterly Check",
+            subject="MAPEH",
+            grade_level="Grade 9",
+            curriculum_subject=self.curriculum_subject,
+        )
+
+        assessment.refresh_from_db()
+
+        self.assertEqual(assessment.curriculum_subject_id, self.curriculum_subject.pk)
+
+    def test_assessment_remains_valid_with_legacy_fields_and_null_curriculum_subject(self):
+        assessment = Assessment(
+            created_by=self.teacher,
+            title="Mathematics Quiz",
+            subject="Mathematics",
+            grade_level="Grade 5",
+        )
+
+        assessment.full_clean()
+        assessment.save()
+        assessment.refresh_from_db()
+
+        self.assertEqual(assessment.subject, "Mathematics")
+        self.assertEqual(assessment.grade_level, "Grade 5")
+        self.assertIsNone(assessment.curriculum_subject_id)
+
+    def test_deleting_referenced_curriculum_subject_is_protected(self):
+        Assessment.objects.create(
+            created_by=self.teacher,
+            title="MAPEH Quarterly Check",
+            subject="MAPEH",
+            grade_level="Grade 9",
+            curriculum_subject=self.curriculum_subject,
+        )
+
+        with self.assertRaises(ProtectedError):
+            with transaction.atomic():
+                self.curriculum_subject.delete()

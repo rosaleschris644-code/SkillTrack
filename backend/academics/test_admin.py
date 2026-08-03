@@ -443,6 +443,12 @@ class SectionAdminTests(TestCase):
 class SubjectAdminTests(TestCase):
     def setUp(self):
         self.request = RequestFactory().post("/admin/academics/subject/")
+        user_model = get_user_model()
+        self.request.user = user_model.objects.create_superuser(
+            username="admin",
+            password="test-password",
+            role=user_model.Role.ADMIN,
+        )
         self.model_admin = admin.site._registry[Subject]
 
     def make_subject(self, **overrides):

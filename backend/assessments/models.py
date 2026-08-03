@@ -28,6 +28,13 @@ class Assessment(models.Model):
     instructions = models.TextField(blank=True)
     subject = models.CharField(max_length=100)
     grade_level = models.CharField(max_length=50, blank=True)
+    curriculum_subject = models.ForeignKey(
+        "academics.CurriculumSubject",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="assessments",
+    )
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
