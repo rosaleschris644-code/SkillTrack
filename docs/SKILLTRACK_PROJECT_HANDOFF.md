@@ -2146,6 +2146,26 @@ GET /api/assessments/[assessmentId]/assignments/[assignmentId]/result
 
 These same-origin Next.js Route Handlers proxy the two Django results-review endpoints above with server-only bearer forwarding, dynamic-ID validation, and sanitized error responses, following the existing assessment-BFF conventions used by the authoring and assignment route groups.
 
+#### Recommendations (implemented — Teacher-Controlled AI Recommendation v1, Section 12.30)
+
+```http
+POST  /api/assessments/{assessment_id}/assignments/{assignment_id}/recommendation/generate/
+GET   /api/assessments/{assessment_id}/assignments/{assignment_id}/recommendation/
+PATCH /api/assessments/{assessment_id}/assignments/{assignment_id}/recommendation/
+GET   /api/assessments/assigned/{assignment_id}/recommendation/
+```
+
+Owner-scoped generate/review/approve/edit-approve/reject workflow for TEACHER/ADMIN (same cross-owner generic-404 convention as results review), plus a read-only, approved-only endpoint for the owning STUDENT. Corresponding BFF routes:
+
+```http
+POST  /api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation/generate
+GET   /api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation
+PATCH /api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation
+GET   /api/assessments/assigned/[assignmentId]/recommendation
+```
+
+No browser-visible route was added for this milestone; both the teacher and student recommendation panels are mounted inside the existing results-review and student-result pages (Section 12.30).
+
 #### Submissions (planned, older draft naming)
 
 ```http
@@ -2167,6 +2187,8 @@ POST /api/results/{id}/analyse/
 POST /api/recommendations/{id}/approve/
 POST /api/results/{id}/publish/
 ```
+
+This block predates Milestone 2H and is retained only as historical draft naming. Recommendation review/approval is now implemented with a different, actual contract (see the "Recommendations" block above); `/api/recommendations/{id}/approve/` above was never built and is superseded, not current. Class-wide/aggregate analytics and result publication (`/api/results/{id}/publish/`) remain genuinely unimplemented and are not superseded by anything built so far.
 
 #### Parent requests and reports
 
@@ -2902,7 +2924,7 @@ Validation completed:
 - The automated hydrated-browser harness was blocked by local Chrome/Edge DevTools transport policy, so the required browser interaction checks were completed manually and passed.
 - Cleanup removed every temporary QA user, assessment, question, choice, outstanding token, blacklisted token, server, credential, log, and manifest. Counts returned to `0/0/0/0/0/0`; ports `3000` and `8000` had no listeners; `skilltrack_user.rolcreatedb = false`; and `test_skilltrack_db` was absent.
 
-This metadata list/create/edit milestone is fully implemented, manually verified, and committed with the assessment BFF as `f1d859e feat: add assessment metadata authoring UI`. Question and answer-choice authoring plus the structural-validation UI were committed subsequently as `0391780 feat: add assessment question and choice authoring`. Question and answer-choice removal plus contiguous position repair is documented in Section 12.21 and assessment deletion is documented in Section 12.22; both are implemented, verified, cleaned up, and committed. Arbitrary reordering/drag-and-drop, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations remain unimplemented.
+This metadata list/create/edit milestone is fully implemented, manually verified, and committed with the assessment BFF as `f1d859e feat: add assessment metadata authoring UI`. Question and answer-choice authoring plus the structural-validation UI were committed subsequently as `0391780 feat: add assessment question and choice authoring`. Question and answer-choice removal plus contiguous position repair is documented in Section 12.21 and assessment deletion is documented in Section 12.22; both are implemented, verified, cleaned up, and committed. At the time of this metadata milestone, arbitrary reordering/drag-and-drop, status transitions, review/publishing, assignment, attempts, scoring, AI generation, and recommendations were all unimplemented. Assignment (Section 12.28), attempts/scoring (Section 12.27), submitted-results review (Section 12.29), and AI recommendation generation (Section 12.30) have since been implemented; arbitrary reordering/drag-and-drop and broader review/publishing status-workflow redesign remain deferred.
 
 ### 12.19 Phase 1 question and answer-choice authoring UI
 
@@ -3319,6 +3341,76 @@ Teacher Results Review v1 is complete.
 
 No implementation milestone is currently in progress as of `HEAD` `c811ba421d9850d86951c978b80bbc5690f763d5`.
 
+### 12.30 Teacher-controlled AI recommendation workflow
+
+Implemented, committed, automated-verified, and **controlled-browser-QA-verified** **Teacher-Controlled AI Recommendation v1 (Milestone 2H)**: a new `ResultRecommendation` model plus a teacher-controlled generate/review/approve/edit-approve/reject workflow, built on top of the existing `Submission`/`compute_skill_breakdown` foundation. Milestone 2H is fully complete in the same sense as Sections 12.28/12.29 — see Verification evidence below.
+
+Implemented scope:
+
+- One `ResultRecommendation` row per `Submission` (`OneToOneField`, `PROTECT`), with a bounded lifecycle: `PENDING_TEACHER_REVIEW` → `APPROVED` or `REJECTED`. Both `APPROVED` and `REJECTED` are terminal in this version — no regeneration, no revision history, no re-approval or re-rejection. Enforced by both a model-level `clean()` check and a matching database `CheckConstraint`.
+- Generation reads only the authoritative, already-computed score and skill breakdown (via the existing `compute_skill_breakdown`); it never writes to `Submission`, `StudentAnswer`, `Question`, `Choice`, `QuestionSkill`, or assignment ownership.
+- Generation input sent to the provider is anonymized: assessment title/subject plus the computed overall score and per-skill breakdown only — no student name, username, email, account ID, assignment ID, submission ID, password, token, or answer text.
+- Provider: the official `google-genai` SDK (not the deprecated `google-generativeai` package), one bounded synchronous request, no automatic retry loop. A deterministic, template-based `RULE_BASED` fallback is used whenever Gemini is unconfigured, unavailable, times out, errors, or returns an empty/malformed/schema-invalid response. The `source` field on every recommendation always honestly reflects which path actually produced the content — fallback output is never labelled as Gemini.
+- One shared content-schema validator (`recommendation_content.py`) is reused for Gemini output, rule-based output, teacher-submitted edit content, and persisted-content serialization; it enforces the exact allowed keys (`summary`, `strengths`, `focus_areas`, `recommended_actions`), bounded string/list lengths, and rejects unknown fields, blank values, and wrong types.
+- Teacher/admin actions: generate (creates one `PENDING_TEACHER_REVIEW` row; repeated generation is rejected as a safe `409` conflict, both by a pre-check and by the `Submission` OneToOne constraint as the final race defense), approve without edits, edit-and-approve (validated edited content becomes `final_content`; the original `generated_content` is preserved unchanged), and reject (`final_content` stays null). TEACHER and ADMIN are both strictly owner-scoped to assessments they personally created — ADMIN does not receive global recommendation access. Cross-owner, nonexistent-assessment, mismatched-assignment, and unsubmitted-assignment cases all return the same generic unavailable/not-found response, matching the Section 12.29 convention.
+- Student access: a student may see only their own `APPROVED` recommendation's `final_content` and whether it was teacher-revised; pending, rejected, missing, and cross-student cases are all indistinguishable generic-unavailable outcomes. `generated_content`, `status`, `source`, and reviewer identity are never exposed to the student.
+- No score or skill mutation is possible through this workflow; no automatic student visibility exists — a recommendation becomes visible to the student only after explicit teacher/admin approval.
+- No database migration risk beyond the one new, additive table: `backend/assessments/migrations/0005_resultrecommendation.py` creates only `ResultRecommendation` and its constraints; no prior migration was modified.
+- Deferred, consistent with the approved scope: automatic result publication, class-wide/aggregate analytics, bulk generation, recommendation versioning/history, parent portal integration, PDF/email integration, notifications, and any second AI provider (no Groq, no Ollama, no background job infrastructure).
+
+Backend endpoints (Django):
+
+```http
+POST /api/assessments/<assessment_id>/assignments/<assignment_id>/recommendation/generate/
+GET  /api/assessments/<assessment_id>/assignments/<assignment_id>/recommendation/
+PATCH /api/assessments/<assessment_id>/assignments/<assignment_id>/recommendation/
+GET  /api/assessments/assigned/<assignment_id>/recommendation/
+```
+
+Frontend BFF routes (Next.js Route Handlers):
+
+```http
+POST /api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation/generate
+GET  /api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation
+PATCH /api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation
+GET  /api/assessments/assigned/[assignmentId]/recommendation
+```
+
+No new browser route was added. The teacher review panel extends the existing Teacher Results Review v1 result-detail page (`/workspace/assessments/assign/[assessmentId]/results/[assignmentId]`, Section 12.29); the student approved-recommendation panel extends the existing student result page (`/workspace/assigned/[assignmentId]`, Section 12.27). Both panels are self-contained additions that do not alter the surrounding page's existing score/skill-breakdown behavior; a missing recommendation on the student side renders nothing rather than an error.
+
+Important verified behavior:
+
+- The teacher panel distinguishes `Gemini` and `Rule-based fallback` with a visible source label, clearly marks a pending recommendation as not yet visible to the student, requires confirmation before rejecting, and disables its controls during any in-flight mutation. Approved/rejected states expose no edit, reject, or regenerate control.
+- The student panel shows only an approved (or teacher-revised) recommendation's content; it is never shown a pending or rejected recommendation, and a missing recommendation does not affect the existing result display.
+- `AssessmentAuthoringGate` (teacher panel) and the existing student result page's own auth flow (student panel) prevent Student/Parent recommendation data from mounting or being fetched at all — no new gate was needed since both panels are nested inside already-gated pages.
+- A runtime defect was found before browser QA began: the teacher panel's mount effect aborted its in-flight request on cleanup (including React Strict Mode's development mount/cleanup/mount cycle) without a rejection handler, producing an unhandled `AbortError` in the Next.js dev overlay. This was corrected by treating an aborted signal as a normal, silent cancellation (checked via `DOMException`/`AbortError` and `signal.aborted`) while still surfacing genuine non-abort failures through the panel's existing safe error state; the fix is included in the commit below and was verified by a clean TypeScript check, lint run, and production build afterward.
+
+Verification evidence:
+
+- Django system check: 0 issues.
+- `python manage.py makemigrations --check --dry-run`: no changes detected (model and migration in sync).
+- Migration `0005_resultrecommendation` was generated and applied to the local development database; confirmed additive only — no existing row in any table was altered.
+- Frontend TypeScript check, lint (zero errors, zero warnings), and production build all passed, including after the AbortError correction described above.
+- Automated backend test suites for this milestone (`test_api_recommendations.py`, `test_recommendation_content.py`, `test_recommendations_provider.py`, covering model lifecycle, the content validator, the Gemini/rule-based provider boundary with the provider mocked, and the full teacher/student API surface) were reported passing 78/78, with the full Django regression suite reported passing 640/640.
+- **Controlled browser QA was completed successfully after the source commit.** Two temporary local QA assessments ("2H QA Edit Approval" and "2H QA Rejection") were created via the existing owner-scoped services to support this QA. Verified in the browser:
+  - The teacher result-detail page rendered the AI recommendation panel correctly, with the existing deterministic score and skill breakdown remaining visible and unchanged.
+  - Rule-based fallback generation completed successfully and was honestly labelled `Rule-based fallback` in the teacher panel's source badge.
+  - The resulting `PENDING_TEACHER_REVIEW` recommendation remained hidden from the student.
+  - Teacher approval without edits moved the recommendation to its `APPROVED` terminal state, and the approved recommendation became visible to the correct student.
+  - On a separate temporary result, the teacher edited the generated summary and a recommended action before approving; the teacher UI showed `Teacher revised`, and the student saw the exact teacher-edited final content.
+  - On another temporary result, the teacher rejected the recommendation; it remained hidden from the student.
+  - Approved and rejected terminal states exposed no unsupported edit, reject, approve, or regenerate control.
+  - A development-only unhandled `AbortError` appeared during initial browser QA (see the runtime-defect note above); after the fix, the same teacher result page was refreshed and retested, and the red Next.js "1 Issue" indicator no longer appeared.
+  - The two temporary QA assessments and all dependent records (assignment, submission, answer, recommendation) were removed afterward; no trace of them remains in the local database.
+  - Django and Next.js development servers were stopped after QA; ports `3000` and `8000` were confirmed clear afterward.
+- Live Gemini has never been exercised against the real API in this repository — no `GEMINI_API_KEY` has been configured. The Gemini provider boundary itself was verified only through mocked automated tests; the complete `RULE_BASED` path was verified end to end in the browser, backend, and BFF as described above. Do not claim live-Gemini verification occurred.
+- The retained 2F QA assessment, assignment, scored submission, and its pre-existing `APPROVED`/`RULE_BASED` recommendation (Section 20.3) were confirmed intact and unchanged throughout this milestone's work, including after the temporary QA data was created and removed.
+- Committed as `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations` (23 files changed, 3,635 insertions, 3 deletions).
+
+Teacher-Controlled AI Recommendation v1 is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed — fully verified in the same sense as Sections 12.28/12.29. Only live-Gemini verification remains untested (Section 20.3/22.1).
+
+No implementation milestone is currently in progress as of `HEAD` `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`. The next milestone is selected as **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)**; its exact bounded implementation contract is not yet approved, and the immediate next task is read-only repository inspection and bounded scope planning for it (see Section 14.1).
+
 ---
 
 ## 13. Work Currently in Progress
@@ -3327,15 +3419,15 @@ No implementation milestone is currently in progress as of `HEAD` `c811ba421d985
 
 #### Current state
 
-The `academics` app provides the full bounded academic reference and staffing layer (`AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`), the student-facing assessment delivery frontend (Section 12.27) is implemented, verified, and committed, the teacher-facing assessment assignment workflow, **Teacher Assessment Assignment v1** (Section 12.28), is implemented, verified, and committed, and the teacher-facing results review workflow, **Teacher Results Review v1** (Section 12.29), is now also implemented, verified, and committed. `TeacherClassAssignment` (staffing) is complete, the bounded scope of `StudentAssessmentAssignment` creation/removal implemented in Teacher Assessment Assignment v1 — teacher-facing single-student assignment and pre-submission unassignment only — is complete, and the bounded, read-only submitted-results review scope implemented in Teacher Results Review v1 — owner-scoped list and detail, no editing/grading/publication — is complete. Student enrolment and the remaining deferred items recorded with Sections 12.28 and 12.29 (class-wide/bulk assignment, reassignment workflows, scheduling, retakes, notifications, result-publication management, assessment auto-save, class-wide/aggregate analytics, AI recommendation generation, and broader status-workflow redesign) remain pending and are not implied to be complete.
+The `academics` app provides the full bounded academic reference and staffing layer (`AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`), the student-facing assessment delivery frontend (Section 12.27) is implemented, verified, and committed, the teacher-facing assessment assignment workflow, **Teacher Assessment Assignment v1** (Section 12.28), is implemented, verified, and committed, the teacher-facing results review workflow, **Teacher Results Review v1** (Section 12.29), is implemented, verified, and committed, and the teacher-controlled AI recommendation workflow, **Teacher-Controlled AI Recommendation v1 (Milestone 2H)** (Section 12.30), is now implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and committed — fully complete in the same sense as Sections 12.28/12.29. `TeacherClassAssignment` (staffing) is complete, the bounded scope of `StudentAssessmentAssignment` creation/removal implemented in Teacher Assessment Assignment v1 is complete, the bounded, read-only submitted-results review scope implemented in Teacher Results Review v1 is complete, and Milestone 2H's bounded generate/approve/edit-approve/reject recommendation lifecycle is complete. Estimated presentation-ready prototype progress is approximately 85%. Student enrolment and the remaining deferred items recorded with Sections 12.28, 12.29, and 12.30 (class-wide/bulk assignment, reassignment workflows, scheduling, retakes, notifications, result-publication management, assessment auto-save, class-wide/aggregate analytics, and broader status-workflow redesign) remain pending and are not implied to be complete.
 
-No implementation work is currently in progress. The latest committed source checkpoint is `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow`; the parent commit is `acf0641df20f0cbc65e32db35f9f9596ad75efdb docs: update handoff after teacher assessment assignment`; the prior feature-milestone commit is `18e9dd0f4df0d10e7afe178c77b921a8ee6b3102 feat: add teacher assessment assignment workflow`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is separate from, and made after, the `c811ba4` source commit.
+No implementation work is currently in progress. The latest committed source checkpoint is `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations`; the parent commit is `a946cd216942eae2b423bed7171d8617a5ab309a docs: update handoff after teacher results review`; the prior feature-milestone commit is `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is separate from, and made after, the `ca7b22a` source commit.
 
-Teacher Assessment Assignment v1 and Teacher Results Review v1 are both complete — neither is a planned or in-progress milestone. See Sections 12.28 and 12.29 for the full verification records. The next milestone is selected as **Teacher-Controlled AI Recommendation v1 (Milestone 2H)**, but its exact bounded implementation contract still requires repository inspection and explicit scope approval (see Section 14.1).
+Teacher Assessment Assignment v1, Teacher Results Review v1, and Teacher-Controlled AI Recommendation v1 are all complete — none is a planned or in-progress milestone. See Sections 12.28, 12.29, and 12.30 for the full records. The next selected milestone is **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)**; its exact bounded implementation contract is not yet approved. The immediate next task is read-only repository inspection and bounded scope planning for Milestone 2I, not implementation (see Section 14.1).
 
-Backend files, admin workflows, migrations, environment configuration, and middleware were unchanged outside the committed files listed in Section 12.29 (no migration was introduced for this milestone). This handoff-only update records the verified result without altering any unrelated source paths.
+Backend files, admin workflows, environment configuration, and middleware were unchanged outside the committed files listed in Section 12.30, aside from the one new, additive migration recorded there. This handoff-only update records the verified result without altering any unrelated source paths.
 
-Current `HEAD` is `c811ba421d9850d86951c978b80bbc5690f763d5`; do not reopen the completed student-delivery, teacher-assignment-workflow, or teacher-results-review milestones without a confirmed defect. No milestone is currently in progress.
+Current `HEAD` is `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`; do not reopen the completed student-delivery, teacher-assignment-workflow, teacher-results-review, or teacher-recommendation milestones without a confirmed defect. No milestone is currently in progress.
 
 #### Risks
 
@@ -3351,22 +3443,22 @@ Current `HEAD` is `c811ba421d9850d86951c978b80bbc5690f763d5`; do not reopen the 
 
 ### 14.1 Immediate next task
 
-#### A. Next milestone selected: Teacher-Controlled AI Recommendation v1 (Milestone 2H)
+#### A. Next milestone selected: Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)
 
-The student assessment delivery frontend (Section 12.27), the teacher-facing assessment assignment workflow, Teacher Assessment Assignment v1 (Section 12.28), and the teacher-facing results review workflow, Teacher Results Review v1 (Section 12.29), are all now implemented and committed; those milestones are resolved. Scoring, result display, single-student assignment/unassignment, and submitted-results review should not be re-scoped as a next milestone since all already exist in the completed flows.
+The student assessment delivery frontend (Section 12.27), Teacher Assessment Assignment v1 (Section 12.28), Teacher Results Review v1 (Section 12.29), and Teacher-Controlled AI Recommendation v1 (Section 12.30) are all now implemented, verified — including controlled browser QA — and committed; none of these should be re-scoped or reopened as a next milestone without a confirmed defect. Milestone 2H is fully complete: source-complete, automated-test verified (system check, migration check, frontend TypeScript/lint/build, and the reported 78/78 focused plus 640/640 full-suite test results), controlled-browser-QA verified (teacher generate/approve/edit-and-approve/reject, student approved-only visibility, terminal-state control absence, and the AbortError fix confirmed resolved), and cleaned up — see Section 12.30. Only live-Gemini verification remains untested; the complete `RULE_BASED` path was verified end to end.
 
-The next milestone is now selected as **Teacher-Controlled AI Recommendation v1 (Milestone 2H)**. Its exact bounded implementation contract still requires repository inspection and explicit scope approval before any code, migration, or route is written — the selection here is only which milestone is next, not an approved API/UI surface. Do not begin implementation from this paragraph alone.
+The next milestone is now selected as **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)**. Its exact bounded implementation contract is **not yet approved** — the selection here is only which milestone is next, not an approved scope, API, or UI surface. The immediate next task is **read-only repository inspection and bounded scope planning for Milestone 2I**, not implementation. Do not begin implementation from this paragraph alone.
 
 Deadline-first roadmap:
 
 - August 3–4: Teacher Results Review v1 — complete.
-- August 5–6: Teacher-Controlled AI Recommendation v1.
-- August 7: Basic role dashboards and presentation polish.
+- August 5–6: Teacher-Controlled AI Recommendation v1 — completed early, on August 3.
+- August 7: Basic role dashboards and presentation polish — next (Milestone 2I; scope planning only until approved).
 - August 8: Full regression, browser QA, and bug fixes.
 - August 9: Code freeze, demo data, slides, script, and rehearsal.
 - Presentation deadline: August 10, 2026.
 
-Deferred items remaining after Milestone 2H is scoped and completed: enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, and broader approval/close/archive/status-workflow redesign beyond the existing publish action. None of these is the next milestone; verify the exact minimal API/UI scope of Milestone 2H against the repository and this handoff before writing any migration or route.
+Deferred items remaining beyond Milestone 2I (once scoped and completed): enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, automatic result publication, live-Gemini verification, and broader approval/close/archive/status-workflow redesign beyond the existing publish action. None of these is the next milestone; verify the exact minimal scope of Milestone 2I against the repository and this handoff before writing any migration or route.
 
 ### 14.2 High priority
 
@@ -3465,12 +3557,12 @@ Use Django admin for initial management.
 
 #### J. Result and recommendation flow
 
-- Result record
-- Strength/weakness summary
-- Gemini provider interface
-- Mock/template fallback
-- Teacher review
-- Publish result
+- Result record: complete (Section 12.27, `Submission`/`StudentAnswer`)
+- Strength/weakness summary: complete — the `ResultRecommendation.generated_content`/`final_content` structured schema (`summary`, `strengths`, `focus_areas`, `recommended_actions`), Section 12.30
+- Gemini provider interface: complete — `google-genai`, one bounded request, no live-Gemini verification performed yet (Section 12.30)
+- Mock/template fallback: complete — deterministic `RULE_BASED` fallback (Section 12.30)
+- Teacher review: complete — generate/approve/edit-and-approve/reject, owner-scoped, terminal approved/rejected states, controlled-browser-QA verified (Section 12.30)
+- Publish result: **not implemented** — this is the separate, still-deferred result-publication concept (`Submission.Status.RESULT_PUBLISHED` remains unused); do not confuse with recommendation approval, which controls only recommendation visibility, not result visibility
 
 #### K. Parent request and sample report
 
@@ -4623,6 +4715,18 @@ Future deployment must add:
 - PostgreSQL `CREATEDB` was restored to `false`; no permanent test database remains.
 - Committed as `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow` (16 files changed, 1,593 insertions, 2 deletions).
 
+#### Teacher-controlled AI recommendation workflow fully verified
+
+- Django system check passed with 0 issues; `makemigrations --check --dry-run` reported no changes.
+- Migration `0005_resultrecommendation` was generated and applied to the local development database; additive only, no existing row altered.
+- Frontend TypeScript check, lint (zero errors/warnings), and production build all passed, including after a runtime `AbortError` correction in the teacher recommendation panel (an aborted in-flight request's rejection was previously unhandled; it is now treated as a normal cancellation — see Section 12.30).
+- Focused backend test suites for this milestone (model/lifecycle, content validator, provider/fallback with the provider mocked, and the full teacher/student API surface) were reported passing 78/78; the full Django regression suite was reported passing 640/640.
+- Controlled browser QA passed for: the teacher recommendation panel rendering correctly alongside the unchanged existing score/skill breakdown; rule-based fallback generation honestly labelled `Rule-based fallback`; a `PENDING_TEACHER_REVIEW` recommendation staying hidden from the student; teacher approval without edits producing student visibility of the approved recommendation; a separate edit-and-approve flow producing a `Teacher revised` label and the exact teacher-edited content on the student side; a separate reject flow keeping the rejected recommendation hidden from the student; and approved/rejected terminal states exposing no edit/reject/approve/regenerate control. The AbortError fix was confirmed resolved by refreshing and retesting the same teacher result page — the red Next.js "1 Issue" indicator no longer appeared.
+- Temporary browser-QA assessments and all dependent records were removed afterward; development servers were stopped, and ports `3000`/`8000` were confirmed clear.
+- Live Gemini has never been exercised against the real API — no `GEMINI_API_KEY` is configured. The Gemini provider boundary was verified only through mocked automated tests; the complete `RULE_BASED` backend/BFF/UI path was manually verified in the browser as described above. Do not report live-Gemini verification as complete.
+- The retained 2F QA assessment, assignment, scored submission, and its existing `APPROVED`/`RULE_BASED` recommendation were confirmed unchanged by this milestone.
+- Committed as `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations` (23 files changed, 3,635 insertions, 3 deletions).
+
 #### Bare-login fallback redirect fully verified
 
 - Manual QA confirmed the pre-existing bare-`/login` navigation gap, while direct `/workspace` access proved authentication and role-shell behavior were otherwise correct.
@@ -4661,11 +4765,13 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, assessment-BFF, assessment-metadata UI, Phase 1 question/choice authoring, structural-validation UI, removal runtime/manual QA, bare-login fallback, teacher assessment assignment workflow, or teacher results review workflow verification is currently blocked. The hydrated-browser automation limitation was resolved for these UI milestones through completed manual browser QA; it is not pending verification.
+No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, assessment-BFF, assessment-metadata UI, Phase 1 question/choice authoring, structural-validation UI, removal runtime/manual QA, bare-login fallback, teacher assessment assignment workflow, teacher results review workflow, or teacher-controlled AI recommendation workflow verification is currently blocked. The hydrated-browser automation limitation was resolved for these UI milestones, including Milestone 2H, through completed manual browser QA; none of them is pending verification.
 
 At the time of the removal milestone, the full Django suite could not run: 112 tests were discovered, but none executed because the restricted application role could not create the temporary test database while `CREATEDB=false`. That was an environment-permission limitation, not evidence of a passing or failing suite, and database privileges were intentionally left unchanged at the time. This limitation has since been superseded: the complete Django suite later passed 545/545 during Teacher Assessment Assignment v1 verification (Section 12.28), and passed 562/562 during the subsequent Teacher Results Review v1 verification (Section 12.29); PostgreSQL `CREATEDB` was restored to `false` after each, and no current verification blocker remains for that older removal milestone.
 
-The repository-wide frontend lint command passed with zero errors and zero warnings during Teacher Assessment Assignment v1 verification after `frontend/src/hooks/use-mobile.ts` was corrected to use `React.useSyncExternalStore` (Section 12.28), and it continued to pass with zero errors and zero warnings during the subsequent Teacher Results Review v1 verification (Section 12.29). Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
+The repository-wide frontend lint command passed with zero errors and zero warnings during Teacher Assessment Assignment v1 verification after `frontend/src/hooks/use-mobile.ts` was corrected to use `React.useSyncExternalStore` (Section 12.28), and it continued to pass with zero errors and zero warnings during the subsequent Teacher Results Review v1 (Section 12.29) and Teacher-Controlled AI Recommendation v1 (Section 12.30) verification passes. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
+
+Teacher-Controlled AI Recommendation v1's automated verification (Django system check, migration check, frontend TypeScript/lint/build, and the reported focused/full-suite test results) and its controlled browser QA are both recorded as passed in Section 12.30; neither is blocked or pending. Only live-Gemini verification remains open for this milestone — no `GEMINI_API_KEY` is configured, so only the `RULE_BASED` path has been exercised, including in the browser; do not report live-Gemini verification as complete.
 
 ### 20.3 Test accounts
 
@@ -4684,9 +4790,11 @@ These counts describe the verified post-test state for the milestones cleaned up
 
 Unlike those earlier cleaned-up milestones, the local development database currently and intentionally retains the demo role accounts along with the Teacher Assessment Assignment v1 (2F) QA assessment, assignment, submission, and result, kept for local demonstration purposes. Teacher Results Review v1 (Section 12.29) browser QA reused this same retained 2F demo data rather than creating separate accounts or records. These are local database data only, are not Git-tracked fixtures, and no username, password, token, or other credential is recorded in this handoff.
 
+Two temporary local assessments ("2H QA Edit Approval" and "2H QA Rejection") were separately created to support Teacher-Controlled AI Recommendation v1 (Milestone 2H) controlled browser QA, which was completed successfully; the two temporary assessments and all dependent records were fully deleted afterward, and no trace of them remains in the local database. The retained 2F QA data described above, including its existing `APPROVED`/`RULE_BASED` recommendation, was confirmed unchanged throughout.
+
 ### 20.4 Tests still required
 
-Single-student assignment/unassignment (Section 12.28), student submission (Section 12.27), deterministic scoring (Section 12.27), skill-breakdown calculation (Section 12.27), student immediate result display (Section 12.27), and teacher submitted-results review (Section 12.29) are all implemented and verified; they are not listed below as still-required items.
+Single-student assignment/unassignment (Section 12.28), student submission (Section 12.27), deterministic scoring (Section 12.27), skill-breakdown calculation (Section 12.27), student immediate result display (Section 12.27), teacher submitted-results review (Section 12.29), and the recommendation generate/approve/edit-approve/reject workflow with its Gemini/rule-based fallback (Section 12.30) are all implemented, automated-verified, and controlled-browser-QA verified; they are not listed below as still-required items. Only live-Gemini verification for Section 12.30 remains open (see the "Live Gemini verification" item below).
 
 For later milestones:
 
@@ -4697,8 +4805,7 @@ For later milestones:
 - Assessment deletion UI: complete and manually verified
 - Arbitrary question/choice reorder and drag-and-drop
 - Status transitions
-- AI invalid JSON/fallback
-- Recommendation approval
+- Live Gemini verification (only the `RULE_BASED` fallback has been exercised so far; no `GEMINI_API_KEY` is configured)
 - Parent link/request/report security
 - Responsive UI
 - Keyboard navigation
@@ -4818,7 +4925,9 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is **Teacher Results Review v1** recorded in Section 12.29: a teacher-facing, strictly read-only workflow (built on the pre-existing `Submission`/`StudentAssessmentAssignment` models and the existing `compute_skill_breakdown` service, with no new migration) that lets a TEACHER or ADMIN list submitted results for, and view the detail of, only the assessments they personally created. ADMIN remains owner-scoped, not globally scoped. Cross-owner access, a nonexistent assessment, a mismatched assignment/assessment pair, and an unsubmitted assignment's detail all return the same generic unavailable/not-found response; STUDENT and PARENT are denied. Targeted backend tests passed 17/17, the full Django suite passed 562/562, Django system check passed with 0 issues, frontend lint passed with zero errors/warnings, the frontend production build passed, and controlled browser QA passed for the teacher submitted-results list, teacher individual result detail, the Administrator cross-owner generic unavailable state, and the Student role guard (Parent denial was not separately browser-tested; see Section 12.29). The latest committed source checkpoint is `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow` (16 files changed, 1,593 insertions, 2 deletions); its parent commit is `acf0641df20f0cbc65e32db35f9f9596ad75efdb docs: update handoff after teacher assessment assignment`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is separate from, and made after, the `c811ba4` source commit.
+The latest completed work is **Teacher-Controlled AI Recommendation v1 (Milestone 2H)** recorded in Section 12.30: a `ResultRecommendation` model (one per `Submission`, `PENDING_TEACHER_REVIEW`/`APPROVED`/`REJECTED`, both terminal states final in v1) with a teacher/admin-owner-scoped generate/approve/edit-and-approve/reject workflow, an anonymized generation-input builder, a `google-genai` provider with a deterministic `RULE_BASED` fallback, one shared content-schema validator reused across every write/read path, and a student endpoint that returns only an `APPROVED` recommendation's reviewed content. Django system check passed with 0 issues, `makemigrations --check --dry-run` reported no changes, migration `0005_resultrecommendation` was generated and applied (additive only), frontend TypeScript/lint/build all passed (including after fixing a runtime `AbortError` found in the teacher panel's request-cleanup handling before QA), and the focused/full-suite automated tests were reported passing 78/78 and 640/640 respectively. **Controlled browser QA was completed successfully after the source commit**, covering teacher generate/approve/edit-and-approve/reject, honest Gemini-vs-rule-based source labelling, student pending/rejected invisibility, correct approved and teacher-revised visibility, terminal-state control absence, and confirmation that the AbortError fix resolved the Next.js dev-overlay issue. Live Gemini has never been exercised against the real API (no `GEMINI_API_KEY` configured); the Gemini provider boundary was verified only through mocked automated tests, while the complete `RULE_BASED` path was verified end to end in the browser — do not report live-Gemini verification as complete. The two temporary local QA assessments created to support browser QA, and all their dependent records, were fully deleted afterward; development servers were stopped and ports `3000`/`8000` confirmed clear. The retained 2F QA assessment, assignment, submission, and its approved rule-based recommendation remained intact throughout. Milestone 2H is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed. Estimated presentation-ready prototype progress is approximately 85%. The next selected milestone is **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)**; its exact bounded implementation contract is not yet approved, and the next task is read-only repository inspection and bounded scope planning for it, not implementation. The latest committed source checkpoint is `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations` (23 files changed, 3,635 insertions, 3 deletions); its parent commit is `a946cd216942eae2b423bed7171d8617a5ab309a docs: update handoff after teacher results review`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is separate from, and made after, the `ca7b22a` source commit.
+
+Before that, the latest completed work was **Teacher Results Review v1** recorded in Section 12.29: a teacher-facing, strictly read-only workflow (built on the pre-existing `Submission`/`StudentAssessmentAssignment` models and the existing `compute_skill_breakdown` service, with no new migration) that lets a TEACHER or ADMIN list submitted results for, and view the detail of, only the assessments they personally created. ADMIN remains owner-scoped, not globally scoped. Cross-owner access, a nonexistent assessment, a mismatched assignment/assessment pair, and an unsubmitted assignment's detail all return the same generic unavailable/not-found response; STUDENT and PARENT are denied. Targeted backend tests passed 17/17, the full Django suite passed 562/562, Django system check passed with 0 issues, frontend lint passed with zero errors/warnings, the frontend production build passed, and controlled browser QA passed for the teacher submitted-results list, teacher individual result detail, the Administrator cross-owner generic unavailable state, and the Student role guard (Parent denial was not separately browser-tested; see Section 12.29). The committed source checkpoint for that milestone was `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow` (16 files changed, 1,593 insertions, 2 deletions).
 
 Before that, the latest completed work was **Teacher Assessment Assignment v1** recorded in Section 12.28: a teacher-facing workflow (built on the pre-existing `StudentAssessmentAssignment`/`Submission` models, with no new migration) that lets a TEACHER or ADMIN list their own published, assignable assessments; assign a single active student who is not already assigned; and unassign a student before a submission exists. Cross-owner access, duplicate assignment, and submission-lock cases all return structured, safe responses. Assignment mutations are transactional with row locking. Targeted backend tests passed 32/32, the full Django suite passed 545/545, Django system check passed with 0 issues, frontend lint passed with zero errors/warnings, the frontend production build passed, and controlled browser QA passed for teacher assignment, unassignment before submission, student submission/scoring, submitted-assignment locking, role guards, owner scoping, cross-owner access, and malformed route handling. The committed source checkpoint for that milestone was `18e9dd0f4df0d10e7afe178c77b921a8ee6b3102 feat: add teacher assessment assignment workflow` (28 files changed, 2,789 insertions, 21 deletions).
 
@@ -4866,7 +4975,7 @@ Current visual-login behavior:
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events. Manual browser QA passed removal variants, compaction, ownership/status isolation, no-fetch role gating, existing-gap repair, recovery UI, responsive layout, keyboard flow, and focus restoration.
 - The current Django runner discovered 112 tests but did not execute them because `skilltrack_user` could not create its temporary database while `CREATEDB=false`; privileges were not changed, so the full suite is not claimed as passed for this milestone.
 - Exact removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored the zero baseline; cleared ports `3000`/`8000`; removed the manifest, credentials, and harness; preserved `skilltrack_db`; and left `rolcreatedb = false` with no `test_skilltrack_db`.
-- At the time of this deletion milestone, arbitrary reorder/drag-and-drop, the publish action, broader review/approval/close/archive status transitions, assignment, attempts, scoring, AI generation, and recommendations were not yet implemented. The publish action, single-student assignment/unassignment (Teacher Assessment Assignment v1, Section 12.28), student submission with deterministic scoring and skill breakdown (Section 12.27), and teacher submitted-results review (Teacher Results Review v1, Section 12.29) have all since been implemented in later milestones; broader approval/close/archive status-workflow redesign, AI generation, and recommendations remain deferred.
+- At the time of this deletion milestone, arbitrary reorder/drag-and-drop, the publish action, broader review/approval/close/archive status transitions, assignment, attempts, scoring, AI generation, and recommendations were not yet implemented. The publish action, single-student assignment/unassignment (Teacher Assessment Assignment v1, Section 12.28), student submission with deterministic scoring and skill breakdown (Section 12.27), teacher submitted-results review (Teacher Results Review v1, Section 12.29), and the AI-generated/rule-based-fallback teacher-controlled recommendation workflow (Teacher-Controlled AI Recommendation v1, Section 12.30, complete including controlled browser QA) have all since been implemented in later milestones; only arbitrary reorder/drag-and-drop and broader approval/close/archive status-workflow redesign remain deferred.
 - The separate bare-login fallback correction remains committed as `c82693a fix: redirect successful login to workspace`; the current assessment-deletion commit is `818ebb1009a45fbfd5074717ecbea42adef36a2f`.
 
 Implemented Django assessment routes:
@@ -4946,11 +5055,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment, the student assessment delivery frontend, Teacher Assessment Assignment v1, and Teacher Results Review v1 are all committed and verified, following the commit `c811ba421d9850d86951c978b80bbc5690f763d5`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is the current unstaged change, and is separate from the already-committed `c811ba4` source commit.
+No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment, the student assessment delivery frontend, Teacher Assessment Assignment v1, Teacher Results Review v1, and Teacher-Controlled AI Recommendation v1 are all committed, following the commit `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`. All of these are fully verified, including controlled browser QA (Section 12.30 for Milestone 2H specifically). Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is the current unstaged change, and is separate from the already-committed `ca7b22a` source commit.
 
 ### 22.3 What is the exact next task?
 
-The next milestone is selected: **Teacher-Controlled AI Recommendation v1 (Milestone 2H)** (Section 14.1). The `StudentAssessmentAssignment` creation/removal workflow (Teacher Assessment Assignment v1, Section 12.28), student assessment delivery (Section 12.27), and submitted-results review (Teacher Results Review v1, Section 12.29) are all now implemented; do not re-scope scoring, result display, single-student assignment/unassignment, or results review as a next milestone. Milestone 2H's exact bounded implementation contract still requires repository inspection and explicit scope approval before any code, migration, or route is written — selecting it as the next milestone here is not itself an approved API/UI scope. Verify the exact scope against the repository before defining any migration or API/UI surface.
+The exact next task is **read-only repository inspection and bounded scope planning for Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)** (Section 14.1), not implementation. The `StudentAssessmentAssignment` creation/removal workflow (Section 12.28), student assessment delivery (Section 12.27), submitted-results review (Section 12.29), and the recommendation generate/approve/edit-approve/reject workflow (Section 12.30) are all now implemented and fully verified, including controlled browser QA; do not re-scope scoring, result display, single-student assignment/unassignment, results review, or the recommendation workflow itself as a next milestone. Milestone 2I's exact bounded implementation contract is not yet approved — verify the exact minimal scope against the repository before defining any migration or API/UI surface.
 
 ### 22.4 Which file should be opened first?
 
@@ -5000,7 +5109,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-After confirming the clean committed state, inspect the repository and this handoff to derive the exact bounded implementation contract for the selected next milestone, **Teacher-Controlled AI Recommendation v1 (Milestone 2H)** (Section 14.1); its scope still requires explicit approval before any migration or route is written. `TeacherClassAssignment` (staffing), Teacher Assessment Assignment v1 (single-student assignment/unassignment), and Teacher Results Review v1 (submitted-results review) are already complete and are not open decisions. Do not stage or recreate the completed assessment-removal, assessment-deletion, TeachingClass, TeacherClassAssignment, student-delivery, teacher-assignment-workflow, or teacher-results-review work.
+After confirming the clean committed state, the next action is **read-only repository inspection and bounded scope planning for Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)** (Section 14.1), not implementation. `TeacherClassAssignment` (staffing), Teacher Assessment Assignment v1 (single-student assignment/unassignment), Teacher Results Review v1 (submitted-results review), and Teacher-Controlled AI Recommendation v1 (Milestone 2H, complete including controlled browser QA) are already complete and are not open decisions. Do not stage or recreate the completed assessment-removal, assessment-deletion, TeachingClass, TeacherClassAssignment, student-delivery, teacher-assignment-workflow, teacher-results-review, or teacher-recommendation work; do not reimplement Milestone 2H without a confirmed defect. Milestone 2I's exact bounded implementation contract still requires explicit approval before any migration or route is written.
 
 ### 22.7 Which decisions are still pending?
 
@@ -5022,16 +5131,17 @@ After confirming the clean committed state, inspect the repository and this hand
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD` (latest source checkpoint): `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow`
-- Source commit parent: `acf0641df20f0cbc65e32db35f9f9596ad75efdb docs: update handoff after teacher assessment assignment`
-- Prior source milestone: `18e9dd0f4df0d10e7afe178c77b921a8ee6b3102 feat: add teacher assessment assignment workflow`
-- Prior feature commit before that: `1dca0ee203a013bd0988f5dbc63e5662d8517fff feat: add student assessment delivery frontend`
+- Current `HEAD` (latest source checkpoint): `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations`
+- Source commit parent: `a946cd216942eae2b423bed7171d8617a5ab309a docs: update handoff after teacher results review`
+- Prior source milestone: `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow`
+- Prior feature commit before that: `18e9dd0f4df0d10e7afe178c77b921a8ee6b3102 feat: add teacher assessment assignment workflow`
+- Teacher-Controlled AI Recommendation v1: `ResultRecommendation` model (one per `Submission`, bounded `PENDING_TEACHER_REVIEW`/`APPROVED`/`REJECTED` lifecycle, both terminal states final); owner-scoped generate/approve/edit-approve/reject for TEACHER/ADMIN; approved-only read for STUDENT; `google-genai` provider with deterministic `RULE_BASED` fallback; one new, additive migration; 23 files changed, 3,635 insertions, 3 deletions (Section 12.30) — complete: automated-verified and controlled-browser-QA verified; only live-Gemini verification remains untested
 - Teacher Results Review v1: owner-scoped submitted-results list and detail for TEACHER/ADMIN; generic not-found for cross-owner/mismatched/unsubmitted access; reuses `compute_skill_breakdown`; no new migration; 16 files changed, 1,593 insertions, 2 deletions (Section 12.29)
 - Teacher Assessment Assignment v1: single-student assign/unassign for owned, published assessments; structured safe errors; transactional/row-locked mutations; no new migration; 28 files changed, 2,789 insertions, 21 deletions (Section 12.28)
-- Test suite: targeted backend tests (Teacher Results Review v1) 17/17; full Django suite 562/562, `OK`. Historical: targeted backend tests (Teacher Assessment Assignment v1) 32/32; full Django suite 545/545, `OK`, at that milestone's own checkpoint.
+- Test suite: focused recommendation tests (Milestone 2H) reported 78/78; full Django suite reported 640/640, `OK`. Historical: targeted backend tests (Teacher Results Review v1) 17/17, full Django suite 562/562; targeted backend tests (Teacher Assessment Assignment v1) 32/32, full Django suite 545/545 — each `OK` at that milestone's own checkpoint.
 - Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0; no push performed
 - Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0
-- This documentation update is separate from, and made after, the `c811ba4` source commit.
+- This documentation update is separate from, and made after, the `ca7b22a` source commit.
 
 ---
 
@@ -5141,7 +5251,7 @@ CURRENT FOUNDATION
 - Controlled runtime verification passed 13/13 grouped cases with 96 sanitized BFF events; Teacher/Admin/Student/Parent, removal variants, compaction, gap-repair, mobile, keyboard, focus, and final-validation manual QA passed
 - The current Django runner discovered 112 tests but could not create its temporary database while CREATEDB=false; the full suite did not execute for this milestone and privileges were not changed
 - Removal-QA cleanup deleted 30 choices, 15 questions, 10 assessments, 8 blacklisted tokens, 8 outstanding tokens, and 4 users; restored zero baselines; cleared ports 3000/8000; removed the manifest, credentials, and harness; preserved skilltrack_db; and left rolcreatedb=false with no test_skilltrack_db
-- Owned-DRAFT assessment deletion is implemented, verified, cleaned up, and committed. The existing publish action and the teacher-facing assignment workflow (Teacher Assessment Assignment v1, Section 12.28) are both implemented and verified. Arbitrary reorder/drag-and-drop, broader approval/close/archive status-workflow redesign, retakes/attempts beyond the completed submit-once flow, AI generation, and recommendations remain unimplemented
+- Owned-DRAFT assessment deletion is implemented, verified, cleaned up, and committed. The existing publish action, the teacher-facing assignment workflow (Teacher Assessment Assignment v1, Section 12.28), submitted-results review (Teacher Results Review v1, Section 12.29), and the teacher-controlled AI/rule-based recommendation workflow (Teacher-Controlled AI Recommendation v1, Section 12.30 — complete, including controlled browser QA) are all implemented. Arbitrary reorder/drag-and-drop, broader approval/close/archive status-workflow redesign, and retakes/attempts beyond the completed submit-once flow remain unimplemented
 - Bare-login fallback to /workspace is manually verified and committed separately as c82693a; unsafe next values remain rejected
 - The bounded accounts-phase inspection confirmed the current custom User, exact roles, authentication, permissions, and Django UserAdmin are sufficient; no TeacherProfile, StudentProfile, ParentProfile, account field, or migration is required now
 - Optional account test hardening is non-blocking; academic-structure dependencies must be inspected before any new migration
@@ -5464,18 +5574,25 @@ C:\Users\dmin\Projects\SkillTrack
 - Targeted backend tests passed 17/17; the full Django suite passed 562/562; Django system check passed with 0 issues; frontend lint passed with zero errors/warnings; the frontend production build passed
 - Controlled browser QA passed for the teacher submitted-results list, teacher individual result detail, correct 1/1 score/100 percentage/Addition-Proficient skill breakdown using the retained 2F QA demo data, the Administrator cross-owner generic unavailable state, and the Student role guard; a separate Parent browser session was not manually tested (Parent denial is covered by backend tests and the shared frontend gate)
 - Development servers were stopped after QA, ports `3000`/`8000` were confirmed clear, PostgreSQL `CREATEDB` was restored to `false`, and no permanent test database remains
-- The latest source checkpoint is `c811ba421d9850d86951c978b80bbc5690f763d5`; its parent commit is `acf0641df20f0cbc65e32db35f9f9596ad75efdb`, and the prior source milestone is `18e9dd0f4df0d10e7afe178c77b921a8ee6b3102`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0.
+- The prior source checkpoint (Teacher Results Review v1) was `c811ba421d9850d86951c978b80bbc5690f763d5`; its parent commit was `acf0641df20f0cbc65e32db35f9f9596ad75efdb`, and the prior source milestone before that was `18e9dd0f4df0d10e7afe178c77b921a8ee6b3102`.
 - Middleware, role-specific routes and redirects, functional dashboards, and general automatic refresh/retry not yet implemented
 - No working dashboard modules or academic data pages yet
-- The existing publish action, single-student assignment/unassignment (Teacher Assessment Assignment v1), and submitted-results review (Teacher Results Review v1) are implemented. Arbitrary reorder/drag-and-drop, broader approval/close/archive status-workflow redesign, class-wide/bulk assignment, student enrolment, scheduling, retakes, notifications, result-publication management, assessment auto-save, class-wide/aggregate analytics, AI generation, and recommendations remain unimplemented
+- Teacher-Controlled AI Recommendation v1 (`ResultRecommendation` model — one per `Submission`, `PENDING_TEACHER_REVIEW`/`APPROVED`/`REJECTED`, both terminal states final; owner-scoped generate/approve/edit-and-approve/reject for TEACHER/ADMIN; approved-only read for STUDENT; anonymized generation input; `google-genai` provider with a deterministic `RULE_BASED` fallback; one shared content-schema validator reused across every write/read path; one new, additive migration) is fully implemented, verified, cleaned up, and committed as `ca7b22a197fffc8f8f81ccc288d2ef738aaea130` (23 files changed, 3,635 insertions, 3 deletions)
+- Django system check passed with 0 issues; `makemigrations --check --dry-run` reported no changes; the migration was applied to the local development database; frontend TypeScript check, lint (zero errors/warnings), and production build all passed, including after fixing a runtime `AbortError` found in the teacher recommendation panel's request-cleanup handling (an aborted request's rejection is now treated as a normal cancellation)
+- Focused recommendation tests were reported passing 78/78; the full Django suite was reported passing 640/640
+- **Controlled browser QA for Teacher-Controlled AI Recommendation v1 was completed successfully after the source commit**, covering the teacher recommendation panel rendering correctly alongside the unchanged existing score/skill breakdown, honest `Rule-based fallback` source labelling, a `PENDING_TEACHER_REVIEW` recommendation staying hidden from the student, teacher approval producing correct student visibility, a separate edit-and-approve flow producing a `Teacher revised` label and exact teacher-edited student-visible content, a separate reject flow keeping the rejected recommendation hidden from the student, approved/rejected terminal states exposing no unsupported control, and confirmation that the AbortError fix resolved the Next.js dev-overlay "1 Issue" indicator. Two temporary local QA assessments and all dependent records were fully removed afterward; development servers were stopped and ports `3000`/`8000` confirmed clear. Live Gemini has never been exercised (no `GEMINI_API_KEY` configured); the Gemini provider boundary was verified only through mocked automated tests, while the complete `RULE_BASED` path was verified end to end in the browser — do not report live-Gemini verification as complete
+- The retained 2F QA assessment, assignment, scored submission, and its existing `APPROVED`/`RULE_BASED` recommendation were confirmed unchanged throughout Milestone 2H's work
+- The latest source checkpoint is `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`; its parent commit is `a946cd216942eae2b423bed7171d8617a5ab309a`, and the prior feature-milestone commit is `c811ba421d9850d86951c978b80bbc5690f763d5`. Before the handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0.
+- The existing publish action, single-student assignment/unassignment (Teacher Assessment Assignment v1), submitted-results review (Teacher Results Review v1), and the teacher-controlled recommendation workflow (Milestone 2H, complete including controlled browser QA) are implemented. Arbitrary reorder/drag-and-drop, broader approval/close/archive status-workflow redesign, class-wide/bulk assignment, student enrolment, scheduling, retakes, notifications, automatic result-publication management, assessment auto-save, class-wide/aggregate analytics, live-Gemini verification, and any second AI provider remain unimplemented/untested
+- Estimated presentation-ready prototype progress: approximately 85%
 
 ### Immediate next step
 
-The next milestone is selected: **Teacher-Controlled AI Recommendation v1 (Milestone 2H)**. Teacher Assessment Assignment v1 (single-student assign/unassign, Section 12.28) and Teacher Results Review v1 (submitted-results review, Section 12.29) are both complete; do not re-scope scoring, result display, single-student assignment/unassignment, or results review as the next milestone. Milestone 2H's exact bounded implementation contract still requires repository inspection and explicit scope approval before any code, migration, or route is written.
+Milestone 2H (Teacher-Controlled AI Recommendation v1) is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed as `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`. The next selected milestone is **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)**; its exact bounded implementation contract is **not yet approved**. The immediate next step is **read-only repository inspection and bounded scope planning for Milestone 2I**, not implementation. Teacher Assessment Assignment v1 (Section 12.28), Teacher Results Review v1 (Section 12.29), and Teacher-Controlled AI Recommendation v1 (Section 12.30) are all complete; do not re-scope scoring, result display, single-student assignment/unassignment, results review, or the recommendation workflow as Milestone 2I.
 
-Deadline-first roadmap: August 3–4 Teacher Results Review v1 (complete); August 5–6 Teacher-Controlled AI Recommendation v1; August 7 basic role dashboards and presentation polish; August 8 full regression, browser QA, and bug fixes; August 9 code freeze, demo data, slides, script, and rehearsal; presentation deadline August 10, 2026.
+Deadline-first roadmap: August 3–4 Teacher Results Review v1 (complete); August 5–6 Teacher-Controlled AI Recommendation v1 (completed early, on August 3); August 7 basic role dashboards and presentation polish (Milestone 2I — next; scope planning only until approved); August 8 full regression, browser QA, and bug fixes; August 9 code freeze, demo data, slides, script, and rehearsal; presentation deadline August 10, 2026.
 
-Deferred beyond Milestone 2H: enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, and broader status-workflow redesign (approval, close, and archive) beyond the existing publish action. Do not implement Milestone 2H until its exact minimal scope is confirmed against the repository.
+Deferred beyond Milestone 2I (once scoped and completed): enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, automatic result-publication management, live-Gemini verification, and broader status-workflow redesign (approval, close, and archive) beyond the existing publish action.
 
 ### Important files
 
@@ -5549,6 +5666,20 @@ frontend/src/components/assessments/assessment-results-list-page.tsx
 frontend/src/components/assessments/assessment-result-detail-page.tsx
 frontend/src/components/assessments/teacher-result-list.tsx
 frontend/src/components/assessments/teacher-result-detail-view.tsx
+backend/assessments/models.py
+backend/assessments/migrations/0005_resultrecommendation.py
+backend/assessments/recommendation_content.py
+backend/assessments/recommendations.py
+backend/assessments/test_api_recommendations.py
+backend/assessments/test_recommendation_content.py
+backend/assessments/test_recommendations_provider.py
+backend/config/settings.py
+backend/.env.example
+frontend/src/app/api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation/route.ts
+frontend/src/app/api/assessments/[assessmentId]/assignments/[assignmentId]/recommendation/generate/route.ts
+frontend/src/app/api/assessments/assigned/[assignmentId]/recommendation/route.ts
+frontend/src/components/assessments/teacher-recommendation-panel.tsx
+frontend/src/components/assessments/student-recommendation-panel.tsx
 backend/requirements.txt
 frontend/package.json
 ```
