@@ -1,7 +1,14 @@
+from dataclasses import dataclass
+
 from django.db import connection
 from django.db import transaction
 
 from .models import AcademicYear
+from .models import CurriculumFramework
+from .models import CurriculumSubject
+from .models import GradeLevel
+from .models import Skill
+from .models import Subject
 from .models import TeacherClassAssignment
 from .models import TeachingClass
 
@@ -122,3 +129,152 @@ def delete_teacher_class_assignment(*, assignment_id):
             assignment.delete()
         finally:
             del assignment._skip_assignment_validation
+
+
+@dataclass(frozen=True)
+class DependencyCount:
+    code: str
+    label: str
+    count: int
+
+    def as_dict(self):
+        return {"code": self.code, "label": self.label, "count": self.count}
+
+
+@dataclass(frozen=True)
+class CurriculumDeletionAssessment:
+    model_name: str
+    object_id: int
+    dependencies: tuple[DependencyCount, ...]
+
+    @property
+    def total_dependencies(self):
+        return sum(dependency.count for dependency in self.dependencies)
+
+    @property
+    def can_hard_delete(self):
+        return self.total_dependencies == 0
+
+    def as_dict(self):
+        return {
+            "model_name": self.model_name,
+            "object_id": self.object_id,
+            "dependencies": [dependency.as_dict() for dependency in self.dependencies],
+            "total_dependencies": self.total_dependencies,
+            "can_hard_delete": self.can_hard_delete,
+        }
+
+
+def _curriculum_framework_dependencies(instance):
+    return (
+        DependencyCount(
+            code="curriculum_subject_offerings",
+            label="curriculum subject offerings",
+            count=instance.curriculum_subjects.count(),
+        ),
+    )
+
+
+def _grade_level_dependencies(instance):
+    return (
+        DependencyCount(
+            code="curriculum_subject_offerings",
+            label="curriculum subject offerings",
+            count=instance.curriculum_subjects.count(),
+        ),
+        DependencyCount(
+            code="sections",
+            label="sections",
+            count=instance.sections.count(),
+        ),
+    )
+
+
+def _subject_dependencies(instance):
+    return (
+        DependencyCount(
+            code="curriculum_subject_offerings",
+            label="curriculum subject offerings",
+            count=instance.curriculum_subjects.count(),
+        ),
+        DependencyCount(
+            code="component_subjects",
+            label="component subjects",
+            count=instance.components.count(),
+        ),
+        DependencyCount(
+            code="teaching_classes",
+            label="teaching classes",
+            count=instance.teaching_classes.count(),
+        ),
+    )
+
+
+def _curriculum_subject_dependencies(instance):
+    return (
+        DependencyCount(
+            code="assessments",
+            label="assessments",
+            count=instance.assessments.count(),
+        ),
+        DependencyCount(
+            code="linked_skills",
+            label="linked skills",
+            count=instance.skills.count(),
+        ),
+    )
+
+
+def _skill_dependencies(instance):
+    return (
+        DependencyCount(
+            code="question_skill_links",
+            label="question skill links",
+            count=instance.question_links.count(),
+        ),
+        DependencyCount(
+            code="linked_curriculum_subjects",
+            label="linked curriculum subjects",
+            count=instance.curriculum_subjects.count(),
+        ),
+    )
+
+
+# Explicit (model, name, dependency-resolver) dispatch table. Deliberately not
+# a generic `_meta`/ContentType relation crawler: every supported model and
+# every counted relation is named here so the future API/UI contract stays
+# reviewable, and adding a new supported model is a one-line addition rather
+# than an automatic, unreviewed expansion of what gets reported.
+_CURRICULUM_DELETION_DISPATCH = (
+    (CurriculumFramework, "CurriculumFramework", _curriculum_framework_dependencies),
+    (GradeLevel, "GradeLevel", _grade_level_dependencies),
+    (Subject, "Subject", _subject_dependencies),
+    (CurriculumSubject, "CurriculumSubject", _curriculum_subject_dependencies),
+    (Skill, "Skill", _skill_dependencies),
+)
+
+
+def inspect_curriculum_deletion(instance) -> CurriculumDeletionAssessment:
+    """Read-only report of the direct dependencies that would block a hard
+    delete of ``instance`` under SkillTrack's curriculum lifecycle policy.
+
+    Performs no mutation: every count below is a plain ``.count()`` query
+    against an existing reverse relation.
+    """
+    for model_class, model_name, dependency_fn in _CURRICULUM_DELETION_DISPATCH:
+        if isinstance(instance, model_class):
+            if instance.pk is None:
+                raise ValueError(
+                    f"{model_name} instance must be saved before its "
+                    "deletion dependencies can be inspected."
+                )
+            return CurriculumDeletionAssessment(
+                model_name=model_name,
+                object_id=instance.pk,
+                dependencies=dependency_fn(instance),
+            )
+
+    raise TypeError(
+        f"{type(instance).__name__} is not a supported curriculum model for "
+        "deletion-dependency inspection."
+    )
