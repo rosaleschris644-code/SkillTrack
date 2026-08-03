@@ -2166,6 +2166,22 @@ GET   /api/assessments/assigned/[assignmentId]/recommendation
 
 No browser-visible route was added for this milestone; both the teacher and student recommendation panels are mounted inside the existing results-review and student-result pages (Section 12.30).
 
+#### AI question drafts (implemented — AI Assessment Assistant v1, Section 12.32)
+
+```http
+POST /api/assessments/{assessment_id}/ai-question-drafts/generate/
+POST /api/assessments/{assessment_id}/ai-question-drafts/approve/
+```
+
+Teacher-only (`IsTeacherRole`); ADMIN, STUDENT, and PARENT are all forbidden. Generation returns ephemeral, non-persisted question drafts (Gemini primary, deterministic `RULE_BASED` fallback); approval persists exactly one `Question`, four `Choice` rows, and one `QuestionSkill` row into the Teacher's own owned-DRAFT assessment. No migration was introduced for this milestone. Corresponding BFF routes:
+
+```http
+POST /api/assessments/[assessmentId]/ai-question-drafts/generate
+POST /api/assessments/[assessmentId]/ai-question-drafts/approve
+```
+
+No new browser page route was added; the assistant is mounted inside the existing assessment edit page (`/workspace/assessments/<assessment_id>/edit`, Section 12.18/12.19) alongside unchanged manual question/choice authoring.
+
 #### Submissions (planned, older draft naming)
 
 ```http
@@ -3444,10 +3460,10 @@ Verification evidence:
 
 - Committed as `6b9a642878c63c460982674655be767fffd0cc91 feat: add basic role dashboard summaries`.
 #### A. Next milestone selected: AI Assessment Assistant v1 (Milestone 2J)
-Milestone 2I is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed � fully verified in the same sense as Sections 12.28/12.29/12.30. Only live-Gemini verification remains untested (Section 20.3/22.1).
+Milestone 2I is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed � fully verified in the same sense as Sections 12.28/12.29/12.30. Only live-Gemini verification remains untested (Section 20.3/22.1).
 
 
-The next milestone is now selected as **AI Assessment Assistant v1 (Milestone 2J)**. Its exact bounded implementation contract is **not yet approved** � the selection here is only which milestone is next, not an approved scope, API, or UI surface. The immediate next task is **read-only repository inspection and bounded scope planning for Milestone 2J**, not implementation. Do not begin implementation from this paragraph alone.
+The next milestone is now selected as **AI Assessment Assistant v1 (Milestone 2J)**. Its exact bounded implementation contract is **not yet approved** � the selection here is only which milestone is next, not an approved scope, API, or UI surface. The immediate next task is **read-only repository inspection and bounded scope planning for Milestone 2J**, not implementation. Do not begin implementation from this paragraph alone.
 
 Planned direction only for Milestone 2J:
 
@@ -3458,21 +3474,82 @@ Planned direction only for Milestone 2J:
 - No student personal data sent to the AI provider
 - Strict validation and controlled provider failure behavior
 
+### 12.32 AI assessment assistant v1
+
+Implemented, committed, automated-verified, and manually-browser-QA-verified **AI Assessment Assistant v1 (Milestone 2J)**: a Teacher-only workflow that generates ephemeral, structured multiple-choice question drafts and lets the Teacher review, edit, and approve them into the existing owned-DRAFT assessment authoring model. Milestone 2J is complete in the same sense as Sections 12.28-12.30, with the qualifications recorded below.
+
+Implemented scope:
+
+- Strictly Teacher-only. `IsTeacherRole` (narrower than the `IsTeacherOrAdmin` permission used elsewhere in assessment authoring) gates both endpoints; ADMIN, STUDENT, and PARENT are all forbidden, including ADMIN, which has broader access elsewhere in the authoring surface.
+- Teacher-supplied generation input: a required topic, an optional learner level, an active `Skill`, an easy/medium/hard difficulty, and a draft count from 1 to 3.
+- Generated drafts are ephemeral: no new database model or table stores them. Nothing is persisted until the Teacher explicitly approves (or edits-and-approves) a draft.
+- Gemini (`google-genai`) is the primary provider, used for exactly one bounded attempt with no automatic retry. A deterministic `RULE_BASED` fallback runs whenever Gemini is unconfigured, unavailable, times out, errors, or returns an empty/malformed/schema-invalid batch. The reported `source` field always honestly reflects which path actually produced the batch; fallback content is never mislabelled as Gemini.
+- Strict provider-output schema validation: exactly four choices per question, exactly one correct choice, and duplicate choices rejected after trim and case-insensitive comparison. An invalid Gemini batch is rejected in full and triggers the `RULE_BASED` fallback rather than a partial save.
+- `is_correct` on the AI-approval input path uses a narrow `StrictBooleanField` requiring an actual JSON boolean (`type(data) is bool`); numeric/string truthy values are rejected.
+- Teacher review actions on each generated draft: approve/add directly, edit-and-add (adjust content before persisting), or discard (no backend write at all).
+- A bounded presentation-safety gate was added before browser QA: because live Gemini has not been verified and `RULE_BASED` may be the actual demo path, a `RULE_BASED` draft cannot be added directly. Its preview shows only a single "Review and edit" action plus "Discard"; `GEMINI` drafts retain the original direct "Add to assessment", "Edit and add", and "Discard" actions, with "Add to assessment" additionally gated by whether the draft's content can currently submit.
+- Approval persists exactly one `Question`, four `Choice` rows, and one `QuestionSkill` row, inside one `transaction.atomic()` block using `select_for_update()` on the parent assessment; the operation locks the owned DRAFT assessment for its duration. The next question's ordinal position is computed server-side, matching existing manual-authoring position logic.
+- Approval is restricted to the owning Teacher's assessment while it remains `DRAFT`; the assessment is never auto-published or auto-saved as part of this workflow. No score, submission, answer, skill-breakdown, assignment, or recommendation data is read or altered by this feature.
+- Privacy: no student PII and no database identifier is ever sent to the AI provider; only the Teacher-entered topic/level/skill-name/difficulty/count are sent. The client-side temporary draft identifier (a UUID used only to key draft cards in the browser) is never persisted or sent to the provider.
+- The pre-existing `Question.explanation` field (`models.TextField(blank=True)`, used by manual authoring's serializers) is deliberately never written by the AI-approval path; an AI-approved question's `explanation` remains blank (`""`). The provider's short rationale/explanation and the requested difficulty are review-only values shown to the Teacher and are not persisted anywhere by this feature.
+- `Skill` has no stored code field; the response's skill-code value is a derived, non-persisted, uppercase slug computed from the skill name at request time, not a database column.
+
+Backend endpoints (Django):
+
+```http
+POST /api/assessments/<assessment_id>/ai-question-drafts/generate/
+POST /api/assessments/<assessment_id>/ai-question-drafts/approve/
+```
+
+Frontend BFF routes (Next.js Route Handlers):
+
+```http
+POST /api/assessments/[assessmentId]/ai-question-drafts/generate
+POST /api/assessments/[assessmentId]/ai-question-drafts/approve
+```
+
+No new browser page route was added. The assistant is mounted inside the existing owned-DRAFT assessment edit page (`/workspace/assessments/<assessment_id>/edit`, Section 12.18/12.19) alongside the existing manual question/choice authoring UI, which remains unchanged and fully usable alongside the assistant.
+
+Main implementation files:
+
+- Backend: `backend/assessments/ai_question_draft_content.py`, `backend/assessments/ai_question_drafts.py`, `backend/assessments/serializers.py`, `backend/assessments/services.py`, `backend/assessments/views.py`, `backend/assessments/urls.py`, `backend/assessments/test_ai_question_draft_provider.py`, `backend/assessments/test_api_ai_question_drafts.py`.
+- Frontend: `frontend/src/components/assessments/assessment-ai-question-assistant.tsx`, `frontend/src/components/assessments/assessment-edit-page.tsx`, `frontend/src/lib/assessments/types.ts`, `frontend/src/lib/assessments/client.ts`, `frontend/src/app/api/assessments/[assessmentId]/ai-question-drafts/generate/route.ts`, `frontend/src/app/api/assessments/[assessmentId]/ai-question-drafts/approve/route.ts`.
+
+Verification evidence:
+
+- Focused Milestone 2J backend tests: 94/94 passed (`test_ai_question_draft_provider.py`, `test_api_ai_question_drafts.py`).
+- Relevant backend regression tests: 224/224 passed.
+- Full Django suite: 742/742 passed.
+- `python manage.py check`: no issues.
+- `python manage.py makemigrations --check --dry-run`: no changes detected (no new migration was added or required for this milestone).
+- No leftover `test_skilltrack_db`; PostgreSQL `CREATEDB` was restored to `false` after testing.
+- Frontend `npx tsc --noEmit -p .`: passed. `npm run lint`: passed with zero errors/warnings. `npm run build`: passed. `npm audit --omit=dev`: 0 vulnerabilities.
+- A strict read-only cross-stack source audit was completed before browser QA: no Critical or High source findings; the bounded rule-based review-gate correction above was applied as a result, and the audit's findings were approved for browser QA to proceed.
+- Manual browser QA (performed by the user, since no browser-automation tool was available in this environment) verified: the `RULE_BASED` source and its disclosure were displayed truthfully; a `RULE_BASED` draft had no direct "Add" action and required "Review and edit" first; the reviewed/edited draft persisted correctly with exactly four choices and one correct answer; the assigned skill and computed points persisted correctly; the AI-provided rationale was confirmed not persisted (`Question.explanation == ""` on the approved question); the assessment remained `DRAFT` and its assignment count stayed zero throughout; discarding a draft created no question; manual question/choice authoring continued to work without regression alongside the assistant; and ADMIN, STUDENT, and PARENT were all confirmed blocked from direct access. The temporary QA assessment (ID 167) and all of its temporary questions/choices were removed afterward, and development ports `3000`/`8000` were confirmed clear.
+- A final bounded UI polish was applied after QA: the provider badge and fallback disclosure are now hidden once no generated draft cards remain (`source !== null && drafts.length > 0`), correcting a non-blocking stale-badge observation recorded during QA cleanup. No new effect or synchronous `setState`-in-effect was introduced; the fix is a pure derived-visibility change. Re-verified by `tsc`/lint/build/audit, all clean.
+- An operational, non-source incident was diagnosed and resolved during manual QA: a pre-existing, unmodified nested manual-choice BFF route intermittently returned Turbopack's own HTML 404 instead of reaching the route handler; see Section 15.14 for the full record. It was not a Milestone 2J source defect.
+- Live Gemini has never been exercised against the real API in this repository — no `GEMINI_API_KEY` is configured. The Gemini provider boundary was verified only through mocked automated tests; the complete `RULE_BASED` path was verified end to end in the backend, BFF, and browser as described above. Do not report live-Gemini verification as complete.
+- Committed as `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78 feat: add AI assessment question assistant` (14 files changed, 3,330 insertions, 0 deletions).
+
+AI Assessment Assistant v1 is complete: implemented, automated-test verified, manually-browser-QA-verified, cleaned up, and source committed. Only live-Gemini verification remains untested, consistent with the same open item recorded for Milestone 2H (Section 12.30).
+
+No implementation milestone is currently in progress as of `HEAD` `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78`. Per the existing deadline-first roadmap (Section 14.1), the next task is full regression, browser QA, and bug fixes, followed by code freeze, demo data, slides, script, and rehearsal ahead of the August 10, 2026 presentation deadline; no new milestone has been selected beyond that roadmap.
+
 ## 13. Work Currently in Progress
 
 ### 13.1 No milestone currently in progress
 
 #### Current state
 
-The `academics` app provides the full bounded academic reference and staffing layer (`AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`), the student-facing assessment delivery frontend (Section 12.27) is implemented, verified, and committed, the teacher-facing assessment assignment workflow, **Teacher Assessment Assignment v1** (Section 12.28), is implemented, verified, and committed, the teacher-facing results review workflow, **Teacher Results Review v1** (Section 12.29), is implemented, verified, and committed, and the teacher-controlled AI recommendation workflow, **Teacher-Controlled AI Recommendation v1 (Milestone 2H)** (Section 12.30), is now implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and committed G�� fully complete in the same sense as Sections 12.28/12.29. `TeacherClassAssignment` (staffing) is complete, the bounded scope of `StudentAssessmentAssignment` creation/removal implemented in Teacher Assessment Assignment v1 is complete, the bounded, read-only submitted-results review scope implemented in Teacher Results Review v1 is complete, and Milestone 2H's bounded generate/approve/edit-approve/reject recommendation lifecycle is complete. Estimated presentation-ready prototype progress is approximately 98%. Estimated progress including the planned AI Assessment Assistant v1 milestone is approximately 91%. Student enrolment and the remaining deferred items recorded with Sections 12.28, 12.29, and 12.30 (class-wide/bulk assignment, reassignment workflows, scheduling, retakes, notifications, result-publication management, assessment auto-save, class-wide/aggregate analytics, and broader status-workflow redesign) remain pending and are not implied to be complete.
+The `academics` app provides the full bounded academic reference and staffing layer (`AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`), the student-facing assessment delivery frontend (Section 12.27) is implemented, verified, and committed, the teacher-facing assessment assignment workflow, **Teacher Assessment Assignment v1** (Section 12.28), is implemented, verified, and committed, the teacher-facing results review workflow, **Teacher Results Review v1** (Section 12.29), is implemented, verified, and committed, the teacher-controlled AI recommendation workflow, **Teacher-Controlled AI Recommendation v1 (Milestone 2H)** (Section 12.30), is implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and committed, the basic role dashboard summaries, **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)** (Section 12.31), are implemented, verified, and committed, and the Teacher-only AI question-draft generation/approval workflow, **AI Assessment Assistant v1 (Milestone 2J)** (Section 12.32), is now implemented, automated-test verified, manually-browser-QA-verified, cleaned up, and committed — fully complete in the same sense as Sections 12.28-12.31. `TeacherClassAssignment` (staffing) is complete, the bounded scope of `StudentAssessmentAssignment` creation/removal implemented in Teacher Assessment Assignment v1 is complete, the bounded, read-only submitted-results review scope implemented in Teacher Results Review v1 is complete, Milestone 2H's bounded generate/approve/edit-approve/reject recommendation lifecycle is complete, Milestone 2I's role-aware dashboard summaries are complete, and Milestone 2J's ephemeral-draft generate/approve/edit-and-add/discard lifecycle is complete. Estimated presentation-ready prototype progress is approximately 98%. Student enrolment and the remaining deferred items recorded with Sections 12.28-12.32 (class-wide/bulk assignment, reassignment workflows, scheduling, retakes, notifications, result-publication management, assessment auto-save, class-wide/aggregate analytics, broader status-workflow redesign, and live-Gemini verification for both Milestone 2H and Milestone 2J) remain pending and are not implied to be complete.
 
-No implementation work is currently in progress. The latest committed source checkpoint is `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations`; the parent commit is `a946cd216942eae2b423bed7171d8617a5ab309a docs: update handoff after teacher results review`; the prior feature-milestone commit is `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow`. Before the handoff documentation commit: modified G�� `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded G�� `SKILLTRACK_AI_SYNC_REPORT.md`; staged count G�� 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count G�� 0. No push has occurred. This documentation update is separate from, and made after, the `ca7b22a` source commit.
+No implementation work is currently in progress. The latest committed source checkpoint is `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78 feat: add AI assessment question assistant`; the parent commit is `63a1d93222845e75554f7c6a0f9a59cf5bb2227a docs: update handoff after role dashboard milestone`; the prior feature-milestone commit is `6b9a642878c63c460982674655be767fffd0cc91 feat: add basic role dashboard summaries`. Before this handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after this handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is separate from, and made after, the `c8f1057` source commit.
 
-Teacher Assessment Assignment v1, Teacher Results Review v1, and Teacher-Controlled AI Recommendation v1 are all complete G�� none is a planned or in-progress milestone. See Sections 12.28, 12.29, and 12.30 for the full records. The next selected milestone is **AI Assessment Assistant v1 (Milestone 2J)**; its exact bounded implementation contract is not yet approved. The immediate next task is read-only repository inspection and bounded scope planning for Milestone 2J, not implementation (see Section 14.1).
+Teacher Assessment Assignment v1, Teacher Results Review v1, Teacher-Controlled AI Recommendation v1, Basic Role Dashboards and Presentation Polish v1, and AI Assessment Assistant v1 are all complete — none is a planned or in-progress milestone. See Sections 12.28-12.32 for the full records. No new milestone has been selected beyond the existing deadline-first roadmap (Section 14.1); the immediate next task is full regression, browser QA, and bug fixes ahead of the presentation.
 
-Backend files, admin workflows, environment configuration, and middleware were unchanged outside the committed files listed in Section 12.30, aside from the one new, additive migration recorded there. This handoff-only update records the verified result without altering any unrelated source paths.
+Backend files, admin workflows, environment configuration, and middleware were unchanged outside the committed files listed in Section 12.32, and no migration was added for Milestone 2J. This handoff-only update records the verified result without altering any unrelated source paths.
 
-Current `HEAD` is `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`; do not reopen the completed student-delivery, teacher-assignment-workflow, teacher-results-review, or teacher-recommendation milestones without a confirmed defect. No milestone is currently in progress.
+Current `HEAD` is `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78`; do not reopen the completed student-delivery, teacher-assignment-workflow, teacher-results-review, teacher-recommendation, role-dashboard, or AI-assessment-assistant milestones without a confirmed defect. No milestone is currently in progress.
 
 #### Risks
 
@@ -3488,22 +3565,23 @@ Current `HEAD` is `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`; do not reopen the 
 
 ### 14.1 Immediate next task
 
-#### A. Next milestone selected: AI Assessment Assistant v1 (Milestone 2J)
+#### A. Milestone 2J complete; next task is regression/QA and presentation prep
 
-The student assessment delivery frontend (Section 12.27), Teacher Assessment Assignment v1 (Section 12.28), Teacher Results Review v1 (Section 12.29), and Teacher-Controlled AI Recommendation v1 (Section 12.30) are all now implemented, verified G�� including controlled browser QA G�� and committed; none of these should be re-scoped or reopened as a next milestone without a confirmed defect. Milestone 2H is fully complete: source-complete, automated-test verified (system check, migration check, frontend TypeScript/lint/build, and the reported 78/78 focused plus 640/640 full-suite test results), controlled-browser-QA verified (teacher generate/approve/edit-and-approve/reject, student approved-only visibility, terminal-state control absence, and the AbortError fix confirmed resolved), and cleaned up G�� see Section 12.30. Only live-Gemini verification remains untested; the complete `RULE_BASED` path was verified end to end.
+The student assessment delivery frontend (Section 12.27), Teacher Assessment Assignment v1 (Section 12.28), Teacher Results Review v1 (Section 12.29), Teacher-Controlled AI Recommendation v1 (Section 12.30), Basic Role Dashboards and Presentation Polish v1 (Section 12.31), and AI Assessment Assistant v1 (Section 12.32) are all now implemented, verified — including manual/controlled browser QA — and committed; none of these should be re-scoped or reopened as a next milestone without a confirmed defect. Milestone 2H is fully complete: source-complete, automated-test verified (system check, migration check, frontend TypeScript/lint/build, and the reported 78/78 focused plus 640/640 full-suite test results), controlled-browser-QA verified (teacher generate/approve/edit-and-approve/reject, student approved-only visibility, terminal-state control absence, and the AbortError fix confirmed resolved), and cleaned up — see Section 12.30. Milestone 2J is likewise fully complete: source-complete, automated-test verified (system check, migration check, frontend TypeScript/lint/build, and the reported 94/94 focused, 224/224 relevant-regression, and 742/742 full-suite test results), manually-browser-QA-verified (generate/review-and-edit-gate/edit-and-add/discard, ADMIN/STUDENT/PARENT denial, and manual-authoring non-regression), and cleaned up — see Section 12.32. Only live-Gemini verification remains untested for both milestones; the complete `RULE_BASED` path was verified end to end for each.
 
-The next milestone is now selected as **AI Assessment Assistant v1 (Milestone 2J)**. Its exact bounded implementation contract is **not yet approved** G�� the selection here is only which milestone is next, not an approved scope, API, or UI surface. The immediate next task is **read-only repository inspection and bounded scope planning for Milestone 2J**, not implementation. Do not begin implementation from this paragraph alone.
+No new milestone has been selected beyond the existing deadline-first roadmap below. Per that roadmap, the immediate next task is **full regression, browser QA, and bug fixes**, followed by code freeze and presentation preparation. Do not begin a new feature milestone from this paragraph alone.
 
 Deadline-first roadmap:
 
-- August 3G��4: Teacher Results Review v1 G�� complete.
-- August 5G��6: Teacher-Controlled AI Recommendation v1 G�� completed early, on August 3.
-- August 7: Basic role dashboards and presentation polish � complete (Milestone 2I).
-- August 8: Full regression, browser QA, and bug fixes.
+- August 3-4: Teacher Results Review v1 — complete.
+- August 5-6: Teacher-Controlled AI Recommendation v1 — completed early, on August 3.
+- August 7: Basic role dashboards and presentation polish — complete (Milestone 2I).
+- August 3 (ahead of schedule): AI Assessment Assistant v1 — complete (Milestone 2J).
+- August 8: Full regression, browser QA, and bug fixes — immediate next task.
 - August 9: Code freeze, demo data, slides, script, and rehearsal.
 - Presentation deadline: August 10, 2026.
 
-Deferred items remaining beyond Milestone 2J (once scoped and completed): enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, automatic result publication, live-Gemini verification, and broader approval/close/archive/status-workflow redesign beyond the existing publish action. None of these is the next milestone; verify the exact minimal scope of Milestone 2J against the repository and this handoff before writing any migration or route.
+Deferred items remaining (once scoped and completed as a possible future milestone): enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, automatic result publication, live-Gemini verification (for both Milestone 2H and Milestone 2J), and broader approval/close/archive/status-workflow redesign beyond the existing publish action. None of these is the immediate next task; the roadmap's next step is regression/QA/bug-fix work, not new feature scoping.
 
 ### 14.2 High priority
 
@@ -3875,6 +3953,14 @@ Restarting only the recorded Next.js QA process regenerated the manifest with bo
 Successful authentication from bare `/login` previously accepted the safe user but performed navigation only when a valid safe `next` path existed, leaving the user on the legacy generic authenticated-success card. Direct `/workspace` navigation worked, so authentication and the role-aware shell were not defective.
 
 `frontend/src/components/auth/login-form.tsx` now replaces browser history with `returnPath ?? "/workspace"` after accepting the safe user. The allowlist remains limited to exact `/workspace`; unsafe or unsupported values are rejected and use the safe fallback. Manual QA passed, and the correction was committed independently as `c82693a fix: redirect successful login to workspace`.
+
+### 15.14 Turbopack dev-server route-manifest staleness during Milestone 2J manual QA (resolved)
+
+During manual browser QA for AI Assessment Assistant v1 (Milestone 2J), the pre-existing, unmodified nested manual-choice BFF routes (`questions/[questionId]/choices/route.ts` and its `[choiceId]` child, committed earlier in `93cabde`) stopped being matched by the running Next.js 16.2.12 Turbopack development server. Requests to these routes returned Next's own generic HTML `_not-found` `404` (`X-Powered-By: Next.js`, `text/html`) instead of reaching the route handler, while Django's access log showed zero entries for the affected path at any time.
+
+A control-route comparison confirmed the router itself never matched the route: `GET /api/assessments/167/questions/121` (no auth) correctly returned `401` with `application/json`, proving requests reached application code, while the choices route returned Next's raw HTML 404, proving the router never dispatched to the handler. The route file's source was confirmed unmodified by `git diff` against the pre-existing commit — this ruled out a Milestone 2J source defect. The likely trigger was the Turbopack dev-server's route manifest going stale after new sibling route directories (`ai-question-drafts/generate`, `ai-question-drafts/approve`) were added under the same parent `[assessmentId]` folder while the dev-server process stayed alive.
+
+Unlike the earlier, similar Section 15.12 incident, a bare process restart of the Next.js dev server alone did **not** resolve it this time; the choices routes still returned the same HTML 404 after a fresh process. Deleting only the generated `frontend/.next` directory (leaving `node_modules` and `package-lock.json` untouched) and restarting did resolve it: both the choices collection and detail routes then correctly returned `401 {"detail":"Authentication required."}` JSON, matching the working control route. Status: resolved generated-cache/dev-server state issue, not a Milestone 2J source defect.
 
 ---
 
@@ -4778,6 +4864,21 @@ Future deployment must add:
 - After the bounded `login-form.tsx` fallback change, successful login with no `next`, exact `next=/workspace`, and invalid or unsupported `next` values all reached `/workspace`; unsafe return destinations remained rejected.
 - The correction is committed independently as `c82693a fix: redirect successful login to workspace`; it remains separate from the later committed Phase 1 authoring, removal, and deletion work.
 
+#### AI Assessment Assistant v1 fully verified
+
+- Focused Milestone 2J backend test suites (`test_ai_question_draft_provider.py`, `test_api_ai_question_drafts.py`) passed 94/94.
+- Relevant backend regression tests passed 224/224.
+- The full Django suite passed 742/742.
+- `python manage.py check` passed with 0 issues; `makemigrations --check --dry-run` reported no changes (no new migration for this milestone).
+- No leftover `test_skilltrack_db` remained; PostgreSQL `CREATEDB` was restored to `false` after testing.
+- Frontend `npx tsc --noEmit -p .`, `npm run lint` (zero errors/warnings), and `npm run build` all passed; `npm audit --omit=dev` reported 0 vulnerabilities.
+- A strict read-only cross-stack source audit found no Critical or High findings and approved the implementation for browser QA, after which a bounded rule-based review-gate correction was applied (a `RULE_BASED` draft requires "Review and edit" before it can be added; `GEMINI` drafts retain direct Add/Edit-and-add).
+- Manual browser QA (the user operated the browser directly; no browser-automation tool was available in this environment) verified truthful `RULE_BASED` source disclosure, the review-and-edit gate, correct persistence of exactly four choices/one correct answer/skill/points, `Question.explanation == ""` on the AI-approved question, the assessment remaining `DRAFT` with zero assignments throughout, no question created on discard, no regression in manual question/choice authoring, and ADMIN/STUDENT/PARENT all blocked from direct access. Temporary QA assessment ID 167 and its dependent records were removed afterward; ports `3000`/`8000` were confirmed clear.
+- A final bounded UI polish hid the provider badge/disclosure once no draft cards remain (`source !== null && drafts.length > 0`); re-verified by `tsc`/lint/build/audit, all clean.
+- An operational Turbopack dev-server route-manifest staleness incident affecting a pre-existing, unmodified nested manual-choice BFF route was diagnosed and resolved by clearing `frontend/.next` and restarting (Section 15.14); it was not a Milestone 2J source defect.
+- Live Gemini has never been exercised against the real API in this repository — no `GEMINI_API_KEY` is configured. The Gemini provider boundary was verified only through mocked automated tests; the complete `RULE_BASED` path was verified end to end. Do not report live-Gemini verification as complete.
+- Committed as `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78 feat: add AI assessment question assistant` (14 files changed, 3,330 insertions, 0 deletions).
+
 #### Backend foundation
 
 - `python manage.py check` passed
@@ -4810,13 +4911,15 @@ Future deployment must add:
 
 ### 20.2 Tests currently blocked or incomplete
 
-No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, assessment-BFF, assessment-metadata UI, Phase 1 question/choice authoring, structural-validation UI, removal runtime/manual QA, bare-login fallback, teacher assessment assignment workflow, teacher results review workflow, or teacher-controlled AI recommendation workflow verification is currently blocked. The hydrated-browser automation limitation was resolved for these UI milestones, including Milestone 2H, through completed manual browser QA; none of them is pending verification.
+No JWT, accounts, frontend authentication, assessment-foundation, assessment-authoring API, assessment-BFF, assessment-metadata UI, Phase 1 question/choice authoring, structural-validation UI, removal runtime/manual QA, bare-login fallback, teacher assessment assignment workflow, teacher results review workflow, teacher-controlled AI recommendation workflow, or AI Assessment Assistant v1 verification is currently blocked. The hydrated-browser automation limitation was resolved for these UI milestones, including Milestones 2H and 2J, through completed manual browser QA; none of them is pending verification. No dedicated browser-automation tool was available in this environment for Milestone 2J's QA, so the Teacher's own browser session was used directly for manual QA instead, consistent with the pattern already used for earlier milestones.
 
 At the time of the removal milestone, the full Django suite could not run: 112 tests were discovered, but none executed because the restricted application role could not create the temporary test database while `CREATEDB=false`. That was an environment-permission limitation, not evidence of a passing or failing suite, and database privileges were intentionally left unchanged at the time. This limitation has since been superseded: the complete Django suite later passed 545/545 during Teacher Assessment Assignment v1 verification (Section 12.28), and passed 562/562 during the subsequent Teacher Results Review v1 verification (Section 12.29); PostgreSQL `CREATEDB` was restored to `false` after each, and no current verification blocker remains for that older removal milestone.
 
 The repository-wide frontend lint command passed with zero errors and zero warnings during Teacher Assessment Assignment v1 verification after `frontend/src/hooks/use-mobile.ts` was corrected to use `React.useSyncExternalStore` (Section 12.28), and it continued to pass with zero errors and zero warnings during the subsequent Teacher Results Review v1 (Section 12.29) and Teacher-Controlled AI Recommendation v1 (Section 12.30) verification passes. Future role-specific layout, middleware, and feature suites remain unimplemented because their corresponding modules have not yet been built.
 
-Teacher-Controlled AI Recommendation v1's automated verification (Django system check, migration check, frontend TypeScript/lint/build, and the reported focused/full-suite test results) and its controlled browser QA are both recorded as passed in Section 12.30; neither is blocked or pending. Only live-Gemini verification remains open for this milestone G�� no `GEMINI_API_KEY` is configured, so only the `RULE_BASED` path has been exercised, including in the browser; do not report live-Gemini verification as complete.
+Teacher-Controlled AI Recommendation v1's automated verification (Django system check, migration check, frontend TypeScript/lint/build, and the reported focused/full-suite test results) and its controlled browser QA are both recorded as passed in Section 12.30; neither is blocked or pending. Only live-Gemini verification remains open for this milestone — no `GEMINI_API_KEY` is configured, so only the `RULE_BASED` path has been exercised, including in the browser; do not report live-Gemini verification as complete.
+
+AI Assessment Assistant v1's automated verification (Django system check, migration check, frontend TypeScript/lint/build/audit, and the reported 94/94 focused, 224/224 relevant-regression, and 742/742 full-suite test results) and its manual browser QA are both recorded as passed in Section 12.32; neither is blocked or pending. Only live-Gemini verification remains open for this milestone — no `GEMINI_API_KEY` is configured, so only the `RULE_BASED` path has been exercised, including in the browser; do not report live-Gemini verification as complete.
 
 ### 20.3 Test accounts
 
@@ -4970,7 +5073,11 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-intact throughout. Milestone 2H is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed. Estimated presentation-ready prototype progress is approximately 98%. The next selected milestone is **AI Assessment Assistant v1 (Milestone 2J)**; its exact bounded implementation contract is not yet approved, and the next task is read-only repository inspection and bounded scope planning for it (see Section 14.1).
+The latest completed work is **AI Assessment Assistant v1 (Milestone 2J)**, recorded in full in Section 12.32: a Teacher-only workflow (`IsTeacherRole`) that generates ephemeral, non-persisted multiple-choice question drafts from a Teacher-supplied topic/level/skill/difficulty/count, using Gemini as the primary provider with one bounded attempt and a deterministic, honestly-labelled `RULE_BASED` fallback, strict provider-output schema validation (exactly four choices, exactly one correct answer, duplicate-choice rejection), and a Teacher review step (approve/add, edit-and-add, or discard) before anything is persisted. A bounded presentation-safety correction requires `RULE_BASED` drafts to go through "Review and edit" before they can be added, while `GEMINI` drafts retain direct Add/Edit-and-add. Approval persists exactly one `Question`, four `Choice` rows, and one `QuestionSkill` row atomically into the Teacher's own owned-DRAFT assessment; no migration was needed. Focused backend tests passed 94/94, relevant regression tests passed 224/224, the full Django suite passed 742/742, and frontend TypeScript/lint/build/audit all passed. Manual browser QA (performed directly by the user, since no browser-automation tool was available in this environment) verified the generation/review/edit/discard flow, correct persistence, `Question.explanation` remaining blank on AI-approved questions, the assessment remaining `DRAFT`, no regression in manual authoring, and ADMIN/STUDENT/PARENT denial. An operational Turbopack dev-server route-manifest staleness incident affecting a pre-existing, unmodified BFF route was diagnosed and resolved by clearing `frontend/.next` (Section 15.14) — not a Milestone 2J source defect. Only live-Gemini verification remains untested. The committed source checkpoint is `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78 feat: add AI assessment question assistant` (14 files changed, 3,330 insertions, 0 deletions).
+
+Before that, the latest completed work was **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)** recorded in Section 12.31: role-aware dashboard summaries for the teacher, student, parent, and administrator workspaces, including a new backend teacher dashboard summary endpoint (`GET /api/assessments/dashboard-summary/`, owner-scoped for ADMIN, forbidden for STUDENT/PARENT), live teacher summary cards, and a student summary derived from the existing assigned-assessment endpoint. No migration was added. Focused backend tests passed 8/8, the full Django suite passed 648/648, and frontend TypeScript/lint/build/audit all passed. Browser QA was completed for Teacher, Student, Parent, and Admin. The committed source checkpoint was `6b9a642878c63c460982674655be767fffd0cc91 feat: add basic role dashboard summaries`.
+
+Estimated presentation-ready prototype progress is approximately 98%. No new milestone has been selected beyond the existing deadline-first roadmap; the next task is full regression, browser QA, and bug fixes, followed by code freeze and presentation preparation (see Section 14.1).
 
 Before that, the latest completed work was **Teacher Results Review v1** recorded in Section 12.29: a teacher-facing, strictly read-only workflow (built on the pre-existing `Submission`/`StudentAssessmentAssignment` models and the existing `compute_skill_breakdown` service, with no new migration) that lets a TEACHER or ADMIN list submitted results for, and view the detail of, only the assessments they personally created. ADMIN remains owner-scoped, not globally scoped. Cross-owner access, a nonexistent assessment, a mismatched assignment/assessment pair, and an unsubmitted assignment's detail all return the same generic unavailable/not-found response; STUDENT and PARENT are denied. Targeted backend tests passed 17/17, the full Django suite passed 562/562, Django system check passed with 0 issues, frontend lint passed with zero errors/warnings, the frontend production build passed, and controlled browser QA passed for the teacher submitted-results list, teacher individual result detail, the Administrator cross-owner generic unavailable state, and the Student role guard (Parent denial was not separately browser-tested; see Section 12.29). The committed source checkpoint for that milestone was `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow` (16 files changed, 1,593 insertions, 2 deletions).
 
@@ -5100,11 +5207,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment, the student assessment delivery frontend, Teacher Assessment Assignment v1, Teacher Results Review v1, and Teacher-Controlled AI Recommendation v1 are all committed, following the commit `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`. All of these are fully verified, including controlled browser QA (Section 12.30 for Milestone 2H specifically). Before the handoff documentation commit: modified G�� `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded G�� `SKILLTRACK_AI_SYNC_REPORT.md`; staged count G�� 0. Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count G�� 0. No push has occurred. This documentation update is the current unstaged change, and is separate from the already-committed `ca7b22a` source commit.
+No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment, the student assessment delivery frontend, Teacher Assessment Assignment v1, Teacher Results Review v1, Teacher-Controlled AI Recommendation v1, Basic Role Dashboards and Presentation Polish v1, and AI Assessment Assistant v1 are all committed, following the commit `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78`. All of these are fully verified, including manual/controlled browser QA (Section 12.30 for Milestone 2H, Section 12.32 for Milestone 2J specifically). Before this handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. Expected after this handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0. No push has occurred. This documentation update is the current unstaged change, and is separate from the already-committed `c8f1057` source commit.
 
 ### 22.3 What is the exact next task?
 
-The exact next task is **read-only repository inspection and bounded scope planning for AI Assessment Assistant v1 (Milestone 2J)** (Section 14.1), not implementation. The `StudentAssessmentAssignment` creation/removal workflow (Section 12.28), student assessment delivery (Section 12.27), submitted-results review (Section 12.29), and the recommendation generate/approve/edit-approve/reject workflow (Section 12.30) are all now implemented and fully verified, including controlled browser QA; do not re-scope scoring, result display, single-student assignment/unassignment, results review, or the recommendation workflow itself as a next milestone. Milestone 2I's exact bounded implementation contract is not yet approved G�� verify the exact minimal scope against the repository before defining any migration or API/UI surface.
+The exact next task is **full regression, browser QA, and bug fixes**, per the existing deadline-first roadmap (Section 14.1), followed by code freeze, demo data, slides, script, and rehearsal ahead of the August 10, 2026 presentation deadline. The `StudentAssessmentAssignment` creation/removal workflow (Section 12.28), student assessment delivery (Section 12.27), submitted-results review (Section 12.29), the recommendation generate/approve/edit-approve/reject workflow (Section 12.30), role dashboard summaries (Section 12.31), and the AI question-draft generate/approve/edit-and-add/discard workflow (Section 12.32) are all now implemented and fully verified, including manual/controlled browser QA; do not re-scope scoring, result display, single-student assignment/unassignment, results review, recommendations, dashboards, or the AI assistant itself as a next milestone. No new feature milestone has been selected or approved beyond the existing roadmap.
 
 ### 22.4 Which file should be opened first?
 
@@ -5154,7 +5261,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-After confirming the clean committed state, the next action is **read-only repository inspection and bounded scope planning for AI Assessment Assistant v1 (Milestone 2J)** (Section 14.1), not implementation. `TeacherClassAssignment` (staffing), Teacher Assessment Assignment v1 (single-student assignment/unassignment), Teacher Results Review v1 (submitted-results review), and Teacher-Controlled AI Recommendation v1 (Milestone 2H, complete including controlled browser QA) are already complete and are not open decisions. Do not stage or recreate the completed assessment-removal, assessment-deletion, TeachingClass, TeacherClassAssignment, student-delivery, teacher-assignment-workflow, teacher-results-review, or teacher-recommendation work; do not reimplement Milestone 2H without a confirmed defect. Milestone 2I's exact bounded implementation contract still requires explicit approval before any migration or route is written.
+After confirming the clean committed state, the next action is **full regression, browser QA, and bug fixes** per the existing deadline-first roadmap (Section 14.1), not a new feature milestone. `TeacherClassAssignment` (staffing), Teacher Assessment Assignment v1 (single-student assignment/unassignment), Teacher Results Review v1 (submitted-results review), Teacher-Controlled AI Recommendation v1 (Milestone 2H), Basic Role Dashboards and Presentation Polish v1 (Milestone 2I), and AI Assessment Assistant v1 (Milestone 2J, complete including manual browser QA) are already complete and are not open decisions. Do not stage or recreate the completed assessment-removal, assessment-deletion, TeachingClass, TeacherClassAssignment, student-delivery, teacher-assignment-workflow, teacher-results-review, teacher-recommendation, role-dashboard, or AI-assessment-assistant work; do not reimplement Milestone 2H or 2J without a confirmed defect. No new milestone's implementation contract has been approved beyond the existing roadmap.
 
 ### 22.7 Which decisions are still pending?
 
@@ -5176,17 +5283,19 @@ After confirming the clean committed state, the next action is **read-only repos
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD` (latest source checkpoint): `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations`
-- Source commit parent: `a946cd216942eae2b423bed7171d8617a5ab309a docs: update handoff after teacher results review`
-- Prior source milestone: `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow`
-- Prior feature commit before that: `18e9dd0f4df0d10e7afe178c77b921a8ee6b3102 feat: add teacher assessment assignment workflow`
-- Teacher-Controlled AI Recommendation v1: `ResultRecommendation` model (one per `Submission`, bounded `PENDING_TEACHER_REVIEW`/`APPROVED`/`REJECTED` lifecycle, both terminal states final); owner-scoped generate/approve/edit-approve/reject for TEACHER/ADMIN; approved-only read for STUDENT; `google-genai` provider with deterministic `RULE_BASED` fallback; one new, additive migration; 23 files changed, 3,635 insertions, 3 deletions (Section 12.30) G�� complete: automated-verified and controlled-browser-QA verified; only live-Gemini verification remains untested
+- Current `HEAD` (latest source checkpoint): `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78 feat: add AI assessment question assistant`
+- Source commit parent: `63a1d93222845e75554f7c6a0f9a59cf5bb2227a docs: update handoff after role dashboard milestone`
+- Prior source milestone: `6b9a642878c63c460982674655be767fffd0cc91 feat: add basic role dashboard summaries`
+- Prior feature commit before that: `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations`
+- AI Assessment Assistant v1: Teacher-only (`IsTeacherRole`) ephemeral question-draft generate/approve workflow; Gemini primary provider with one bounded attempt and a deterministic, honestly-labelled `RULE_BASED` fallback; strict provider-schema validation (four choices, one correct answer, duplicate rejection); `RULE_BASED` drafts gated behind "Review and edit", `GEMINI` drafts retain direct Add/Edit-and-add; approval persists one `Question`, four `Choice` rows, and one `QuestionSkill` row atomically; no migration; 14 files changed, 3,330 insertions, 0 deletions (Section 12.32) — complete: automated-verified and manually-browser-QA-verified; only live-Gemini verification remains untested
+- Basic Role Dashboards and Presentation Polish v1: teacher dashboard summary endpoint (owner-scoped for ADMIN, forbidden for STUDENT/PARENT); live teacher/student summary cards; no new migration (Section 12.31)
+- Teacher-Controlled AI Recommendation v1: `ResultRecommendation` model (one per `Submission`, bounded `PENDING_TEACHER_REVIEW`/`APPROVED`/`REJECTED` lifecycle, both terminal states final); owner-scoped generate/approve/edit-approve/reject for TEACHER/ADMIN; approved-only read for STUDENT; `google-genai` provider with deterministic `RULE_BASED` fallback; one new, additive migration; 23 files changed, 3,635 insertions, 3 deletions (Section 12.30) — complete: automated-verified and controlled-browser-QA verified; only live-Gemini verification remains untested
 - Teacher Results Review v1: owner-scoped submitted-results list and detail for TEACHER/ADMIN; generic not-found for cross-owner/mismatched/unsubmitted access; reuses `compute_skill_breakdown`; no new migration; 16 files changed, 1,593 insertions, 2 deletions (Section 12.29)
 - Teacher Assessment Assignment v1: single-student assign/unassign for owned, published assessments; structured safe errors; transactional/row-locked mutations; no new migration; 28 files changed, 2,789 insertions, 21 deletions (Section 12.28)
-- Test suite: focused recommendation tests (Milestone 2H) reported 78/78; full Django suite reported 640/640, `OK`. Historical: targeted backend tests (Teacher Results Review v1) 17/17, full Django suite 562/562; targeted backend tests (Teacher Assessment Assignment v1) 32/32, full Django suite 545/545 G�� each `OK` at that milestone's own checkpoint.
-- Before the handoff documentation commit: modified G�� `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded G�� `SKILLTRACK_AI_SYNC_REPORT.md`; staged count G�� 0; no push performed
-- Expected after the handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count G�� 0
-- This documentation update is separate from, and made after, the `ca7b22a` source commit.
+- Test suite: focused Milestone 2J tests reported 94/94, relevant regression tests 224/224, full Django suite reported 742/742, `OK`. Historical: focused dashboard-summary tests (Milestone 2I) 8/8, full Django suite 648/648; focused recommendation tests (Milestone 2H) 78/78, full Django suite 640/640; targeted backend tests (Teacher Results Review v1) 17/17, full Django suite 562/562; targeted backend tests (Teacher Assessment Assignment v1) 32/32, full Django suite 545/545 — each `OK` at that milestone's own checkpoint.
+- Before this handoff documentation commit: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; untracked and excluded — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0; no push performed
+- Expected after this handoff documentation commit: no tracked modification; only `SKILLTRACK_AI_SYNC_REPORT.md` remains untracked and excluded; staged count — 0
+- This documentation update is separate from, and made after, the `c8f1057` source commit.
 
 ---
 
@@ -5590,7 +5699,7 @@ C:\Users\dmin\Projects\SkillTrack
 - Teacher/admin assessment metadata list/create/edit UI fully implemented and manually browser-verified through the same-origin BFF
 - Academic reference foundation through `TeachingClass` is implemented, verified, and committed as `8d59d997433a4f94be567b6aa197e0a679c2e810`
 - TeachingClass uses protected Section and Subject foreign keys, unconditional Section+Subject identity, active-parent validation, deterministic academic ordering, and the reviewed Django-admin workflow
-Deadline-first roadmap: August 3�4 Teacher Results Review v1 (complete); August 5�6 Teacher-Controlled AI Recommendation v1 (completed early, on August 3); August 7 basic role dashboards and presentation polish � complete (Milestone 2I); August 8 AI Assessment Assistant v1 (Milestone 2J � scope planning only until approved); August 9 full regression, browser QA, and bug fixes; August 10 code freeze, demo data, slides, script, and rehearsal; presentation deadline August 10, 2026.
+Deadline-first roadmap: August 3�4 Teacher Results Review v1 (complete); August 5�6 Teacher-Controlled AI Recommendation v1 (completed early, on August 3); August 7 basic role dashboards and presentation polish � complete (Milestone 2I); August 8 AI Assessment Assistant v1 (Milestone 2J � scope planning only until approved); August 9 full regression, browser QA, and bug fixes; August 10 code freeze, demo data, slides, script, and rehearsal; presentation deadline August 10, 2026.
 - Lists preserve server ordering and show owned `DRAFT` metadata, question counts, and total points; create/edit forms expose only allowed metadata fields
 - Phase 1 ordered question/choice display, create/edit/cancel flows, safe validation, correct-answer selection/switching, authoritative total refresh, and structural-validation UI are fully implemented, manually verified, and committed as `0391780`
 - Cross-owner/non-draft access shares a safe unavailable state; Student/Parent direct access mounts no assessment data UI and sends no `/api/assessments` request
@@ -5635,7 +5744,7 @@ Deadline-first roadmap: August 3�4 Teacher Results Review v1 (complete); August 
 
 Milestone 2H (Teacher-Controlled AI Recommendation v1) is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed as `ca7b22a197fffc8f8f81ccc288d2ef738aaea130`. The next selected milestone is **AI Assessment Assistant v1 (Milestone 2J)**; its exact bounded implementation contract is **not yet approved**. The immediate next step is **read-only repository inspection and bounded scope planning for Milestone 2J**, not implementation. Teacher Assessment Assignment v1 (Section 12.28), Teacher Results Review v1 (Section 12.29), and Teacher-Controlled AI Recommendation v1 (Section 12.30) are all complete; do not re-scope scoring, result display, single-student assignment/unassignment, results review, or the recommendation workflow as Milestone 2I.
 
-Deadline-first roadmap: August 3�4 Teacher Results Review v1 (complete); August 5�6 Teacher-Controlled AI Recommendation v1 (completed early, on August 3); August 7 basic role dashboards and presentation polish � complete (Milestone 2I); August 8 AI Assessment Assistant v1 (Milestone 2J � scope planning only until approved); August 9 full regression, browser QA, and bug fixes; August 10 code freeze, demo data, slides, script, and rehearsal; presentation deadline August 10, 2026.
+Deadline-first roadmap: August 3�4 Teacher Results Review v1 (complete); August 5�6 Teacher-Controlled AI Recommendation v1 (completed early, on August 3); August 7 basic role dashboards and presentation polish � complete (Milestone 2I); August 8 AI Assessment Assistant v1 (Milestone 2J � scope planning only until approved); August 9 full regression, browser QA, and bug fixes; August 10 code freeze, demo data, slides, script, and rehearsal; presentation deadline August 10, 2026.
 
 Deferred beyond Milestone 2J (once scoped and completed): enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, automatic result-publication management, live-Gemini verification, and broader status-workflow redesign (approval, close, and archive) beyond the existing publish action.
 
