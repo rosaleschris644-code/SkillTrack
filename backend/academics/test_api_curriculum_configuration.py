@@ -185,7 +185,10 @@ class GradeLevelConfigAPITests(CurriculumConfigurationAPITestsMixin, APITestCase
             ["Grade 7", "Grade 8", "Grade 9"],
         )
 
-    def test_put_and_delete_remain_unsupported(self):
+    def test_put_remains_unsupported(self):
+        # Detail DELETE is intentionally enabled by Phase 2C-3C (see
+        # test_api_curriculum_deletion.py, the single owner of DELETE
+        # safety behavior) — only PUT remains unsupported here.
         grade = self.make_grade()
         self.authenticate()
 
@@ -194,11 +197,6 @@ class GradeLevelConfigAPITests(CurriculumConfigurationAPITestsMixin, APITestCase
         )
         self.assertEqual(
             put_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
-        )
-
-        delete_response = self.client.delete(self.url(grade.pk))
-        self.assertEqual(
-            delete_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
         )
 
     def test_response_payload_does_not_expose_unrelated_fields(self):
@@ -621,18 +619,16 @@ class SubjectConfigAPITests(CurriculumConfigurationAPITestsMixin, APITestCase):
         self.assertIsNone(root_response.data["parent_subject"])
         self.assertIsNone(root_response.data["parent_subject_name"])
 
-    def test_put_and_delete_remain_unsupported(self):
+    def test_put_remains_unsupported(self):
+        # Detail DELETE is intentionally enabled by Phase 2C-3C (see
+        # test_api_curriculum_deletion.py, the single owner of DELETE
+        # safety behavior) — only PUT remains unsupported here.
         subject = self.make_subject()
         self.authenticate()
 
         put_response = self.client.put(self.url(subject.pk), {"name": "Changed"})
         self.assertEqual(
             put_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
-        )
-
-        delete_response = self.client.delete(self.url(subject.pk))
-        self.assertEqual(
-            delete_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
         )
 
     def test_response_payload_does_not_expose_unrelated_fields(self):
@@ -1011,7 +1007,10 @@ class CurriculumFrameworkConfigAPITests(
             ["Alpha Framework", "Beta Framework"],
         )
 
-    def test_put_and_delete_remain_unsupported(self):
+    def test_put_remains_unsupported(self):
+        # Detail DELETE is intentionally enabled by Phase 2C-3C (see
+        # test_api_curriculum_deletion.py, the single owner of DELETE
+        # safety behavior) — only PUT remains unsupported here.
         framework = self.make_framework()
         self.authenticate()
 
@@ -1020,11 +1019,6 @@ class CurriculumFrameworkConfigAPITests(
         )
         self.assertEqual(
             put_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
-        )
-
-        delete_response = self.client.delete(self.url(framework.pk))
-        self.assertEqual(
-            delete_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
         )
 
     def test_response_payload_does_not_expose_unrelated_fields(self):
@@ -1470,18 +1464,16 @@ class CurriculumSubjectConfigAPITests(
         self.assertEqual(response.data["track"], "TECH_PRO")
         self.assertEqual(response.data["cluster"], "ICT")
 
-    def test_put_and_delete_remain_unsupported(self):
+    def test_put_remains_unsupported(self):
+        # Detail DELETE is intentionally enabled by Phase 2C-3C (see
+        # test_api_curriculum_deletion.py, the single owner of DELETE
+        # safety behavior) — only PUT remains unsupported here.
         curriculum_subject = self.make_curriculum_subject()
         self.authenticate()
 
         put_response = self.client.put(self.url(curriculum_subject.pk), {})
         self.assertEqual(
             put_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
-        )
-
-        delete_response = self.client.delete(self.url(curriculum_subject.pk))
-        self.assertEqual(
-            delete_response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED
         )
 
     def test_response_payload_does_not_expose_unrelated_fields(self):

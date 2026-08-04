@@ -1,3 +1,7 @@
+from django.db import IntegrityError
+from django.db import transaction
+from django.db.models import ProtectedError
+from django.db.models import RestrictedError
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -21,6 +25,7 @@ from .serializers import GradeLevelWriteSerializer
 from .serializers import SkillListSerializer
 from .serializers import SubjectConfigSerializer
 from .serializers import SubjectWriteSerializer
+from .services import inspect_curriculum_deletion
 
 
 class SkillListView(APIView):
@@ -62,6 +67,102 @@ class CurriculumConfigAPIView(APIView):
     permission_classes = (IsAuthenticated, IsAdminRole)
 
 
+DELETION_BLOCKED_ACTIVE_MESSAGE = (
+    "Deactivate this record before it can be permanently deleted."
+)
+DELETION_BLOCKED_DEPENDENCIES_MESSAGE = (
+    "This record still has dependent data and cannot be permanently deleted."
+)
+DELETION_RACE_MESSAGE = (
+    "This record's dependencies changed and it can no longer be safely deleted."
+)
+
+
+def _deletion_preview_payload(instance, resource_type):
+    """Builds the one stable preview contract from inspect_curriculum_deletion().
+
+    Reuses the service's own dependency keys, labels, counts, and
+    deterministic ordering as the single source of truth — no dependency
+    counting is duplicated here.
+    """
+    assessment = inspect_curriculum_deletion(instance)
+    blocker_count = assessment.total_dependencies
+    return {
+        "resource_type": resource_type,
+        "resource_id": instance.pk,
+        "is_active": instance.is_active,
+        "requires_deactivation": instance.is_active,
+        "has_blockers": blocker_count > 0,
+        "blocker_count": blocker_count,
+        "can_delete": not instance.is_active and blocker_count == 0,
+        "dependencies": [
+            dependency.as_dict() for dependency in assessment.dependencies
+        ],
+    }
+
+
+class CurriculumDeletionPreviewAPIView(CurriculumConfigAPIView):
+    """Shared, read-only deletion-preview endpoint for one curriculum model.
+
+    Subclasses set ``model`` and ``resource_type``; ``select_related`` is
+    optional and only affects query efficiency, never the response shape.
+    """
+
+    model = None
+    resource_type = None
+    select_related = ()
+
+    def get(self, request, pk):
+        queryset = self.model.objects.all()
+        if self.select_related:
+            queryset = queryset.select_related(*self.select_related)
+        instance = get_object_or_404(queryset, pk=pk)
+        return Response(_deletion_preview_payload(instance, self.resource_type))
+
+
+def _perform_safe_delete(model, pk):
+    """Re-checks the current database state and deletes only if safe.
+
+    Never trusts a prior preview response: the active-flag and dependency
+    counts are both re-read from the database, under a row lock, inside the
+    same transaction that performs the delete.
+    """
+    try:
+        with transaction.atomic():
+            instance = get_object_or_404(
+                model.objects.select_for_update(), pk=pk
+            )
+            if instance.is_active:
+                return Response(
+                    {
+                        "code": "active_record",
+                        "detail": DELETION_BLOCKED_ACTIVE_MESSAGE,
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            assessment = inspect_curriculum_deletion(instance)
+            if assessment.total_dependencies > 0:
+                return Response(
+                    {
+                        "code": "has_dependencies",
+                        "detail": DELETION_BLOCKED_DEPENDENCIES_MESSAGE,
+                        "blocker_count": assessment.total_dependencies,
+                        "dependencies": [
+                            dependency.as_dict()
+                            for dependency in assessment.dependencies
+                        ],
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            instance.delete()
+    except (ProtectedError, RestrictedError, IntegrityError):
+        return Response(
+            {"code": "deletion_conflict", "detail": DELETION_RACE_MESSAGE},
+            status=status.HTTP_409_CONFLICT,
+        )
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class GradeLevelConfigListView(CurriculumConfigAPIView):
     def get(self, request):
         queryset = GradeLevel.objects.order_by("position", "name", "id")
@@ -92,6 +193,14 @@ class GradeLevelConfigDetailView(CurriculumConfigAPIView):
         serializer.is_valid(raise_exception=True)
         grade_level = serializer.save()
         return Response(GradeLevelConfigSerializer(grade_level).data)
+
+    def delete(self, request, pk):
+        return _perform_safe_delete(GradeLevel, pk)
+
+
+class GradeLevelDeletionPreviewView(CurriculumDeletionPreviewAPIView):
+    model = GradeLevel
+    resource_type = "grade_level"
 
 
 class SubjectConfigListView(CurriculumConfigAPIView):
@@ -133,6 +242,15 @@ class SubjectConfigDetailView(CurriculumConfigAPIView):
         subject = serializer.save()
         return Response(SubjectConfigSerializer(subject).data)
 
+    def delete(self, request, pk):
+        return _perform_safe_delete(Subject, pk)
+
+
+class SubjectDeletionPreviewView(CurriculumDeletionPreviewAPIView):
+    model = Subject
+    resource_type = "subject"
+    select_related = ("parent_subject",)
+
 
 class CurriculumFrameworkConfigListView(CurriculumConfigAPIView):
     def get(self, request):
@@ -166,6 +284,14 @@ class CurriculumFrameworkConfigDetailView(CurriculumConfigAPIView):
         serializer.is_valid(raise_exception=True)
         framework = serializer.save()
         return Response(CurriculumFrameworkConfigSerializer(framework).data)
+
+    def delete(self, request, pk):
+        return _perform_safe_delete(CurriculumFramework, pk)
+
+
+class CurriculumFrameworkDeletionPreviewView(CurriculumDeletionPreviewAPIView):
+    model = CurriculumFramework
+    resource_type = "curriculum_framework"
 
 
 class CurriculumSubjectConfigListView(CurriculumConfigAPIView):
@@ -245,3 +371,12 @@ class CurriculumSubjectConfigDetailView(CurriculumConfigAPIView):
         return Response(
             CurriculumSubjectConfigSerializer(curriculum_subject).data
         )
+
+    def delete(self, request, pk):
+        return _perform_safe_delete(CurriculumSubject, pk)
+
+
+class CurriculumSubjectDeletionPreviewView(CurriculumDeletionPreviewAPIView):
+    model = CurriculumSubject
+    resource_type = "curriculum_subject"
+    select_related = ("framework", "subject", "grade_level")

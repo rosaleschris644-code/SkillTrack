@@ -2,13 +2,17 @@ from django.urls import path
 
 from .views import CurriculumFrameworkConfigDetailView
 from .views import CurriculumFrameworkConfigListView
+from .views import CurriculumFrameworkDeletionPreviewView
 from .views import CurriculumSubjectConfigDetailView
 from .views import CurriculumSubjectConfigListView
+from .views import CurriculumSubjectDeletionPreviewView
 from .views import GradeLevelConfigDetailView
 from .views import GradeLevelConfigListView
+from .views import GradeLevelDeletionPreviewView
 from .views import SkillListView
 from .views import SubjectConfigDetailView
 from .views import SubjectConfigListView
+from .views import SubjectDeletionPreviewView
 
 app_name = "academics"
 
@@ -25,6 +29,11 @@ urlpatterns = [
         name="config-grade-level-detail",
     ),
     path(
+        "config/grade-levels/<int:pk>/deletion-preview/",
+        GradeLevelDeletionPreviewView.as_view(),
+        name="config-grade-level-deletion-preview",
+    ),
+    path(
         "config/subjects/",
         SubjectConfigListView.as_view(),
         name="config-subject-list",
@@ -33,6 +42,11 @@ urlpatterns = [
         "config/subjects/<int:pk>/",
         SubjectConfigDetailView.as_view(),
         name="config-subject-detail",
+    ),
+    path(
+        "config/subjects/<int:pk>/deletion-preview/",
+        SubjectDeletionPreviewView.as_view(),
+        name="config-subject-deletion-preview",
     ),
     path(
         "config/frameworks/",
@@ -45,6 +59,11 @@ urlpatterns = [
         name="config-framework-detail",
     ),
     path(
+        "config/frameworks/<int:pk>/deletion-preview/",
+        CurriculumFrameworkDeletionPreviewView.as_view(),
+        name="config-framework-deletion-preview",
+    ),
+    path(
         "config/curriculum-subjects/",
         CurriculumSubjectConfigListView.as_view(),
         name="config-curriculum-subject-list",
@@ -53,5 +72,10 @@ urlpatterns = [
         "config/curriculum-subjects/<int:pk>/",
         CurriculumSubjectConfigDetailView.as_view(),
         name="config-curriculum-subject-detail",
+    ),
+    path(
+        "config/curriculum-subjects/<int:pk>/deletion-preview/",
+        CurriculumSubjectDeletionPreviewView.as_view(),
+        name="config-curriculum-subject-deletion-preview",
     ),
 ]
