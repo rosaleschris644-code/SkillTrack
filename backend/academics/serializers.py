@@ -1,3 +1,6 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError
+from django.db import transaction
 from rest_framework import serializers
 
 from .models import CurriculumFramework
@@ -14,11 +17,91 @@ class SkillListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+CURRICULUM_CONFIG_CONFLICT_MESSAGE = (
+    "The request conflicts with existing curriculum configuration data."
+)
+
+
+class FullCleanWriteMixin:
+    """Runs full_clean() then validate_constraints() before persisting, in
+    that order, so trimming, blank checks, and each model's own business
+    rules stay the single source of truth instead of being reimplemented
+    as serializer validators.
+
+    The two steps run sequentially, not together: validate_constraints()
+    only runs if full_clean(validate_constraints=False) — clean_fields()
+    and clean() — already passed. This way invalid metadata caught by
+    clean()'s friendly, field-specific message (e.g. a duplicate
+    framework code, or an inconsistent CurriculumSubject course_type/
+    track/cluster combination) stops the request before it ever reaches
+    a constraint's generic message, so no field surfaces both a friendly
+    and a generic error for the same violation.
+
+    validate_unique() (still run as part of the first step, since only
+    validate_constraints is disabled there) does not itself validate
+    Meta.constraints in this project's Django version — only
+    field(unique=True) and unique_together. The plain-field and
+    expression-based UniqueConstraints declared in Meta.constraints
+    (GradeLevel.position; CurriculumSubject's framework/subject/
+    grade_level combination; the Lower(name)/Lower(code) constraints)
+    are validated exclusively by validate_constraints(), which is why it
+    must be called explicitly as its own, later step.
+
+    The IntegrityError backstop below remains for genuine races — two
+    concurrent requests both passing validation before either commits —
+    and should not, in ordinary single-request use, ever be the first
+    responder to a duplicate.
+    """
+
+    def create(self, validated_data):
+        # Create-only: is_active must default to True when omitted from a
+        # POST body, but PATCH must never implicitly reactivate or
+        # deactivate a record it wasn't asked to touch, so this default is
+        # applied here and nowhere near update(). setdefault() doesn't
+        # work for this: DRF's ModelSerializer already copies the model
+        # field's own default (False, for CurriculumSubject's course_type/
+        # track-driven records) into validated_data even when the client
+        # omitted the key, so the key is never actually absent by the time
+        # create() sees it. Checking initial_data — the raw request body —
+        # is what tells us whether the client actually supplied the field.
+        if "is_active" not in self.initial_data:
+            validated_data["is_active"] = True
+        instance = self.Meta.model(**validated_data)
+        return self._full_clean_and_save(instance)
+
+    def update(self, instance, validated_data):
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        return self._full_clean_and_save(instance)
+
+    @staticmethod
+    def _full_clean_and_save(instance):
+        try:
+            instance.full_clean(validate_constraints=False)
+            instance.validate_constraints()
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+        try:
+            with transaction.atomic():
+                instance.save()
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"non_field_errors": [CURRICULUM_CONFIG_CONFLICT_MESSAGE]}
+            ) from exc
+        return instance
+
+
 class GradeLevelConfigSerializer(serializers.ModelSerializer):
     class Meta:
         model = GradeLevel
         fields = ("id", "name", "position", "is_active")
         read_only_fields = fields
+
+
+class GradeLevelWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):
+    class Meta:
+        model = GradeLevel
+        fields = ("name", "position", "is_active")
 
 
 class SubjectConfigSerializer(serializers.ModelSerializer):
@@ -40,11 +123,25 @@ class SubjectConfigSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class SubjectWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):
+    class Meta:
+        model = Subject
+        fields = ("name", "parent_subject", "is_active")
+
+
 class CurriculumFrameworkConfigSerializer(serializers.ModelSerializer):
     class Meta:
         model = CurriculumFramework
         fields = ("id", "code", "name", "is_active")
         read_only_fields = fields
+
+
+class CurriculumFrameworkWriteSerializer(
+    FullCleanWriteMixin, serializers.ModelSerializer
+):
+    class Meta:
+        model = CurriculumFramework
+        fields = ("code", "name", "is_active")
 
 
 class CurriculumFrameworkNestedSerializer(serializers.ModelSerializer):
@@ -86,3 +183,19 @@ class CurriculumSubjectConfigSerializer(serializers.ModelSerializer):
             "is_active",
         )
         read_only_fields = fields
+
+
+class CurriculumSubjectWriteSerializer(
+    FullCleanWriteMixin, serializers.ModelSerializer
+):
+    class Meta:
+        model = CurriculumSubject
+        fields = (
+            "framework",
+            "subject",
+            "grade_level",
+            "course_type",
+            "track",
+            "cluster",
+            "is_active",
+        )

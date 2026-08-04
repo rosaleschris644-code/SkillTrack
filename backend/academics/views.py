@@ -1,4 +1,5 @@
 from django.shortcuts import get_object_or_404
+from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,10 +13,14 @@ from .models import GradeLevel
 from .models import Skill
 from .models import Subject
 from .serializers import CurriculumFrameworkConfigSerializer
+from .serializers import CurriculumFrameworkWriteSerializer
 from .serializers import CurriculumSubjectConfigSerializer
+from .serializers import CurriculumSubjectWriteSerializer
 from .serializers import GradeLevelConfigSerializer
+from .serializers import GradeLevelWriteSerializer
 from .serializers import SkillListSerializer
 from .serializers import SubjectConfigSerializer
+from .serializers import SubjectWriteSerializer
 
 
 class SkillListView(APIView):
@@ -64,10 +69,28 @@ class GradeLevelConfigListView(CurriculumConfigAPIView):
             queryset = queryset.filter(is_active=True)
         return Response(GradeLevelConfigSerializer(queryset, many=True).data)
 
+    def post(self, request):
+        serializer = GradeLevelWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        grade_level = serializer.save()
+        return Response(
+            GradeLevelConfigSerializer(grade_level).data,
+            status=status.HTTP_201_CREATED,
+        )
+
 
 class GradeLevelConfigDetailView(CurriculumConfigAPIView):
     def get(self, request, pk):
         grade_level = get_object_or_404(GradeLevel, pk=pk)
+        return Response(GradeLevelConfigSerializer(grade_level).data)
+
+    def patch(self, request, pk):
+        grade_level = get_object_or_404(GradeLevel, pk=pk)
+        serializer = GradeLevelWriteSerializer(
+            grade_level, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        grade_level = serializer.save()
         return Response(GradeLevelConfigSerializer(grade_level).data)
 
 
@@ -80,6 +103,15 @@ class SubjectConfigListView(CurriculumConfigAPIView):
             queryset = queryset.filter(is_active=True)
         return Response(SubjectConfigSerializer(queryset, many=True).data)
 
+    def post(self, request):
+        serializer = SubjectWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        subject = serializer.save()
+        return Response(
+            SubjectConfigSerializer(subject).data,
+            status=status.HTTP_201_CREATED,
+        )
+
 
 class SubjectConfigDetailView(CurriculumConfigAPIView):
     def get(self, request, pk):
@@ -87,6 +119,18 @@ class SubjectConfigDetailView(CurriculumConfigAPIView):
             Subject.objects.select_related("parent_subject"),
             pk=pk,
         )
+        return Response(SubjectConfigSerializer(subject).data)
+
+    def patch(self, request, pk):
+        subject = get_object_or_404(
+            Subject.objects.select_related("parent_subject"),
+            pk=pk,
+        )
+        serializer = SubjectWriteSerializer(
+            subject, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        subject = serializer.save()
         return Response(SubjectConfigSerializer(subject).data)
 
 
@@ -99,10 +143,28 @@ class CurriculumFrameworkConfigListView(CurriculumConfigAPIView):
             CurriculumFrameworkConfigSerializer(queryset, many=True).data
         )
 
+    def post(self, request):
+        serializer = CurriculumFrameworkWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        framework = serializer.save()
+        return Response(
+            CurriculumFrameworkConfigSerializer(framework).data,
+            status=status.HTTP_201_CREATED,
+        )
+
 
 class CurriculumFrameworkConfigDetailView(CurriculumConfigAPIView):
     def get(self, request, pk):
         framework = get_object_or_404(CurriculumFramework, pk=pk)
+        return Response(CurriculumFrameworkConfigSerializer(framework).data)
+
+    def patch(self, request, pk):
+        framework = get_object_or_404(CurriculumFramework, pk=pk)
+        serializer = CurriculumFrameworkWriteSerializer(
+            framework, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        framework = serializer.save()
         return Response(CurriculumFrameworkConfigSerializer(framework).data)
 
 
@@ -146,6 +208,15 @@ class CurriculumSubjectConfigListView(CurriculumConfigAPIView):
             CurriculumSubjectConfigSerializer(queryset, many=True).data
         )
 
+    def post(self, request):
+        serializer = CurriculumSubjectWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        curriculum_subject = serializer.save()
+        return Response(
+            CurriculumSubjectConfigSerializer(curriculum_subject).data,
+            status=status.HTTP_201_CREATED,
+        )
+
 
 class CurriculumSubjectConfigDetailView(CurriculumConfigAPIView):
     def get(self, request, pk):
@@ -155,6 +226,22 @@ class CurriculumSubjectConfigDetailView(CurriculumConfigAPIView):
             ),
             pk=pk,
         )
+        return Response(
+            CurriculumSubjectConfigSerializer(curriculum_subject).data
+        )
+
+    def patch(self, request, pk):
+        curriculum_subject = get_object_or_404(
+            CurriculumSubject.objects.select_related(
+                "framework", "subject", "grade_level"
+            ),
+            pk=pk,
+        )
+        serializer = CurriculumSubjectWriteSerializer(
+            curriculum_subject, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        curriculum_subject = serializer.save()
         return Response(
             CurriculumSubjectConfigSerializer(curriculum_subject).data
         )
