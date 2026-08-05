@@ -1,11 +1,20 @@
 import {
   parseCurriculumFrameworkList,
+  parseCurriculumFrameworkRecord,
   parseCurriculumSubjectList,
   parseGradeLevelList,
+  parseGradeLevelRecord,
+  parseMutationErrors,
   parseSkillList,
   parseSubjectList,
+  type CurriculumFrameworkCreateInput,
+  type CurriculumFrameworkField,
+  type CurriculumFrameworkPatchInput,
   type CurriculumFrameworkRecord,
   type CurriculumSubjectRecord,
+  type GradeLevelCreateInput,
+  type GradeLevelField,
+  type GradeLevelPatchInput,
   type GradeLevelRecord,
   type SkillRecord,
   type SubjectRecord,
@@ -126,6 +135,149 @@ export function loadCurriculumSubjectList(
     "/api/academics/config/curriculum-subjects",
     buildCurriculumListQuery(filters),
     parseCurriculumSubjectList,
+    signal,
+  );
+}
+
+export type AcademicsMutationResult<T, TField extends string> =
+  | { ok: true; status: number; data: T }
+  | {
+      ok: false;
+      status: number;
+      fieldErrors: Partial<Record<TField, string>>;
+      nonFieldError: string | null;
+    };
+
+const GRADE_LEVEL_FIELDS = new Set<GradeLevelField>([
+  "name",
+  "position",
+  "is_active",
+]);
+const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
+  "code",
+  "name",
+  "is_active",
+]);
+
+async function requestAcademicsMutation<T, TField extends string>(
+  path: string,
+  method: "POST" | "PATCH",
+  body: object,
+  parser: SuccessParser<T>,
+  errorFields: ReadonlySet<TField>,
+  fallbackMessage: string,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<T, TField>> {
+  const response = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    let errorValue: unknown = null;
+    try {
+      errorValue = await response.json();
+    } catch {
+      // No JSON body; parseMutationErrors safely falls back to the generic
+      // message below.
+    }
+    const { fieldErrors, nonFieldError } = parseMutationErrors(
+      errorValue,
+      errorFields,
+      fallbackMessage,
+    );
+    return { ok: false, status: response.status, fieldErrors, nonFieldError };
+  }
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      fieldErrors: {},
+      nonFieldError: fallbackMessage,
+    };
+  }
+
+  const data = parser(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : {
+        ok: false,
+        status: 502,
+        fieldErrors: {},
+        nonFieldError: fallbackMessage,
+      };
+}
+
+export function createGradeLevel(
+  input: GradeLevelCreateInput,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<GradeLevelRecord, GradeLevelField>> {
+  return requestAcademicsMutation(
+    "/api/academics/config/grade-levels",
+    "POST",
+    input,
+    parseGradeLevelRecord,
+    GRADE_LEVEL_FIELDS,
+    "We could not create the grade level. Please try again.",
+    signal,
+  );
+}
+
+export function updateGradeLevel(
+  gradeLevelId: number,
+  input: GradeLevelPatchInput,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<GradeLevelRecord, GradeLevelField>> {
+  return requestAcademicsMutation(
+    `/api/academics/config/grade-levels/${gradeLevelId}`,
+    "PATCH",
+    input,
+    parseGradeLevelRecord,
+    GRADE_LEVEL_FIELDS,
+    "We could not save the grade level. Please try again.",
+    signal,
+  );
+}
+
+export function createCurriculumFramework(
+  input: CurriculumFrameworkCreateInput,
+  signal: AbortSignal,
+): Promise<
+  AcademicsMutationResult<CurriculumFrameworkRecord, CurriculumFrameworkField>
+> {
+  return requestAcademicsMutation(
+    "/api/academics/config/frameworks",
+    "POST",
+    input,
+    parseCurriculumFrameworkRecord,
+    FRAMEWORK_FIELDS,
+    "We could not create the curriculum framework. Please try again.",
+    signal,
+  );
+}
+
+export function updateCurriculumFramework(
+  frameworkId: number,
+  input: CurriculumFrameworkPatchInput,
+  signal: AbortSignal,
+): Promise<
+  AcademicsMutationResult<CurriculumFrameworkRecord, CurriculumFrameworkField>
+> {
+  return requestAcademicsMutation(
+    `/api/academics/config/frameworks/${frameworkId}`,
+    "PATCH",
+    input,
+    parseCurriculumFrameworkRecord,
+    FRAMEWORK_FIELDS,
+    "We could not save the curriculum framework. Please try again.",
     signal,
   );
 }

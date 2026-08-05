@@ -147,3 +147,154 @@ export async function requestAcademicsBackend<T>(
 
   return finalize(authJsonResponse(parsed, { status: backendResponse.status }));
 }
+
+const FORBIDDEN_ERROR_KEYS = /(password|token|cookie|authorization|secret)/i;
+const SAFE_ERROR_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
+
+function sanitizeErrorJson(value: unknown, depth = 0): unknown | undefined {
+  if (depth > 5) {
+    return undefined;
+  }
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    (typeof value === "string" && value.length <= 1000)
+  ) {
+    return value;
+  }
+  if (Array.isArray(value) && value.length <= 100) {
+    const sanitized = value.map((item) => sanitizeErrorJson(item, depth + 1));
+    return sanitized.some((item) => item === undefined)
+      ? undefined
+      : sanitized;
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value);
+    if (entries.length > 100) {
+      return undefined;
+    }
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of entries) {
+      if (!SAFE_ERROR_KEY.test(key) || FORBIDDEN_ERROR_KEYS.test(key)) {
+        return undefined;
+      }
+      const sanitized = sanitizeErrorJson(item, depth + 1);
+      if (sanitized === undefined) {
+        return undefined;
+      }
+      result[key] = sanitized;
+    }
+    return result;
+  }
+
+  return undefined;
+}
+
+export type AcademicsMutationMethod = "POST" | "PATCH";
+
+interface AcademicsMutationRequest<T> {
+  path: string;
+  method: AcademicsMutationMethod;
+  body: Record<string, unknown>;
+  parseSuccess: SuccessParser<T>;
+}
+
+function safeMutationFailure(response: DjangoResponse): Response {
+  if (response.failure || response.status >= 500) {
+    return apiError(
+      "SkillTrack is temporarily unavailable. Please try again.",
+      503,
+    );
+  }
+  if (response.status === 400) {
+    const error = sanitizeErrorJson(response.data);
+    if (error !== undefined) {
+      return authJsonResponse(error, { status: 400 });
+    }
+    return apiError("SkillTrack returned an invalid response.", 502);
+  }
+  if (response.status === 403) {
+    return apiError("Forbidden.", 403);
+  }
+  if (response.status === 404) {
+    return apiError("Not found.", 404);
+  }
+
+  return apiError("SkillTrack returned an invalid response.", 502);
+}
+
+/**
+ * A separate entry point from requestAcademicsBackend, kept narrowly scoped
+ * to POST/PATCH mutations rather than folded into the GET-only function
+ * above — it forwards the sanitized backend validation body as-is on 400 so
+ * field/non-field error messages reach the caller unaltered, which the GET
+ * path never needs to do.
+ */
+export async function requestAcademicsMutationBackend<T>(
+  request: AcademicsMutationRequest<T>,
+): Promise<Response> {
+  const { access, refresh } = await readAuthCookies();
+  let accessToken = access;
+  let refreshAttempted = false;
+  let refreshedTokens: Extract<RefreshResult, { kind: "success" }> | null =
+    null;
+  const finalize = (response: Response) =>
+    refreshedTokens
+      ? replaceRefreshedCookies(
+          response,
+          refreshedTokens.access,
+          refreshedTokens.refresh,
+        )
+      : response;
+
+  if (!accessToken) {
+    if (!refresh) {
+      return apiError("Authentication required.", 401);
+    }
+
+    refreshAttempted = true;
+    const refreshResult = await refreshAcademicsSession(refresh);
+    if (refreshResult.kind !== "success") {
+      return refreshFailureResponse(refreshResult);
+    }
+    refreshedTokens = refreshResult;
+    accessToken = refreshResult.access;
+  }
+
+  let backendResponse = await requestDjango(request.path, {
+    method: request.method,
+    body: request.body,
+    accessToken,
+  });
+
+  if (backendResponse.status === 401 && !refreshAttempted && refresh) {
+    refreshAttempted = true;
+    const refreshResult = await refreshAcademicsSession(refresh);
+    if (refreshResult.kind !== "success") {
+      return refreshFailureResponse(refreshResult);
+    }
+    refreshedTokens = refreshResult;
+    backendResponse = await requestDjango(request.path, {
+      method: request.method,
+      body: request.body,
+      accessToken: refreshResult.access,
+    });
+  }
+
+  if (backendResponse.status === 401) {
+    return clearAuthCookies(apiError("Authentication required.", 401));
+  }
+  if (!backendResponse.ok) {
+    return finalize(safeMutationFailure(backendResponse));
+  }
+
+  const parsed = request.parseSuccess(backendResponse.data);
+  if (!parsed) {
+    return finalize(
+      apiError("SkillTrack returned an invalid response.", 502),
+    );
+  }
+
+  return finalize(authJsonResponse(parsed, { status: backendResponse.status }));
+}

@@ -7,8 +7,10 @@ import {
   parseCurriculumSubjectRecord,
   parseGradeLevelList,
   parseGradeLevelRecord,
+  parseMutationErrors,
   parseSubjectList,
   parseSubjectRecord,
+  type GradeLevelField,
 } from "@/lib/academics/types";
 
 describe("parseGradeLevelRecord", () => {
@@ -267,5 +269,131 @@ describe("parseCurriculumSubjectList", () => {
         { ...VALID_CURRICULUM_SUBJECT, id: "not-a-number" },
       ]),
     ).toBeNull();
+  });
+});
+
+const GRADE_LEVEL_FIELDS = new Set<GradeLevelField>([
+  "name",
+  "position",
+  "is_active",
+]);
+const FALLBACK = "We could not save the grade level. Please try again.";
+
+describe("parseMutationErrors", () => {
+  it("parses a valid field-error payload", () => {
+    expect(
+      parseMutationErrors(
+        { name: ["A grade level with this name already exists."] },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({
+      fieldErrors: {
+        name: "A grade level with this name already exists.",
+      },
+      nonFieldError: null,
+    });
+  });
+
+  it("parses multiple field errors in one payload", () => {
+    expect(
+      parseMutationErrors(
+        {
+          name: ["Enter a grade level name."],
+          position: ["This field must be a positive integer."],
+        },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({
+      fieldErrors: {
+        name: "Enter a grade level name.",
+        position: "This field must be a positive integer.",
+      },
+      nonFieldError: null,
+    });
+  });
+
+  it("parses a valid non_field_errors payload", () => {
+    expect(
+      parseMutationErrors(
+        { non_field_errors: ["This grade level configuration is invalid."] },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({
+      fieldErrors: {},
+      nonFieldError: "This grade level configuration is invalid.",
+    });
+  });
+
+  it("parses a detail-string error payload", () => {
+    expect(
+      parseMutationErrors(
+        { detail: "Authentication required." },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({ fieldErrors: {}, nonFieldError: "Authentication required." });
+  });
+
+  it("falls back to the generic message for a malformed payload", () => {
+    expect(parseMutationErrors(null, GRADE_LEVEL_FIELDS, FALLBACK)).toEqual({
+      fieldErrors: {},
+      nonFieldError: FALLBACK,
+    });
+    expect(parseMutationErrors("oops", GRADE_LEVEL_FIELDS, FALLBACK)).toEqual({
+      fieldErrors: {},
+      nonFieldError: FALLBACK,
+    });
+    expect(parseMutationErrors([], GRADE_LEVEL_FIELDS, FALLBACK)).toEqual({
+      fieldErrors: {},
+      nonFieldError: FALLBACK,
+    });
+    expect(parseMutationErrors({}, GRADE_LEVEL_FIELDS, FALLBACK)).toEqual({
+      fieldErrors: {},
+      nonFieldError: FALLBACK,
+    });
+  });
+
+  it("silently drops a field that is not in the allow-list", () => {
+    expect(
+      parseMutationErrors(
+        { parent_subject: ["Unexpected field."] },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({ fieldErrors: {}, nonFieldError: null });
+  });
+
+  it("ignores an unsafe message shape (e.g. non-string, over-length)", () => {
+    expect(
+      parseMutationErrors(
+        { name: [12345] },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({ fieldErrors: {}, nonFieldError: FALLBACK });
+
+    expect(
+      parseMutationErrors(
+        { name: "x".repeat(301) },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({ fieldErrors: {}, nonFieldError: FALLBACK });
+  });
+
+  it("accepts a bare string message (not wrapped in an array) for a field", () => {
+    expect(
+      parseMutationErrors(
+        { name: "Enter a grade level name." },
+        GRADE_LEVEL_FIELDS,
+        FALLBACK,
+      ),
+    ).toEqual({
+      fieldErrors: { name: "Enter a grade level name." },
+      nonFieldError: null,
+    });
   });
 });

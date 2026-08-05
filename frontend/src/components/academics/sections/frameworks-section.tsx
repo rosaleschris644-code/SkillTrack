@@ -1,5 +1,6 @@
 "use client";
 
+import { Pencil, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { CurriculumListToolbar } from "@/components/academics/curriculum-list-toolbar";
@@ -9,17 +10,41 @@ import {
   CurriculumListSkeleton,
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
+import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
+import { FrameworkFormDialog } from "@/components/academics/framework-form-dialog";
+import { MutationSuccessBanner } from "@/components/academics/mutation-form-helpers";
 import {
   describeCurriculumListError,
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { loadCurriculumFrameworkList } from "@/lib/academics/client";
+import {
+  loadCurriculumFrameworkList,
+  updateCurriculumFramework,
+} from "@/lib/academics/client";
 import type { CurriculumFrameworkRecord } from "@/lib/academics/types";
+
+function statusChangeErrorMessage(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Curriculum configuration is available only to administrators.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not update this framework. Please try again.";
+}
 
 export function FrameworksSection() {
   const [search, setSearch] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingRecord, setEditingRecord] =
+    useState<CurriculumFrameworkRecord | null>(null);
+  const [statusRecord, setStatusRecord] =
+    useState<CurriculumFrameworkRecord | null>(null);
 
   const { state, reload } = useCurriculumList<CurriculumFrameworkRecord>(
     includeInactive ? "with-inactive" : "active-only",
@@ -38,11 +63,48 @@ export function FrameworksSection() {
     );
   }, [search, state]);
 
+  async function handleStatusConfirm(record: CurriculumFrameworkRecord) {
+    const controller = new AbortController();
+    try {
+      const result = await updateCurriculumFramework(
+        record.id,
+        { is_active: !record.is_active },
+        controller.signal,
+      );
+      if (result.ok) {
+        reload();
+        setSuccessMessage(
+          `Framework ${result.data.is_active ? "activated" : "deactivated"}.`,
+        );
+        return { ok: true, errorMessage: null };
+      }
+      return {
+        ok: false,
+        errorMessage:
+          result.nonFieldError ?? statusChangeErrorMessage(result.status),
+      };
+    } catch {
+      return { ok: false, errorMessage: statusChangeErrorMessage(0) };
+    }
+  }
+
   return (
     <section aria-labelledby="frameworks-heading" className="space-y-4">
       <h2 id="frameworks-heading" className="sr-only">
         Curriculum frameworks
       </h2>
+
+      {successMessage ? (
+        <MutationSuccessBanner message={successMessage} />
+      ) : null}
+
+      <div className="flex justify-end">
+        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+          <Plus aria-hidden="true" className="size-4" />
+          Add framework
+        </Button>
+      </div>
+
       <CurriculumListToolbar
         idPrefix="frameworks"
         searchLabel="Search frameworks"
@@ -82,13 +144,72 @@ export function FrameworksSection() {
                       {framework.code}
                     </p>
                   </div>
-                  <CurriculumStatusBadge isActive={framework.is_active} />
+                  <div className="flex shrink-0 items-center gap-2">
+                    <CurriculumStatusBadge isActive={framework.is_active} />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditingRecord(framework)}
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStatusRecord(framework)}
+                    >
+                      {framework.is_active ? "Deactivate" : "Activate"}
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             </li>
           ))}
         </ul>
       )}
+
+      <FrameworkFormDialog
+        mode="create"
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onSaved={() => {
+          reload();
+          setSuccessMessage("Framework created.");
+        }}
+      />
+
+      {editingRecord ? (
+        <FrameworkFormDialog
+          key={editingRecord.id}
+          mode="edit"
+          open={Boolean(editingRecord)}
+          onOpenChange={(open) => {
+            if (!open) setEditingRecord(null);
+          }}
+          framework={editingRecord}
+          onSaved={() => {
+            reload();
+            setSuccessMessage("Framework updated.");
+          }}
+        />
+      ) : null}
+
+      {statusRecord ? (
+        <CurriculumStatusConfirmDialog
+          key={statusRecord.id}
+          open={Boolean(statusRecord)}
+          onOpenChange={(open) => {
+            if (!open) setStatusRecord(null);
+          }}
+          resourceLabel="framework"
+          recordName={`${statusRecord.code} — ${statusRecord.name}`}
+          isCurrentlyActive={statusRecord.is_active}
+          onConfirm={() => handleStatusConfirm(statusRecord)}
+        />
+      ) : null}
     </section>
   );
 }

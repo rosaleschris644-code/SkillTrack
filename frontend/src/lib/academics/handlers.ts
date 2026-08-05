@@ -1,13 +1,43 @@
 import "server-only";
 
-import { requestAcademicsBackend } from "@/lib/academics/backend";
+import {
+  requestAcademicsBackend,
+  requestAcademicsMutationBackend,
+  type AcademicsMutationMethod,
+} from "@/lib/academics/backend";
 import type { SuccessParser } from "@/lib/academics/types";
+import { readJsonObject } from "@/lib/academics/validation";
+import { validateMutationOrigin } from "@/lib/auth/origin";
 
 export async function handleAcademicsGet<T>(
   path: string,
   parser: SuccessParser<T>,
 ): Promise<Response> {
   return requestAcademicsBackend(path, parser);
+}
+
+export async function handleAcademicsMutation<T>(
+  request: Request,
+  path: string,
+  method: AcademicsMutationMethod,
+  parser: SuccessParser<T>,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
+  const parsedBody = await readJsonObject(request);
+  if (parsedBody.error) {
+    return parsedBody.error;
+  }
+
+  return requestAcademicsMutationBackend({
+    path,
+    method,
+    body: parsedBody.body,
+    parseSuccess: parser,
+  });
 }
 
 /**

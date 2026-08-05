@@ -279,3 +279,81 @@ export function parseCurriculumSubjectList(
 ): CurriculumSubjectRecord[] | null {
   return parseArray(value, parseCurriculumSubjectRecord);
 }
+
+export interface GradeLevelCreateInput {
+  name: string;
+  position: number;
+  is_active: boolean;
+}
+
+export type GradeLevelPatchInput = Partial<GradeLevelCreateInput>;
+
+export type GradeLevelField = keyof GradeLevelCreateInput;
+
+export interface CurriculumFrameworkCreateInput {
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export type CurriculumFrameworkPatchInput =
+  Partial<CurriculumFrameworkCreateInput>;
+
+export type CurriculumFrameworkField = keyof CurriculumFrameworkCreateInput;
+
+export interface MutationErrorResult<TField extends string> {
+  fieldErrors: Partial<Record<TField, string>>;
+  nonFieldError: string | null;
+}
+
+function firstSafeErrorMessage(value: unknown): string | null {
+  const candidate = Array.isArray(value) ? value[0] : value;
+  return typeof candidate === "string" &&
+    candidate.length > 0 &&
+    candidate.length <= 300
+    ? candidate
+    : null;
+}
+
+/**
+ * Parses a Django/DRF-shaped mutation error payload: field-keyed message
+ * arrays, `non_field_errors`, or a `{ detail: string }` envelope. Anything
+ * else — malformed JSON, an unexpected shape, or a payload with nothing
+ * recognizable — falls back to `fallbackMessage` rather than inventing or
+ * guessing at backend intent.
+ */
+export function parseMutationErrors<TField extends string>(
+  value: unknown,
+  allowedFields: ReadonlySet<TField>,
+  fallbackMessage: string,
+): MutationErrorResult<TField> {
+  if (isRecord(value)) {
+    const detail = firstSafeErrorMessage(value.detail);
+    if (detail) {
+      return { fieldErrors: {}, nonFieldError: detail };
+    }
+
+    const fieldErrors: Partial<Record<TField, string>> = {};
+    let nonFieldError: string | null = null;
+    let recognizedAny = false;
+
+    for (const [field, messages] of Object.entries(value)) {
+      const message = firstSafeErrorMessage(messages);
+      if (!message) {
+        continue;
+      }
+      recognizedAny = true;
+      if (field === "non_field_errors") {
+        nonFieldError = message;
+      } else if (allowedFields.has(field as TField)) {
+        fieldErrors[field as TField] = message;
+      }
+    }
+
+    if (recognizedAny) {
+      return { fieldErrors, nonFieldError };
+    }
+  }
+
+  return { fieldErrors: {}, nonFieldError: fallbackMessage };
+}
