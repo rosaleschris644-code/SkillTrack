@@ -1,8 +1,10 @@
 import { Search } from "lucide-react";
 
+import { CURRICULUM_PANEL_SURFACE } from "@/components/academics/curriculum-surfaces";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 export function CurriculumListToolbar({
   idPrefix,
@@ -28,7 +30,12 @@ export function CurriculumListToolbar({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
+    <div
+      className={cn(
+        "flex flex-col gap-4 p-4 sm:p-5",
+        CURRICULUM_PANEL_SURFACE,
+      )}
+    >
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <div className="min-w-0 flex-1 sm:min-w-56">
           <Label htmlFor={`${idPrefix}-search`}>{searchLabel}</Label>

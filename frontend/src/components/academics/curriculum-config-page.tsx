@@ -3,6 +3,10 @@
 import { BookOpen, GraduationCap, Layers, ListTree } from "lucide-react";
 
 import { CurriculumConfigPageShell } from "@/components/academics/curriculum-config-page-shell";
+import {
+  CURRICULUM_TABS_LIST_SURFACE,
+  CURRICULUM_TABS_TAB_SURFACE,
+} from "@/components/academics/curriculum-surfaces";
 import { CurriculumOfferingsSection } from "@/components/academics/sections/curriculum-offerings-section";
 import { FrameworksSection } from "@/components/academics/sections/frameworks-section";
 import { GradeLevelsSection } from "@/components/academics/sections/grade-levels-section";
@@ -20,9 +24,12 @@ export function CurriculumConfigPage() {
   return (
     <CurriculumConfigPageShell>
       <Tabs defaultValue="grade-levels">
-        <TabsList aria-label="Curriculum configuration sections" className="w-full flex-wrap sm:w-fit">
+        <TabsList
+          aria-label="Curriculum configuration sections"
+          className={CURRICULUM_TABS_LIST_SURFACE}
+        >
           {SECTIONS.map(({ value, label, icon: Icon }) => (
-            <TabsTab key={value} value={value}>
+            <TabsTab key={value} value={value} className={CURRICULUM_TABS_TAB_SURFACE}>
               <Icon aria-hidden="true" className="size-4" />
               {label}
             </TabsTab>

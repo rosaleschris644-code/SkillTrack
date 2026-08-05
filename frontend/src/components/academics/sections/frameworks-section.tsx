@@ -11,6 +11,7 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
+import { CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
 import { FrameworkFormDialog } from "@/components/academics/framework-form-dialog";
 import {
   AMBER_CAUTION_ACTION_COLORS,
@@ -30,6 +31,7 @@ import {
   updateCurriculumFramework,
 } from "@/lib/academics/client";
 import type { CurriculumFrameworkRecord } from "@/lib/academics/types";
+import { cn } from "@/lib/utils";
 
 function statusChangeErrorMessage(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -140,7 +142,7 @@ export function FrameworksSection() {
         <ul className="space-y-2">
           {visible.map((framework) => (
             <li key={framework.id}>
-              <Card className="rounded-xl border border-border p-0 shadow-none ring-0">
+              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
                 <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-foreground">

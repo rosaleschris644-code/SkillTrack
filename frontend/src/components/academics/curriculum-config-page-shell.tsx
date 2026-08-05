@@ -1,7 +1,9 @@
 import { ArrowLeft, GraduationCap } from "lucide-react";
 import Link from "next/link";
 
+import { CURRICULUM_PRIMARY_SURFACE } from "@/components/academics/curriculum-surfaces";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 export function CurriculumConfigPageShell({
   children,
@@ -18,7 +20,12 @@ export function CurriculumConfigPageShell({
         Back to workspace
       </Link>
 
-      <section className="mt-2 overflow-hidden rounded-[2rem] border border-white/90 bg-white px-6 py-7 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-9">
+      <section
+        className={cn(
+          "mt-2 px-6 py-7 sm:px-8 sm:py-9",
+          CURRICULUM_PRIMARY_SURFACE,
+        )}
+      >
         <div className="max-w-3xl">
           <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800">
             <GraduationCap aria-hidden="true" className="size-3" />

@@ -11,6 +11,7 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
+import { CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
 import { GradeLevelFormDialog } from "@/components/academics/grade-level-form-dialog";
 import {
   AMBER_CAUTION_ACTION_COLORS,
@@ -27,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { loadGradeLevelList, updateGradeLevel } from "@/lib/academics/client";
 import type { GradeLevelRecord } from "@/lib/academics/types";
+import { cn } from "@/lib/utils";
 
 function statusChangeErrorMessage(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -137,7 +139,7 @@ export function GradeLevelsSection() {
         <ul className="space-y-2">
           {visible.map((grade) => (
             <li key={grade.id}>
-              <Card className="rounded-xl border border-border p-0 shadow-none ring-0">
+              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
                 <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-foreground">

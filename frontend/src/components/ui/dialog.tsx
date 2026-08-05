@@ -56,7 +56,12 @@ function DialogContent({
         data-slot="dialog-content"
         style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[2rem] border border-white/90 bg-white bg-clip-padding p-0 text-sm text-slate-950 antialiased shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] outline-none transition duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
+          // Ocean Blue Serenity dialog surface — same rounded-[2rem]/white-card
+          // language as CURRICULUM_DIALOG_SURFACE in
+          // components/academics/curriculum-surfaces.ts, kept inline here
+          // since ui/dialog.tsx is a generic primitive and must not import
+          // from a feature module.
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[2rem] border border-sky-100/80 bg-white bg-clip-padding p-0 text-sm text-slate-950 antialiased shadow-[0_36px_90px_-30px_rgba(8,47,73,0.6),0_14px_34px_-16px_rgba(14,116,144,0.4),inset_0_1px_0_0_rgba(255,255,255,0.85)] outline-none transition duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0",
           className
         )}
         {...props}
