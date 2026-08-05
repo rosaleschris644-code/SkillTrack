@@ -34,14 +34,17 @@ export function parseSkillRecord(value: unknown): SkillRecord | null {
   return { id, name };
 }
 
-export function parseSkillList(value: unknown): SkillRecord[] | null {
+function parseArray<T>(
+  value: unknown,
+  parser: SuccessParser<T>,
+): T[] | null {
   if (!Array.isArray(value)) {
     return null;
   }
 
   const parsed = [];
   for (const item of value) {
-    const parsedItem = parseSkillRecord(item);
+    const parsedItem = parser(item);
     if (!parsedItem) {
       return null;
     }
@@ -49,4 +52,230 @@ export function parseSkillList(value: unknown): SkillRecord[] | null {
   }
 
   return parsed;
+}
+
+export function parseSkillList(value: unknown): SkillRecord[] | null {
+  return parseArray(value, parseSkillRecord);
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isNullablePositiveInteger(value: unknown): value is number | null {
+  return value === null || isIntegerAtLeast(value, 1);
+}
+
+export interface GradeLevelRecord {
+  id: number;
+  name: string;
+  position: number;
+  is_active: boolean;
+}
+
+export function parseGradeLevelRecord(value: unknown): GradeLevelRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name, position, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !isIntegerAtLeast(position, 1) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, name, position, is_active };
+}
+
+export function parseGradeLevelList(
+  value: unknown,
+): GradeLevelRecord[] | null {
+  return parseArray(value, parseGradeLevelRecord);
+}
+
+export interface SubjectRecord {
+  id: number;
+  name: string;
+  parent_subject: number | null;
+  parent_subject_name: string | null;
+  is_active: boolean;
+}
+
+export function parseSubjectRecord(value: unknown): SubjectRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name, parent_subject, parent_subject_name, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !isNullablePositiveInteger(parent_subject) ||
+    !isNullableString(parent_subject_name) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, name, parent_subject, parent_subject_name, is_active };
+}
+
+export function parseSubjectList(value: unknown): SubjectRecord[] | null {
+  return parseArray(value, parseSubjectRecord);
+}
+
+export interface CurriculumFrameworkRecord {
+  id: number;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export function parseCurriculumFrameworkRecord(
+  value: unknown,
+): CurriculumFrameworkRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, code, name, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(code) ||
+    !isString(name) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, code, name, is_active };
+}
+
+export function parseCurriculumFrameworkList(
+  value: unknown,
+): CurriculumFrameworkRecord[] | null {
+  return parseArray(value, parseCurriculumFrameworkRecord);
+}
+
+export interface CurriculumFrameworkRef {
+  id: number;
+  code: string;
+  name: string;
+}
+
+function parseCurriculumFrameworkRef(
+  value: unknown,
+): CurriculumFrameworkRef | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, code, name } = value;
+  if (!isIntegerAtLeast(id, 1) || !isString(code) || !isString(name)) {
+    return null;
+  }
+
+  return { id, code, name };
+}
+
+export interface SubjectRef {
+  id: number;
+  name: string;
+}
+
+function parseSubjectRef(value: unknown): SubjectRef | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name } = value;
+  if (!isIntegerAtLeast(id, 1) || !isString(name)) {
+    return null;
+  }
+
+  return { id, name };
+}
+
+export interface GradeLevelRef {
+  id: number;
+  name: string;
+  position: number;
+}
+
+function parseGradeLevelRef(value: unknown): GradeLevelRef | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name, position } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !isIntegerAtLeast(position, 1)
+  ) {
+    return null;
+  }
+
+  return { id, name, position };
+}
+
+export interface CurriculumSubjectRecord {
+  id: number;
+  framework: CurriculumFrameworkRef;
+  subject: SubjectRef;
+  grade_level: GradeLevelRef;
+  course_type: string | null;
+  track: string | null;
+  cluster: string;
+  is_active: boolean;
+}
+
+export function parseCurriculumSubjectRecord(
+  value: unknown,
+): CurriculumSubjectRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, course_type, track, cluster, is_active } = value;
+  const framework = parseCurriculumFrameworkRef(value.framework);
+  const subject = parseSubjectRef(value.subject);
+  const grade_level = parseGradeLevelRef(value.grade_level);
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !framework ||
+    !subject ||
+    !grade_level ||
+    !isNullableString(course_type) ||
+    !isNullableString(track) ||
+    !isString(cluster) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    framework,
+    subject,
+    grade_level,
+    course_type,
+    track,
+    cluster,
+    is_active,
+  };
+}
+
+export function parseCurriculumSubjectList(
+  value: unknown,
+): CurriculumSubjectRecord[] | null {
+  return parseArray(value, parseCurriculumSubjectRecord);
 }

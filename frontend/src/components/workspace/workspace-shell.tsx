@@ -6,6 +6,7 @@ import {
   CircleDashed,
   ClipboardCheck,
   ClipboardList,
+  GraduationCap,
   LayoutDashboard,
   LogOut,
   ShieldCheck,
@@ -135,6 +136,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canAuthorAssessments =
     user.role === "TEACHER" || user.role === "ADMIN";
   const canViewAssignedAssessments = user.role === "STUDENT";
+  const canManageCurriculum = user.role === "ADMIN";
   const hasLiveWorkspaceSummary =
     user.role === "TEACHER" || user.role === "STUDENT";
   const workspaceIsCurrent = pathname === "/workspace";
@@ -142,6 +144,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     "/workspace/assessments",
   );
   const assignedAreCurrent = pathname.startsWith("/workspace/assigned");
+  const curriculumIsCurrent = pathname.startsWith("/workspace/curriculum");
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -274,6 +277,21 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               >
                 <ClipboardCheck aria-hidden="true" className="size-4" />
                 Assigned assessments
+              </Link>
+            ) : null}
+            {canManageCurriculum ? (
+              <Link
+                href="/workspace/curriculum"
+                data-curriculum-nav
+                aria-current={curriculumIsCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  curriculumIsCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
+                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                }`}
+              >
+                <GraduationCap aria-hidden="true" className="size-4" />
+                Curriculum
               </Link>
             ) : null}
           </nav>
