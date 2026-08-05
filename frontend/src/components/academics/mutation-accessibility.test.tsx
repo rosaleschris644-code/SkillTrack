@@ -5,13 +5,38 @@ import userEvent from "@testing-library/user-event";
 vi.mock("@/lib/academics/client", () => ({
   createGradeLevel: vi.fn(),
   updateGradeLevel: vi.fn(),
+  createCurriculumFramework: vi.fn(),
+  updateCurriculumFramework: vi.fn(),
 }));
 
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
+import { FrameworkFormDialog } from "@/components/academics/framework-form-dialog";
 import { GradeLevelFormDialog } from "@/components/academics/grade-level-form-dialog";
-import { createGradeLevel } from "@/lib/academics/client";
+import {
+  createCurriculumFramework,
+  createGradeLevel,
+} from "@/lib/academics/client";
+import type {
+  CurriculumFrameworkRecord,
+  GradeLevelRecord,
+} from "@/lib/academics/types";
 
 const mockCreate = vi.mocked(createGradeLevel);
+const mockCreateFramework = vi.mocked(createCurriculumFramework);
+
+const SAMPLE_GRADE_LEVEL: GradeLevelRecord = {
+  id: 1,
+  name: "Level Alpha",
+  position: 1,
+  is_active: true,
+};
+
+const SAMPLE_FRAMEWORK: CurriculumFrameworkRecord = {
+  id: 1,
+  code: "FW-A",
+  name: "Framework Alpha",
+  is_active: true,
+};
 
 describe("mutation form accessibility", () => {
   it("associates every form field with an accessible label", async () => {
@@ -137,6 +162,30 @@ describe("confirmation dialog accessibility", () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
   });
 
+  it("renders an accessible Activate action when the record is inactive", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn().mockResolvedValue({ ok: true, errorMessage: null });
+
+    render(
+      <CurriculumStatusConfirmDialog
+        open
+        onOpenChange={() => {}}
+        resourceLabel="grade level"
+        recordName="Level Alpha"
+        isCurrentlyActive={false}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "Activate",
+    });
+    await user.click(confirmButton);
+
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+  });
+
   it("supports dismissing the confirmation via Cancel while idle", async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
@@ -158,5 +207,230 @@ describe("confirmation dialog accessibility", () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("visible Cancel action", () => {
+  it("renders a Cancel action in the grade level create dialog", async () => {
+    render(
+      <GradeLevelFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a Cancel action in the grade level edit dialog", async () => {
+    render(
+      <GradeLevelFormDialog
+        mode="edit"
+        open
+        gradeLevel={SAMPLE_GRADE_LEVEL}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a Cancel action in the framework create dialog", async () => {
+    render(
+      <FrameworkFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a Cancel action in the framework edit dialog", async () => {
+    render(
+      <FrameworkFormDialog
+        mode="edit"
+        open
+        framework={SAMPLE_FRAMEWORK}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+  });
+
+  it("closes the dialog via Cancel while idle", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <GradeLevelFormDialog
+        mode="create"
+        open
+        onOpenChange={onOpenChange}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("blocks Cancel while a submission is pending", async () => {
+    mockCreate.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    render(
+      <GradeLevelFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/^name/i), "Level Gamma");
+    await user.type(within(dialog).getByLabelText(/^position/i), "3");
+    await user.click(
+      within(dialog).getByRole("button", { name: /create grade level/i }),
+    );
+
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("still submits correctly with the new footer layout", async () => {
+    mockCreateFramework.mockResolvedValue({
+      ok: true,
+      status: 201,
+      data: SAMPLE_FRAMEWORK,
+    });
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <FrameworkFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={onSaved}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/^code/i), "FW-A");
+    await user.type(within(dialog).getByLabelText(/^name/i), "Framework Alpha");
+    await user.click(
+      within(dialog).getByRole("button", { name: /create framework/i }),
+    );
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(SAMPLE_FRAMEWORK, "create"));
+    expect(mockCreateFramework).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a Plus icon (not the Save icon) on the create-mode primary action", async () => {
+    render(
+      <GradeLevelFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    await screen.findByRole("dialog");
+    const submit = screen.getByRole("button", { name: /create grade level/i });
+    expect(submit.querySelector("svg.lucide-plus")).not.toBeNull();
+    expect(submit.querySelector("svg.lucide-save")).toBeNull();
+  });
+
+  it("renders \"Save changes\" with a Save icon on the edit-mode primary action", async () => {
+    render(
+      <GradeLevelFormDialog
+        mode="edit"
+        open
+        gradeLevel={SAMPLE_GRADE_LEVEL}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    await screen.findByRole("dialog");
+    const submit = screen.getByRole("button", { name: "Save changes" });
+    expect(submit.querySelector("svg.lucide-save")).not.toBeNull();
+  });
+
+  it("disables the primary submit action while a submission is pending", async () => {
+    mockCreate.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    render(
+      <GradeLevelFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/^name/i), "Level Gamma");
+    await user.type(within(dialog).getByLabelText(/^position/i), "3");
+    await user.click(
+      within(dialog).getByRole("button", { name: /create grade level/i }),
+    );
+
+    expect(
+      within(dialog).getByRole("button", { name: /creating…/i }),
+    ).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: /close/i })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("renders no Delete control in either form dialog", async () => {
+    const { unmount } = render(
+      <GradeLevelFormDialog
+        mode="edit"
+        open
+        gradeLevel={SAMPLE_GRADE_LEVEL}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+    let dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).queryByRole("button", { name: /delete/i }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <FrameworkFormDialog
+        mode="edit"
+        open
+        framework={SAMPLE_FRAMEWORK}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+    dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).queryByRole("button", { name: /delete/i }),
+    ).not.toBeInTheDocument();
   });
 });

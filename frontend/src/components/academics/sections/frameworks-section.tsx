@@ -12,7 +12,13 @@ import {
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
 import { FrameworkFormDialog } from "@/components/academics/framework-form-dialog";
-import { MutationSuccessBanner } from "@/components/academics/mutation-form-helpers";
+import {
+  AMBER_CAUTION_ACTION_COLORS,
+  CurriculumPrimaryButton,
+  EMERALD_POSITIVE_ACTION_COLORS,
+  MutationSuccessBanner,
+  SKY_SECONDARY_ACTION_COLORS,
+} from "@/components/academics/mutation-form-helpers";
 import {
   describeCurriculumListError,
   useCurriculumList,
@@ -99,10 +105,10 @@ export function FrameworksSection() {
       ) : null}
 
       <div className="flex justify-end">
-        <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+        <CurriculumPrimaryButton type="button" onClick={() => setCreateOpen(true)}>
           <Plus aria-hidden="true" className="size-4" />
           Add framework
-        </Button>
+        </CurriculumPrimaryButton>
       </div>
 
       <CurriculumListToolbar
@@ -151,6 +157,7 @@ export function FrameworksSection() {
                       variant="outline"
                       size="sm"
                       onClick={() => setEditingRecord(framework)}
+                      className={SKY_SECONDARY_ACTION_COLORS}
                     >
                       <Pencil aria-hidden="true" className="size-3.5" />
                       Edit
@@ -160,6 +167,11 @@ export function FrameworksSection() {
                       variant="outline"
                       size="sm"
                       onClick={() => setStatusRecord(framework)}
+                      className={
+                        framework.is_active
+                          ? AMBER_CAUTION_ACTION_COLORS
+                          : EMERALD_POSITIVE_ACTION_COLORS
+                      }
                     >
                       {framework.is_active ? "Deactivate" : "Activate"}
                     </Button>

@@ -1,14 +1,19 @@
 "use client";
 
-import { LoaderCircle, Save } from "lucide-react";
+import { LoaderCircle, Plus, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { RequiredMark } from "@/components/academics/mutation-form-helpers";
-import { Button } from "@/components/ui/button";
+import {
+  CurriculumPrimaryButton,
+  CurriculumSecondaryButton,
+  RequiredMark,
+} from "@/components/academics/mutation-form-helpers";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -273,22 +278,23 @@ export function GradeLevelFormDialog({
         </DialogHeader>
 
         <form noValidate onSubmit={(event) => void handleSubmit(event)}>
-          <DialogBody className="grid gap-4">
+          <DialogBody className="grid gap-5">
             {formError ? (
-              <div
+              <Alert
                 ref={summaryRef}
+                variant="destructive"
                 role="alert"
                 aria-live="assertive"
                 tabIndex={-1}
-                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+                className="outline-none focus-visible:ring-3 focus-visible:ring-destructive/30"
               >
-                <p className="font-semibold">We could not submit the form.</p>
-                <p>{formError}</p>
-              </div>
+                <AlertTitle>We could not submit the form.</AlertTitle>
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
             ) : null}
 
             <div>
-              <Label htmlFor="grade-level-name">
+              <Label htmlFor="grade-level-name" className="text-slate-700">
                 Name
                 <RequiredMark />
               </Label>
@@ -302,12 +308,12 @@ export function GradeLevelFormDialog({
                   fieldErrors.name ? "grade-level-name-error" : undefined
                 }
                 onChange={(event) => updateField("name", event.target.value)}
-                className="mt-1.5"
+                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.name ? (
                 <p
                   id="grade-level-name-error"
-                  className="mt-1.5 text-sm text-red-700"
+                  className="mt-1.5 text-sm text-destructive"
                 >
                   {fieldErrors.name}
                 </p>
@@ -315,7 +321,7 @@ export function GradeLevelFormDialog({
             </div>
 
             <div>
-              <Label htmlFor="grade-level-position">
+              <Label htmlFor="grade-level-position" className="text-slate-700">
                 Position
                 <RequiredMark />
               </Label>
@@ -335,12 +341,12 @@ export function GradeLevelFormDialog({
                 onChange={(event) =>
                   updateField("position", event.target.value)
                 }
-                className="mt-1.5"
+                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.position ? (
                 <p
                   id="grade-level-position-error"
-                  className="mt-1.5 text-sm text-red-700"
+                  className="mt-1.5 text-sm text-destructive"
                 >
                   {fieldErrors.position}
                 </p>
@@ -349,7 +355,7 @@ export function GradeLevelFormDialog({
 
             <label
               htmlFor="grade-level-is-active"
-              className="flex h-8 items-center gap-2 text-sm font-medium text-foreground select-none"
+              className="flex h-8 items-center gap-2 text-sm font-medium text-slate-700 select-none"
             >
               <Checkbox
                 id="grade-level-is-active"
@@ -358,18 +364,26 @@ export function GradeLevelFormDialog({
                 onCheckedChange={(checked) =>
                   updateField("is_active", checked)
                 }
+                className="border-slate-300 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 data-[checked]:border-sky-700 data-[checked]:bg-sky-700"
               />
               Active
             </label>
           </DialogBody>
 
           <DialogFooter>
-            <Button
+            <DialogClose
+              render={<CurriculumSecondaryButton type="button" disabled={isPending} />}
+            >
+              Cancel
+            </DialogClose>
+            <CurriculumPrimaryButton
               type="submit"
               disabled={isPending || (mode === "edit" && !hasChanges)}
             >
               {isPending ? (
                 <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+              ) : mode === "create" ? (
+                <Plus aria-hidden="true" className="size-4" />
               ) : (
                 <Save aria-hidden="true" className="size-4" />
               )}
@@ -380,7 +394,7 @@ export function GradeLevelFormDialog({
                 : mode === "create"
                   ? "Create grade level"
                   : "Save changes"}
-            </Button>
+            </CurriculumPrimaryButton>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -1,4 +1,9 @@
 import { CircleCheck } from "lucide-react";
+import type { ComponentProps } from "react";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /**
  * Only the keys present on `current` are compared, and only those whose
@@ -29,15 +34,110 @@ export function RequiredMark() {
   );
 }
 
+/**
+ * The canonical SkillTrack action shell — the exact height, radius, padding,
+ * gap, and typography used by the committed Assessments primary/secondary
+ * actions ("Create assessment", "Manage assignments", the assessment
+ * metadata form's submit button). Curriculum mutation surfaces reuse this
+ * verbatim rather than approximating it, so the two designs can never drift.
+ */
+const SKILLTRACK_ACTION_SHELL =
+  "h-11 gap-2 rounded-xl px-5 text-sm font-semibold transition focus-visible:ring-3";
+
+/** Copied verbatim from assessment-list-page.tsx's "Create assessment" CTA. */
+export const SKY_PRIMARY_ACTION_COLORS =
+  "bg-sky-900 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30";
+
+/** Copied verbatim from assessment-list-page.tsx's "Manage assignments" / "Edit metadata" secondary action. */
+export const SKY_SECONDARY_ACTION_COLORS =
+  "border-sky-200 bg-white text-sky-900 hover:bg-sky-50 focus-visible:ring-sky-500/30";
+
+/** Positive/reversible activation treatment, reusing the app's established emerald "active"/"success" tokens. */
+export const EMERALD_POSITIVE_ACTION_COLORS =
+  "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 focus-visible:ring-emerald-500/30 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200";
+
+/** Reversible caution treatment for deactivation — never destructive red. */
+export const AMBER_CAUTION_ACTION_COLORS =
+  "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 focus-visible:ring-amber-500/30 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200";
+
+/**
+ * The Curriculum primary action — same shell and navy-blue color as
+ * Assessments' "Create assessment" CTA. Used by dialog Create/Save actions
+ * and the page-level "Add grade level" / "Add framework" buttons.
+ */
+export function CurriculumPrimaryButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      size="lg"
+      className={cn(SKILLTRACK_ACTION_SHELL, SKY_PRIMARY_ACTION_COLORS, className)}
+      {...props}
+    />
+  );
+}
+
+/**
+ * The Curriculum secondary action — same shell as the primary action, with
+ * Assessments' sky-bordered/white secondary color treatment. Used by dialog
+ * Cancel actions and (where a Button, not a Link, is required) equivalent
+ * page-level secondary actions.
+ */
+export function CurriculumSecondaryButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="outline"
+      size="lg"
+      className={cn(SKILLTRACK_ACTION_SHELL, SKY_SECONDARY_ACTION_COLORS, className)}
+      {...props}
+    />
+  );
+}
+
+/** The confirmation dialog's Activate action — same shell, positive/emerald color. */
+export function CurriculumPositiveButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="outline"
+      size="lg"
+      className={cn(SKILLTRACK_ACTION_SHELL, EMERALD_POSITIVE_ACTION_COLORS, className)}
+      {...props}
+    />
+  );
+}
+
+/** The confirmation dialog's Deactivate action — same shell, reversible-caution/amber color, never red. */
+export function CurriculumCautionButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="outline"
+      size="lg"
+      className={cn(SKILLTRACK_ACTION_SHELL, AMBER_CAUTION_ACTION_COLORS, className)}
+      {...props}
+    />
+  );
+}
+
 export function MutationSuccessBanner({ message }: { message: string }) {
   return (
-    <div
+    <Alert
+      variant="success"
       role="status"
       aria-live="polite"
-      className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+      className="mb-4"
     >
-      <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
-      {message}
-    </div>
+      <CircleCheck aria-hidden="true" />
+      <AlertDescription className="font-medium">{message}</AlertDescription>
+    </Alert>
   );
 }
