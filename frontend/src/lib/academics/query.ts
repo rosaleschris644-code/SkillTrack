@@ -2,6 +2,37 @@ export interface CurriculumListFilters {
   includeInactive?: boolean;
 }
 
+export interface SkillListFilters {
+  curriculumSubjectId?: number;
+}
+
+function isPositiveInteger(value: number): boolean {
+  return Number.isInteger(value) && value > 0;
+}
+
+/**
+ * Builds the Skill-list query string. Throws synchronously on an invalid
+ * programmatic curriculumSubjectId (zero, negative, decimal, NaN, Infinity)
+ * rather than sending it — the Next.js proxy still forwards raw *browser*
+ * query values unvalidated so the backend's 400 response stays testable and
+ * authoritative; this guard only protects against a caller-side bug.
+ */
+export function buildSkillListQuery(filters: SkillListFilters): string {
+  const params = new URLSearchParams();
+
+  if (filters.curriculumSubjectId !== undefined) {
+    if (!isPositiveInteger(filters.curriculumSubjectId)) {
+      throw new RangeError(
+        "curriculumSubjectId must be a positive integer.",
+      );
+    }
+    params.set("curriculum_subject", String(filters.curriculumSubjectId));
+  }
+
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
 export interface CurriculumSubjectListFilters extends CurriculumListFilters {
   framework?: number;
   gradeLevel?: number;

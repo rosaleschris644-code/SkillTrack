@@ -71,6 +71,13 @@ function safeBackendFailure(response: DjangoResponse): Response {
       503,
     );
   }
+  if (response.status === 400) {
+    const error = sanitizeErrorJson(response.data);
+    if (error !== undefined) {
+      return authJsonResponse(error, { status: 400 });
+    }
+    return apiError("SkillTrack returned an invalid response.", 502);
+  }
   if (response.status === 403) {
     return apiError("Forbidden.", 403);
   }

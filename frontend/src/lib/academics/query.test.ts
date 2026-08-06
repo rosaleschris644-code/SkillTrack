@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCurriculumListQuery } from "@/lib/academics/query";
+import {
+  buildCurriculumListQuery,
+  buildSkillListQuery,
+} from "@/lib/academics/query";
 
 describe("buildCurriculumListQuery", () => {
   it("returns an empty string when no filters carry filtering intent", () => {
@@ -79,5 +82,41 @@ describe("buildCurriculumListQuery", () => {
     expect(buildCurriculumListQuery({ courseType: "0" })).toBe(
       "?course_type=0",
     );
+  });
+});
+
+describe("buildSkillListQuery", () => {
+  it("returns an empty string when no filters carry filtering intent", () => {
+    expect(buildSkillListQuery({})).toBe("");
+  });
+
+  it("encodes a valid curriculumSubjectId as curriculum_subject", () => {
+    expect(buildSkillListQuery({ curriculumSubjectId: 17 })).toBe(
+      "?curriculum_subject=17",
+    );
+  });
+
+  it("rejects zero", () => {
+    expect(() => buildSkillListQuery({ curriculumSubjectId: 0 })).toThrow();
+  });
+
+  it("rejects a negative integer", () => {
+    expect(() => buildSkillListQuery({ curriculumSubjectId: -1 })).toThrow();
+  });
+
+  it("rejects a decimal", () => {
+    expect(() => buildSkillListQuery({ curriculumSubjectId: 1.5 })).toThrow();
+  });
+
+  it("rejects NaN", () => {
+    expect(() =>
+      buildSkillListQuery({ curriculumSubjectId: NaN }),
+    ).toThrow();
+  });
+
+  it("rejects Infinity", () => {
+    expect(() =>
+      buildSkillListQuery({ curriculumSubjectId: Infinity }),
+    ).toThrow();
   });
 });

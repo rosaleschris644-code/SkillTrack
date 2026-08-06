@@ -34,8 +34,10 @@ import {
 } from "@/lib/academics/types";
 import {
   buildCurriculumListQuery,
+  buildSkillListQuery,
   type CurriculumListFilters,
   type CurriculumSubjectListFilters,
+  type SkillListFilters,
 } from "@/lib/academics/query";
 
 export type SkillListResult =
@@ -44,8 +46,10 @@ export type SkillListResult =
 
 export async function loadSkillList(
   signal: AbortSignal,
+  filters: SkillListFilters = {},
 ): Promise<SkillListResult> {
-  const response = await fetch("/api/academics/skills", {
+  const query = buildSkillListQuery(filters);
+  const response = await fetch(`/api/academics/skills${query}`, {
     method: "GET",
     credentials: "same-origin",
     cache: "no-store",
