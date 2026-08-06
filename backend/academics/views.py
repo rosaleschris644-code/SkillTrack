@@ -28,11 +28,52 @@ from .serializers import SubjectWriteSerializer
 from .services import inspect_curriculum_deletion
 
 
+def _parse_positive_int(raw_value):
+    """Parses a required positive integer, returning None if invalid.
+
+    Unlike `_as_int_or_none`, this rejects non-positive values (zero,
+    negative) and is used where the caller must reject the request rather
+    than silently return an empty filtered result.
+    """
+    try:
+        parsed = int(raw_value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
 class SkillListView(APIView):
     permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
 
     def get(self, request):
-        skills = Skill.objects.filter(is_active=True).order_by("name")
+        skills = Skill.objects.filter(is_active=True)
+
+        raw_values = request.query_params.getlist("curriculum_subject")
+        if raw_values:
+            if len(raw_values) > 1:
+                return Response(
+                    {
+                        "curriculum_subject": [
+                            "Provide only one curriculum_subject value."
+                        ]
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            curriculum_subject_id = _parse_positive_int(raw_values[0])
+            if curriculum_subject_id is None:
+                return Response(
+                    {
+                        "curriculum_subject": [
+                            "Enter a valid curriculum subject ID."
+                        ]
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            skills = skills.filter(
+                curriculum_subjects__id=curriculum_subject_id
+            ).distinct()
+
+        skills = skills.order_by("name")
         return Response(SkillListSerializer(skills, many=True).data)
 
 
