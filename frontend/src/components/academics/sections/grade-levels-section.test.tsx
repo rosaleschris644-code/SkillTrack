@@ -6,28 +6,47 @@ vi.mock("@/lib/academics/client", () => ({
   loadGradeLevelList: vi.fn(),
   createGradeLevel: vi.fn(),
   updateGradeLevel: vi.fn(),
+  previewGradeLevelDeletion: vi.fn(),
+  deleteGradeLevel: vi.fn(),
 }));
 
 import { GradeLevelsSection } from "@/components/academics/sections/grade-levels-section";
 import {
   createGradeLevel,
+  deleteGradeLevel,
   loadGradeLevelList,
+  previewGradeLevelDeletion,
   updateGradeLevel,
 } from "@/lib/academics/client";
 
 const mockLoad = vi.mocked(loadGradeLevelList);
 const mockCreate = vi.mocked(createGradeLevel);
 const mockUpdate = vi.mocked(updateGradeLevel);
+const mockPreviewDeletion = vi.mocked(previewGradeLevelDeletion);
+const mockDelete = vi.mocked(deleteGradeLevel);
 
 const GRADE_LEVELS = [
   { id: 1, name: "Level Alpha", position: 1, is_active: true },
   { id: 2, name: "Level Beta", position: 2, is_active: false },
 ];
 
+const ALLOWED_DELETION_PREVIEW = {
+  resource_type: "grade_level" as const,
+  resource_id: 2,
+  is_active: false,
+  requires_deactivation: false,
+  has_blockers: false,
+  blocker_count: 0,
+  can_delete: true,
+  dependencies: [],
+};
+
 beforeEach(() => {
   mockLoad.mockReset();
   mockCreate.mockReset();
   mockUpdate.mockReset();
+  mockPreviewDeletion.mockReset();
+  mockDelete.mockReset();
 });
 
 describe("GradeLevelsSection", () => {
@@ -146,14 +165,143 @@ describe("GradeLevelsSection", () => {
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 
-  it("renders no permanent-delete control", async () => {
+  it("does not show Delete for an active grade level", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
     render(<GradeLevelsSection />);
-    await screen.findByText("Level Alpha");
+    const activeRow = (await screen.findByText("Level Alpha")).closest("li")!;
 
     expect(
-      screen.queryByRole("button", { name: /delete/i }),
+      within(activeRow).queryByRole("button", { name: /delete/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows Delete for an inactive grade level", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
+    render(<GradeLevelsSection />);
+    const inactiveRow = (await screen.findByText("Level Beta")).closest("li")!;
+
+    expect(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the deletion dialog for the clicked record and previews with the correct id and an AbortSignal", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    const user = userEvent.setup();
+    render(<GradeLevelsSection />);
+    const inactiveRow = (await screen.findByText("Level Beta")).closest("li")!;
+
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /permanently delete grade level/i,
+    });
+    expect(within(dialog).getByText(/Level Beta/)).toBeInTheDocument();
+    await waitFor(() => expect(mockPreviewDeletion).toHaveBeenCalledTimes(1));
+    expect(mockPreviewDeletion.mock.calls[0][0]).toBe(2);
+    expect(mockPreviewDeletion.mock.calls[0][1]).toBeInstanceOf(AbortSignal);
+  });
+
+  it("prevents deletion when the preview reports blockers", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        ...ALLOWED_DELETION_PREVIEW,
+        has_blockers: true,
+        blocker_count: 1,
+        can_delete: false,
+        dependencies: [{ code: "sections", label: "Sections", count: 1 }],
+      },
+    });
+    const user = userEvent.setup();
+    render(<GradeLevelsSection />);
+    const inactiveRow = (await screen.findByText("Level Beta")).closest("li")!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    ).toBeDisabled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("deletes the record, refreshes the list, and shows a success banner", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    mockDelete.mockResolvedValue({ ok: true, status: 204 });
+    const user = userEvent.setup();
+    render(<GradeLevelsSection />);
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+    const inactiveRow = (await screen.findByText("Level Beta")).closest("li")!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    );
+
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledTimes(1));
+    expect(mockDelete.mock.calls[0][0]).toBe(2);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("Grade level deleted permanently."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the record displayed when deletion fails", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    mockDelete.mockResolvedValue({
+      ok: false,
+      status: 500,
+      error: {
+        status: 500,
+        code: null,
+        detail: "We could not delete the grade level. Please try again.",
+        blocker_count: null,
+        dependencies: [],
+      },
+    });
+    const user = userEvent.setup();
+    render(<GradeLevelsSection />);
+    const inactiveRow = (await screen.findByText("Level Beta")).closest("li")!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    );
+
+    await screen.findByText(
+      "We could not delete the grade level. Please try again.",
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Level Beta")).toBeInTheDocument();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 
   it("shows an Add grade level action", async () => {
@@ -513,6 +661,7 @@ describe("GradeLevelsSection", () => {
       { is_active: false },
       expect.anything(),
     ]);
+    expect(mockDelete).not.toHaveBeenCalled();
   });
 
   it("requires confirmation before activating an inactive grade level", async () => {

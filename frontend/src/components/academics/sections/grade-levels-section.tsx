@@ -1,8 +1,9 @@
 "use client";
 
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { CurriculumDeletionConfirmDialog } from "@/components/academics/curriculum-deletion-confirm-dialog";
 import { CurriculumListToolbar } from "@/components/academics/curriculum-list-toolbar";
 import {
   CurriculumListEmptyState,
@@ -18,6 +19,7 @@ import {
   CurriculumPrimaryButton,
   EMERALD_POSITIVE_ACTION_COLORS,
   MutationSuccessBanner,
+  ROSE_DESTRUCTIVE_ACTION_COLORS,
   SKY_SECONDARY_ACTION_COLORS,
 } from "@/components/academics/mutation-form-helpers";
 import {
@@ -26,7 +28,12 @@ import {
 } from "@/components/academics/use-curriculum-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { loadGradeLevelList, updateGradeLevel } from "@/lib/academics/client";
+import {
+  deleteGradeLevel,
+  loadGradeLevelList,
+  previewGradeLevelDeletion,
+  updateGradeLevel,
+} from "@/lib/academics/client";
 import type { GradeLevelRecord } from "@/lib/academics/types";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +57,9 @@ export function GradeLevelsSection() {
     null,
   );
   const [statusRecord, setStatusRecord] = useState<GradeLevelRecord | null>(
+    null,
+  );
+  const [deletionRecord, setDeletionRecord] = useState<GradeLevelRecord | null>(
     null,
   );
 
@@ -174,6 +184,19 @@ export function GradeLevelsSection() {
                     >
                       {grade.is_active ? "Deactivate" : "Activate"}
                     </Button>
+                    {!grade.is_active ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Delete ${grade.name}`}
+                        onClick={() => setDeletionRecord(grade)}
+                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                      >
+                        <Trash2 aria-hidden="true" className="size-3.5" />
+                        Delete
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
@@ -219,6 +242,27 @@ export function GradeLevelsSection() {
           recordName={statusRecord.name}
           isCurrentlyActive={statusRecord.is_active}
           onConfirm={() => handleStatusConfirm(statusRecord)}
+        />
+      ) : null}
+
+      {deletionRecord ? (
+        <CurriculumDeletionConfirmDialog
+          key={deletionRecord.id}
+          open={Boolean(deletionRecord)}
+          onOpenChange={(open) => {
+            if (!open) setDeletionRecord(null);
+          }}
+          resourceLabel="grade level"
+          recordName={deletionRecord.name}
+          previewDeletion={(signal) =>
+            previewGradeLevelDeletion(deletionRecord.id, signal)
+          }
+          deleteRecord={(signal) => deleteGradeLevel(deletionRecord.id, signal)}
+          onDeleted={() => {
+            setDeletionRecord(null);
+            reload();
+            setSuccessMessage("Grade level deleted permanently.");
+          }}
         />
       ) : null}
     </section>
