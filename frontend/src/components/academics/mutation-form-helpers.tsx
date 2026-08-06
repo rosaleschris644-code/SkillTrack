@@ -61,6 +61,15 @@ export const AMBER_CAUTION_ACTION_COLORS =
   "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 focus-visible:ring-amber-500/30 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200";
 
 /**
+ * Restrained rose destructive treatment reserved for permanent deletion —
+ * red is warranted here (unlike deactivation) because the action is
+ * irreversible, but stays within the same bordered/tinted shell as the
+ * other Curriculum confirmation actions rather than a solid alarm-red fill.
+ */
+export const ROSE_DESTRUCTIVE_ACTION_COLORS =
+  "border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100 focus-visible:ring-rose-500/30 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200";
+
+/**
  * The Curriculum primary action — same shell and navy-blue color as
  * Assessments' "Create assessment" CTA. Used by dialog Create/Save actions
  * and the page-level "Add grade level" / "Add framework" buttons.
@@ -123,6 +132,26 @@ export function CurriculumCautionButton({
       variant="outline"
       size="lg"
       className={cn(SKILLTRACK_ACTION_SHELL, AMBER_CAUTION_ACTION_COLORS, className)}
+      {...props}
+    />
+  );
+}
+
+/**
+ * The permanent-deletion confirmation dialog's Delete action — same shell as
+ * every other Curriculum action button, rose/destructive color. Not yet
+ * wired into any dialog or section; introduced here so Stage B can consume
+ * it without touching this file again.
+ */
+export function CurriculumDestructiveButton({
+  className,
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="outline"
+      size="lg"
+      className={cn(SKILLTRACK_ACTION_SHELL, ROSE_DESTRUCTIVE_ACTION_COLORS, className)}
       {...props}
     />
   );

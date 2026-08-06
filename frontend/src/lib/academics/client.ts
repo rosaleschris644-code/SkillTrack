@@ -1,4 +1,6 @@
 import {
+  parseCurriculumDeletionError,
+  parseCurriculumDeletionPreview,
   parseCurriculumFrameworkList,
   parseCurriculumFrameworkRecord,
   parseCurriculumSubjectList,
@@ -9,6 +11,8 @@ import {
   parseSkillList,
   parseSubjectList,
   parseSubjectRecord,
+  type CurriculumDeletionError,
+  type CurriculumDeletionPreview,
   type CurriculumFrameworkCreateInput,
   type CurriculumFrameworkField,
   type CurriculumFrameworkPatchInput,
@@ -366,6 +370,168 @@ export function updateCurriculumSubject(
     parseCurriculumSubjectRecord,
     CURRICULUM_SUBJECT_FIELDS,
     "We could not save the curriculum offering. Please try again.",
+    signal,
+  );
+}
+
+export type CurriculumDeletionPreviewResult =
+  | { ok: true; status: number; data: CurriculumDeletionPreview }
+  | { ok: false; status: number };
+
+async function loadCurriculumDeletionPreview(
+  path: string,
+  signal: AbortSignal,
+): Promise<CurriculumDeletionPreviewResult> {
+  const response = await fetch(path, {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) {
+    return { ok: false, status: response.status };
+  }
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return { ok: false, status: 502 };
+  }
+
+  const data = parseCurriculumDeletionPreview(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502 };
+}
+
+export function previewGradeLevelDeletion(
+  gradeLevelId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeletionPreviewResult> {
+  return loadCurriculumDeletionPreview(
+    `/api/academics/config/grade-levels/${gradeLevelId}/deletion-preview`,
+    signal,
+  );
+}
+
+export function previewFrameworkDeletion(
+  frameworkId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeletionPreviewResult> {
+  return loadCurriculumDeletionPreview(
+    `/api/academics/config/frameworks/${frameworkId}/deletion-preview`,
+    signal,
+  );
+}
+
+export function previewSubjectDeletion(
+  subjectId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeletionPreviewResult> {
+  return loadCurriculumDeletionPreview(
+    `/api/academics/config/subjects/${subjectId}/deletion-preview`,
+    signal,
+  );
+}
+
+export function previewCurriculumSubjectDeletion(
+  curriculumSubjectId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeletionPreviewResult> {
+  return loadCurriculumDeletionPreview(
+    `/api/academics/config/curriculum-subjects/${curriculumSubjectId}/deletion-preview`,
+    signal,
+  );
+}
+
+export type CurriculumDeleteResult =
+  | { ok: true; status: number }
+  | { ok: false; status: number; error: CurriculumDeletionError };
+
+/**
+ * Sends a bodyless DELETE and treats only 204 as success — 409 conflicts
+ * (active_record/has_dependencies/deletion_conflict), 401/403/404, and
+ * malformed/empty error bodies are all routed through
+ * parseCurriculumDeletionError rather than parseMutationErrors, since the
+ * deletion error contract's `code`/`blocker_count`/`dependencies` keys have
+ * no equivalent in the field-keyed mutation contract.
+ */
+async function requestCurriculumDelete(
+  path: string,
+  fallbackMessage: string,
+  signal: AbortSignal,
+): Promise<CurriculumDeleteResult> {
+  const response = await fetch(path, {
+    method: "DELETE",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  if (response.status === 204) {
+    return { ok: true, status: 204 };
+  }
+
+  let errorValue: unknown = null;
+  try {
+    errorValue = await response.json();
+  } catch {
+    // No JSON body; parseCurriculumDeletionError safely falls back.
+  }
+
+  return {
+    ok: false,
+    status: response.status,
+    error: parseCurriculumDeletionError(
+      errorValue,
+      response.status,
+      fallbackMessage,
+    ),
+  };
+}
+
+export function deleteGradeLevel(
+  gradeLevelId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeleteResult> {
+  return requestCurriculumDelete(
+    `/api/academics/config/grade-levels/${gradeLevelId}`,
+    "We could not delete the grade level. Please try again.",
+    signal,
+  );
+}
+
+export function deleteFramework(
+  frameworkId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeleteResult> {
+  return requestCurriculumDelete(
+    `/api/academics/config/frameworks/${frameworkId}`,
+    "We could not delete the curriculum framework. Please try again.",
+    signal,
+  );
+}
+
+export function deleteSubject(
+  subjectId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeleteResult> {
+  return requestCurriculumDelete(
+    `/api/academics/config/subjects/${subjectId}`,
+    "We could not delete the subject. Please try again.",
+    signal,
+  );
+}
+
+export function deleteCurriculumSubject(
+  curriculumSubjectId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeleteResult> {
+  return requestCurriculumDelete(
+    `/api/academics/config/curriculum-subjects/${curriculumSubjectId}`,
+    "We could not delete the curriculum offering. Please try again.",
     signal,
   );
 }

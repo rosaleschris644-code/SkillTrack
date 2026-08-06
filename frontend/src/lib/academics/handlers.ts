@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   requestAcademicsBackend,
+  requestAcademicsDeleteBackend,
   requestAcademicsMutationBackend,
   type AcademicsMutationMethod,
 } from "@/lib/academics/backend";
@@ -38,6 +39,23 @@ export async function handleAcademicsMutation<T>(
     body: parsedBody.body,
     parseSuccess: parser,
   });
+}
+
+/**
+ * Deliberately does not call readJsonObject: a DELETE request carries no
+ * body and requires no Content-Type, unlike handleAcademicsMutation's
+ * POST/PATCH path.
+ */
+export async function handleAcademicsDelete(
+  request: Request,
+  path: string,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
+  return requestAcademicsDeleteBackend(path);
 }
 
 /**

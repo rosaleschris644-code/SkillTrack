@@ -4,14 +4,17 @@ vi.mock("@/lib/academics/handlers", () => ({
   buildAcademicsListPath: vi.fn(),
   handleAcademicsGet: vi.fn(),
   handleAcademicsMutation: vi.fn(),
+  handleAcademicsDelete: vi.fn(),
 }));
 
 import {
   buildAcademicsListPath,
+  handleAcademicsDelete,
   handleAcademicsGet,
   handleAcademicsMutation,
 } from "@/lib/academics/handlers";
 import {
+  parseCurriculumDeletionPreview,
   parseCurriculumFrameworkRecord,
   parseCurriculumSubjectRecord,
   parseGradeLevelRecord,
@@ -19,16 +22,21 @@ import {
 } from "@/lib/academics/types";
 import * as gradeLevelsRoute from "@/app/api/academics/config/grade-levels/route";
 import * as gradeLevelDetailRoute from "@/app/api/academics/config/grade-levels/[gradeLevelId]/route";
+import * as gradeLevelDeletionPreviewRoute from "@/app/api/academics/config/grade-levels/[gradeLevelId]/deletion-preview/route";
 import * as subjectsRoute from "@/app/api/academics/config/subjects/route";
 import * as subjectDetailRoute from "@/app/api/academics/config/subjects/[subjectId]/route";
+import * as subjectDeletionPreviewRoute from "@/app/api/academics/config/subjects/[subjectId]/deletion-preview/route";
 import * as frameworksRoute from "@/app/api/academics/config/frameworks/route";
 import * as frameworkDetailRoute from "@/app/api/academics/config/frameworks/[frameworkId]/route";
+import * as frameworkDeletionPreviewRoute from "@/app/api/academics/config/frameworks/[frameworkId]/deletion-preview/route";
 import * as curriculumSubjectsRoute from "@/app/api/academics/config/curriculum-subjects/route";
 import * as curriculumSubjectDetailRoute from "@/app/api/academics/config/curriculum-subjects/[curriculumSubjectId]/route";
+import * as curriculumSubjectDeletionPreviewRoute from "@/app/api/academics/config/curriculum-subjects/[curriculumSubjectId]/deletion-preview/route";
 
 const mockBuildPath = vi.mocked(buildAcademicsListPath);
 const mockHandleGet = vi.mocked(handleAcademicsGet);
 const mockHandleMutation = vi.mocked(handleAcademicsMutation);
+const mockHandleDelete = vi.mocked(handleAcademicsDelete);
 
 const ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
@@ -71,12 +79,52 @@ const ROUTES = [
 ] as const;
 
 const DETAIL_ROUTES = [
-  { label: "grade-levels/[gradeLevelId]", module: gradeLevelDetailRoute },
-  { label: "frameworks/[frameworkId]", module: frameworkDetailRoute },
-  { label: "subjects/[subjectId]", module: subjectDetailRoute },
+  {
+    label: "grade-levels/[gradeLevelId]",
+    module: gradeLevelDetailRoute,
+    djangoPath: "/api/academics/config/grade-levels",
+  },
+  {
+    label: "frameworks/[frameworkId]",
+    module: frameworkDetailRoute,
+    djangoPath: "/api/academics/config/frameworks",
+  },
+  {
+    label: "subjects/[subjectId]",
+    module: subjectDetailRoute,
+    djangoPath: "/api/academics/config/subjects",
+  },
   {
     label: "curriculum-subjects/[curriculumSubjectId]",
     module: curriculumSubjectDetailRoute,
+    djangoPath: "/api/academics/config/curriculum-subjects",
+  },
+] as const;
+
+const PREVIEW_ROUTES = [
+  {
+    label: "grade-levels/[gradeLevelId]/deletion-preview",
+    module: gradeLevelDeletionPreviewRoute,
+    paramName: "gradeLevelId",
+    djangoPath: "/api/academics/config/grade-levels",
+  },
+  {
+    label: "frameworks/[frameworkId]/deletion-preview",
+    module: frameworkDeletionPreviewRoute,
+    paramName: "frameworkId",
+    djangoPath: "/api/academics/config/frameworks",
+  },
+  {
+    label: "subjects/[subjectId]/deletion-preview",
+    module: subjectDeletionPreviewRoute,
+    paramName: "subjectId",
+    djangoPath: "/api/academics/config/subjects",
+  },
+  {
+    label: "curriculum-subjects/[curriculumSubjectId]/deletion-preview",
+    module: curriculumSubjectDeletionPreviewRoute,
+    paramName: "curriculumSubjectId",
+    djangoPath: "/api/academics/config/curriculum-subjects",
   },
 ] as const;
 
@@ -84,6 +132,7 @@ beforeEach(() => {
   mockBuildPath.mockReset();
   mockHandleGet.mockReset();
   mockHandleMutation.mockReset();
+  mockHandleDelete.mockReset();
 });
 
 describe.each(ROUTES)(
@@ -159,11 +208,78 @@ describe.each(ROUTES)(
 );
 
 describe.each(DETAIL_ROUTES)("$label proxy route", ({ module }) => {
-  it("exports only PATCH — no GET, POST, PUT, or DELETE", () => {
+  it("exports PATCH and DELETE — no GET, POST, or PUT", () => {
     expect(typeof module.PATCH).toBe("function");
-    for (const method of ["GET", "POST", "PUT", "DELETE"] as const) {
+    expect(typeof module.DELETE).toBe("function");
+    for (const method of ["GET", "POST", "PUT"] as const) {
       expect((module as Record<string, unknown>)[method]).toBeUndefined();
     }
+  });
+});
+
+describe.each(PREVIEW_ROUTES)("$label proxy route", ({ module, paramName, djangoPath }) => {
+  it("exports only GET — no POST, PUT, PATCH, or DELETE", () => {
+    expect(typeof module.GET).toBe("function");
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      expect((module as Record<string, unknown>)[method]).toBeUndefined();
+    }
+  });
+
+  it("rejects a non-positive-integer id before ever calling handleAcademicsGet", async () => {
+    const request = new Request(
+      "http://localhost/api/academics/config/x/not-a-number/deletion-preview",
+    );
+    const response = await module.GET(request, {
+      params: Promise.resolve({ [paramName]: "not-a-number" }),
+    });
+
+    expect(response.status).toBe(404);
+    expect(mockHandleGet).not.toHaveBeenCalled();
+  });
+
+  it("forwards the exact deletion-preview backend path and the preview parser to handleAcademicsGet", async () => {
+    const sentinel = new Response(
+      JSON.stringify({
+        resource_type: "grade_level",
+        resource_id: 5,
+        is_active: false,
+        requires_deactivation: false,
+        has_blockers: false,
+        blocker_count: 0,
+        can_delete: true,
+        dependencies: [],
+      }),
+      { status: 200 },
+    );
+    mockHandleGet.mockResolvedValueOnce(sentinel);
+
+    const request = new Request(
+      "http://localhost/api/academics/config/x/5/deletion-preview",
+    );
+    const result = await module.GET(request, {
+      params: Promise.resolve({ [paramName]: "5" }),
+    });
+
+    expect(result).toBe(sentinel);
+    expect(mockHandleGet).toHaveBeenCalledTimes(1);
+    expect(mockHandleGet).toHaveBeenCalledWith(
+      `${djangoPath}/5/deletion-preview/`,
+      parseCurriculumDeletionPreview,
+    );
+  });
+
+  it("returns exactly what handleAcademicsGet resolves to, preserving upstream status codes unaltered", async () => {
+    const upstreamFailure = new Response(null, { status: 403 });
+    mockHandleGet.mockResolvedValueOnce(upstreamFailure);
+
+    const request = new Request(
+      "http://localhost/api/academics/config/x/5/deletion-preview",
+    );
+    const result = await module.GET(request, {
+      params: Promise.resolve({ [paramName]: "5" }),
+    });
+
+    expect(result).toBe(upstreamFailure);
   });
 });
 
@@ -426,13 +542,93 @@ describe("Curriculum offering mutation routes", () => {
   });
 });
 
-describe("No curriculum DELETE surface", () => {
-  it("exports no DELETE handler anywhere across collection or detail routes", () => {
+describe("No collection-level DELETE surface", () => {
+  it("exports no DELETE handler on any collection route — deletion is detail-only", () => {
     for (const { module } of ROUTES) {
-      expect((module as Record<string, unknown>).DELETE).toBeUndefined();
-    }
-    for (const { module } of DETAIL_ROUTES) {
       expect((module as Record<string, unknown>).DELETE).toBeUndefined();
     }
   });
 });
+
+const DELETE_DETAIL_ROUTES = [
+  {
+    label: "grade-levels/[gradeLevelId]",
+    module: gradeLevelDetailRoute,
+    paramName: "gradeLevelId",
+    djangoPath: "/api/academics/config/grade-levels",
+  },
+  {
+    label: "frameworks/[frameworkId]",
+    module: frameworkDetailRoute,
+    paramName: "frameworkId",
+    djangoPath: "/api/academics/config/frameworks",
+  },
+  {
+    label: "subjects/[subjectId]",
+    module: subjectDetailRoute,
+    paramName: "subjectId",
+    djangoPath: "/api/academics/config/subjects",
+  },
+  {
+    label: "curriculum-subjects/[curriculumSubjectId]",
+    module: curriculumSubjectDetailRoute,
+    paramName: "curriculumSubjectId",
+    djangoPath: "/api/academics/config/curriculum-subjects",
+  },
+] as const;
+
+describe.each(DELETE_DETAIL_ROUTES)(
+  "$label DELETE route",
+  ({ module, paramName, djangoPath }) => {
+    it("forwards the request and the exact backend detail path to handleAcademicsDelete", async () => {
+      const sentinel = new Response(null, { status: 204 });
+      mockHandleDelete.mockResolvedValueOnce(sentinel);
+
+      const request = new Request(
+        "http://localhost/api/academics/config/x/8",
+        { method: "DELETE" },
+      );
+      const result = await module.DELETE(request, {
+        params: Promise.resolve({ [paramName]: "8" }),
+      });
+
+      expect(result).toBe(sentinel);
+      expect(mockHandleDelete).toHaveBeenCalledTimes(1);
+      expect(mockHandleDelete).toHaveBeenCalledWith(
+        request,
+        `${djangoPath}/8/`,
+      );
+    });
+
+    it("rejects a non-positive-integer id before ever calling handleAcademicsDelete", async () => {
+      const request = new Request(
+        "http://localhost/api/academics/config/x/not-a-number",
+        { method: "DELETE" },
+      );
+      const response = await module.DELETE(request, {
+        params: Promise.resolve({ [paramName]: "not-a-number" }),
+      });
+
+      expect(response.status).toBe(404);
+      expect(mockHandleDelete).not.toHaveBeenCalled();
+    });
+
+    it("preserves the exact status handleAcademicsDelete resolves to, including a 409 conflict", async () => {
+      const conflict = new Response(
+        JSON.stringify({ code: "has_dependencies", detail: "Blocked." }),
+        { status: 409 },
+      );
+      mockHandleDelete.mockResolvedValueOnce(conflict);
+
+      const request = new Request(
+        "http://localhost/api/academics/config/x/8",
+        { method: "DELETE" },
+      );
+      const result = await module.DELETE(request, {
+        params: Promise.resolve({ [paramName]: "8" }),
+      });
+
+      expect(result).toBe(conflict);
+    });
+  },
+);

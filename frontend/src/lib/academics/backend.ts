@@ -9,7 +9,7 @@ import {
   readAuthCookies,
   replaceRefreshedCookies,
 } from "@/lib/auth/cookies";
-import { apiError, authJsonResponse } from "@/lib/auth/responses";
+import { apiError, authEmptyResponse, authJsonResponse } from "@/lib/auth/responses";
 import { parseBackendRefreshResponse } from "@/lib/auth/types";
 import type { SuccessParser } from "@/lib/academics/types";
 
@@ -297,4 +297,95 @@ export async function requestAcademicsMutationBackend<T>(
   }
 
   return finalize(authJsonResponse(parsed, { status: backendResponse.status }));
+}
+
+function safeDeleteFailure(response: DjangoResponse): Response {
+  if (response.failure || response.status >= 500) {
+    return apiError(
+      "SkillTrack is temporarily unavailable. Please try again.",
+      503,
+    );
+  }
+  if (response.status === 409) {
+    const error = sanitizeErrorJson(response.data);
+    if (error !== undefined) {
+      return authJsonResponse(error, { status: 409 });
+    }
+    return apiError("SkillTrack returned an invalid response.", 502);
+  }
+  if (response.status === 403) {
+    return apiError("Forbidden.", 403);
+  }
+  if (response.status === 404) {
+    return apiError("Not found.", 404);
+  }
+
+  return apiError("SkillTrack returned an invalid response.", 502);
+}
+
+/**
+ * A separate entry point from requestAcademicsMutationBackend: DELETE sends
+ * no request body and a successful response is an empty 204, so neither the
+ * JSON-body-required mutation path nor its JSON-success-parsing behavior
+ * apply here. Structured 409 conflict bodies (active_record/
+ * has_dependencies/deletion_conflict) are forwarded sanitized but otherwise
+ * unaltered, same as the mutation path does for 400 validation bodies.
+ */
+export async function requestAcademicsDeleteBackend(
+  path: string,
+): Promise<Response> {
+  const { access, refresh } = await readAuthCookies();
+  let accessToken = access;
+  let refreshAttempted = false;
+  let refreshedTokens: Extract<RefreshResult, { kind: "success" }> | null =
+    null;
+  const finalize = (response: Response) =>
+    refreshedTokens
+      ? replaceRefreshedCookies(
+          response,
+          refreshedTokens.access,
+          refreshedTokens.refresh,
+        )
+      : response;
+
+  if (!accessToken) {
+    if (!refresh) {
+      return apiError("Authentication required.", 401);
+    }
+
+    refreshAttempted = true;
+    const refreshResult = await refreshAcademicsSession(refresh);
+    if (refreshResult.kind !== "success") {
+      return refreshFailureResponse(refreshResult);
+    }
+    refreshedTokens = refreshResult;
+    accessToken = refreshResult.access;
+  }
+
+  let backendResponse = await requestDjango(path, {
+    method: "DELETE",
+    accessToken,
+  });
+
+  if (backendResponse.status === 401 && !refreshAttempted && refresh) {
+    refreshAttempted = true;
+    const refreshResult = await refreshAcademicsSession(refresh);
+    if (refreshResult.kind !== "success") {
+      return refreshFailureResponse(refreshResult);
+    }
+    refreshedTokens = refreshResult;
+    backendResponse = await requestDjango(path, {
+      method: "DELETE",
+      accessToken: refreshResult.access,
+    });
+  }
+
+  if (backendResponse.status === 401) {
+    return clearAuthCookies(apiError("Authentication required.", 401));
+  }
+  if (!backendResponse.ok) {
+    return finalize(safeDeleteFailure(backendResponse));
+  }
+
+  return finalize(authEmptyResponse(204));
 }

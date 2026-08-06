@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseCurriculumDeletionError,
+  parseCurriculumDeletionPreview,
   parseCurriculumFrameworkList,
   parseCurriculumFrameworkRecord,
   parseCurriculumSubjectList,
@@ -394,6 +396,264 @@ describe("parseMutationErrors", () => {
     ).toEqual({
       fieldErrors: { name: "Enter a grade level name." },
       nonFieldError: null,
+    });
+  });
+});
+
+const VALID_DELETION_PREVIEW = {
+  resource_type: "grade_level",
+  resource_id: 1,
+  is_active: false,
+  requires_deactivation: false,
+  has_blockers: false,
+  blocker_count: 0,
+  can_delete: true,
+  dependencies: [],
+};
+
+describe("parseCurriculumDeletionPreview", () => {
+  it("accepts a valid deletable preview with zero dependencies", () => {
+    expect(parseCurriculumDeletionPreview(VALID_DELETION_PREVIEW)).toEqual(
+      VALID_DELETION_PREVIEW,
+    );
+  });
+
+  it.each([
+    "grade_level",
+    "curriculum_framework",
+    "subject",
+    "curriculum_subject",
+  ])("accepts each valid resource_type: %s", (resource_type) => {
+    const preview = { ...VALID_DELETION_PREVIEW, resource_type };
+    expect(parseCurriculumDeletionPreview(preview)).toEqual(preview);
+  });
+
+  it("accepts a blocked preview with multiple dependencies", () => {
+    const preview = {
+      ...VALID_DELETION_PREVIEW,
+      is_active: false,
+      has_blockers: true,
+      blocker_count: 3,
+      can_delete: false,
+      dependencies: [
+        { code: "curriculum_subject_offerings", label: "Curriculum offerings", count: 2 },
+        { code: "sections", label: "Sections", count: 1 },
+      ],
+    };
+    expect(parseCurriculumDeletionPreview(preview)).toEqual(preview);
+  });
+
+  it("rejects a malformed resource_type", () => {
+    expect(
+      parseCurriculumDeletionPreview({
+        ...VALID_DELETION_PREVIEW,
+        resource_type: "assessment",
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects a non-positive resource_id", () => {
+    expect(
+      parseCurriculumDeletionPreview({ ...VALID_DELETION_PREVIEW, resource_id: 0 }),
+    ).toBeNull();
+  });
+
+  it("rejects a negative blocker_count", () => {
+    expect(
+      parseCurriculumDeletionPreview({
+        ...VALID_DELETION_PREVIEW,
+        blocker_count: -1,
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects malformed dependency entries", () => {
+    expect(
+      parseCurriculumDeletionPreview({
+        ...VALID_DELETION_PREVIEW,
+        dependencies: [{ code: "sections", label: "Sections" }],
+      }),
+    ).toBeNull();
+    expect(
+      parseCurriculumDeletionPreview({
+        ...VALID_DELETION_PREVIEW,
+        dependencies: [{ code: "sections", label: "Sections", count: -1 }],
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects unsafe unknown shapes", () => {
+    expect(parseCurriculumDeletionPreview(null)).toBeNull();
+    expect(parseCurriculumDeletionPreview("preview")).toBeNull();
+    expect(parseCurriculumDeletionPreview([VALID_DELETION_PREVIEW])).toBeNull();
+  });
+
+  it("does not infer can_delete client-side — an internally inconsistent but well-typed payload is still accepted as backend-authoritative", () => {
+    const inconsistent = {
+      ...VALID_DELETION_PREVIEW,
+      is_active: true,
+      can_delete: true,
+    };
+    expect(parseCurriculumDeletionPreview(inconsistent)).toEqual(inconsistent);
+  });
+});
+
+const FALLBACK_DELETE_MESSAGE = "We could not delete this record. Please try again.";
+
+describe("parseCurriculumDeletionError", () => {
+  it("parses an active_record conflict", () => {
+    expect(
+      parseCurriculumDeletionError(
+        {
+          code: "active_record",
+          detail: "Deactivate this record before it can be permanently deleted.",
+        },
+        409,
+        FALLBACK_DELETE_MESSAGE,
+      ),
+    ).toEqual({
+      status: 409,
+      code: "active_record",
+      detail: "Deactivate this record before it can be permanently deleted.",
+      blocker_count: null,
+      dependencies: [],
+    });
+  });
+
+  it("parses a has_dependencies conflict with blocker_count and dependencies", () => {
+    expect(
+      parseCurriculumDeletionError(
+        {
+          code: "has_dependencies",
+          detail: "This record still has dependent data and cannot be permanently deleted.",
+          blocker_count: 2,
+          dependencies: [
+            { code: "sections", label: "Sections", count: 2 },
+          ],
+        },
+        409,
+        FALLBACK_DELETE_MESSAGE,
+      ),
+    ).toEqual({
+      status: 409,
+      code: "has_dependencies",
+      detail: "This record still has dependent data and cannot be permanently deleted.",
+      blocker_count: 2,
+      dependencies: [{ code: "sections", label: "Sections", count: 2 }],
+    });
+  });
+
+  it("parses a deletion_conflict race error", () => {
+    expect(
+      parseCurriculumDeletionError(
+        {
+          code: "deletion_conflict",
+          detail: "This record's dependencies changed and it can no longer be safely deleted.",
+        },
+        409,
+        FALLBACK_DELETE_MESSAGE,
+      ),
+    ).toEqual({
+      status: 409,
+      code: "deletion_conflict",
+      detail: "This record's dependencies changed and it can no longer be safely deleted.",
+      blocker_count: null,
+      dependencies: [],
+    });
+  });
+
+  it("parses a detail-only 403 response with no code", () => {
+    expect(
+      parseCurriculumDeletionError(
+        { detail: "Forbidden." },
+        403,
+        FALLBACK_DELETE_MESSAGE,
+      ),
+    ).toEqual({
+      status: 403,
+      code: null,
+      detail: "Forbidden.",
+      blocker_count: null,
+      dependencies: [],
+    });
+  });
+
+  it("parses a detail-only 404 response with no code", () => {
+    expect(
+      parseCurriculumDeletionError(
+        { detail: "Not found." },
+        404,
+        FALLBACK_DELETE_MESSAGE,
+      ),
+    ).toEqual({
+      status: 404,
+      code: null,
+      detail: "Not found.",
+      blocker_count: null,
+      dependencies: [],
+    });
+  });
+
+  it("falls back to the generic message for a malformed or empty error body", () => {
+    expect(parseCurriculumDeletionError(null, 500, FALLBACK_DELETE_MESSAGE)).toEqual({
+      status: 500,
+      code: null,
+      detail: FALLBACK_DELETE_MESSAGE,
+      blocker_count: null,
+      dependencies: [],
+    });
+    expect(parseCurriculumDeletionError({}, 502, FALLBACK_DELETE_MESSAGE)).toEqual({
+      status: 502,
+      code: null,
+      detail: FALLBACK_DELETE_MESSAGE,
+      blocker_count: null,
+      dependencies: [],
+    });
+    expect(
+      parseCurriculumDeletionError("oops", 502, FALLBACK_DELETE_MESSAGE),
+    ).toEqual({
+      status: 502,
+      code: null,
+      detail: FALLBACK_DELETE_MESSAGE,
+      blocker_count: null,
+      dependencies: [],
+    });
+  });
+
+  it("rejects an unrecognized code, falling back to null rather than trusting it", () => {
+    expect(
+      parseCurriculumDeletionError(
+        { code: "some_future_code", detail: "Blocked." },
+        409,
+        FALLBACK_DELETE_MESSAGE,
+      ),
+    ).toEqual({
+      status: 409,
+      code: null,
+      detail: "Blocked.",
+      blocker_count: null,
+      dependencies: [],
+    });
+  });
+
+  it("drops malformed dependencies rather than propagating bad data", () => {
+    expect(
+      parseCurriculumDeletionError(
+        {
+          code: "has_dependencies",
+          detail: "Blocked.",
+          blocker_count: 1,
+          dependencies: [{ code: "sections" }],
+        },
+        409,
+        FALLBACK_DELETE_MESSAGE,
+      ),
+    ).toEqual({
+      status: 409,
+      code: "has_dependencies",
+      detail: "Blocked.",
+      blocker_count: 1,
+      dependencies: [],
     });
   });
 });

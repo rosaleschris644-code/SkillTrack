@@ -2,18 +2,35 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/academics/backend", () => ({
   requestAcademicsBackend: vi.fn(),
+  requestAcademicsDeleteBackend: vi.fn(),
 }));
 
-import { requestAcademicsBackend } from "@/lib/academics/backend";
+vi.mock("@/lib/auth/origin", () => ({
+  validateMutationOrigin: vi.fn(),
+}));
+
+import {
+  requestAcademicsBackend,
+  requestAcademicsDeleteBackend,
+} from "@/lib/academics/backend";
 import {
   buildAcademicsListPath,
+  handleAcademicsDelete,
   handleAcademicsGet,
 } from "@/lib/academics/handlers";
+import { validateMutationOrigin } from "@/lib/auth/origin";
 
 const mockRequestAcademicsBackend = vi.mocked(requestAcademicsBackend);
+const mockRequestAcademicsDeleteBackend = vi.mocked(
+  requestAcademicsDeleteBackend,
+);
+const mockValidateMutationOrigin = vi.mocked(validateMutationOrigin);
 
 beforeEach(() => {
   mockRequestAcademicsBackend.mockReset();
+  mockRequestAcademicsDeleteBackend.mockReset();
+  mockValidateMutationOrigin.mockReset();
+  mockValidateMutationOrigin.mockReturnValue(null);
 });
 
 describe("buildAcademicsListPath", () => {
@@ -121,5 +138,46 @@ describe("handleAcademicsGet", () => {
       "/api/academics/config/grade-levels/",
       parser,
     );
+  });
+});
+
+describe("handleAcademicsDelete", () => {
+  it("validates mutation origin before delegating to requestAcademicsDeleteBackend", async () => {
+    const sentinelResponse = new Response(null, { status: 204 });
+    mockRequestAcademicsDeleteBackend.mockResolvedValueOnce(sentinelResponse);
+
+    const request = new Request(
+      "http://localhost/api/academics/config/grade-levels/1",
+      { method: "DELETE" },
+    );
+    const result = await handleAcademicsDelete(
+      request,
+      "/api/academics/config/grade-levels/1/",
+    );
+
+    expect(result).toBe(sentinelResponse);
+    expect(mockValidateMutationOrigin).toHaveBeenCalledTimes(1);
+    expect(mockValidateMutationOrigin).toHaveBeenCalledWith(request);
+    expect(mockRequestAcademicsDeleteBackend).toHaveBeenCalledTimes(1);
+    expect(mockRequestAcademicsDeleteBackend).toHaveBeenCalledWith(
+      "/api/academics/config/grade-levels/1/",
+    );
+  });
+
+  it("returns the origin error and never calls requestAcademicsDeleteBackend when origin validation fails", async () => {
+    const originError = new Response(null, { status: 403 });
+    mockValidateMutationOrigin.mockReturnValueOnce(originError);
+
+    const request = new Request(
+      "http://localhost/api/academics/config/grade-levels/1",
+      { method: "DELETE" },
+    );
+    const result = await handleAcademicsDelete(
+      request,
+      "/api/academics/config/grade-levels/1/",
+    );
+
+    expect(result).toBe(originError);
+    expect(mockRequestAcademicsDeleteBackend).not.toHaveBeenCalled();
   });
 });

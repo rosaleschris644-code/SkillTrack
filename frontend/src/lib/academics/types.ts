@@ -325,6 +325,186 @@ export type CurriculumSubjectPatchInput = Partial<CurriculumSubjectCreateInput>;
 
 export type CurriculumSubjectField = keyof CurriculumSubjectCreateInput;
 
+export type CurriculumDeletionResourceType =
+  | "grade_level"
+  | "curriculum_framework"
+  | "subject"
+  | "curriculum_subject";
+
+const CURRICULUM_DELETION_RESOURCE_TYPES = new Set<CurriculumDeletionResourceType>(
+  ["grade_level", "curriculum_framework", "subject", "curriculum_subject"],
+);
+
+function isCurriculumDeletionResourceType(
+  value: unknown,
+): value is CurriculumDeletionResourceType {
+  return (
+    typeof value === "string" &&
+    CURRICULUM_DELETION_RESOURCE_TYPES.has(
+      value as CurriculumDeletionResourceType,
+    )
+  );
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+export interface CurriculumDeletionDependency {
+  code: string;
+  label: string;
+  count: number;
+}
+
+function parseCurriculumDeletionDependency(
+  value: unknown,
+): CurriculumDeletionDependency | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { code, label, count } = value;
+  if (!isString(code) || !isString(label) || !isNonNegativeInteger(count)) {
+    return null;
+  }
+
+  return { code, label, count };
+}
+
+export interface CurriculumDeletionPreview {
+  resource_type: CurriculumDeletionResourceType;
+  resource_id: number;
+  is_active: boolean;
+  requires_deactivation: boolean;
+  has_blockers: boolean;
+  blocker_count: number;
+  can_delete: boolean;
+  dependencies: CurriculumDeletionDependency[];
+}
+
+/**
+ * Validates the backend's deletion-preview payload at runtime rather than
+ * casting it. `can_delete`/`has_blockers` are taken as given from the
+ * backend — the server re-checks state at delete-time regardless, so the
+ * frontend never needs to (and must not) recompute them as a substitute for
+ * backend authority.
+ */
+export function parseCurriculumDeletionPreview(
+  value: unknown,
+): CurriculumDeletionPreview | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const {
+    resource_type,
+    resource_id,
+    is_active,
+    requires_deactivation,
+    has_blockers,
+    blocker_count,
+    can_delete,
+    dependencies,
+  } = value;
+
+  if (
+    !isCurriculumDeletionResourceType(resource_type) ||
+    !isIntegerAtLeast(resource_id, 1) ||
+    !isBoolean(is_active) ||
+    !isBoolean(requires_deactivation) ||
+    !isBoolean(has_blockers) ||
+    !isNonNegativeInteger(blocker_count) ||
+    !isBoolean(can_delete)
+  ) {
+    return null;
+  }
+
+  const parsedDependencies = parseArray(
+    dependencies,
+    parseCurriculumDeletionDependency,
+  );
+  if (!parsedDependencies) {
+    return null;
+  }
+
+  return {
+    resource_type,
+    resource_id,
+    is_active,
+    requires_deactivation,
+    has_blockers,
+    blocker_count,
+    can_delete,
+    dependencies: parsedDependencies,
+  };
+}
+
+export type CurriculumDeletionConflictCode =
+  | "active_record"
+  | "has_dependencies"
+  | "deletion_conflict";
+
+const CURRICULUM_DELETION_CONFLICT_CODES =
+  new Set<CurriculumDeletionConflictCode>([
+    "active_record",
+    "has_dependencies",
+    "deletion_conflict",
+  ]);
+
+function isCurriculumDeletionConflictCode(
+  value: unknown,
+): value is CurriculumDeletionConflictCode {
+  return (
+    typeof value === "string" &&
+    CURRICULUM_DELETION_CONFLICT_CODES.has(
+      value as CurriculumDeletionConflictCode,
+    )
+  );
+}
+
+export interface CurriculumDeletionError {
+  status: number;
+  code: CurriculumDeletionConflictCode | null;
+  detail: string;
+  blocker_count: number | null;
+  dependencies: CurriculumDeletionDependency[];
+}
+
+/**
+ * Deletion failures use a distinct `{ code, detail, blocker_count,
+ * dependencies }` shape rather than the field-keyed/`non_field_errors`
+ * mutation-error contract, so this is intentionally not routed through
+ * parseMutationErrors — that parser has no concept of `code`/`blocker_count`
+ * and would silently drop them.
+ */
+export function parseCurriculumDeletionError(
+  value: unknown,
+  status: number,
+  fallbackMessage: string,
+): CurriculumDeletionError {
+  if (!isRecord(value)) {
+    return {
+      status,
+      code: null,
+      detail: fallbackMessage,
+      blocker_count: null,
+      dependencies: [],
+    };
+  }
+
+  const detail = firstSafeErrorMessage(value.detail) ?? fallbackMessage;
+  const code = isCurriculumDeletionConflictCode(value.code)
+    ? value.code
+    : null;
+  const blocker_count = isNonNegativeInteger(value.blocker_count)
+    ? value.blocker_count
+    : null;
+  const dependencies =
+    parseArray(value.dependencies, parseCurriculumDeletionDependency) ?? [];
+
+  return { status, code, detail, blocker_count, dependencies };
+}
+
 export interface MutationErrorResult<TField extends string> {
   fieldErrors: Partial<Record<TField, string>>;
   nonFieldError: string | null;
