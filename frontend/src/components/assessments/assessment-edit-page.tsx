@@ -4,7 +4,10 @@ import { CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { AssessmentAiQuestionAssistant } from "@/components/assessments/assessment-ai-question-assistant";
+import {
+  AssessmentAiQuestionAssistant,
+  type AssessmentCurriculumContext,
+} from "@/components/assessments/assessment-ai-question-assistant";
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { AssessmentQuestionAuthoring } from "@/components/assessments/assessment-question-authoring";
@@ -80,7 +83,6 @@ export function AssessmentEditPage({
   const [successMessage, setSuccessMessage] = useState<string | null>(
     created ? "Assessment draft created." : null,
   );
-  const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([]);
   const [manualSkills, setManualSkills] = useState<SkillRecord[]>([]);
   const [manualSkillState, setManualSkillState] =
     useState<SkillLoadState>("loading");
@@ -110,6 +112,7 @@ export function AssessmentEditPage({
           return;
         }
         if (result.ok && result.data.status === "DRAFT") {
+          setManualSkills([]);
           setManualSkillState("loading");
           setManualSkillError(null);
           setAssessment(result.data);
@@ -135,24 +138,6 @@ export function AssessmentEditPage({
 
     return () => controller.abort();
   }, [assessmentId, requestVersion]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadSkillList(controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        // A skill-list failure must not block authoring; the picker simply
-        // shows its empty state and publishing still reports the real reason.
-        setAvailableSkills(result.ok ? result.data : []);
-      })
-      .catch(() => {
-        // Same rationale as above: authoring stays usable without skills.
-      });
-
-    return () => controller.abort();
-  }, [requestVersion]);
 
   useEffect(() => {
     if (!manualAssessmentId) return;
@@ -282,6 +267,16 @@ export function AssessmentEditPage({
       </section>
     );
   } else {
+    const curriculumContext: AssessmentCurriculumContext | null =
+      assessment.curriculum_subject
+        ? {
+            frameworkCode: assessment.curriculum_subject.framework.code,
+            frameworkName: assessment.curriculum_subject.framework.name,
+            subjectName: assessment.curriculum_subject.subject.name,
+            gradeLevelName: assessment.curriculum_subject.grade_level.name,
+            isActive: assessment.curriculum_subject.is_active,
+          }
+        : null;
     content = (
       <div className="grid gap-6">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
@@ -365,6 +360,7 @@ export function AssessmentEditPage({
                     updated.curriculum_subject?.id !==
                     assessment.curriculum_subject?.id
                   ) {
+                    setManualSkills([]);
                     setManualSkillState("loading");
                     setManualSkillError(null);
                   }
@@ -407,7 +403,16 @@ export function AssessmentEditPage({
 
         <AssessmentAiQuestionAssistant
           assessmentId={assessment.id}
-          availableSkills={availableSkills}
+          availableSkills={manualSkills}
+          skillLoadState={manualSkillState}
+          skillLoadError={manualSkillError}
+          onRetrySkillLoad={() => {
+            setManualSkills([]);
+            setManualSkillState("loading");
+            setManualSkillError(null);
+            setManualSkillRetry((value) => value + 1);
+          }}
+          curriculumContext={curriculumContext}
           onQuestionAdded={() => {
             setSuccessMessage("Question added.");
             setPublishReport(null);
@@ -422,6 +427,7 @@ export function AssessmentEditPage({
           skillLoadState={manualSkillState}
           skillLoadError={manualSkillError}
           onRetrySkillLoad={() => {
+            setManualSkills([]);
             setManualSkillState("loading");
             setManualSkillError(null);
             setManualSkillRetry((value) => value + 1);

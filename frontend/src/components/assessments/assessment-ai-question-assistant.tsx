@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { SkillRecord } from "@/lib/academics/types";
+import type { SkillLoadState } from "@/components/assessments/assessment-question-editor";
 import {
   approveAiQuestionDraft,
   generateAiQuestionDrafts,
@@ -42,6 +43,7 @@ const KNOWN_AI_DRAFT_ERROR_CODES = new Set([
   "ai_draft.invalid_topic",
   "ai_draft.invalid_learner_level",
   "ai_draft.invalid_skill",
+  "ai_draft.incompatible_skill",
   "ai_draft.invalid_difficulty",
   "ai_draft.invalid_count",
   "ai_draft.invalid_approval_content",
@@ -109,12 +111,28 @@ type PendingAction = { kind: "generate" } | { kind: "add"; draftId: string };
 interface AssessmentAiQuestionAssistantProps {
   assessmentId: number;
   availableSkills: SkillRecord[];
+  skillLoadState: SkillLoadState;
+  skillLoadError: string | null;
+  onRetrySkillLoad: () => void;
+  curriculumContext: AssessmentCurriculumContext | null;
   onQuestionAdded: (question: QuestionRecord) => void;
+}
+
+export interface AssessmentCurriculumContext {
+  frameworkCode: string;
+  frameworkName: string;
+  subjectName: string;
+  gradeLevelName: string;
+  isActive: boolean;
 }
 
 export function AssessmentAiQuestionAssistant({
   assessmentId,
   availableSkills,
+  skillLoadState,
+  skillLoadError,
+  onRetrySkillLoad,
+  curriculumContext,
   onQuestionAdded,
 }: AssessmentAiQuestionAssistantProps) {
   const [topic, setTopic] = useState("");
@@ -147,7 +165,10 @@ export function AssessmentAiQuestionAssistant({
   const selectedSkillId = skillId || defaultSkillId;
 
   const disabled = pendingAction !== null;
-  const canGenerate = Boolean(topic.trim()) && Boolean(selectedSkillId);
+  const skillLoadBlocked =
+    skillLoadState !== "loaded" || availableSkills.length === 0;
+  const canGenerate =
+    Boolean(topic.trim()) && Boolean(selectedSkillId) && !skillLoadBlocked;
 
   async function runGenerate() {
     if (pendingAction) return;
@@ -325,6 +346,24 @@ export function AssessmentAiQuestionAssistant({
         it.
       </p>
 
+      {curriculumContext ? (
+        <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-950">
+          <p>
+            AI drafts will align with {curriculumContext.frameworkCode} —{" "}
+            {curriculumContext.gradeLevelName} — {curriculumContext.subjectName}.
+          </p>
+          {!curriculumContext.isActive ? (
+            <p className="mt-1 text-xs text-amber-900">
+              This inactive Curriculum Offering is retained; its configured context remains authoritative for generation.
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          This legacy assessment is not linked to a configured Curriculum Offering. AI Skills use the active global Skill list.
+        </p>
+      )}
+
       <form
         className="mt-5 grid gap-4 sm:grid-cols-2"
         onSubmit={(event) => {
@@ -340,7 +379,7 @@ export function AssessmentAiQuestionAssistant({
             maxLength={200}
             disabled={disabled}
             onChange={(event) => setTopic(event.target.value)}
-            placeholder="e.g. Adding fractions with unlike denominators"
+            placeholder="e.g. Enter the lesson topic or focus"
             className="mt-2"
           />
         </div>
@@ -361,9 +400,29 @@ export function AssessmentAiQuestionAssistant({
         <div>
           <Label htmlFor="ai-draft-skill">Skill</Label>
           {availableSkills.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500">
-              No active skills are available yet.
-            </p>
+            <div className="mt-2 space-y-2">
+              <p role={skillLoadState === "error" ? "alert" : "status"} className="text-sm text-slate-600">
+                {skillLoadState === "loading"
+                  ? "Loading compatible Skills…"
+                  : curriculumContext
+                    ? skillLoadState === "error"
+                      ? skillLoadError ?? "We could not load compatible Skills. Please try again."
+                      : "No active Skills are configured for this Curriculum Offering."
+                    : "No active skills are available yet."}
+              </p>
+              {skillLoadState === "error" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={onRetrySkillLoad}
+                >
+                  <RotateCw aria-hidden="true" className="size-3.5" />
+                  Retry
+                </Button>
+              ) : null}
+            </div>
           ) : (
             <select
               id="ai-draft-skill"
