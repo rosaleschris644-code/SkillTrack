@@ -255,6 +255,216 @@ class AssessmentCurriculumSubjectContractTests(APITestCase):
 
         self.assertTrue(serializer.is_valid(), serializer.errors)
 
+    def question_url(self, assessment, question):
+        return reverse(
+            "assessments:question-detail",
+            kwargs={
+                "assessment_id": assessment.pk,
+                "question_id": question.pk,
+            },
+        )
+
+    def make_question_skill(self, *, name, offering=None, is_active=True):
+        skill = Skill.objects.create(name=name, is_active=is_active)
+        if offering is not None:
+            skill.curriculum_subjects.add(offering)
+        return skill
+
+    def test_offering_backed_question_accepts_only_compatible_active_skills(self):
+        compatible = self.make_question_skill(
+            name="Compatible skill",
+            offering=self.offering_a,
+        )
+        other = self.make_question_skill(
+            name="Other offering skill",
+            offering=self.offering_b,
+        )
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Offering question",
+            subject=self.subject_a.name,
+            curriculum_subject=self.offering_a,
+        )
+        self.client.force_authenticate(user=self.teacher)
+
+        accepted = self.client.post(
+            reverse(
+                "assessments:question-list-create",
+                kwargs={"assessment_id": assessment.pk},
+            ),
+            {
+                "prompt": "Compatible",
+                "position": 1,
+                "points": 1,
+                "skill_ids": [compatible.pk, compatible.pk],
+            },
+            format="json",
+        )
+        rejected = self.client.post(
+            reverse(
+                "assessments:question-list-create",
+                kwargs={"assessment_id": assessment.pk},
+            ),
+            {
+                "prompt": "Incompatible",
+                "position": 2,
+                "points": 1,
+                "skill_ids": [other.pk],
+            },
+            format="json",
+        )
+
+        self.assertEqual(accepted.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            accepted.data["skills"],
+            [{"id": compatible.pk, "name": compatible.name}],
+        )
+        self.assertEqual(rejected.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("skill_ids", rejected.data)
+
+    def test_offering_backed_question_rejects_active_unlinked_skill(self):
+        unlinked = self.make_question_skill(name="Unlinked skill")
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Unlinked question",
+            subject=self.subject_a.name,
+            curriculum_subject=self.offering_a,
+        )
+        self.client.force_authenticate(user=self.teacher)
+
+        response = self.client.post(
+            reverse(
+                "assessments:question-list-create",
+                kwargs={"assessment_id": assessment.pk},
+            ),
+            {
+                "prompt": "Unlinked",
+                "position": 1,
+                "points": 1,
+                "skill_ids": [unlinked.pk],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["skill_ids"],
+            [
+                "Select only skills linked to this assessment's curriculum "
+                "offering, or retain skills already linked to this question."
+            ],
+        )
+
+    def test_legacy_question_accepts_active_unlinked_skill(self):
+        skill = self.make_question_skill(name="Legacy skill")
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Legacy question",
+            subject="Legacy",
+        )
+        self.client.force_authenticate(user=self.teacher)
+
+        response = self.client.post(
+            reverse(
+                "assessments:question-list-create",
+                kwargs={"assessment_id": assessment.pk},
+            ),
+            {
+                "prompt": "Legacy",
+                "position": 1,
+                "points": 1,
+                "skill_ids": [skill.pk],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_update_preserves_or_removes_retained_incompatible_skill(self):
+        retained = self.make_question_skill(
+            name="Retained skill",
+            offering=self.offering_b,
+        )
+        compatible = self.make_question_skill(
+            name="Replacement skill",
+            offering=self.offering_a,
+        )
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Update question",
+            subject=self.subject_a.name,
+            curriculum_subject=self.offering_a,
+        )
+        question = Question.objects.create(
+            assessment=assessment,
+            prompt="Question",
+            position=1,
+            points=1,
+        )
+        question.skills.add(retained)
+        self.client.force_authenticate(user=self.teacher)
+
+        retained_response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": [retained.pk, retained.pk]},
+            format="json",
+        )
+        replaced_response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": [compatible.pk]},
+            format="json",
+        )
+        cleared_response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": []},
+            format="json",
+        )
+
+        self.assertEqual(retained_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(replaced_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(cleared_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(question.skills.count(), 0)
+
+    def test_update_rejects_new_incompatible_but_allows_retained_inactive_skill(self):
+        retained = self.make_question_skill(
+            name="Retained inactive",
+            offering=self.offering_b,
+            is_active=False,
+        )
+        incompatible = self.make_question_skill(
+            name="New incompatible",
+            offering=self.offering_b,
+        )
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Inactive update",
+            subject=self.subject_a.name,
+            curriculum_subject=self.offering_a,
+        )
+        question = Question.objects.create(
+            assessment=assessment,
+            prompt="Question",
+            position=1,
+            points=1,
+        )
+        question.skills.add(retained)
+        self.client.force_authenticate(user=self.teacher)
+
+        retained_response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": [retained.pk]},
+            format="json",
+        )
+        rejected_response = self.client.patch(
+            self.question_url(assessment, question),
+            {"skill_ids": [retained.pk, incompatible.pk]},
+            format="json",
+        )
+
+        self.assertEqual(retained_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(rejected_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("skill_ids", rejected_response.data)
+
 
 class AssessmentAuthoringAPITests(APITestCase):
     @classmethod

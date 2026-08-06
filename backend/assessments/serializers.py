@@ -133,6 +133,25 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Select only active skills or retain skills already linked to this question."
             )
+
+        assessment = self.context["assessment"]
+        if assessment.curriculum_subject_id is not None:
+            compatible_ids = set(
+                Skill.objects.filter(
+                    pk__in=skill_ids,
+                    is_active=True,
+                    curriculum_subjects__pk=assessment.curriculum_subject_id,
+                ).values_list("pk", flat=True)
+            )
+            if any(
+                skill_id not in compatible_ids and skill_id not in retained_ids
+                for skill_id in skill_ids
+            ):
+                raise serializers.ValidationError(
+                    "Select only skills linked to this assessment's "
+                    "curriculum offering, or retain skills already linked "
+                    "to this question."
+                )
         return skill_ids
 
     def create(self, validated_data):
