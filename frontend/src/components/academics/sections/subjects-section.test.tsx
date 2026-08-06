@@ -6,18 +6,24 @@ vi.mock("@/lib/academics/client", () => ({
   loadSubjectList: vi.fn(),
   createSubject: vi.fn(),
   updateSubject: vi.fn(),
+  previewSubjectDeletion: vi.fn(),
+  deleteSubject: vi.fn(),
 }));
 
 import { SubjectsSection } from "@/components/academics/sections/subjects-section";
 import {
   createSubject,
+  deleteSubject,
   loadSubjectList,
+  previewSubjectDeletion,
   updateSubject,
 } from "@/lib/academics/client";
 
 const mockLoad = vi.mocked(loadSubjectList);
 const mockCreate = vi.mocked(createSubject);
 const mockUpdate = vi.mocked(updateSubject);
+const mockPreviewDeletion = vi.mocked(previewSubjectDeletion);
+const mockDelete = vi.mocked(deleteSubject);
 
 const SUBJECTS = [
   {
@@ -36,10 +42,23 @@ const SUBJECTS = [
   },
 ];
 
+const ALLOWED_DELETION_PREVIEW = {
+  resource_type: "subject" as const,
+  resource_id: 2,
+  is_active: false,
+  requires_deactivation: false,
+  has_blockers: false,
+  blocker_count: 0,
+  can_delete: true,
+  dependencies: [],
+};
+
 beforeEach(() => {
   mockLoad.mockReset();
   mockCreate.mockReset();
   mockUpdate.mockReset();
+  mockPreviewDeletion.mockReset();
+  mockDelete.mockReset();
 });
 
 describe("SubjectsSection", () => {
@@ -144,14 +163,238 @@ describe("SubjectsSection", () => {
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 
-  it("renders no permanent-delete control", async () => {
+  it("does not show Delete for an active subject", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    const activeRow = (await screen.findByText("Subject One")).closest("li")!;
 
     expect(
-      screen.queryByRole("button", { name: /delete/i }),
+      within(activeRow).queryByRole("button", { name: /delete/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows Delete for an inactive subject", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
+    render(<SubjectsSection />);
+    const inactiveRow = (await screen.findByText("Subject Two")).closest(
+      "li",
+    )!;
+
+    expect(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the deletion dialog for the clicked subject and previews with the correct id and an AbortSignal", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    const inactiveRow = (await screen.findByText("Subject Two")).closest(
+      "li",
+    )!;
+
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /permanently delete subject/i,
+    });
+    expect(within(dialog).getByText(/Subject Two/)).toBeInTheDocument();
+    await waitFor(() => expect(mockPreviewDeletion).toHaveBeenCalledTimes(1));
+    expect(mockPreviewDeletion.mock.calls[0][0]).toBe(2);
+    expect(mockPreviewDeletion.mock.calls[0][1]).toBeInstanceOf(AbortSignal);
+  });
+
+  it("prevents deletion when the preview reports dependent curriculum offerings", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        ...ALLOWED_DELETION_PREVIEW,
+        has_blockers: true,
+        blocker_count: 2,
+        can_delete: false,
+        dependencies: [
+          {
+            code: "curriculum_subject_offerings",
+            label: "Curriculum offerings",
+            count: 2,
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    const inactiveRow = (await screen.findByText("Subject Two")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText("Curriculum offerings (2)"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    ).toBeDisabled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("prevents deletion when the preview reports dependent component subjects", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        ...ALLOWED_DELETION_PREVIEW,
+        has_blockers: true,
+        blocker_count: 1,
+        can_delete: false,
+        dependencies: [
+          {
+            code: "child_subjects",
+            label: "Component subjects",
+            count: 1,
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    const inactiveRow = (await screen.findByText("Subject Two")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText("Component subjects (1)"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    ).toBeDisabled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("prevents deletion when the preview reports dependent teaching classes", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        ...ALLOWED_DELETION_PREVIEW,
+        has_blockers: true,
+        blocker_count: 5,
+        can_delete: false,
+        dependencies: [
+          {
+            code: "teaching_classes",
+            label: "Teaching classes",
+            count: 5,
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    const inactiveRow = (await screen.findByText("Subject Two")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText("Teaching classes (5)"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    ).toBeDisabled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("deletes the subject, refreshes the list, and shows a success banner", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    mockDelete.mockResolvedValue({ ok: true, status: 204 });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+    const inactiveRow = (await screen.findByText("Subject Two")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    );
+
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledTimes(1));
+    expect(mockDelete.mock.calls[0][0]).toBe(2);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("Subject deleted permanently."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the subject visible when deletion fails", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    mockDelete.mockResolvedValue({
+      ok: false,
+      status: 500,
+      error: {
+        status: 500,
+        code: null,
+        detail: "We could not delete the subject. Please try again.",
+        blocker_count: null,
+        dependencies: [],
+      },
+    });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    const inactiveRow = (await screen.findByText("Subject Two")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    );
+
+    await screen.findByText(
+      "We could not delete the subject. Please try again.",
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Subject Two")).toBeInTheDocument();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 
   it("shows an Add subject action", async () => {
@@ -586,6 +829,7 @@ describe("SubjectsSection", () => {
       { is_active: false },
       expect.anything(),
     ]);
+    expect(mockDelete).not.toHaveBeenCalled();
   });
 
   it("requires confirmation before activating an inactive subject", async () => {

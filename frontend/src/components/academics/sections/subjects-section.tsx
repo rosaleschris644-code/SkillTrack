@@ -1,8 +1,9 @@
 "use client";
 
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { CurriculumDeletionConfirmDialog } from "@/components/academics/curriculum-deletion-confirm-dialog";
 import { CurriculumListToolbar } from "@/components/academics/curriculum-list-toolbar";
 import {
   CurriculumListEmptyState,
@@ -17,6 +18,7 @@ import {
   CurriculumPrimaryButton,
   EMERALD_POSITIVE_ACTION_COLORS,
   MutationSuccessBanner,
+  ROSE_DESTRUCTIVE_ACTION_COLORS,
   SKY_SECONDARY_ACTION_COLORS,
 } from "@/components/academics/mutation-form-helpers";
 import { SubjectFormDialog } from "@/components/academics/subject-form-dialog";
@@ -27,7 +29,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { loadSubjectList, updateSubject } from "@/lib/academics/client";
+import {
+  deleteSubject,
+  loadSubjectList,
+  previewSubjectDeletion,
+  updateSubject,
+} from "@/lib/academics/client";
 import type { SubjectRecord } from "@/lib/academics/types";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +58,9 @@ export function SubjectsSection() {
     null,
   );
   const [statusRecord, setStatusRecord] = useState<SubjectRecord | null>(
+    null,
+  );
+  const [deletionRecord, setDeletionRecord] = useState<SubjectRecord | null>(
     null,
   );
 
@@ -185,6 +195,19 @@ export function SubjectsSection() {
                     >
                       {subject.is_active ? "Deactivate" : "Activate"}
                     </Button>
+                    {!subject.is_active ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Delete ${subject.name}`}
+                        onClick={() => setDeletionRecord(subject)}
+                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                      >
+                        <Trash2 aria-hidden="true" className="size-3.5" />
+                        Delete
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
@@ -230,6 +253,27 @@ export function SubjectsSection() {
           recordName={statusRecord.name}
           isCurrentlyActive={statusRecord.is_active}
           onConfirm={() => handleStatusConfirm(statusRecord)}
+        />
+      ) : null}
+
+      {deletionRecord ? (
+        <CurriculumDeletionConfirmDialog
+          key={deletionRecord.id}
+          open={Boolean(deletionRecord)}
+          onOpenChange={(open) => {
+            if (!open) setDeletionRecord(null);
+          }}
+          resourceLabel="subject"
+          recordName={deletionRecord.name}
+          previewDeletion={(signal) =>
+            previewSubjectDeletion(deletionRecord.id, signal)
+          }
+          deleteRecord={(signal) => deleteSubject(deletionRecord.id, signal)}
+          onDeleted={() => {
+            setDeletionRecord(null);
+            reload();
+            setSuccessMessage("Subject deleted permanently.");
+          }}
         />
       ) : null}
     </section>
