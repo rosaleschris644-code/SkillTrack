@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createCurriculumFramework,
   createGradeLevel,
+  createSubject,
   updateCurriculumFramework,
   updateGradeLevel,
+  updateSubject,
 } from "@/lib/academics/client";
 
 const mockFetch = vi.fn();
@@ -36,6 +38,14 @@ const VALID_FRAMEWORK = {
   id: 1,
   code: "FW-A",
   name: "Framework Alpha",
+  is_active: true,
+};
+
+const VALID_SUBJECT = {
+  id: 1,
+  name: "Science",
+  parent_subject: null,
+  parent_subject_name: null,
   is_active: true,
 };
 
@@ -292,6 +302,178 @@ describe("updateCurriculumFramework", () => {
         { is_active: false },
         new AbortController().signal,
       ),
+    ).rejects.toThrow("Failed to fetch");
+  });
+});
+
+describe("createSubject", () => {
+  it("parses a successful 201 create response", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(201, VALID_SUBJECT));
+
+    const result = await createSubject(
+      { name: "Science", parent_subject: null, is_active: true },
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({ ok: true, status: 201, data: VALID_SUBJECT });
+  });
+
+  it("sends the correct method, path, and JSON body", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(201, VALID_SUBJECT));
+
+    await createSubject(
+      { name: "Science", parent_subject: null, is_active: true },
+      new AbortController().signal,
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toBe("/api/academics/config/subjects");
+    expect(options.method).toBe("POST");
+    expect(options.credentials).toBe("same-origin");
+    expect(options.cache).toBe("no-store");
+    expect(options.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(options.body)).toEqual({
+      name: "Science",
+      parent_subject: null,
+      is_active: true,
+    });
+  });
+
+  it("forwards the AbortSignal to fetch", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(201, VALID_SUBJECT));
+    const controller = new AbortController();
+
+    await createSubject(
+      { name: "Science", parent_subject: null, is_active: true },
+      controller.signal,
+    );
+
+    const [, options] = mockFetch.mock.calls[0];
+    expect(options.signal).toBe(controller.signal);
+  });
+
+  it("parses a structured 400 field-error response", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(400, {
+        name: ["A subject with this name already exists."],
+      }),
+    );
+
+    const result = await createSubject(
+      { name: "Science", parent_subject: null, is_active: true },
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      status: 400,
+      fieldErrors: { name: "A subject with this name already exists." },
+      nonFieldError: null,
+    });
+  });
+
+  it("handles a generic 500 response with a fallback message", async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 500 }));
+
+    const result = await createSubject(
+      { name: "Science", parent_subject: null, is_active: true },
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      status: 500,
+      fieldErrors: {},
+      nonFieldError: "We could not create the subject. Please try again.",
+    });
+  });
+
+  it("propagates a network failure rather than swallowing it", async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    await expect(
+      createSubject(
+        { name: "Science", parent_subject: null, is_active: true },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow("Failed to fetch");
+  });
+});
+
+describe("updateSubject", () => {
+  it("parses a successful 200 patch response", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(200, { ...VALID_SUBJECT, is_active: false }),
+    );
+
+    const result = await updateSubject(
+      1,
+      { is_active: false },
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      status: 200,
+      data: { ...VALID_SUBJECT, is_active: false },
+    });
+  });
+
+  it("sends PATCH to the record path with only the given fields", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(200, VALID_SUBJECT));
+
+    await updateSubject(1, { parent_subject: null }, new AbortController().signal);
+
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toBe("/api/academics/config/subjects/1");
+    expect(options.method).toBe("PATCH");
+    expect(JSON.parse(options.body)).toEqual({ parent_subject: null });
+  });
+
+  it("parses a self-parent field error on parent_subject", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(400, {
+        parent_subject: ["A subject cannot be its own parent."],
+      }),
+    );
+
+    const result = await updateSubject(
+      1,
+      { parent_subject: 1 },
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      status: 400,
+      fieldErrors: { parent_subject: "A subject cannot be its own parent." },
+      nonFieldError: null,
+    });
+  });
+
+  it("handles a generic 500 response with a fallback message", async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 500 }));
+
+    const result = await updateSubject(
+      1,
+      { is_active: false },
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      status: 500,
+      fieldErrors: {},
+      nonFieldError: "We could not save the subject. Please try again.",
+    });
+  });
+
+  it("propagates a network failure rather than swallowing it", async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    await expect(
+      updateSubject(1, { is_active: false }, new AbortController().signal),
     ).rejects.toThrow("Failed to fetch");
   });
 });

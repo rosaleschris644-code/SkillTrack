@@ -14,10 +14,12 @@ import {
 import {
   parseCurriculumFrameworkRecord,
   parseGradeLevelRecord,
+  parseSubjectRecord,
 } from "@/lib/academics/types";
 import * as gradeLevelsRoute from "@/app/api/academics/config/grade-levels/route";
 import * as gradeLevelDetailRoute from "@/app/api/academics/config/grade-levels/[gradeLevelId]/route";
 import * as subjectsRoute from "@/app/api/academics/config/subjects/route";
+import * as subjectDetailRoute from "@/app/api/academics/config/subjects/[subjectId]/route";
 import * as frameworksRoute from "@/app/api/academics/config/frameworks/route";
 import * as frameworkDetailRoute from "@/app/api/academics/config/frameworks/[frameworkId]/route";
 import * as curriculumSubjectsRoute from "@/app/api/academics/config/curriculum-subjects/route";
@@ -41,7 +43,7 @@ const ROUTES = [
     module: subjectsRoute,
     djangoPath: "/api/academics/config/subjects/",
     allowedParams: ["include_inactive"],
-    supportedMethods: ["GET"],
+    supportedMethods: ["GET", "POST"],
   },
   {
     label: "frameworks",
@@ -69,6 +71,7 @@ const ROUTES = [
 const DETAIL_ROUTES = [
   { label: "grade-levels/[gradeLevelId]", module: gradeLevelDetailRoute },
   { label: "frameworks/[frameworkId]", module: frameworkDetailRoute },
+  { label: "subjects/[subjectId]", module: subjectDetailRoute },
 ] as const;
 
 beforeEach(() => {
@@ -275,6 +278,68 @@ describe("Framework mutation routes", () => {
     );
     const response = await frameworkDetailRoute.PATCH(request, {
       params: Promise.resolve({ frameworkId: "0" }),
+    });
+
+    expect(response.status).toBe(404);
+    expect(mockHandleMutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("Subject mutation routes", () => {
+  it("forwards POST method and JSON body to handleAcademicsMutation", async () => {
+    const sentinel = new Response(null, { status: 201 });
+    mockHandleMutation.mockResolvedValue(sentinel);
+
+    const request = new Request("http://localhost/api/academics/config/subjects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Science", parent_subject: null, is_active: true }),
+    });
+    const result = await subjectsRoute.POST(request);
+
+    expect(result).toBe(sentinel);
+    expect(mockHandleMutation).toHaveBeenCalledTimes(1);
+    expect(mockHandleMutation).toHaveBeenCalledWith(
+      request,
+      "/api/academics/config/subjects/",
+      "POST",
+      parseSubjectRecord,
+    );
+  });
+
+  it("forwards PATCH method, body, and resolved numeric id to handleAcademicsMutation", async () => {
+    const sentinel = new Response(null, { status: 200 });
+    mockHandleMutation.mockResolvedValue(sentinel);
+
+    const request = new Request(
+      "http://localhost/api/academics/config/subjects/9",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: false }),
+      },
+    );
+    const result = await subjectDetailRoute.PATCH(request, {
+      params: Promise.resolve({ subjectId: "9" }),
+    });
+
+    expect(result).toBe(sentinel);
+    expect(mockHandleMutation).toHaveBeenCalledTimes(1);
+    expect(mockHandleMutation).toHaveBeenCalledWith(
+      request,
+      "/api/academics/config/subjects/9/",
+      "PATCH",
+      parseSubjectRecord,
+    );
+  });
+
+  it("rejects a non-positive-integer id before ever calling handleAcademicsMutation", async () => {
+    const request = new Request(
+      "http://localhost/api/academics/config/subjects/not-a-number",
+      { method: "PATCH" },
+    );
+    const response = await subjectDetailRoute.PATCH(request, {
+      params: Promise.resolve({ subjectId: "not-a-number" }),
     });
 
     expect(response.status).toBe(404);

@@ -1,5 +1,6 @@
 "use client";
 
+import { Pencil, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { CurriculumListToolbar } from "@/components/academics/curriculum-list-toolbar";
@@ -9,18 +10,49 @@ import {
   CurriculumListSkeleton,
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
+import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
+import { CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
+import {
+  AMBER_CAUTION_ACTION_COLORS,
+  CurriculumPrimaryButton,
+  EMERALD_POSITIVE_ACTION_COLORS,
+  MutationSuccessBanner,
+  SKY_SECONDARY_ACTION_COLORS,
+} from "@/components/academics/mutation-form-helpers";
+import { SubjectFormDialog } from "@/components/academics/subject-form-dialog";
 import {
   describeCurriculumListError,
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { loadSubjectList } from "@/lib/academics/client";
+import { loadSubjectList, updateSubject } from "@/lib/academics/client";
 import type { SubjectRecord } from "@/lib/academics/types";
+import { cn } from "@/lib/utils";
+
+function statusChangeErrorMessage(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Curriculum configuration is available only to administrators.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not update this subject. Please try again.";
+}
 
 export function SubjectsSection() {
   const [search, setSearch] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<SubjectRecord | null>(
+    null,
+  );
+  const [statusRecord, setStatusRecord] = useState<SubjectRecord | null>(
+    null,
+  );
 
   const { state, reload } = useCurriculumList<SubjectRecord>(
     includeInactive ? "with-inactive" : "active-only",
@@ -39,11 +71,48 @@ export function SubjectsSection() {
     );
   }, [search, state]);
 
+  async function handleStatusConfirm(record: SubjectRecord) {
+    const controller = new AbortController();
+    try {
+      const result = await updateSubject(
+        record.id,
+        { is_active: !record.is_active },
+        controller.signal,
+      );
+      if (result.ok) {
+        reload();
+        setSuccessMessage(
+          `Subject ${result.data.is_active ? "activated" : "deactivated"}.`,
+        );
+        return { ok: true, errorMessage: null };
+      }
+      return {
+        ok: false,
+        errorMessage:
+          result.nonFieldError ?? statusChangeErrorMessage(result.status),
+      };
+    } catch {
+      return { ok: false, errorMessage: statusChangeErrorMessage(0) };
+    }
+  }
+
   return (
     <section aria-labelledby="subjects-heading" className="space-y-4">
       <h2 id="subjects-heading" className="sr-only">
         Subjects
       </h2>
+
+      {successMessage ? (
+        <MutationSuccessBanner message={successMessage} />
+      ) : null}
+
+      <div className="flex justify-end">
+        <CurriculumPrimaryButton type="button" onClick={() => setCreateOpen(true)}>
+          <Plus aria-hidden="true" className="size-4" />
+          Add subject
+        </CurriculumPrimaryButton>
+      </div>
+
       <CurriculumListToolbar
         idPrefix="subjects"
         searchLabel="Search subjects"
@@ -73,7 +142,7 @@ export function SubjectsSection() {
         <ul className="space-y-2">
           {visible.map((subject) => (
             <li key={subject.id}>
-              <Card className="rounded-xl border border-border p-0 shadow-none ring-0">
+              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
                 <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -91,13 +160,78 @@ export function SubjectsSection() {
                       )}
                     </p>
                   </div>
-                  <CurriculumStatusBadge isActive={subject.is_active} />
+                  <div className="flex shrink-0 items-center gap-2">
+                    <CurriculumStatusBadge isActive={subject.is_active} />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditingRecord(subject)}
+                      className={SKY_SECONDARY_ACTION_COLORS}
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStatusRecord(subject)}
+                      className={
+                        subject.is_active
+                          ? AMBER_CAUTION_ACTION_COLORS
+                          : EMERALD_POSITIVE_ACTION_COLORS
+                      }
+                    >
+                      {subject.is_active ? "Deactivate" : "Activate"}
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             </li>
           ))}
         </ul>
       )}
+
+      <SubjectFormDialog
+        mode="create"
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onSaved={() => {
+          reload();
+          setSuccessMessage("Subject created.");
+        }}
+      />
+
+      {editingRecord ? (
+        <SubjectFormDialog
+          key={editingRecord.id}
+          mode="edit"
+          open={Boolean(editingRecord)}
+          onOpenChange={(open) => {
+            if (!open) setEditingRecord(null);
+          }}
+          subject={editingRecord}
+          onSaved={() => {
+            reload();
+            setSuccessMessage("Subject updated.");
+          }}
+        />
+      ) : null}
+
+      {statusRecord ? (
+        <CurriculumStatusConfirmDialog
+          key={statusRecord.id}
+          open={Boolean(statusRecord)}
+          onOpenChange={(open) => {
+            if (!open) setStatusRecord(null);
+          }}
+          resourceLabel="subject"
+          recordName={statusRecord.name}
+          isCurrentlyActive={statusRecord.is_active}
+          onConfirm={() => handleStatusConfirm(statusRecord)}
+        />
+      ) : null}
     </section>
   );
 }

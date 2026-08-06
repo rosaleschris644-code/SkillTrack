@@ -7,6 +7,7 @@ import {
   parseMutationErrors,
   parseSkillList,
   parseSubjectList,
+  parseSubjectRecord,
   type CurriculumFrameworkCreateInput,
   type CurriculumFrameworkField,
   type CurriculumFrameworkPatchInput,
@@ -17,6 +18,9 @@ import {
   type GradeLevelPatchInput,
   type GradeLevelRecord,
   type SkillRecord,
+  type SubjectCreateInput,
+  type SubjectField,
+  type SubjectPatchInput,
   type SubjectRecord,
   type SuccessParser,
 } from "@/lib/academics/types";
@@ -158,6 +162,11 @@ const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
   "name",
   "is_active",
 ]);
+const SUBJECT_FIELDS = new Set<SubjectField>([
+  "name",
+  "parent_subject",
+  "is_active",
+]);
 
 async function requestAcademicsMutation<T, TField extends string>(
   path: string,
@@ -278,6 +287,37 @@ export function updateCurriculumFramework(
     parseCurriculumFrameworkRecord,
     FRAMEWORK_FIELDS,
     "We could not save the curriculum framework. Please try again.",
+    signal,
+  );
+}
+
+export function createSubject(
+  input: SubjectCreateInput,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<SubjectRecord, SubjectField>> {
+  return requestAcademicsMutation(
+    "/api/academics/config/subjects",
+    "POST",
+    input,
+    parseSubjectRecord,
+    SUBJECT_FIELDS,
+    "We could not create the subject. Please try again.",
+    signal,
+  );
+}
+
+export function updateSubject(
+  subjectId: number,
+  input: SubjectPatchInput,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<SubjectRecord, SubjectField>> {
+  return requestAcademicsMutation(
+    `/api/academics/config/subjects/${subjectId}`,
+    "PATCH",
+    input,
+    parseSubjectRecord,
+    SUBJECT_FIELDS,
+    "We could not save the subject. Please try again.",
     signal,
   );
 }
