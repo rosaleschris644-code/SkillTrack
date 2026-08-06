@@ -19,8 +19,8 @@ export function AssessmentCreatePage() {
       <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
         <h2 className="text-xl font-semibold text-slate-950">Draft metadata</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Title and subject are required. Questions and choices are not part of
-          this form.
+          Title and a curriculum offering are required. Questions and choices
+          are not part of this form.
         </p>
         <div className="mt-6">
           <AssessmentMetadataForm

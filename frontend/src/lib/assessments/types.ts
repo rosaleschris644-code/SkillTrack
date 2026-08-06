@@ -25,6 +25,15 @@ export interface AssessmentMetadataInput {
   subject: string;
   grade_level: string;
   duration_minutes: number | null;
+  curriculum_subject?: number;
+}
+
+export interface AssessmentCreateMetadataInput {
+  title: string;
+  description: string;
+  instructions: string;
+  duration_minutes: number | null;
+  curriculum_subject: number;
 }
 
 export type AssessmentMetadataField = keyof AssessmentMetadataInput;

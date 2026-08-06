@@ -28,6 +28,7 @@ import {
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
   type AssessmentMetadataInput,
+  type AssessmentCreateMetadataInput,
   type AssessmentListItem,
   type AssessmentValidationReport,
   type AssignableAssessmentListItem,
@@ -286,7 +287,7 @@ export function loadAssessment(
 }
 
 export function createAssessment(
-  metadata: AssessmentMetadataInput,
+  metadata: AssessmentCreateMetadataInput | AssessmentMetadataInput,
   signal: AbortSignal,
 ): Promise<AssessmentClientResult<AssessmentDetail>> {
   return requestAssessment("/api/assessments", parseAssessmentDetail, {
