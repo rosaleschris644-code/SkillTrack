@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from academics.models import CurriculumSubject
 from academics.models import Skill
 from academics.serializers import SkillListSerializer
 
@@ -204,12 +205,19 @@ class AssessmentDetailSerializer(serializers.ModelSerializer):
 
 
 class AssessmentWriteSerializer(serializers.ModelSerializer):
+    subject = serializers.CharField()
+    grade_level = serializers.CharField(required=False, allow_blank=True)
     created_by = serializers.IntegerField(
         source="created_by_id",
         read_only=True,
     )
     status = serializers.CharField(read_only=True)
     total_points = serializers.IntegerField(read_only=True)
+    curriculum_subject = serializers.PrimaryKeyRelatedField(
+        queryset=CurriculumSubject.objects.all(),
+        required=False,
+        allow_null=True,
+    )
 
     class Meta:
         model = Assessment
@@ -223,10 +231,62 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
             "grade_level",
             "status",
             "duration_minutes",
+            "curriculum_subject",
             "total_points",
             "created_at",
             "updated_at",
         )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        incoming_offering = self.initial_data.get("curriculum_subject")
+        retained_offering = (
+            self.instance is not None and self.instance.curriculum_subject_id
+        )
+        if incoming_offering not in (None, "", "null") or retained_offering:
+            self.fields["subject"].required = False
+
+    @staticmethod
+    def _normalized(value):
+        return " ".join((value or "").split()).casefold()
+
+    def validate(self, attrs):
+        offering = attrs.get("curriculum_subject")
+        supplied = "curriculum_subject" in self.initial_data
+        if not supplied:
+            return attrs
+
+        if offering is None:
+            if self.instance is not None and self.instance.curriculum_subject_id:
+                raise serializers.ValidationError(
+                    {"curriculum_subject": "You cannot clear the curriculum offering."}
+                )
+            return attrs
+
+        if not offering.is_active and (
+            self.instance is None
+            or self.instance.curriculum_subject_id != offering.pk
+        ):
+            raise serializers.ValidationError(
+                {"curriculum_subject": "Select an active curriculum offering."}
+            )
+
+        canonical_subject = offering.subject.name
+        canonical_grade = offering.grade_level.name
+        errors = {}
+        if "subject" in self.initial_data and self._normalized(
+            self.initial_data.get("subject")
+        ) != self._normalized(canonical_subject):
+            errors["subject"] = "Subject must match the selected curriculum offering."
+        if "grade_level" in self.initial_data and self._normalized(
+            self.initial_data.get("grade_level")
+        ) != self._normalized(canonical_grade):
+            errors["grade_level"] = "Grade level must match the selected curriculum offering."
+        if errors:
+            raise serializers.ValidationError(errors)
+        attrs["subject"] = canonical_subject
+        attrs["grade_level"] = canonical_grade
+        return attrs
         read_only_fields = (
             "id",
             "created_by",

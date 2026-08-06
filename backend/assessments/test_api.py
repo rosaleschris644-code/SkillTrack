@@ -7,12 +7,88 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from academics.models import CurriculumFramework
+from academics.models import CurriculumSubject
+from academics.models import GradeLevel
 from academics.models import Skill
+from academics.models import Subject
 
 from .models import Assessment
 from .models import Choice
 from .models import Question
 from .models import QuestionSkill
+from .serializers import AssessmentWriteSerializer
+
+
+class AssessmentCurriculumSubjectContractTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.teacher = user_model.objects.create_user(
+            username="contract-teacher", password="test-password", role=user_model.Role.TEACHER
+        )
+        cls.framework = CurriculumFramework.objects.create(code="QA-FW", name="QA Framework")
+        cls.grade_a = GradeLevel.objects.create(name="QA Grade A", position=91)
+        cls.grade_b = GradeLevel.objects.create(name="QA Grade B", position=92)
+        cls.subject_a = Subject.objects.create(name="QA Subject A")
+        cls.subject_b = Subject.objects.create(name="QA Subject B")
+        cls.offering_a = CurriculumSubject.objects.create(
+            framework=cls.framework, subject=cls.subject_a, grade_level=cls.grade_a
+        )
+        cls.offering_b = CurriculumSubject.objects.create(
+            framework=cls.framework, subject=cls.subject_b, grade_level=cls.grade_b
+        )
+
+    def payload(self, **extra):
+        data = {"title": "Contract assessment", "subject": "Legacy", "grade_level": "Legacy grade"}
+        data.update(extra)
+        return data
+
+    def test_legacy_create_without_offering_remains_valid(self):
+        serializer = AssessmentWriteSerializer(data=self.payload(subject="Legacy", grade_level=""))
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_offering_derives_canonical_values_and_accepts_normalized_text(self):
+        serializer = AssessmentWriteSerializer(data=self.payload(
+            curriculum_subject=self.offering_a.pk,
+            subject=" qa   subject a ", grade_level="QA GRADE A",
+        ))
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["subject"], "QA Subject A")
+        self.assertEqual(serializer.validated_data["grade_level"], "QA Grade A")
+
+    def test_mismatched_subject_and_grade_are_field_errors(self):
+        serializer = AssessmentWriteSerializer(data=self.payload(
+            curriculum_subject=self.offering_a.pk, subject="Other", grade_level="Other"
+        ))
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("subject", serializer.errors)
+        self.assertIn("grade_level", serializer.errors)
+
+    def test_inactive_offering_cannot_be_newly_selected(self):
+        self.offering_b.is_active = False
+        self.offering_b.save(update_fields=["is_active"])
+        serializer = AssessmentWriteSerializer(data=self.payload(curriculum_subject=self.offering_b.pk))
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("curriculum_subject", serializer.errors)
+
+    def test_draft_assignment_and_update_preserve_or_canonicalize_context(self):
+        assessment = Assessment.objects.create(
+            created_by=self.teacher, title="Draft", subject="Legacy", grade_level=""
+        )
+        serializer = AssessmentWriteSerializer(
+            assessment, data={"curriculum_subject": self.offering_a.pk}, partial=True
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        assessment = serializer.save()
+        self.assertEqual(assessment.subject, "QA Subject A")
+        self.assertEqual(assessment.grade_level, "QA Grade A")
+        retained = AssessmentWriteSerializer(assessment, data={"title": "Renamed"}, partial=True)
+        self.assertTrue(retained.is_valid(), retained.errors)
+        self.assertEqual(retained.save().curriculum_subject_id, self.offering_a.pk)
+        cleared = AssessmentWriteSerializer(assessment, data={"curriculum_subject": None}, partial=True)
+        self.assertFalse(cleared.is_valid())
+        self.assertIn("curriculum_subject", cleared.errors)
 
 
 class AssessmentAuthoringAPITests(APITestCase):
