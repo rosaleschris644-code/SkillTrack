@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,10 @@ import {
   type ChoiceRecord,
   type QuestionInputField,
   type QuestionRecord,
+  type QuestionSkillRecord,
 } from "@/lib/assessments/types";
+
+export type SkillLoadState = "loading" | "loaded" | "error";
 
 export type ActiveContentEditor =
   | { kind: "new-question" }
@@ -53,6 +56,9 @@ interface QuestionFormProps {
   idPrefix: string;
   initialValues: QuestionValues;
   availableSkills: SkillRecord[];
+  existingSkills: QuestionSkillRecord[];
+  skillLoadState: SkillLoadState;
+  emptySkillsMessage: string;
   isPending: boolean;
   submitLabel: string;
   pendingLabel: string;
@@ -68,6 +74,9 @@ function QuestionForm({
   idPrefix,
   initialValues,
   availableSkills,
+  existingSkills,
+  skillLoadState,
+  emptySkillsMessage,
   isPending,
   submitLabel,
   pendingLabel,
@@ -150,6 +159,27 @@ function QuestionForm({
   const promptError = fieldErrors.prompt;
   const pointsError = fieldErrors.points;
   const skillsError = fieldErrors.skillIds;
+  const skillOptions = useMemo(() => {
+    const availableIds = new Set(availableSkills.map((skill) => skill.id));
+    const options = availableSkills.map((skill) => ({
+      id: skill.id,
+      name: skill.name,
+      status: null as string | null,
+    }));
+    for (const skill of existingSkills) {
+      if (availableIds.has(skill.id)) continue;
+      options.push({
+        id: skill.id,
+        name: skill.name,
+        status: !skill.is_active
+          ? "Inactive — retained"
+          : skillLoadState === "error"
+            ? "Unavailable — retained"
+            : "Not linked to this offering — retained",
+      });
+    }
+    return options;
+  }, [availableSkills, existingSkills, skillLoadState]);
 
   return (
     <form noValidate onSubmit={(event) => void handleSubmit(event)}>
@@ -219,10 +249,9 @@ function QuestionForm({
         >
           Publishing requires every question to carry at least one active skill.
         </p>
-        {availableSkills.length === 0 ? (
+        {skillOptions.length === 0 ? (
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            No active skills are available yet. An administrator adds skills in
-            the Django admin.
+            {emptySkillsMessage}
           </p>
         ) : (
           <div
@@ -236,7 +265,7 @@ function QuestionForm({
             }
             className="mt-2 flex flex-wrap gap-2"
           >
-            {availableSkills.map((skill) => {
+            {skillOptions.map((skill) => {
               const selected = values.skillIds.includes(skill.id);
               return (
                 <button
@@ -256,7 +285,12 @@ function QuestionForm({
                   {selected ? (
                     <Check aria-hidden="true" className="size-3.5" />
                   ) : null}
-                  {skill.name}
+                  <span>{skill.name}</span>
+                  {skill.status ? (
+                    <span className="ml-1 text-xs text-amber-900">
+                      {skill.status}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -410,6 +444,7 @@ function ChoiceForm({
 
 interface NewQuestionEditorProps {
   availableSkills: SkillRecord[];
+  emptySkillsMessage?: string;
   isPending: boolean;
   onCancel: () => void;
   onSave: (values: {
@@ -421,6 +456,8 @@ interface NewQuestionEditorProps {
 
 export function NewQuestionEditor({
   availableSkills,
+  emptySkillsMessage =
+    "No active skills are available yet. An administrator adds skills in the Django admin.",
   isPending,
   onCancel,
   onSave,
@@ -437,6 +474,9 @@ export function NewQuestionEditor({
           idPrefix="new-question"
           initialValues={{ prompt: "", points: "1", skillIds: [] }}
           availableSkills={availableSkills}
+          existingSkills={[]}
+          skillLoadState="loaded"
+          emptySkillsMessage={emptySkillsMessage}
           isPending={isPending}
           submitLabel="Save question"
           pendingLabel="Saving question…"
@@ -451,6 +491,8 @@ export function NewQuestionEditor({
 interface AssessmentQuestionEditorProps {
   question: QuestionRecord;
   availableSkills: SkillRecord[];
+  skillLoadState: SkillLoadState;
+  emptySkillsMessage?: string;
   activeEditor: ActiveContentEditor;
   isPending: boolean;
   isContentDisabled: boolean;
@@ -482,6 +524,9 @@ interface AssessmentQuestionEditorProps {
 export function AssessmentQuestionEditor({
   question,
   availableSkills,
+  skillLoadState,
+  emptySkillsMessage =
+    "No active skills are available yet. An administrator adds skills in the Django admin.",
   activeEditor,
   isPending,
   isContentDisabled,
@@ -628,6 +673,9 @@ export function AssessmentQuestionEditor({
               skillIds: question.skills.map((skill) => skill.id),
             }}
             availableSkills={availableSkills}
+            existingSkills={question.skills}
+            skillLoadState={skillLoadState}
+            emptySkillsMessage={emptySkillsMessage}
             isPending={isPending}
             submitLabel="Save changes"
             pendingLabel="Saving changes…"

@@ -1,5 +1,3 @@
-import { parseSkillList, type SkillRecord } from "@/lib/academics/types";
-
 export const ASSESSMENT_STATUSES = [
   "DRAFT",
   "FOR_REVIEW",
@@ -114,7 +112,13 @@ export interface QuestionRecord {
   points: number;
   explanation: string;
   choices: ChoiceRecord[];
-  skills: SkillRecord[];
+  skills: QuestionSkillRecord[];
+}
+
+export interface QuestionSkillRecord {
+  id: number;
+  name: string;
+  is_active: boolean;
 }
 
 export interface AssessmentListItem {
@@ -524,6 +528,25 @@ export function parseChoiceList(value: unknown): ChoiceRecord[] | null {
   return parseArray(value, parseChoiceRecord);
 }
 
+function parseQuestionSkillRecord(value: unknown): QuestionSkillRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const { id, name, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    typeof is_active !== "boolean"
+  ) {
+    return null;
+  }
+  return { id, name, is_active };
+}
+
+function parseQuestionSkillList(value: unknown): QuestionSkillRecord[] | null {
+  return parseArray(value, parseQuestionSkillRecord);
+}
+
 export function parseQuestionRecord(value: unknown): QuestionRecord | null {
   if (!isRecord(value)) {
     return null;
@@ -531,7 +554,7 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
 
   const { id, prompt, position, points, explanation } = value;
   const choices = parseChoiceList(value.choices);
-  const skills = parseSkillList(value.skills);
+  const skills = parseQuestionSkillList(value.skills);
   if (
     !isIntegerAtLeast(id, 1) ||
     !isString(prompt) ||

@@ -8,6 +8,7 @@ import { AssessmentAiQuestionAssistant } from "@/components/assessments/assessme
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { AssessmentQuestionAuthoring } from "@/components/assessments/assessment-question-authoring";
+import type { SkillLoadState } from "@/components/assessments/assessment-question-editor";
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
 import { Button } from "@/components/ui/button";
 import { loadSkillList } from "@/lib/academics/client";
@@ -50,6 +51,17 @@ function publishError(status: number): string {
   return "We could not publish this assessment. Please try again.";
 }
 
+function skillLoadError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Compatible Skills are unavailable for this assessment.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not load compatible Skills. Please try again.";
+}
+
 interface AssessmentEditPageProps {
   assessmentId: string;
   created: boolean;
@@ -69,12 +81,20 @@ export function AssessmentEditPage({
     created ? "Assessment draft created." : null,
   );
   const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([]);
+  const [manualSkills, setManualSkills] = useState<SkillRecord[]>([]);
+  const [manualSkillState, setManualSkillState] =
+    useState<SkillLoadState>("loading");
+  const [manualSkillError, setManualSkillError] = useState<string | null>(null);
+  const [manualSkillRetry, setManualSkillRetry] = useState(0);
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishReport, setPublishReport] =
     useState<AssessmentValidationReport | null>(null);
   const [publishFailure, setPublishFailure] = useState<string | null>(null);
   const generationRef = useRef(0);
+  const manualSkillGenerationRef = useRef(0);
   const publishingRef = useRef(false);
+  const manualAssessmentId = assessment?.id;
+  const manualCurriculumSubjectId = assessment?.curriculum_subject?.id;
 
   useEffect(() => {
     if (!assessmentId) {
@@ -90,6 +110,8 @@ export function AssessmentEditPage({
           return;
         }
         if (result.ok && result.data.status === "DRAFT") {
+          setManualSkillState("loading");
+          setManualSkillError(null);
           setAssessment(result.data);
         } else {
           setLoadError(editLoadError(result.ok ? 404 : result.status));
@@ -131,6 +153,48 @@ export function AssessmentEditPage({
 
     return () => controller.abort();
   }, [requestVersion]);
+
+  useEffect(() => {
+    if (!manualAssessmentId) return;
+
+    const controller = new AbortController();
+    const generation = manualSkillGenerationRef.current + 1;
+    manualSkillGenerationRef.current = generation;
+    const filter = manualCurriculumSubjectId
+      ? { curriculumSubjectId: manualCurriculumSubjectId }
+      : {};
+    void loadSkillList(controller.signal, filter)
+      .then((result) => {
+        if (
+          controller.signal.aborted ||
+          manualSkillGenerationRef.current !== generation
+        ) {
+          return;
+        }
+        if (result.ok) {
+          setManualSkills(result.data);
+          setManualSkillState("loaded");
+          return;
+        }
+        setManualSkills([]);
+        setManualSkillState("error");
+        setManualSkillError(skillLoadError(result.status));
+      })
+      .catch((reason: unknown) => {
+        if (
+          controller.signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError") ||
+          manualSkillGenerationRef.current !== generation
+        ) {
+          return;
+        }
+        setManualSkills([]);
+        setManualSkillState("error");
+        setManualSkillError(skillLoadError(0));
+      });
+
+    return () => controller.abort();
+  }, [manualAssessmentId, manualCurriculumSubjectId, manualSkillRetry]);
 
   async function handlePublish() {
     if (!assessment || publishingRef.current) {
@@ -297,6 +361,13 @@ export function AssessmentEditPage({
                 assessmentId={assessment.id}
                 initialAssessment={assessment}
                 onSaved={(updated) => {
+                  if (
+                    updated.curriculum_subject?.id !==
+                    assessment.curriculum_subject?.id
+                  ) {
+                    setManualSkillState("loading");
+                    setManualSkillError(null);
+                  }
                   setAssessment(updated);
                   setSuccessMessage("Assessment details saved.");
                 }}
@@ -347,7 +418,14 @@ export function AssessmentEditPage({
 
         <AssessmentQuestionAuthoring
           assessment={assessment}
-          availableSkills={availableSkills}
+          availableSkills={manualSkills}
+          skillLoadState={manualSkillState}
+          skillLoadError={manualSkillError}
+          onRetrySkillLoad={() => {
+            setManualSkillState("loading");
+            setManualSkillError(null);
+            setManualSkillRetry((value) => value + 1);
+          }}
           onAssessmentChanged={(updated) => {
             setAssessment(updated);
             setSuccessMessage(null);

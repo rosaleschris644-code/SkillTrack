@@ -3,7 +3,6 @@ from rest_framework import serializers
 from academics.models import CurriculumSubject
 from academics.models import Skill
 from academics.serializers import CurriculumSubjectConfigSerializer
-from academics.serializers import SkillListSerializer
 
 from .models import Assessment
 from .models import Choice
@@ -67,7 +66,7 @@ class ChoiceWriteSerializer(serializers.ModelSerializer):
 
 class QuestionReadSerializer(serializers.ModelSerializer):
     choices = ChoiceReadSerializer(many=True, read_only=True)
-    skills = SkillListSerializer(many=True, read_only=True)
+    skills = serializers.SerializerMethodField()
 
     class Meta:
         model = Question
@@ -81,6 +80,16 @@ class QuestionReadSerializer(serializers.ModelSerializer):
             "skills",
         )
         read_only_fields = fields
+
+    def get_skills(self, obj):
+        return [
+            {
+                "id": skill.pk,
+                "name": skill.name,
+                "is_active": skill.is_active,
+            }
+            for skill in obj.skills.all()
+        ]
 
 
 class QuestionWriteSerializer(serializers.ModelSerializer):

@@ -89,7 +89,10 @@ describe("AssessmentEditPage curriculum context", () => {
     expect(await screen.findByText("QA-FW — Grade 7 — English")).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /curriculum offering/i })).not.toBeInTheDocument();
-    expect(mockLoadSkills).toHaveBeenCalled();
+    expect(mockLoadSkills).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expect(mockLoadSkills).toHaveBeenCalledWith(expect.any(AbortSignal), {
+      curriculumSubjectId: 17,
+    });
   });
 
   it("marks retained inactive offerings and preserves legacy context messaging", async () => {

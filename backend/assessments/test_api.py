@@ -317,7 +317,7 @@ class AssessmentCurriculumSubjectContractTests(APITestCase):
         self.assertEqual(accepted.status_code, status.HTTP_201_CREATED)
         self.assertEqual(
             accepted.data["skills"],
-            [{"id": compatible.pk, "name": compatible.name}],
+            [{"id": compatible.pk, "name": compatible.name, "is_active": True}],
         )
         self.assertEqual(rejected.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("skill_ids", rejected.data)
@@ -1613,7 +1613,21 @@ class AssessmentAuthoringAPITests(APITestCase):
 
         self.assertEqual(
             response.data["skills"],
-            [{"id": self.skill.pk, "name": "Fractions"}],
+            [{"id": self.skill.pk, "name": "Fractions", "is_active": True}],
+        )
+
+    def test_question_detail_exposes_retained_inactive_skill_state(self):
+        assessment = self.make_assessment()
+        question = self.make_question(assessment)
+        self.link_skill(question)
+        Skill.objects.filter(pk=self.skill.pk).update(is_active=False)
+        self.authenticate()
+
+        response = self.client.get(self.question_url(assessment, question))
+
+        self.assertEqual(
+            response.data["skills"],
+            [{"id": self.skill.pk, "name": "Fractions", "is_active": False}],
         )
 
     def test_assessment_detail_exposes_nested_question_skills(self):
@@ -1626,7 +1640,7 @@ class AssessmentAuthoringAPITests(APITestCase):
 
         self.assertEqual(
             response.data["questions"][0]["skills"],
-            [{"id": self.skill.pk, "name": "Fractions"}],
+            [{"id": self.skill.pk, "name": "Fractions", "is_active": True}],
         )
 
     def test_question_without_skills_exposes_an_empty_list(self):

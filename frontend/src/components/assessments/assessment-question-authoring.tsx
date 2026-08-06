@@ -14,6 +14,7 @@ import {
   type ActiveContentEditor,
   type EditorSubmitResult,
   NewQuestionEditor,
+  type SkillLoadState,
 } from "@/components/assessments/assessment-question-editor";
 import { AssessmentStructureValidation } from "@/components/assessments/assessment-structure-validation";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,9 @@ import type {
 interface AssessmentQuestionAuthoringProps {
   assessment: AssessmentDetail;
   availableSkills: SkillRecord[];
+  skillLoadState: SkillLoadState;
+  skillLoadError: string | null;
+  onRetrySkillLoad: () => void;
   onAssessmentChanged: (assessment: AssessmentDetail) => void;
   onPublish: () => void;
   isPublishing: boolean;
@@ -321,6 +325,9 @@ function removalError(status: number, target: "question" | "choice") {
 export function AssessmentQuestionAuthoring({
   assessment,
   availableSkills,
+  skillLoadState,
+  skillLoadError,
+  onRetrySkillLoad,
   onAssessmentChanged,
   onPublish,
   isPublishing,
@@ -358,6 +365,10 @@ export function AssessmentQuestionAuthoring({
   const latestAssessmentRef = useRef(assessment);
   const reconciledAssessmentRef = useRef(assessment);
   const isPending = pendingOperation !== null;
+  const emptySkillsMessage =
+    assessment.curriculum_subject && skillLoadState === "loaded"
+      ? "No active Skills are configured for this Curriculum Offering."
+      : "No active skills are available yet. An administrator adds skills in the Django admin.";
   const authoritativeRecovery = findPositionRecovery(assessment);
   const effectiveRecovery = authoritativeRecovery ?? positionRecovery;
   const effectiveRecoveryMessage =
@@ -1570,6 +1581,40 @@ export function AssessmentQuestionAuthoring({
           </div>
         ) : null}
 
+        <div className="mt-5" aria-live="polite">
+          {skillLoadState === "loading" ? (
+            <p role="status" className="text-sm text-slate-600">
+              Loading compatible Skills…
+            </p>
+          ) : null}
+          {skillLoadState === "error" ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+            >
+              <span>{skillLoadError ?? "We could not load compatible Skills. Please try again."}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onRetrySkillLoad}
+                disabled={isPending}
+                className="h-9 rounded-lg border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+              >
+                <RotateCw aria-hidden="true" className="size-4" />
+                Retry
+              </Button>
+            </div>
+          ) : null}
+          {skillLoadState === "loaded" &&
+          assessment.curriculum_subject &&
+          availableSkills.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              No active Skills are configured for this Curriculum Offering.
+            </p>
+          ) : null}
+        </div>
+
         {effectiveRecovery && effectiveRecoveryMessage ? (
           <div
             id="assessment-position-recovery"
@@ -1624,6 +1669,7 @@ export function AssessmentQuestionAuthoring({
           {activeEditor?.kind === "new-question" ? (
             <NewQuestionEditor
               availableSkills={availableSkills}
+              emptySkillsMessage={emptySkillsMessage}
               isPending={isPending}
               onCancel={() => setActiveEditor(null)}
               onSave={saveNewQuestion}
@@ -1647,6 +1693,8 @@ export function AssessmentQuestionAuthoring({
               key={question.id}
               question={question}
               availableSkills={availableSkills}
+              skillLoadState={skillLoadState}
+              emptySkillsMessage={emptySkillsMessage}
               activeEditor={activeEditor}
               isPending={isPending}
               isContentDisabled={isReloadRequired}
