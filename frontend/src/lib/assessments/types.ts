@@ -120,6 +120,27 @@ export interface AssessmentListItem {
   updated_at: string;
 }
 
+export interface AssessmentCurriculumSubject {
+  id: number;
+  is_active: boolean;
+  framework: {
+    id: number;
+    code: string;
+    name: string;
+  };
+  grade_level: {
+    id: number;
+    name: string;
+  };
+  subject: {
+    id: number;
+    name: string;
+  };
+  course_type: string | null;
+  track: string | null;
+  cluster: string;
+}
+
 export interface AssessmentDetail {
   id: number;
   created_by: number;
@@ -128,6 +149,7 @@ export interface AssessmentDetail {
   instructions: string;
   subject: string;
   grade_level: string;
+  curriculum_subject: AssessmentCurriculumSubject | null;
   status: AssessmentStatus;
   duration_minutes: number | null;
   total_points: number;
@@ -379,6 +401,75 @@ function parseNullablePositiveInteger(value: unknown): number | null | false {
   }
 
   return isIntegerAtLeast(value, 1) ? value : false;
+}
+
+function parseAssessmentCurriculumSubject(
+  value: unknown,
+): AssessmentCurriculumSubject | null | false {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const {
+    id,
+    is_active,
+    framework,
+    grade_level,
+    subject,
+    course_type,
+    track,
+    cluster,
+  } = value;
+  if (!isIntegerAtLeast(id, 1) || typeof is_active !== "boolean") {
+    return false;
+  }
+  if (
+    !isRecord(framework) ||
+    !isIntegerAtLeast(framework.id, 1) ||
+    !isNonEmptyString(framework.code) ||
+    !isNonEmptyString(framework.name)
+  ) {
+    return false;
+  }
+  if (
+    !isRecord(grade_level) ||
+    !isIntegerAtLeast(grade_level.id, 1) ||
+    !isNonEmptyString(grade_level.name)
+  ) {
+    return false;
+  }
+  if (
+    !isRecord(subject) ||
+    !isIntegerAtLeast(subject.id, 1) ||
+    !isNonEmptyString(subject.name)
+  ) {
+    return false;
+  }
+  if (
+    (course_type !== null && !isString(course_type)) ||
+    (track !== null && !isString(track)) ||
+    !isString(cluster)
+  ) {
+    return false;
+  }
+
+  return {
+    id,
+    is_active,
+    framework: {
+      id: framework.id,
+      code: framework.code,
+      name: framework.name,
+    },
+    grade_level: { id: grade_level.id, name: grade_level.name },
+    subject: { id: subject.id, name: subject.name },
+    course_type,
+    track,
+    cluster,
+  };
 }
 
 export function parseChoiceRecord(value: unknown): ChoiceRecord | null {
@@ -898,6 +989,9 @@ export function parseAssessmentDetail(
   }
 
   const duration = parseNullablePositiveInteger(value.duration_minutes);
+  const curriculumSubject = parseAssessmentCurriculumSubject(
+    value.curriculum_subject,
+  );
   const questions = parseQuestionList(value.questions);
   const {
     id,
@@ -922,6 +1016,7 @@ export function parseAssessmentDetail(
     !isString(grade_level) ||
     !isAssessmentStatus(status) ||
     duration === false ||
+    curriculumSubject === false ||
     !isIntegerAtLeast(total_points, 0) ||
     !isNonEmptyString(created_at) ||
     !isNonEmptyString(updated_at) ||
@@ -938,6 +1033,7 @@ export function parseAssessmentDetail(
     instructions,
     subject,
     grade_level,
+    curriculum_subject: curriculumSubject,
     status,
     duration_minutes: duration,
     total_points,

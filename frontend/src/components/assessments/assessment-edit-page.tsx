@@ -238,6 +238,58 @@ export function AssessmentEditPage({
             <p className="mt-2 text-sm leading-6 text-slate-600">
               Update the approved metadata fields for this draft.
             </p>
+            <section
+              aria-labelledby="assessment-curriculum-context-heading"
+              className="mt-5 rounded-2xl border border-sky-100 bg-sky-50/70 p-4"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h3
+                    id="assessment-curriculum-context-heading"
+                    className="text-sm font-semibold text-slate-950"
+                  >
+                    Curriculum context
+                  </h3>
+                  {assessment.curriculum_subject ? (
+                    <p className="mt-2 text-sm text-slate-700">
+                      {assessment.curriculum_subject.framework.code} — {assessment.curriculum_subject.grade_level.name} — {assessment.curriculum_subject.subject.name}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-sm text-slate-600">
+                      This legacy assessment is not linked to a configured Curriculum Offering.
+                    </p>
+                  )}
+                </div>
+                {assessment.curriculum_subject ? (
+                  <span
+                    className={
+                      assessment.curriculum_subject.is_active
+                        ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800"
+                        : "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900"
+                    }
+                  >
+                    {assessment.curriculum_subject.is_active ? "Active" : "Inactive"}
+                  </span>
+                ) : null}
+              </div>
+              {assessment.curriculum_subject ? (
+                <dl className="mt-4 grid gap-3 border-t border-sky-100 pt-4 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="font-medium text-slate-600">Subject</dt>
+                    <dd className="mt-1 text-slate-950">{assessment.curriculum_subject.subject.name}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium text-slate-600">Grade level</dt>
+                    <dd className="mt-1 text-slate-950">{assessment.curriculum_subject.grade_level.name}</dd>
+                  </div>
+                </dl>
+              ) : null}
+              {assessment.curriculum_subject && !assessment.curriculum_subject.is_active ? (
+                <p className="mt-4 text-xs leading-5 text-amber-900">
+                  This inactive offering remains linked to the draft and is shown for historical context.
+                </p>
+              ) : null}
+            </section>
             <div className="mt-6">
               <AssessmentMetadataForm
                 key={assessment.id}

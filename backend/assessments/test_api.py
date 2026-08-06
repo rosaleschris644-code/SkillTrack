@@ -90,6 +90,97 @@ class AssessmentCurriculumSubjectContractTests(APITestCase):
         self.assertFalse(cleared.is_valid())
         self.assertIn("curriculum_subject", cleared.errors)
 
+    def detail_response(self, assessment):
+        self.client.force_authenticate(user=self.teacher)
+        return self.client.get(
+            reverse("assessments:detail", kwargs={"assessment_id": assessment.pk})
+        )
+
+    def test_detail_exposes_active_curriculum_subject_context(self):
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Active context",
+            subject=self.subject_a.name,
+            grade_level=self.grade_a.name,
+            curriculum_subject=self.offering_a,
+        )
+
+        response = self.detail_response(assessment)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data["curriculum_subject"],
+            {
+                "id": self.offering_a.pk,
+                "is_active": True,
+                "framework": {
+                    "id": self.framework.pk,
+                    "code": self.framework.code,
+                    "name": self.framework.name,
+                },
+                "grade_level": {
+                    "id": self.grade_a.pk,
+                    "name": self.grade_a.name,
+                    "position": self.grade_a.position,
+                },
+                "subject": {
+                    "id": self.subject_a.pk,
+                    "name": self.subject_a.name,
+                },
+                "course_type": None,
+                "track": None,
+                "cluster": "",
+            },
+        )
+
+    def test_detail_exposes_retained_inactive_curriculum_subject(self):
+        self.offering_a.is_active = False
+        self.offering_a.save(update_fields=["is_active"])
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Inactive context",
+            subject=self.subject_a.name,
+            grade_level=self.grade_a.name,
+            curriculum_subject=self.offering_a,
+        )
+
+        response = self.detail_response(assessment)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["curriculum_subject"]["id"], self.offering_a.pk)
+        self.assertFalse(response.data["curriculum_subject"]["is_active"])
+
+    def test_detail_exposes_null_curriculum_subject_for_legacy_assessment(self):
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Legacy context",
+            subject="Legacy Subject",
+            grade_level="Legacy Grade",
+        )
+
+        response = self.detail_response(assessment)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data["curriculum_subject"])
+        self.assertEqual(response.data["subject"], "Legacy Subject")
+        self.assertEqual(response.data["grade_level"], "Legacy Grade")
+
+    def test_create_response_uses_the_detail_curriculum_context_contract(self):
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.post(
+            reverse("assessments:list-create"),
+            self.payload(
+                curriculum_subject=self.offering_a.pk,
+                subject=self.subject_a.name,
+                grade_level=self.grade_a.name,
+            ),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["curriculum_subject"]["id"], self.offering_a.pk)
+        self.assertTrue(response.data["curriculum_subject"]["is_active"])
+
 
 class AssessmentAuthoringAPITests(APITestCase):
     @classmethod

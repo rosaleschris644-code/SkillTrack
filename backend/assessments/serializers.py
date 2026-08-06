@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from academics.models import CurriculumSubject
 from academics.models import Skill
+from academics.serializers import CurriculumSubjectConfigSerializer
 from academics.serializers import SkillListSerializer
 
 from .models import Assessment
@@ -180,6 +181,10 @@ class AssessmentDetailSerializer(serializers.ModelSerializer):
     )
     total_points = serializers.SerializerMethodField()
     questions = QuestionReadSerializer(many=True, read_only=True)
+    curriculum_subject = CurriculumSubjectConfigSerializer(
+        read_only=True,
+        allow_null=True,
+    )
 
     class Meta:
         model = Assessment
@@ -191,6 +196,7 @@ class AssessmentDetailSerializer(serializers.ModelSerializer):
             "instructions",
             "subject",
             "grade_level",
+            "curriculum_subject",
             "status",
             "duration_minutes",
             "total_points",
