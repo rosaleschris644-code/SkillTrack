@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, RotateCcw, Search } from "lucide-react";
+import { Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
@@ -9,6 +9,7 @@ import {
   formatTrack,
 } from "@/components/academics/course-metadata-labels";
 import { CurriculumOfferingFormDialog } from "@/components/academics/curriculum-offering-form-dialog";
+import { CurriculumDeletionConfirmDialog } from "@/components/academics/curriculum-deletion-confirm-dialog";
 import {
   CurriculumListEmptyState,
   CurriculumListErrorState,
@@ -25,6 +26,7 @@ import {
   CurriculumPrimaryButton,
   EMERALD_POSITIVE_ACTION_COLORS,
   MutationSuccessBanner,
+  ROSE_DESTRUCTIVE_ACTION_COLORS,
   SKY_SECONDARY_ACTION_COLORS,
 } from "@/components/academics/mutation-form-helpers";
 import {
@@ -42,6 +44,8 @@ import {
   loadCurriculumSubjectList,
   loadGradeLevelList,
   loadSubjectList,
+  previewCurriculumSubjectDeletion,
+  deleteCurriculumSubject,
   updateCurriculumSubject,
 } from "@/lib/academics/client";
 import type { CurriculumSubjectRecord } from "@/lib/academics/types";
@@ -87,6 +91,8 @@ export function CurriculumOfferingsSection() {
   const [editingRecord, setEditingRecord] =
     useState<CurriculumSubjectRecord | null>(null);
   const [statusRecord, setStatusRecord] =
+    useState<CurriculumSubjectRecord | null>(null);
+  const [deletionRecord, setDeletionRecord] =
     useState<CurriculumSubjectRecord | null>(null);
 
   const frameworkOptions = useCurriculumList(
@@ -491,6 +497,19 @@ export function CurriculumOfferingsSection() {
                     >
                       {offering.is_active ? "Deactivate" : "Activate"}
                     </Button>
+                    {!offering.is_active ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Delete ${offeringLabel(offering)}`}
+                        onClick={() => setDeletionRecord(offering)}
+                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                      >
+                        <Trash2 aria-hidden="true" className="size-3.5" />
+                        Delete
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
@@ -536,6 +555,29 @@ export function CurriculumOfferingsSection() {
           recordName={offeringLabel(statusRecord)}
           isCurrentlyActive={statusRecord.is_active}
           onConfirm={() => handleStatusConfirm(statusRecord)}
+        />
+      ) : null}
+
+      {deletionRecord ? (
+        <CurriculumDeletionConfirmDialog
+          key={deletionRecord.id}
+          open={Boolean(deletionRecord)}
+          onOpenChange={(open) => {
+            if (!open) setDeletionRecord(null);
+          }}
+          resourceLabel="curriculum offering"
+          recordName={offeringLabel(deletionRecord)}
+          previewDeletion={(signal) =>
+            previewCurriculumSubjectDeletion(deletionRecord.id, signal)
+          }
+          deleteRecord={(signal) =>
+            deleteCurriculumSubject(deletionRecord.id, signal)
+          }
+          onDeleted={() => {
+            setDeletionRecord(null);
+            reload();
+            setSuccessMessage("Curriculum offering deleted permanently.");
+          }}
         />
       ) : null}
     </section>

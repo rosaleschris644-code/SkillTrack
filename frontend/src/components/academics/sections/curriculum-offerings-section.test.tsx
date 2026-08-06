@@ -9,6 +9,8 @@ vi.mock("@/lib/academics/client", () => ({
   loadCurriculumSubjectList: vi.fn(),
   createCurriculumSubject: vi.fn(),
   updateCurriculumSubject: vi.fn(),
+  previewCurriculumSubjectDeletion: vi.fn(),
+  deleteCurriculumSubject: vi.fn(),
 }));
 
 import { CurriculumOfferingsSection } from "@/components/academics/sections/curriculum-offerings-section";
@@ -19,6 +21,8 @@ import {
   loadGradeLevelList,
   loadSubjectList,
   updateCurriculumSubject,
+  previewCurriculumSubjectDeletion,
+  deleteCurriculumSubject,
 } from "@/lib/academics/client";
 
 const mockFrameworkOptions = vi.mocked(loadCurriculumFrameworkList);
@@ -27,6 +31,8 @@ const mockSubjectOptions = vi.mocked(loadSubjectList);
 const mockOfferings = vi.mocked(loadCurriculumSubjectList);
 const mockCreate = vi.mocked(createCurriculumSubject);
 const mockUpdate = vi.mocked(updateCurriculumSubject);
+const mockPreviewDeletion = vi.mocked(previewCurriculumSubjectDeletion);
+const mockDelete = vi.mocked(deleteCurriculumSubject);
 
 const FRAMEWORK_OPTIONS = [
   { id: 10, code: "FW-A", name: "Framework Alpha", is_active: true },
@@ -99,6 +105,16 @@ const OFFERING_EDIT_BASE = {
   cluster: "",
   is_active: true,
 };
+const ALLOWED_DELETION_PREVIEW = {
+  resource_type: "curriculum_subject" as const,
+  resource_id: 2,
+  is_active: false,
+  requires_deactivation: false,
+  has_blockers: false,
+  blocker_count: 0,
+  can_delete: true,
+  dependencies: [],
+};
 
 beforeEach(() => {
   mockFrameworkOptions.mockReset();
@@ -107,6 +123,8 @@ beforeEach(() => {
   mockOfferings.mockReset();
   mockCreate.mockReset();
   mockUpdate.mockReset();
+  mockPreviewDeletion.mockReset();
+  mockDelete.mockReset();
 
   mockFrameworkOptions.mockResolvedValue({
     ok: true,
@@ -406,13 +424,11 @@ describe("CurriculumOfferingsSection", () => {
     expect(mockOfferings).toHaveBeenCalledTimes(2);
   });
 
-  it("renders no permanent-delete control", async () => {
+  it("renders no permanent-delete control for active offerings", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
 
-    expect(
-      screen.queryByRole("button", { name: /delete/i }),
-    ).not.toBeInTheDocument();
+    expect(within(findOfferingCard("Cluster One")).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
   it("shows an Add curriculum offering action", async () => {
@@ -982,6 +998,83 @@ describe("CurriculumOfferingsSection", () => {
 
     expect(mockCreate).toHaveBeenCalledTimes(1);
     resolveCreate({ ok: true, status: 201, data: OFFERING_CORE });
+  });
+
+  it("does not show Delete for an active offering", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    await renderReady();
+    const activeRow = findOfferingCard("Cluster One");
+    expect(within(activeRow).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
+  });
+
+  it("shows Delete for an inactive offering", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    await renderReady();
+    const inactiveRow = findOfferingCard("Level B");
+    expect(within(inactiveRow).getByRole("button", { name: /delete/i })).toBeInTheDocument();
+  });
+
+  it("opens deletion, previews the correct id, and passes an AbortSignal", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockPreviewDeletion.mockResolvedValue({ ok: true, status: 200, data: ALLOWED_DELETION_PREVIEW });
+    const user = userEvent.setup();
+    await renderReady();
+    const inactiveRow = findOfferingCard("Level B");
+    await user.click(within(inactiveRow).getByRole("button", { name: /delete/i }));
+    const dialog = await screen.findByRole("dialog", { name: /permanently delete curriculum offering/i });
+    expect(within(dialog).getByText(/FW-B.*Subject Two.*Level B/)).toBeInTheDocument();
+    await waitFor(() => expect(mockPreviewDeletion).toHaveBeenCalledTimes(1));
+    expect(mockPreviewDeletion.mock.calls[0][0]).toBe(2);
+    expect(mockPreviewDeletion.mock.calls[0][1]).toBeInstanceOf(AbortSignal);
+  });
+
+  it("blocks deletion for backend-reported assessments and linked skills", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_BLANK] });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true, status: 200,
+      data: { ...ALLOWED_DELETION_PREVIEW, has_blockers: true, blocker_count: 2, can_delete: false,
+        dependencies: [{ code: "assessments", label: "Assessments", count: 1 }, { code: "skills", label: "Linked skills", count: 1 }] },
+    });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(within(findOfferingCard("Level B")).getByRole("button", { name: /delete/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Assessments \(1\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Linked skills \(1\)/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /permanently delete/i })).toBeDisabled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("deletes the offering, reloads, closes, and announces success", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_BLANK] });
+    mockPreviewDeletion.mockResolvedValue({ ok: true, status: 200, data: ALLOWED_DELETION_PREVIEW });
+    mockDelete.mockResolvedValue({ ok: true, status: 204 });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(within(findOfferingCard("Level B")).getByRole("button", { name: /delete/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /permanently delete/i }));
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledTimes(1));
+    expect(mockDelete.mock.calls[0][0]).toBe(2);
+    expect(mockDelete.mock.calls[0][1]).toBeInstanceOf(AbortSignal);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByText("Curriculum offering deleted permanently.")).toBeInTheDocument();
+    await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the offering and dialog when deletion fails", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_BLANK] });
+    mockPreviewDeletion.mockResolvedValue({ ok: true, status: 200, data: ALLOWED_DELETION_PREVIEW });
+    mockDelete.mockResolvedValue({ ok: false, status: 500, error: { status: 500, code: null, detail: "We could not delete the curriculum offering. Please try again.", blocker_count: null, dependencies: [] } });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(within(findOfferingCard("Level B")).getByRole("button", { name: /delete/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /permanently delete/i }));
+    await within(dialog).findByText("We could not delete the curriculum offering. Please try again.");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByText(/FW-B.*Subject Two.*Level B/)).toBeInTheDocument();
+    expect(mockOfferings).toHaveBeenCalledTimes(1);
   });
 
   it("requires confirmation before deactivating an active offering", async () => {
