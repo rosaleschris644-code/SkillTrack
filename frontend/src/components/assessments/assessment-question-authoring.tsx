@@ -1501,6 +1501,13 @@ export function AssessmentQuestionAuthoring({
     }
   }
 
+  function reviewQuestion(questionId: number) {
+    const element = document.getElementById(`assessment-question-${questionId}`);
+    if (!element) return;
+    element.scrollIntoView({ block: "start", behavior: "smooth" });
+    (element as HTMLElement).focus({ preventScroll: true });
+  }
+
   return (
     <div className="grid gap-6">
       <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
@@ -1758,6 +1765,7 @@ export function AssessmentQuestionAuthoring({
         isPublishing={isPublishing}
         publishReport={publishReport}
         publishError={publishError}
+        onReviewQuestion={reviewQuestion}
       />
     </div>
   );

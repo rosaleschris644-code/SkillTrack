@@ -558,7 +558,7 @@ export function AssessmentQuestionEditor({
   const controlsDisabled = isPending || isContentDisabled;
 
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] sm:p-6">
+    <article id={`assessment-question-${question.id}`} tabIndex={-1} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

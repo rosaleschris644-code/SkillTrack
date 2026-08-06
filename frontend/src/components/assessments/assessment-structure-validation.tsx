@@ -21,6 +21,16 @@ interface AssessmentStructureValidationProps {
   isPublishing: boolean;
   publishReport: AssessmentValidationReport | null;
   publishError: string | null;
+  onReviewQuestion?: (questionId: number) => void;
+}
+
+function issueLabel(code: string): string | null {
+  if (code === "question_skill.incompatible_curriculum_offering") {
+    return "Curriculum Skill mismatch";
+  }
+  if (code === "question.missing_skill") return "Missing Skill";
+  if (code === "question_skill.inactive") return "Inactive Skill";
+  return null;
 }
 
 export function AssessmentStructureValidation({
@@ -33,6 +43,7 @@ export function AssessmentStructureValidation({
   isPublishing,
   publishReport,
   publishError,
+  onReviewQuestion,
 }: AssessmentStructureValidationProps) {
   // A rejected publish returns the same report shape, so the newer publish
   // result simply supersedes any earlier structure-check result.
@@ -133,7 +144,24 @@ export function AssessmentStructureValidation({
               <li
                 key={`${issue.code}-${issue.question_id ?? "assessment"}-${issue.choice_id ?? index}`}
               >
-                {issue.message}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    {issueLabel(issue.code) ? (
+                      <strong>{issueLabel(issue.code)}: </strong>
+                    ) : null}
+                    {issue.message}
+                  </span>
+                  {issue.question_id && onReviewQuestion ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onReviewQuestion(issue.question_id!)}
+                    >
+                      Review Question {issue.question_position ?? ""}
+                    </Button>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>
