@@ -145,6 +145,29 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
                     **identity,
                 )
             )
+        for skill in question.skills.all():
+            if not skill.is_active:
+                errors.append(
+                    AssessmentStructureError(
+                        code="question_skill.inactive",
+                        message="A linked Skill is inactive.",
+                        **identity,
+                    )
+                )
+            elif (
+                assessment.curriculum_subject_id
+                and not skill_is_compatible_with_assessment(assessment, skill)
+            ):
+                errors.append(
+                    AssessmentStructureError(
+                        code="question_skill.incompatible_curriculum_offering",
+                        message=(
+                            "A linked Skill is not compatible with this "
+                            "assessment's Curriculum Offering."
+                        ),
+                        **identity,
+                    )
+                )
 
         choices = sorted(
             question.choices.all(),

@@ -4,6 +4,10 @@ from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.test import TestCase
 
+from academics.models import CurriculumFramework
+from academics.models import CurriculumSubject
+from academics.models import GradeLevel
+from academics.models import Subject
 from academics.models import Skill
 
 from .models import Assessment
@@ -29,6 +33,14 @@ class AssessmentStructureServiceTests(TestCase):
             role=get_user_model().Role.TEACHER,
         )
         cls.skill = Skill.objects.create(name="Fractions")
+        cls.framework = CurriculumFramework.objects.create(code="VAL", name="Validation")
+        cls.subject = Subject.objects.create(name="Science")
+        cls.grade = GradeLevel.objects.create(name="Grade 7", position=1)
+        cls.offering = CurriculumSubject.objects.create(
+            framework=cls.framework,
+            subject=cls.subject,
+            grade_level=cls.grade,
+        )
 
     def make_assessment(self, **overrides):
         values = {
@@ -89,6 +101,59 @@ class AssessmentStructureServiceTests(TestCase):
 
         self.assertTrue(result.valid)
         self.assertEqual(result.errors, ())
+
+    def test_offering_backed_active_compatible_skill_is_valid(self):
+        skill = Skill.objects.create(name="Cells")
+        skill.curriculum_subjects.add(self.offering)
+        assessment = self.make_assessment(
+            subject=self.subject.name,
+            grade_level=self.grade.name,
+            curriculum_subject=self.offering,
+        )
+        self.make_complete_question(assessment, skill=skill)
+
+        result = validate_assessment_structure(assessment)
+
+        self.assertTrue(result.valid)
+
+    def test_offering_backed_incompatible_skill_is_reported(self):
+        skill = Skill.objects.create(name="Geometry")
+        assessment = self.make_assessment(
+            subject=self.subject.name,
+            grade_level=self.grade.name,
+            curriculum_subject=self.offering,
+        )
+        question = self.make_complete_question(assessment, skill=skill)
+
+        result = validate_assessment_structure(assessment)
+
+        self.assertIn(
+            "question_skill.incompatible_curriculum_offering",
+            [error.code for error in result.errors],
+        )
+        self.assertEqual(
+            next(
+                error.question_id
+                for error in result.errors
+                if error.code == "question_skill.incompatible_curriculum_offering"
+            ),
+            question.pk,
+        )
+
+    def test_offering_backed_inactive_skill_is_reported_without_replacing_missing_skill(self):
+        inactive = Skill.objects.create(name="Retired", is_active=False)
+        inactive.curriculum_subjects.add(self.offering)
+        assessment = self.make_assessment(
+            subject=self.subject.name,
+            grade_level=self.grade.name,
+            curriculum_subject=self.offering,
+        )
+        self.make_complete_question(assessment, skill=inactive)
+
+        codes = self.codes(assessment)
+
+        self.assertIn("question.missing_skill", codes)
+        self.assertIn("question_skill.inactive", codes)
 
     def test_question_positions_must_start_at_one(self):
         assessment = self.make_assessment()
@@ -329,7 +394,7 @@ class AssessmentStructureServiceTests(TestCase):
 
         self.assertIn("question.missing_skill", self.codes(assessment))
 
-    def test_question_with_an_active_skill_passes_the_skill_check(self):
+    def test_question_with_active_and_inactive_skills_reports_inactive_link(self):
         assessment = self.make_assessment()
         inactive = Skill.objects.create(name="Retired skill", is_active=False)
         question = self.make_complete_question(assessment)
@@ -337,8 +402,9 @@ class AssessmentStructureServiceTests(TestCase):
 
         result = validate_assessment_structure(assessment)
 
-        self.assertTrue(result.valid)
+        self.assertFalse(result.valid)
         self.assertNotIn("question.missing_skill", self.codes(assessment))
+        self.assertIn("question_skill.inactive", self.codes(assessment))
 
     def test_saving_a_question_without_skills_still_succeeds(self):
         assessment = self.make_assessment()
