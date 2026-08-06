@@ -60,6 +60,8 @@ from .services import AI_DRAFT_CONFLICT_CODE
 from .services import AI_DRAFT_CONFLICT_MESSAGE
 from .services import AI_DRAFT_INVALID_SKILL_CODE
 from .services import AI_DRAFT_INVALID_SKILL_MESSAGE
+from .services import AI_DRAFT_INCOMPATIBLE_SKILL_CODE
+from .services import AI_DRAFT_INCOMPATIBLE_SKILL_MESSAGE
 from .services import ASSESSMENT_NOT_PUBLISHED_CODE
 from .services import ASSESSMENT_NOT_PUBLISHED_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
@@ -82,6 +84,7 @@ from .services import generate_recommendation
 from .services import get_recommendation
 from .services import get_student_recommendation
 from .services import get_teacher_dashboard_summary
+from .services import skill_is_compatible_with_assessment
 from .services import get_teacher_result
 from .services import list_assignable_assessments
 from .services import list_teacher_assignments
@@ -795,6 +798,7 @@ APPROVE_FIELD_ERROR_PRIORITY = (
 
 AI_DRAFT_ERROR_DETAILS = {
     AI_DRAFT_INVALID_SKILL_CODE: AI_DRAFT_INVALID_SKILL_MESSAGE,
+    AI_DRAFT_INCOMPATIBLE_SKILL_CODE: AI_DRAFT_INCOMPATIBLE_SKILL_MESSAGE,
     AI_DRAFT_CONFLICT_CODE: AI_DRAFT_CONFLICT_MESSAGE,
 }
 AI_DRAFT_CONFLICT_CODES = {AI_DRAFT_CONFLICT_CODE}
@@ -844,7 +848,7 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
     def post(self, request, assessment_id):
         # Owned-DRAFT scoping happens first, the same order every other
         # authoring endpoint already uses.
-        self.get_assessment(assessment_id)
+        assessment = self.get_assessment(assessment_id)
 
         serializer = AiQuestionDraftGenerateRequestSerializer(data=request.data)
         if not serializer.is_valid():
@@ -860,7 +864,31 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
         data = serializer.validated_data
 
         skill = Skill.objects.get(pk=data["skill_id"])
+        if not skill_is_compatible_with_assessment(assessment, skill):
+            return Response(
+                {
+                    "code": AI_DRAFT_INCOMPATIBLE_SKILL_CODE,
+                    "detail": AI_DRAFT_INCOMPATIBLE_SKILL_MESSAGE,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         skill_code = skill_code_for(skill.name)
+
+        curriculum_context = None
+        offering = assessment.curriculum_subject
+        if offering is not None:
+            curriculum_context = {
+                "framework_code": offering.framework.code,
+                "subject": offering.subject.name,
+                "grade_level": offering.grade_level.name,
+                "skill": skill.name,
+            }
+            if offering.course_type:
+                curriculum_context["course_type"] = offering.course_type
+            if offering.track:
+                curriculum_context["track"] = offering.track
+            if offering.cluster:
+                curriculum_context["cluster"] = offering.cluster
 
         try:
             drafts, source, fallback_reason = generate_question_drafts(
@@ -870,6 +898,7 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
                 skill_code=skill_code,
                 difficulty=data["difficulty"],
                 count=data["count"],
+                curriculum_context=curriculum_context,
             )
         except AiQuestionDraftGenerationError:
             return Response(

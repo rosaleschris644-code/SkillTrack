@@ -8,6 +8,10 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from academics.models import CurriculumFramework
+from academics.models import CurriculumSubject
+from academics.models import GradeLevel
+from academics.models import Subject
 from academics.models import Skill
 
 from .models import Assessment
@@ -74,6 +78,17 @@ class AiQuestionDraftGenerateViewTests(APITestCase):
         cls.inactive_skill = Skill.objects.create(
             name="Retired skill", is_active=False,
         )
+        cls.framework = CurriculumFramework.objects.create(code="QA", name="QA")
+        cls.subject = Subject.objects.create(name="Science")
+        cls.grade = GradeLevel.objects.create(name="Grade 7", position=1)
+        cls.offering = CurriculumSubject.objects.create(
+            framework=cls.framework,
+            subject=cls.subject,
+            grade_level=cls.grade,
+        )
+        cls.compatible_skill = Skill.objects.create(name="Cells")
+        cls.compatible_skill.curriculum_subjects.add(cls.offering)
+        cls.incompatible_skill = Skill.objects.create(name="Geometry")
 
         cls.draft_assessment = Assessment.objects.create(
             created_by=cls.teacher,
@@ -92,6 +107,14 @@ class AiQuestionDraftGenerateViewTests(APITestCase):
             title="Published",
             subject="Mathematics",
             status=Assessment.Status.PUBLISHED,
+        )
+        cls.offering_assessment = Assessment.objects.create(
+            created_by=cls.teacher,
+            title="Offering draft",
+            subject=cls.subject.name,
+            grade_level=cls.grade.name,
+            curriculum_subject=cls.offering,
+            status=Assessment.Status.DRAFT,
         )
 
     def _url(self, assessment_id):
@@ -148,6 +171,50 @@ class AiQuestionDraftGenerateViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["source"], "RULE_BASED")
         self.assertEqual(len(response.data["drafts"]), 1)
+
+    @patch("assessments.views.generate_question_drafts")
+    def test_offering_incompatible_skill_is_rejected_before_provider(self, provider):
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.post(
+            self._url(self.offering_assessment.id),
+            self._valid_payload(skill_id=self.incompatible_skill.id),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["code"], "ai_draft.incompatible_skill")
+        provider.assert_not_called()
+
+    @patch("assessments.views.generate_question_drafts")
+    def test_offering_compatible_skill_receives_canonical_prompt_context(self, provider):
+        provider.return_value = ([
+            {
+                "prompt": "Prompt",
+                "explanation": "Explanation",
+                "choices": [
+                    {"text": "A", "is_correct": True},
+                    {"text": "B", "is_correct": False},
+                    {"text": "C", "is_correct": False},
+                    {"text": "D", "is_correct": False},
+                ],
+            },
+        ], "RULE_BASED", None)
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.post(
+            self._url(self.offering_assessment.id),
+            self._valid_payload(skill_id=self.compatible_skill.id),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        provider.assert_called_once()
+        self.assertEqual(
+            provider.call_args.kwargs["curriculum_context"],
+            {
+                "framework_code": "QA",
+                "subject": "Science",
+                "grade_level": "Grade 7",
+                "skill": "Cells",
+            },
+        )
 
     def test_non_owner_assessment_unavailable(self):
         self.client.force_authenticate(user=self.teacher)
@@ -381,6 +448,17 @@ class AiQuestionDraftApproveViewTests(APITestCase):
         )
         cls.skill = Skill.objects.create(name="Fraction subtraction")
         cls.inactive_skill = Skill.objects.create(name="Old skill", is_active=False)
+        cls.framework = CurriculumFramework.objects.create(code="QA-APP", name="QA Approval")
+        cls.subject = Subject.objects.create(name="Biology")
+        cls.grade = GradeLevel.objects.create(name="Grade 8", position=2)
+        cls.offering = CurriculumSubject.objects.create(
+            framework=cls.framework,
+            subject=cls.subject,
+            grade_level=cls.grade,
+        )
+        cls.compatible_skill = Skill.objects.create(name="Cells approval")
+        cls.compatible_skill.curriculum_subjects.add(cls.offering)
+        cls.incompatible_skill = Skill.objects.create(name="Algebra approval")
 
         cls.draft_assessment = Assessment.objects.create(
             created_by=cls.teacher,
@@ -399,6 +477,14 @@ class AiQuestionDraftApproveViewTests(APITestCase):
             title="Published",
             subject="Mathematics",
             status=Assessment.Status.PUBLISHED,
+        )
+        cls.offering_assessment = Assessment.objects.create(
+            created_by=cls.teacher,
+            title="Offering approval draft",
+            subject=cls.subject.name,
+            grade_level=cls.grade.name,
+            curriculum_subject=cls.offering,
+            status=Assessment.Status.DRAFT,
         )
 
     def _url(self, assessment_id):
@@ -679,6 +765,66 @@ class AiQuestionDraftApproveViewTests(APITestCase):
         self.assertEqual(question.skills.count(), 1)
         self.assertEqual(question.skills.get().id, self.skill.id)
         self.assertEqual(question.explanation, "")
+
+    def test_offering_incompatible_skill_is_rejected_without_records(self):
+        self.client.force_authenticate(user=self.teacher)
+        before = (
+            Question.objects.count(),
+            Choice.objects.count(),
+            QuestionSkill.objects.count(),
+        )
+        response = self.client.post(
+            self._url(self.offering_assessment.id),
+            self._valid_payload(skill_id=self.incompatible_skill.id),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["code"], "ai_draft.incompatible_skill")
+        self.assertEqual(
+            (Question.objects.count(), Choice.objects.count(), QuestionSkill.objects.count()),
+            before,
+        )
+
+    def test_approval_rechecks_skill_link_after_generation_drift(self):
+        self.client.force_authenticate(user=self.teacher)
+        self.compatible_skill.curriculum_subjects.remove(self.offering)
+        response = self.client.post(
+            self._url(self.offering_assessment.id),
+            self._valid_payload(skill_id=self.compatible_skill.id),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["code"], "ai_draft.incompatible_skill")
+        self.assertEqual(self.offering_assessment.questions.count(), 0)
+
+    def test_approval_rechecks_current_assessment_offering(self):
+        replacement = CurriculumSubject.objects.create(
+            framework=self.framework,
+            subject=self.subject,
+            grade_level=GradeLevel.objects.create(name="Grade 9", position=3),
+        )
+        self.offering_assessment.curriculum_subject = replacement
+        self.offering_assessment.save(update_fields=["curriculum_subject"])
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.post(
+            self._url(self.offering_assessment.id),
+            self._valid_payload(skill_id=self.compatible_skill.id),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["code"], "ai_draft.incompatible_skill")
+        self.assertEqual(self.offering_assessment.questions.count(), 0)
+
+    def test_offering_compatible_skill_approval_succeeds(self):
+        self.client.force_authenticate(user=self.teacher)
+        response = self.client.post(
+            self._url(self.offering_assessment.id),
+            self._valid_payload(skill_id=self.compatible_skill.id),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        question = self.offering_assessment.questions.get()
+        self.assertEqual(question.skills.get().id, self.compatible_skill.id)
 
     def test_draft_id_is_not_a_persisted_field(self):
         self.client.force_authenticate(user=self.teacher)

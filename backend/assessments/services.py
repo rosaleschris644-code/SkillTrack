@@ -953,8 +953,18 @@ def get_teacher_dashboard_summary(actor) -> dict:
 # codes/messages may reach the API for an AI draft approval failure.
 AI_DRAFT_INVALID_SKILL_CODE = "ai_draft.invalid_skill"
 AI_DRAFT_INVALID_SKILL_MESSAGE = "Select an active skill."
+AI_DRAFT_INCOMPATIBLE_SKILL_MESSAGE = (
+    "Select a Skill linked to this assessment's Curriculum Offering."
+)
+AI_DRAFT_INCOMPATIBLE_SKILL_CODE = "ai_draft.incompatible_skill"
 AI_DRAFT_CONFLICT_CODE = "ai_draft.conflict"
 AI_DRAFT_CONFLICT_MESSAGE = "The request conflicts with existing assessment data."
+
+
+def skill_is_compatible_with_assessment(assessment, skill) -> bool:
+    """Return whether an active Skill is valid for the assessment context."""
+    offering = assessment.curriculum_subject
+    return offering is None or skill.curriculum_subjects.filter(pk=offering.pk).exists()
 
 
 def approve_ai_question_draft(
@@ -1000,6 +1010,11 @@ def approve_ai_question_draft(
             raise ValidationError(
                 AI_DRAFT_INVALID_SKILL_MESSAGE,
                 code=AI_DRAFT_INVALID_SKILL_CODE,
+            )
+        if not skill_is_compatible_with_assessment(assessment, skill):
+            raise ValidationError(
+                AI_DRAFT_INCOMPATIBLE_SKILL_MESSAGE,
+                code=AI_DRAFT_INCOMPATIBLE_SKILL_CODE,
             )
 
         next_position = (

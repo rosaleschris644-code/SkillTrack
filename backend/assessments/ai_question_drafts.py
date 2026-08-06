@@ -75,6 +75,7 @@ def skill_code_for(skill_name: str) -> str:
 
 def build_generation_prompt(
     *, topic, learner_level, skill_name, skill_code, difficulty, count,
+    curriculum_context=None,
 ):
     """The minimum, non-identifying structured input for question generation.
 
@@ -84,6 +85,11 @@ def build_generation_prompt(
     supplied, plus the chosen skill's name and a derived, non-numeric code.
     """
     instructions = GEMINI_PROMPT_INSTRUCTIONS.format(count=count)
+    if curriculum_context:
+        instructions += (
+            " Align every generated question with the configured Subject, "
+            "Grade Level, and compatible Skill in the curriculum context."
+        )
     generation_input = {
         "topic": topic,
         "learner_level": learner_level or None,
@@ -92,6 +98,8 @@ def build_generation_prompt(
         "difficulty": difficulty,
         "count": count,
     }
+    if curriculum_context:
+        generation_input["curriculum_context"] = curriculum_context
     return f"{instructions}\n\nGeneration input:\n{json.dumps(generation_input)}"
 
 
@@ -130,6 +138,7 @@ def _gemini_client():
 
 def generate_with_gemini(
     *, topic, learner_level, skill_name, skill_code, difficulty, count,
+    curriculum_context=None,
 ):
     """Attempt exactly one bounded, non-retried Gemini request.
 
@@ -152,6 +161,7 @@ def generate_with_gemini(
         skill_code=skill_code,
         difficulty=difficulty,
         count=count,
+        curriculum_context=curriculum_context,
     )
 
     try:
@@ -242,6 +252,7 @@ def generate_rule_based(*, topic, learner_level, skill_name, difficulty, count):
 
 def generate_question_drafts(
     *, topic, learner_level, skill_name, skill_code, difficulty, count,
+    curriculum_context=None,
 ):
     """Generate ``count`` question drafts for one teacher-supplied topic/skill.
 
@@ -259,6 +270,7 @@ def generate_question_drafts(
         skill_code=skill_code,
         difficulty=difficulty,
         count=count,
+        curriculum_context=curriculum_context,
     )
     if drafts is not None:
         return drafts, "GEMINI", None
