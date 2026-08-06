@@ -1,8 +1,9 @@
 "use client";
 
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { CurriculumDeletionConfirmDialog } from "@/components/academics/curriculum-deletion-confirm-dialog";
 import { CurriculumListToolbar } from "@/components/academics/curriculum-list-toolbar";
 import {
   CurriculumListEmptyState,
@@ -18,6 +19,7 @@ import {
   CurriculumPrimaryButton,
   EMERALD_POSITIVE_ACTION_COLORS,
   MutationSuccessBanner,
+  ROSE_DESTRUCTIVE_ACTION_COLORS,
   SKY_SECONDARY_ACTION_COLORS,
 } from "@/components/academics/mutation-form-helpers";
 import {
@@ -27,7 +29,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
+  deleteFramework,
   loadCurriculumFrameworkList,
+  previewFrameworkDeletion,
   updateCurriculumFramework,
 } from "@/lib/academics/client";
 import type { CurriculumFrameworkRecord } from "@/lib/academics/types";
@@ -52,6 +56,8 @@ export function FrameworksSection() {
   const [editingRecord, setEditingRecord] =
     useState<CurriculumFrameworkRecord | null>(null);
   const [statusRecord, setStatusRecord] =
+    useState<CurriculumFrameworkRecord | null>(null);
+  const [deletionRecord, setDeletionRecord] =
     useState<CurriculumFrameworkRecord | null>(null);
 
   const { state, reload } = useCurriculumList<CurriculumFrameworkRecord>(
@@ -177,6 +183,19 @@ export function FrameworksSection() {
                     >
                       {framework.is_active ? "Deactivate" : "Activate"}
                     </Button>
+                    {!framework.is_active ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Delete ${framework.code} — ${framework.name}`}
+                        onClick={() => setDeletionRecord(framework)}
+                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                      >
+                        <Trash2 aria-hidden="true" className="size-3.5" />
+                        Delete
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
@@ -222,6 +241,27 @@ export function FrameworksSection() {
           recordName={`${statusRecord.code} — ${statusRecord.name}`}
           isCurrentlyActive={statusRecord.is_active}
           onConfirm={() => handleStatusConfirm(statusRecord)}
+        />
+      ) : null}
+
+      {deletionRecord ? (
+        <CurriculumDeletionConfirmDialog
+          key={deletionRecord.id}
+          open={Boolean(deletionRecord)}
+          onOpenChange={(open) => {
+            if (!open) setDeletionRecord(null);
+          }}
+          resourceLabel="curriculum framework"
+          recordName={`${deletionRecord.code} — ${deletionRecord.name}`}
+          previewDeletion={(signal) =>
+            previewFrameworkDeletion(deletionRecord.id, signal)
+          }
+          deleteRecord={(signal) => deleteFramework(deletionRecord.id, signal)}
+          onDeleted={() => {
+            setDeletionRecord(null);
+            reload();
+            setSuccessMessage("Curriculum framework deleted permanently.");
+          }}
         />
       ) : null}
     </section>

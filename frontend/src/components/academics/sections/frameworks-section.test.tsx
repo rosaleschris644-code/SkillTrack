@@ -6,28 +6,47 @@ vi.mock("@/lib/academics/client", () => ({
   loadCurriculumFrameworkList: vi.fn(),
   createCurriculumFramework: vi.fn(),
   updateCurriculumFramework: vi.fn(),
+  previewFrameworkDeletion: vi.fn(),
+  deleteFramework: vi.fn(),
 }));
 
 import { FrameworksSection } from "@/components/academics/sections/frameworks-section";
 import {
   createCurriculumFramework,
+  deleteFramework,
   loadCurriculumFrameworkList,
+  previewFrameworkDeletion,
   updateCurriculumFramework,
 } from "@/lib/academics/client";
 
 const mockLoad = vi.mocked(loadCurriculumFrameworkList);
 const mockCreate = vi.mocked(createCurriculumFramework);
 const mockUpdate = vi.mocked(updateCurriculumFramework);
+const mockPreviewDeletion = vi.mocked(previewFrameworkDeletion);
+const mockDelete = vi.mocked(deleteFramework);
 
 const FRAMEWORKS = [
   { id: 1, code: "FW-A", name: "Framework Alpha", is_active: true },
   { id: 2, code: "FW-B", name: "Framework Beta", is_active: false },
 ];
 
+const ALLOWED_DELETION_PREVIEW = {
+  resource_type: "curriculum_framework" as const,
+  resource_id: 2,
+  is_active: false,
+  requires_deactivation: false,
+  has_blockers: false,
+  blocker_count: 0,
+  can_delete: true,
+  dependencies: [],
+};
+
 beforeEach(() => {
   mockLoad.mockReset();
   mockCreate.mockReset();
   mockUpdate.mockReset();
+  mockPreviewDeletion.mockReset();
+  mockDelete.mockReset();
 });
 
 describe("FrameworksSection", () => {
@@ -122,14 +141,165 @@ describe("FrameworksSection", () => {
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 
-  it("renders no permanent-delete control", async () => {
+  it("does not show Delete for an active framework", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
     render(<FrameworksSection />);
-    await screen.findByText("Framework Alpha");
+    const activeRow = (await screen.findByText("Framework Alpha")).closest(
+      "li",
+    )!;
 
     expect(
-      screen.queryByRole("button", { name: /delete/i }),
+      within(activeRow).queryByRole("button", { name: /delete/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows Delete for an inactive framework", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
+    render(<FrameworksSection />);
+    const inactiveRow = (await screen.findByText("Framework Beta")).closest(
+      "li",
+    )!;
+
+    expect(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the deletion dialog for the clicked framework and previews with the correct id and an AbortSignal", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    const user = userEvent.setup();
+    render(<FrameworksSection />);
+    const inactiveRow = (await screen.findByText("Framework Beta")).closest(
+      "li",
+    )!;
+
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /permanently delete curriculum framework/i,
+    });
+    expect(within(dialog).getByText(/FW-B — Framework Beta/)).toBeInTheDocument();
+    await waitFor(() => expect(mockPreviewDeletion).toHaveBeenCalledTimes(1));
+    expect(mockPreviewDeletion.mock.calls[0][0]).toBe(2);
+    expect(mockPreviewDeletion.mock.calls[0][1]).toBeInstanceOf(AbortSignal);
+  });
+
+  it("prevents deletion when the preview reports dependent curriculum offerings", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        ...ALLOWED_DELETION_PREVIEW,
+        has_blockers: true,
+        blocker_count: 3,
+        can_delete: false,
+        dependencies: [
+          {
+            code: "curriculum_subject_offerings",
+            label: "Curriculum offerings",
+            count: 3,
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    render(<FrameworksSection />);
+    const inactiveRow = (await screen.findByText("Framework Beta")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText("Curriculum offerings (3)"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    ).toBeDisabled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("deletes the framework, refreshes the list, and shows a success banner", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    mockDelete.mockResolvedValue({ ok: true, status: 204 });
+    const user = userEvent.setup();
+    render(<FrameworksSection />);
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
+    const inactiveRow = (await screen.findByText("Framework Beta")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    );
+
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledTimes(1));
+    expect(mockDelete.mock.calls[0][0]).toBe(2);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("Curriculum framework deleted permanently."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the framework visible when deletion fails", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
+    mockPreviewDeletion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: ALLOWED_DELETION_PREVIEW,
+    });
+    mockDelete.mockResolvedValue({
+      ok: false,
+      status: 500,
+      error: {
+        status: 500,
+        code: null,
+        detail:
+          "We could not delete the curriculum framework. Please try again.",
+        blocker_count: null,
+        dependencies: [],
+      },
+    });
+    const user = userEvent.setup();
+    render(<FrameworksSection />);
+    const inactiveRow = (await screen.findByText("Framework Beta")).closest(
+      "li",
+    )!;
+    await user.click(
+      within(inactiveRow).getByRole("button", { name: /delete/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /permanently delete/i }),
+    );
+
+    await screen.findByText(
+      "We could not delete the curriculum framework. Please try again.",
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Framework Beta")).toBeInTheDocument();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 
   it("shows an Add framework action and opens the create form", async () => {
@@ -309,6 +479,7 @@ describe("FrameworksSection", () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
     expect(mockUpdate.mock.calls[0][0]).toBe(1);
     expect(Object.keys(mockUpdate.mock.calls[0][1])).toEqual(["is_active"]);
+    expect(mockDelete).not.toHaveBeenCalled();
   });
 
   it("leaves the visible status badge unchanged when the mutation fails", async () => {
