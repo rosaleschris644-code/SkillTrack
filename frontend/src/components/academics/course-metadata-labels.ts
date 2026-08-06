@@ -4,13 +4,13 @@
  * addition, or any value this UI hasn't been updated for) safely falls back
  * to the raw API value rather than being hidden or mislabeled.
  */
-const COURSE_TYPE_LABELS: Record<string, string> = {
+export const COURSE_TYPE_LABELS: Record<string, string> = {
   CORE: "Core",
   ACADEMIC_ELECTIVE: "Academic elective",
   TECH_PRO_ELECTIVE: "Tech-Pro elective",
 };
 
-const TRACK_LABELS: Record<string, string> = {
+export const TRACK_LABELS: Record<string, string> = {
   ACADEMIC: "Academic",
   TECH_PRO: "Tech-Pro",
 };

@@ -13,6 +13,7 @@ import {
 } from "@/lib/academics/handlers";
 import {
   parseCurriculumFrameworkRecord,
+  parseCurriculumSubjectRecord,
   parseGradeLevelRecord,
   parseSubjectRecord,
 } from "@/lib/academics/types";
@@ -23,6 +24,7 @@ import * as subjectDetailRoute from "@/app/api/academics/config/subjects/[subjec
 import * as frameworksRoute from "@/app/api/academics/config/frameworks/route";
 import * as frameworkDetailRoute from "@/app/api/academics/config/frameworks/[frameworkId]/route";
 import * as curriculumSubjectsRoute from "@/app/api/academics/config/curriculum-subjects/route";
+import * as curriculumSubjectDetailRoute from "@/app/api/academics/config/curriculum-subjects/[curriculumSubjectId]/route";
 
 const mockBuildPath = vi.mocked(buildAcademicsListPath);
 const mockHandleGet = vi.mocked(handleAcademicsGet);
@@ -64,7 +66,7 @@ const ROUTES = [
       "course_type",
       "track",
     ],
-    supportedMethods: ["GET"],
+    supportedMethods: ["GET", "POST"],
   },
 ] as const;
 
@@ -72,6 +74,10 @@ const DETAIL_ROUTES = [
   { label: "grade-levels/[gradeLevelId]", module: gradeLevelDetailRoute },
   { label: "frameworks/[frameworkId]", module: frameworkDetailRoute },
   { label: "subjects/[subjectId]", module: subjectDetailRoute },
+  {
+    label: "curriculum-subjects/[curriculumSubjectId]",
+    module: curriculumSubjectDetailRoute,
+  },
 ] as const;
 
 beforeEach(() => {
@@ -340,6 +346,79 @@ describe("Subject mutation routes", () => {
     );
     const response = await subjectDetailRoute.PATCH(request, {
       params: Promise.resolve({ subjectId: "not-a-number" }),
+    });
+
+    expect(response.status).toBe(404);
+    expect(mockHandleMutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("Curriculum offering mutation routes", () => {
+  it("forwards POST method and JSON body to handleAcademicsMutation", async () => {
+    const sentinel = new Response(null, { status: 201 });
+    mockHandleMutation.mockResolvedValue(sentinel);
+
+    const request = new Request(
+      "http://localhost/api/academics/config/curriculum-subjects",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          framework: 1,
+          subject: 2,
+          grade_level: 3,
+          course_type: "CORE",
+          track: null,
+          cluster: "",
+          is_active: true,
+        }),
+      },
+    );
+    const result = await curriculumSubjectsRoute.POST(request);
+
+    expect(result).toBe(sentinel);
+    expect(mockHandleMutation).toHaveBeenCalledTimes(1);
+    expect(mockHandleMutation).toHaveBeenCalledWith(
+      request,
+      "/api/academics/config/curriculum-subjects/",
+      "POST",
+      parseCurriculumSubjectRecord,
+    );
+  });
+
+  it("forwards PATCH method, body, and resolved numeric id to handleAcademicsMutation", async () => {
+    const sentinel = new Response(null, { status: 200 });
+    mockHandleMutation.mockResolvedValue(sentinel);
+
+    const request = new Request(
+      "http://localhost/api/academics/config/curriculum-subjects/15",
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: false }),
+      },
+    );
+    const result = await curriculumSubjectDetailRoute.PATCH(request, {
+      params: Promise.resolve({ curriculumSubjectId: "15" }),
+    });
+
+    expect(result).toBe(sentinel);
+    expect(mockHandleMutation).toHaveBeenCalledTimes(1);
+    expect(mockHandleMutation).toHaveBeenCalledWith(
+      request,
+      "/api/academics/config/curriculum-subjects/15/",
+      "PATCH",
+      parseCurriculumSubjectRecord,
+    );
+  });
+
+  it("rejects a non-positive-integer id before ever calling handleAcademicsMutation", async () => {
+    const request = new Request(
+      "http://localhost/api/academics/config/curriculum-subjects/not-a-number",
+      { method: "PATCH" },
+    );
+    const response = await curriculumSubjectDetailRoute.PATCH(request, {
+      params: Promise.resolve({ curriculumSubjectId: "not-a-number" }),
     });
 
     expect(response.status).toBe(404);

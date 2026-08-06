@@ -1,8 +1,12 @@
 import {
   buildAcademicsListPath,
   handleAcademicsGet,
+  handleAcademicsMutation,
 } from "@/lib/academics/handlers";
-import { parseCurriculumSubjectList } from "@/lib/academics/types";
+import {
+  parseCurriculumSubjectList,
+  parseCurriculumSubjectRecord,
+} from "@/lib/academics/types";
 
 const DJANGO_CURRICULUM_SUBJECTS_PATH =
   "/api/academics/config/curriculum-subjects/";
@@ -22,4 +26,13 @@ export async function GET(request: Request) {
     ALLOWED_PARAMS,
   );
   return handleAcademicsGet(path, parseCurriculumSubjectList);
+}
+
+export async function POST(request: Request) {
+  return handleAcademicsMutation(
+    request,
+    DJANGO_CURRICULUM_SUBJECTS_PATH,
+    "POST",
+    parseCurriculumSubjectRecord,
+  );
 }

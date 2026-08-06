@@ -10,8 +10,13 @@ vi.mock("@/lib/academics/client", () => ({
   loadSubjectList: vi.fn(),
   createSubject: vi.fn(),
   updateSubject: vi.fn(),
+  loadCurriculumFrameworkList: vi.fn(),
+  loadGradeLevelList: vi.fn(),
+  createCurriculumSubject: vi.fn(),
+  updateCurriculumSubject: vi.fn(),
 }));
 
+import { CurriculumOfferingFormDialog } from "@/components/academics/curriculum-offering-form-dialog";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
 import { FrameworkFormDialog } from "@/components/academics/framework-form-dialog";
 import { GradeLevelFormDialog } from "@/components/academics/grade-level-form-dialog";
@@ -19,10 +24,13 @@ import { SubjectFormDialog } from "@/components/academics/subject-form-dialog";
 import {
   createCurriculumFramework,
   createGradeLevel,
+  loadCurriculumFrameworkList,
+  loadGradeLevelList,
   loadSubjectList,
 } from "@/lib/academics/client";
 import type {
   CurriculumFrameworkRecord,
+  CurriculumSubjectRecord,
   GradeLevelRecord,
   SubjectRecord,
 } from "@/lib/academics/types";
@@ -30,6 +38,8 @@ import type {
 const mockCreate = vi.mocked(createGradeLevel);
 const mockCreateFramework = vi.mocked(createCurriculumFramework);
 const mockLoadSubjectList = vi.mocked(loadSubjectList);
+const mockLoadFrameworkList = vi.mocked(loadCurriculumFrameworkList);
+const mockLoadGradeLevelList = vi.mocked(loadGradeLevelList);
 
 const SAMPLE_GRADE_LEVEL: GradeLevelRecord = {
   id: 1,
@@ -53,7 +63,20 @@ const SAMPLE_SUBJECT: SubjectRecord = {
   is_active: true,
 };
 
+const SAMPLE_OFFERING: CurriculumSubjectRecord = {
+  id: 1,
+  framework: { id: 10, code: "FW-A", name: "Framework Alpha" },
+  subject: { id: 20, name: "Science" },
+  grade_level: { id: 30, name: "Level A", position: 1 },
+  course_type: "CORE",
+  track: null,
+  cluster: "",
+  is_active: true,
+};
+
 mockLoadSubjectList.mockResolvedValue({ ok: true, status: 200, data: [] });
+mockLoadFrameworkList.mockResolvedValue({ ok: true, status: 200, data: [] });
+mockLoadGradeLevelList.mockResolvedValue({ ok: true, status: 200, data: [] });
 
 describe("mutation form accessibility", () => {
   it("associates every form field with an accessible label", async () => {
@@ -87,6 +110,26 @@ describe("mutation form accessibility", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/^name/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/parent subject/i)).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Active" }),
+    ).toBeInTheDocument();
+  });
+
+  it("associates every Curriculum Offering field with an accessible label", async () => {
+    render(
+      <CurriculumOfferingFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText(/^framework/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^grade level/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^subject/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^course type/i)).toBeInTheDocument();
     expect(
       within(dialog).getByRole("checkbox", { name: "Active" }),
     ).toBeInTheDocument();
@@ -345,6 +388,39 @@ describe("visible Cancel action", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders a Cancel action in the curriculum offering create dialog", async () => {
+    render(
+      <CurriculumOfferingFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a Cancel action in the curriculum offering edit dialog", async () => {
+    render(
+      <CurriculumOfferingFormDialog
+        mode="edit"
+        open
+        offering={SAMPLE_OFFERING}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+  });
+
   it("closes the dialog via Cancel while idle", async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
@@ -477,6 +553,38 @@ describe("visible Cancel action", () => {
     expect(submit.querySelector("svg.lucide-save")).not.toBeNull();
   });
 
+  it("renders a Plus icon (not the Save icon) on the curriculum offering create-mode primary action", async () => {
+    render(
+      <CurriculumOfferingFormDialog
+        mode="create"
+        open
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    await screen.findByRole("dialog");
+    const submit = screen.getByRole("button", { name: /create offering/i });
+    expect(submit.querySelector("svg.lucide-plus")).not.toBeNull();
+    expect(submit.querySelector("svg.lucide-save")).toBeNull();
+  });
+
+  it("renders \"Save changes\" with a Save icon on the curriculum offering edit-mode primary action", async () => {
+    render(
+      <CurriculumOfferingFormDialog
+        mode="edit"
+        open
+        offering={SAMPLE_OFFERING}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+
+    await screen.findByRole("dialog");
+    const submit = screen.getByRole("button", { name: "Save changes" });
+    expect(submit.querySelector("svg.lucide-save")).not.toBeNull();
+  });
+
   it("disables the primary submit action while a submission is pending", async () => {
     mockCreate.mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
@@ -534,11 +642,26 @@ describe("visible Cancel action", () => {
     ).not.toBeInTheDocument();
     unmountFramework();
 
-    render(
+    const { unmount: unmountSubject } = render(
       <SubjectFormDialog
         mode="edit"
         open
         subject={SAMPLE_SUBJECT}
+        onOpenChange={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+    dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).queryByRole("button", { name: /delete/i }),
+    ).not.toBeInTheDocument();
+    unmountSubject();
+
+    render(
+      <CurriculumOfferingFormDialog
+        mode="edit"
+        open
+        offering={SAMPLE_OFFERING}
         onOpenChange={() => {}}
         onSaved={() => {}}
       />,

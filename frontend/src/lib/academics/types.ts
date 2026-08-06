@@ -311,6 +311,20 @@ export type SubjectPatchInput = Partial<SubjectCreateInput>;
 
 export type SubjectField = keyof SubjectCreateInput;
 
+export interface CurriculumSubjectCreateInput {
+  framework: number;
+  subject: number;
+  grade_level: number;
+  course_type: string | null;
+  track: string | null;
+  cluster: string;
+  is_active: boolean;
+}
+
+export type CurriculumSubjectPatchInput = Partial<CurriculumSubjectCreateInput>;
+
+export type CurriculumSubjectField = keyof CurriculumSubjectCreateInput;
+
 export interface MutationErrorResult<TField extends string> {
   fieldErrors: Partial<Record<TField, string>>;
   nonFieldError: string | null;

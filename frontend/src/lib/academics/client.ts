@@ -2,6 +2,7 @@ import {
   parseCurriculumFrameworkList,
   parseCurriculumFrameworkRecord,
   parseCurriculumSubjectList,
+  parseCurriculumSubjectRecord,
   parseGradeLevelList,
   parseGradeLevelRecord,
   parseMutationErrors,
@@ -12,6 +13,9 @@ import {
   type CurriculumFrameworkField,
   type CurriculumFrameworkPatchInput,
   type CurriculumFrameworkRecord,
+  type CurriculumSubjectCreateInput,
+  type CurriculumSubjectField,
+  type CurriculumSubjectPatchInput,
   type CurriculumSubjectRecord,
   type GradeLevelCreateInput,
   type GradeLevelField,
@@ -167,6 +171,15 @@ const SUBJECT_FIELDS = new Set<SubjectField>([
   "parent_subject",
   "is_active",
 ]);
+const CURRICULUM_SUBJECT_FIELDS = new Set<CurriculumSubjectField>([
+  "framework",
+  "subject",
+  "grade_level",
+  "course_type",
+  "track",
+  "cluster",
+  "is_active",
+]);
 
 async function requestAcademicsMutation<T, TField extends string>(
   path: string,
@@ -318,6 +331,41 @@ export function updateSubject(
     parseSubjectRecord,
     SUBJECT_FIELDS,
     "We could not save the subject. Please try again.",
+    signal,
+  );
+}
+
+export function createCurriculumSubject(
+  input: CurriculumSubjectCreateInput,
+  signal: AbortSignal,
+): Promise<
+  AcademicsMutationResult<CurriculumSubjectRecord, CurriculumSubjectField>
+> {
+  return requestAcademicsMutation(
+    "/api/academics/config/curriculum-subjects",
+    "POST",
+    input,
+    parseCurriculumSubjectRecord,
+    CURRICULUM_SUBJECT_FIELDS,
+    "We could not create the curriculum offering. Please try again.",
+    signal,
+  );
+}
+
+export function updateCurriculumSubject(
+  curriculumSubjectId: number,
+  input: CurriculumSubjectPatchInput,
+  signal: AbortSignal,
+): Promise<
+  AcademicsMutationResult<CurriculumSubjectRecord, CurriculumSubjectField>
+> {
+  return requestAcademicsMutation(
+    `/api/academics/config/curriculum-subjects/${curriculumSubjectId}`,
+    "PATCH",
+    input,
+    parseCurriculumSubjectRecord,
+    CURRICULUM_SUBJECT_FIELDS,
+    "We could not save the curriculum offering. Please try again.",
     signal,
   );
 }

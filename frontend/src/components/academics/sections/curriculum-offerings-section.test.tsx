@@ -7,20 +7,26 @@ vi.mock("@/lib/academics/client", () => ({
   loadGradeLevelList: vi.fn(),
   loadSubjectList: vi.fn(),
   loadCurriculumSubjectList: vi.fn(),
+  createCurriculumSubject: vi.fn(),
+  updateCurriculumSubject: vi.fn(),
 }));
 
 import { CurriculumOfferingsSection } from "@/components/academics/sections/curriculum-offerings-section";
 import {
+  createCurriculumSubject,
   loadCurriculumFrameworkList,
   loadCurriculumSubjectList,
   loadGradeLevelList,
   loadSubjectList,
+  updateCurriculumSubject,
 } from "@/lib/academics/client";
 
 const mockFrameworkOptions = vi.mocked(loadCurriculumFrameworkList);
 const mockGradeLevelOptions = vi.mocked(loadGradeLevelList);
 const mockSubjectOptions = vi.mocked(loadSubjectList);
 const mockOfferings = vi.mocked(loadCurriculumSubjectList);
+const mockCreate = vi.mocked(createCurriculumSubject);
+const mockUpdate = vi.mocked(updateCurriculumSubject);
 
 const FRAMEWORK_OPTIONS = [
   { id: 10, code: "FW-A", name: "Framework Alpha", is_active: true },
@@ -79,11 +85,28 @@ const OFFERING_FUTURE = {
 };
 const OFFERINGS = [OFFERING_CORE, OFFERING_BLANK, OFFERING_FUTURE];
 
+// A domain-valid CORE record (track: null, cluster: "") used only by the
+// mutation tests below — OFFERING_CORE above deliberately pairs CORE with a
+// non-null track/cluster purely to exercise independent display formatting,
+// which would make course-type-transition patch assertions ambiguous.
+const OFFERING_EDIT_BASE = {
+  id: 5,
+  framework: { id: 10, code: "FW-A", name: "Framework Alpha" },
+  subject: { id: 20, name: "Subject One" },
+  grade_level: { id: 30, name: "Level A", position: 9 },
+  course_type: "CORE",
+  track: null,
+  cluster: "",
+  is_active: true,
+};
+
 beforeEach(() => {
   mockFrameworkOptions.mockReset();
   mockGradeLevelOptions.mockReset();
   mockSubjectOptions.mockReset();
   mockOfferings.mockReset();
+  mockCreate.mockReset();
+  mockUpdate.mockReset();
 
   mockFrameworkOptions.mockResolvedValue({
     ok: true,
@@ -383,14 +406,662 @@ describe("CurriculumOfferingsSection", () => {
     expect(mockOfferings).toHaveBeenCalledTimes(2);
   });
 
-  it("renders no create, edit, or delete controls", async () => {
+  it("renders no permanent-delete control", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
 
     expect(
-      screen.queryByRole("button", {
-        name: /^(add|create|edit|delete|activate|deactivate)/i,
-      }),
+      screen.queryByRole("button", { name: /delete/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows an Add curriculum offering action", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    await renderReady();
+    expect(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the create form when Add curriculum offering is clicked", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Add curriculum offering")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^framework/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^grade level/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^subject/i)).toBeInTheDocument();
+  });
+
+  it("loads framework, grade level, and subject options with includeInactive:true when the dialog opens", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+    mockFrameworkOptions.mockClear();
+    mockGradeLevelOptions.mockClear();
+    mockSubjectOptions.mockClear();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+
+    await waitFor(() => expect(mockFrameworkOptions).toHaveBeenCalledTimes(1));
+    expect(mockFrameworkOptions.mock.calls[0][0]).toEqual({ includeInactive: true });
+    expect(mockGradeLevelOptions.mock.calls[0][0]).toEqual({ includeInactive: true });
+    expect(mockSubjectOptions.mock.calls[0][0]).toEqual({ includeInactive: true });
+  });
+
+  it("labels inactive framework, grade level, and subject options and keeps them selectable", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    const frameworkSelect = within(dialog).getByLabelText(/^framework/i);
+    expect(
+      await within(frameworkSelect).findByRole("option", {
+        name: "FW-B — Framework Beta — Inactive",
+      }),
+    ).toBeInTheDocument();
+
+    const gradeLevelSelect = within(dialog).getByLabelText(/^grade level/i);
+    expect(
+      await within(gradeLevelSelect).findByRole("option", {
+        name: "Level B — Inactive",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("disables submission until framework, grade level, and subject options finish loading", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    let resolveFrameworks: (value: unknown) => void = () => {};
+    mockFrameworkOptions.mockReturnValue(
+      new Promise((resolve) => {
+        resolveFrameworks = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      within(dialog).getByRole("button", { name: /create offering/i }),
+    ).toBeDisabled();
+
+    resolveFrameworks({ ok: true, status: 200, data: FRAMEWORK_OPTIONS });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+  });
+
+  it("shows a usable error state with retry when a lookup fails to load", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+    // The section's own filter dropdown already consumed the default
+    // resolved value on mount — queue the failure (then a recovery) only
+    // for the dialog's own lookup fetch, which fires next, when it opens.
+    mockSubjectOptions.mockResolvedValueOnce({ ok: false, status: 503 });
+    mockSubjectOptions.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: SUBJECT_OPTIONS,
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      await within(dialog).findByText(
+        "We could not load framework, grade level, or subject options.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: /try again/i }));
+
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+  });
+
+  it("requires framework, grade level, and subject before submitting", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /create offering/i }),
+    );
+
+    expect(within(dialog).getByText("Select a framework.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Select a grade level.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Select a subject.")).toBeInTheDocument();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("hides Track and Cluster for Unclassified and Core", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+
+    expect(within(dialog).queryByLabelText(/^track/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/^cluster/i)).not.toBeInTheDocument();
+
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "CORE",
+    );
+    expect(within(dialog).queryByLabelText(/^track/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/^cluster/i)).not.toBeInTheDocument();
+  });
+
+  it("shows a locked Academic track and required Cluster for Academic elective", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "ACADEMIC_ELECTIVE",
+    );
+
+    const trackSelect = within(dialog).getByLabelText(/^track/i);
+    expect(trackSelect).toBeDisabled();
+    expect(trackSelect).toHaveValue("ACADEMIC");
+    expect(within(dialog).getByLabelText(/^cluster/i)).toBeInTheDocument();
+  });
+
+  it("shows a locked Tech-Pro track and required Cluster for Tech-Pro elective", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "TECH_PRO_ELECTIVE",
+    );
+
+    const trackSelect = within(dialog).getByLabelText(/^track/i);
+    expect(trackSelect).toBeDisabled();
+    expect(trackSelect).toHaveValue("TECH_PRO");
+    expect(within(dialog).getByLabelText(/^cluster/i)).toBeInTheDocument();
+  });
+
+  it("requires a cluster for an elective course type", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
+    await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "ACADEMIC_ELECTIVE",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /create offering/i }),
+    );
+
+    expect(
+      within(dialog).getByText("Enter a cluster for this elective."),
+    ).toBeInTheDocument();
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("creates a curriculum offering and refreshes the list on success", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockCreate.mockResolvedValue({ ok: true, status: 201, data: OFFERING_CORE });
+    const user = userEvent.setup();
+    await renderReady();
+    await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(1));
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
+    await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "CORE",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /create offering/i }),
+    );
+
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0][0]).toEqual({
+      framework: 10,
+      subject: 20,
+      grade_level: 30,
+      course_type: "CORE",
+      track: null,
+      cluster: "",
+      is_active: true,
+    });
+    await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByText("Curriculum offering created."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows a composite-uniqueness error in the dialog summary, not on a single field", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockCreate.mockResolvedValue({
+      ok: false,
+      status: 400,
+      fieldErrors: {},
+      nonFieldError:
+        "The fields framework, subject, grade_level must make a unique set.",
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
+    await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
+    await user.click(
+      within(dialog).getByRole("button", { name: /create offering/i }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        "The fields framework, subject, grade_level must make a unique set.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("preloads relationship, course-type, and status fields in the edit form", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_EDIT_BASE] });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(await screen.findByRole("button", { name: /edit/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+    expect(within(dialog).getByLabelText(/^grade level/i)).toHaveValue("30");
+    expect(within(dialog).getByLabelText(/^subject/i)).toHaveValue("20");
+    expect(within(dialog).getByLabelText(/^course type/i)).toHaveValue("CORE");
+    expect(within(dialog).getByRole("checkbox", { name: "Active" })).toBeChecked();
+  });
+
+  it("sends only changed relationship fields as numeric ids on edit", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_EDIT_BASE] });
+    mockUpdate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...OFFERING_EDIT_BASE, grade_level: { id: 31, name: "Level B", position: 10 } },
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(await screen.findByRole("button", { name: /edit/i }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+
+    await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "31");
+    await user.click(
+      within(dialog).getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0]).toEqual([
+      5,
+      { grade_level: 31 },
+      expect.anything(),
+    ]);
+  });
+
+  it("changing from an elective to Core clears track and cluster on submit", async () => {
+    const electiveOffering = {
+      ...OFFERING_EDIT_BASE,
+      course_type: "ACADEMIC_ELECTIVE",
+      track: "ACADEMIC",
+      cluster: "STEM",
+    };
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [electiveOffering] });
+    mockUpdate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...electiveOffering, course_type: "CORE", track: null, cluster: "" },
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(await screen.findByRole("button", { name: /edit/i }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "CORE",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0]).toEqual([
+      5,
+      { course_type: "CORE", track: null, cluster: "" },
+      expect.anything(),
+    ]);
+  });
+
+  it("changing from an elective to Unclassified clears track and cluster on submit", async () => {
+    const electiveOffering = {
+      ...OFFERING_EDIT_BASE,
+      course_type: "TECH_PRO_ELECTIVE",
+      track: "TECH_PRO",
+      cluster: "Robotics",
+    };
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [electiveOffering] });
+    mockUpdate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...electiveOffering, course_type: null, track: null, cluster: "" },
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(await screen.findByRole("button", { name: /edit/i }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0]).toEqual([
+      5,
+      { course_type: null, track: null, cluster: "" },
+      expect.anything(),
+    ]);
+  });
+
+  it("changing Core to Academic elective submits the locked track and trimmed cluster", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_EDIT_BASE] });
+    mockUpdate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        ...OFFERING_EDIT_BASE,
+        course_type: "ACADEMIC_ELECTIVE",
+        track: "ACADEMIC",
+        cluster: "STEM Cluster",
+      },
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(await screen.findByRole("button", { name: /edit/i }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+
+    await user.selectOptions(
+      within(dialog).getByLabelText(/^course type/i),
+      "ACADEMIC_ELECTIVE",
+    );
+    const clusterField = within(dialog).getByLabelText(/^cluster/i);
+    await user.type(clusterField, "  STEM Cluster  ");
+    await user.click(
+      within(dialog).getByRole("button", { name: /save changes/i }),
+    );
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0]).toEqual([
+      5,
+      { course_type: "ACADEMIC_ELECTIVE", track: "ACADEMIC", cluster: "STEM Cluster" },
+      expect.anything(),
+    ]);
+  });
+
+  it("disables Save when nothing has changed in the edit form", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_EDIT_BASE] });
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(await screen.findByRole("button", { name: /edit/i }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+
+    expect(
+      within(dialog).getByRole("button", { name: /save changes/i }),
+    ).toBeDisabled();
+  });
+
+  it("disables Close, Cancel, primary action, and fields while pending", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockCreate.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
+    await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
+    await user.click(
+      within(dialog).getByRole("button", { name: /create offering/i }),
+    );
+
+    expect(within(dialog).getByRole("button", { name: /close/i })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: /creating…/i }),
+    ).toBeDisabled();
+    expect(within(dialog).getByLabelText(/^framework/i)).toBeDisabled();
+  });
+
+  it("prevents a duplicate submission while a request is pending", async () => {
+    let resolveCreate: (value: unknown) => void = () => {};
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockCreate.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    await renderReady();
+
+    await user.click(
+      screen.getByRole("button", { name: /add curriculum offering/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: /create offering/i }),
+      ).not.toBeDisabled(),
+    );
+    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
+    await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
+    const submitButton = within(dialog).getByRole("button", {
+      name: /create offering/i,
+    });
+    await user.click(submitButton);
+    await user.click(submitButton);
+
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    resolveCreate({ ok: true, status: 201, data: OFFERING_CORE });
+  });
+
+  it("requires confirmation before deactivating an active offering", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockUpdate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...OFFERING_CORE, is_active: false },
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    const row = findOfferingCard("Cluster One");
+    await user.click(within(row).getByRole("button", { name: /deactivate/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/deactivate curriculum offering/i),
+    ).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0]).toEqual([
+      1,
+      { is_active: false },
+      expect.anything(),
+    ]);
+  });
+
+  it("requires confirmation before activating an inactive offering", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockUpdate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...OFFERING_BLANK, is_active: true },
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    const row = findOfferingCard("Unclassified");
+    await user.click(within(row).getByRole("button", { name: /activate/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/activate curriculum offering/i),
+    ).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Activate" }));
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(mockUpdate.mock.calls[0]).toEqual([
+      2,
+      { is_active: true },
+      expect.anything(),
+    ]);
+  });
+
+  it("leaves the visible status badge unchanged when activation fails", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    mockUpdate.mockResolvedValue({
+      ok: false,
+      status: 500,
+      fieldErrors: {},
+      nonFieldError: null,
+    });
+    const user = userEvent.setup();
+    await renderReady();
+
+    const row = findOfferingCard("Cluster One");
+    expect(within(row).getByText("Active")).toBeInTheDocument();
+
+    await user.click(within(row).getByRole("button", { name: /deactivate/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
+
+    await within(dialog).findByText(
+      "We could not update this curriculum offering. Please try again.",
+    );
+    expect(mockOfferings).toHaveBeenCalledTimes(1);
+    expect(within(row).getByText("Active")).toBeInTheDocument();
   });
 });

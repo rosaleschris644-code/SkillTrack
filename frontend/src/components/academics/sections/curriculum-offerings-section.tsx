@@ -1,19 +1,32 @@
 "use client";
 
+import { Pencil, Plus, RotateCcw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { RotateCcw, Search } from "lucide-react";
 
 import {
   formatCluster,
   formatCourseType,
   formatTrack,
 } from "@/components/academics/course-metadata-labels";
+import { CurriculumOfferingFormDialog } from "@/components/academics/curriculum-offering-form-dialog";
 import {
   CurriculumListEmptyState,
   CurriculumListErrorState,
   CurriculumListSkeleton,
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
+import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
+import {
+  CURRICULUM_PANEL_SURFACE,
+  CURRICULUM_RECORD_SURFACE,
+} from "@/components/academics/curriculum-surfaces";
+import {
+  AMBER_CAUTION_ACTION_COLORS,
+  CurriculumPrimaryButton,
+  EMERALD_POSITIVE_ACTION_COLORS,
+  MutationSuccessBanner,
+  SKY_SECONDARY_ACTION_COLORS,
+} from "@/components/academics/mutation-form-helpers";
 import {
   describeCurriculumListError,
   useCurriculumList,
@@ -29,8 +42,25 @@ import {
   loadCurriculumSubjectList,
   loadGradeLevelList,
   loadSubjectList,
+  updateCurriculumSubject,
 } from "@/lib/academics/client";
 import type { CurriculumSubjectRecord } from "@/lib/academics/types";
+import { cn } from "@/lib/utils";
+
+function statusChangeErrorMessage(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Curriculum configuration is available only to administrators.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not update this curriculum offering. Please try again.";
+}
+
+function offeringLabel(offering: CurriculumSubjectRecord): string {
+  return `${offering.framework.code} — ${offering.subject.name} (${offering.grade_level.name})`;
+}
 
 interface StructuredFilters {
   frameworkId: string;
@@ -52,6 +82,12 @@ export function CurriculumOfferingsSection() {
   const [search, setSearch] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
   const [filters, setFilters] = useState<StructuredFilters>(EMPTY_FILTERS);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingRecord, setEditingRecord] =
+    useState<CurriculumSubjectRecord | null>(null);
+  const [statusRecord, setStatusRecord] =
+    useState<CurriculumSubjectRecord | null>(null);
 
   const frameworkOptions = useCurriculumList(
     "framework-options",
@@ -124,6 +160,31 @@ export function CurriculumOfferingsSection() {
     setSearch("");
   }
 
+  async function handleStatusConfirm(record: CurriculumSubjectRecord) {
+    const controller = new AbortController();
+    try {
+      const result = await updateCurriculumSubject(
+        record.id,
+        { is_active: !record.is_active },
+        controller.signal,
+      );
+      if (result.ok) {
+        reload();
+        setSuccessMessage(
+          `Curriculum offering ${result.data.is_active ? "activated" : "deactivated"}.`,
+        );
+        return { ok: true, errorMessage: null };
+      }
+      return {
+        ok: false,
+        errorMessage:
+          result.nonFieldError ?? statusChangeErrorMessage(result.status),
+      };
+    } catch {
+      return { ok: false, errorMessage: statusChangeErrorMessage(0) };
+    }
+  }
+
   const courseTypeChoices =
     state.status === "loaded"
       ? Array.from(
@@ -151,7 +212,18 @@ export function CurriculumOfferingsSection() {
         Curriculum offerings
       </h2>
 
-      <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
+      {successMessage ? (
+        <MutationSuccessBanner message={successMessage} />
+      ) : null}
+
+      <div className="flex justify-end">
+        <CurriculumPrimaryButton type="button" onClick={() => setCreateOpen(true)}>
+          <Plus aria-hidden="true" className="size-4" />
+          Add curriculum offering
+        </CurriculumPrimaryButton>
+      </div>
+
+      <div className={cn("flex flex-col gap-4 p-4 sm:p-5", CURRICULUM_PANEL_SURFACE)}>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <Label htmlFor="curriculum-offerings-search">
@@ -342,7 +414,7 @@ export function CurriculumOfferingsSection() {
         <ul className="space-y-2">
           {visible.map((offering) => (
             <li key={offering.id}>
-              <Card className="rounded-xl border border-border p-0 shadow-none ring-0">
+              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
                 <CardContent className="flex flex-wrap items-start justify-between gap-3 p-4">
                   <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
                     <div className="col-span-2 sm:col-span-3">
@@ -394,13 +466,78 @@ export function CurriculumOfferingsSection() {
                       </dd>
                     </div>
                   </dl>
-                  <CurriculumStatusBadge isActive={offering.is_active} />
+                  <div className="flex shrink-0 items-center gap-2">
+                    <CurriculumStatusBadge isActive={offering.is_active} />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditingRecord(offering)}
+                      className={SKY_SECONDARY_ACTION_COLORS}
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStatusRecord(offering)}
+                      className={
+                        offering.is_active
+                          ? AMBER_CAUTION_ACTION_COLORS
+                          : EMERALD_POSITIVE_ACTION_COLORS
+                      }
+                    >
+                      {offering.is_active ? "Deactivate" : "Activate"}
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             </li>
           ))}
         </ul>
       )}
+
+      <CurriculumOfferingFormDialog
+        mode="create"
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onSaved={() => {
+          reload();
+          setSuccessMessage("Curriculum offering created.");
+        }}
+      />
+
+      {editingRecord ? (
+        <CurriculumOfferingFormDialog
+          key={editingRecord.id}
+          mode="edit"
+          open={Boolean(editingRecord)}
+          onOpenChange={(open) => {
+            if (!open) setEditingRecord(null);
+          }}
+          offering={editingRecord}
+          onSaved={() => {
+            reload();
+            setSuccessMessage("Curriculum offering updated.");
+          }}
+        />
+      ) : null}
+
+      {statusRecord ? (
+        <CurriculumStatusConfirmDialog
+          key={statusRecord.id}
+          open={Boolean(statusRecord)}
+          onOpenChange={(open) => {
+            if (!open) setStatusRecord(null);
+          }}
+          resourceLabel="curriculum offering"
+          recordName={offeringLabel(statusRecord)}
+          isCurrentlyActive={statusRecord.is_active}
+          onConfirm={() => handleStatusConfirm(statusRecord)}
+        />
+      ) : null}
     </section>
   );
 }
