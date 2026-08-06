@@ -269,6 +269,19 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
                 )
             return attrs
 
+        if (
+            self.instance is not None
+            and self.instance.curriculum_subject_id != offering.pk
+            and self.instance.questions.exists()
+        ):
+            raise serializers.ValidationError(
+                {
+                    "curriculum_subject": (
+                        "Curriculum offering cannot be changed after questions have been added."
+                    )
+                }
+            )
+
         if not offering.is_active and (
             self.instance is None
             or self.instance.curriculum_subject_id != offering.pk

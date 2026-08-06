@@ -181,6 +181,80 @@ class AssessmentCurriculumSubjectContractTests(APITestCase):
         self.assertEqual(response.data["curriculum_subject"]["id"], self.offering_a.pk)
         self.assertTrue(response.data["curriculum_subject"]["is_active"])
 
+    def test_questions_block_legacy_to_offering_mutation(self):
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Questioned legacy",
+            subject="Legacy",
+        )
+        Question.objects.create(assessment=assessment, prompt="Question", position=1, points=1)
+
+        serializer = AssessmentWriteSerializer(
+            assessment,
+            data={"curriculum_subject": self.offering_a.pk},
+            partial=True,
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("curriculum_subject", serializer.errors)
+
+    def test_questions_block_active_offering_replacement(self):
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Questioned active",
+            subject=self.subject_a.name,
+            grade_level=self.grade_a.name,
+            curriculum_subject=self.offering_a,
+        )
+        Question.objects.create(assessment=assessment, prompt="Question", position=1, points=1)
+
+        serializer = AssessmentWriteSerializer(
+            assessment,
+            data={"curriculum_subject": self.offering_b.pk},
+            partial=True,
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("curriculum_subject", serializer.errors)
+
+    def test_questions_block_inactive_retained_offering_replacement(self):
+        self.offering_a.is_active = False
+        self.offering_a.save(update_fields=["is_active"])
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Questioned inactive",
+            subject=self.subject_a.name,
+            grade_level=self.grade_a.name,
+            curriculum_subject=self.offering_a,
+        )
+        Question.objects.create(assessment=assessment, prompt="Question", position=1, points=1)
+
+        serializer = AssessmentWriteSerializer(
+            assessment,
+            data={"curriculum_subject": self.offering_b.pk},
+            partial=True,
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("curriculum_subject", serializer.errors)
+
+    def test_questions_still_allow_unrelated_metadata_patch(self):
+        assessment = Assessment.objects.create(
+            created_by=self.teacher,
+            title="Questioned metadata",
+            subject=self.subject_a.name,
+            curriculum_subject=self.offering_a,
+        )
+        Question.objects.create(assessment=assessment, prompt="Question", position=1, points=1)
+
+        serializer = AssessmentWriteSerializer(
+            assessment,
+            data={"title": "Renamed"},
+            partial=True,
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
 
 class AssessmentAuthoringAPITests(APITestCase):
     @classmethod

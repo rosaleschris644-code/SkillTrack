@@ -28,6 +28,16 @@ export interface AssessmentMetadataInput {
   curriculum_subject?: number;
 }
 
+export interface AssessmentUpdateMetadataInput {
+  title: string;
+  description: string;
+  instructions: string;
+  duration_minutes: number | null;
+  subject?: string;
+  grade_level?: string;
+  curriculum_subject?: number;
+}
+
 export interface AssessmentCreateMetadataInput {
   title: string;
   description: string;

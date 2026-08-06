@@ -12,11 +12,12 @@ import {
 } from "@/lib/assessments/client";
 import {
   ASSESSMENT_METADATA_LIMITS,
+  type AssessmentCurriculumSubject,
   type AssessmentDetail,
   type AssessmentCreateMetadataInput,
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
-  type AssessmentMetadataInput,
+  type AssessmentUpdateMetadataInput,
 } from "@/lib/assessments/types";
 import {
   loadCurriculumSubjectList,
@@ -36,6 +37,8 @@ interface FormValues {
   duration_minutes: string;
   curriculum_subject: string;
 }
+
+type OfferingOption = CurriculumSubjectRecord | AssessmentCurriculumSubject;
 
 interface AssessmentMetadataFormProps {
   mode: "create" | "edit";
@@ -63,11 +66,14 @@ function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
     subject: assessment.subject,
     grade_level: assessment.grade_level,
     duration_minutes: assessment.duration_minutes?.toString() ?? "",
-    curriculum_subject: "",
+    curriculum_subject: assessment.curriculum_subject?.id.toString() ?? "",
   };
 }
 
-function validateMetadata(values: FormValues): AssessmentFieldErrors {
+function validateMetadata(
+  values: FormValues,
+  mode: "create" | "edit",
+): AssessmentFieldErrors {
   const errors: AssessmentFieldErrors = {};
   const title = values.title.trim();
   const subject = values.subject.trim();
@@ -79,12 +85,12 @@ function validateMetadata(values: FormValues): AssessmentFieldErrors {
     errors.title = `Use ${ASSESSMENT_METADATA_LIMITS.title} characters or fewer.`;
   }
 
-  if (!subject) errors.subject = "Enter a subject.";
-  else if (subject.length > ASSESSMENT_METADATA_LIMITS.subject) {
+  if (!values.curriculum_subject && !subject) errors.subject = "Enter a subject.";
+  else if (!values.curriculum_subject && subject.length > ASSESSMENT_METADATA_LIMITS.subject) {
     errors.subject = `Use ${ASSESSMENT_METADATA_LIMITS.subject} characters or fewer.`;
   }
 
-  if (gradeLevel.length > ASSESSMENT_METADATA_LIMITS.grade_level) {
+  if (!values.curriculum_subject && gradeLevel.length > ASSESSMENT_METADATA_LIMITS.grade_level) {
     errors.grade_level = `Use ${ASSESSMENT_METADATA_LIMITS.grade_level} characters or fewer.`;
   }
 
@@ -100,18 +106,39 @@ function validateMetadata(values: FormValues): AssessmentFieldErrors {
     }
   }
 
+  if (mode === "create" && !values.curriculum_subject) {
+    errors.subject = "Enter a subject.";
+  }
   return errors;
 }
 
-function metadataFromValues(values: FormValues): AssessmentMetadataInput {
+function updateMetadataFromValues(
+  values: FormValues,
+  initialAssessment?: AssessmentDetail,
+): AssessmentUpdateMetadataInput {
   const duration = values.duration_minutes.trim();
-  return {
+  const base = {
     title: values.title.trim(),
     description: values.description.trim(),
     instructions: values.instructions.trim(),
+    duration_minutes: duration ? Number(duration) : null,
+  };
+  if (values.curriculum_subject) {
+    if (
+      initialAssessment?.curriculum_subject &&
+      Number(values.curriculum_subject) === initialAssessment.curriculum_subject.id
+    ) {
+      return base;
+    }
+    return { ...base, curriculum_subject: Number(values.curriculum_subject) };
+  }
+  if (initialAssessment?.curriculum_subject) {
+    return base;
+  }
+  return {
+    ...base,
     subject: values.subject.trim(),
     grade_level: values.grade_level.trim(),
-    duration_minutes: duration ? Number(duration) : null,
   };
 }
 
@@ -126,8 +153,8 @@ function createMetadataFromValues(values: FormValues): AssessmentCreateMetadataI
   };
 }
 
-function offeringLabel(offering: CurriculumSubjectRecord): string {
-  return `${offering.framework.code} — ${offering.grade_level.name} — ${offering.subject.name}`;
+function offeringLabel(offering: OfferingOption): string {
+  return `${offering.framework.code} — ${offering.grade_level.name} — ${offering.subject.name}${offering.is_active ? "" : " — Inactive"}`;
 }
 
 function formErrorForStatus(status: number, mode: "create" | "edit") {
@@ -156,12 +183,13 @@ export function AssessmentMetadataForm({
   const [values, setValues] = useState<FormValues>(() =>
     valuesFromAssessment(initialAssessment),
   );
+  const legacyValuesRef = useRef({
+    subject: initialAssessment?.subject ?? "",
+    grade_level: initialAssessment?.grade_level ?? "",
+  });
   const offerings = useCurriculumList(
-    "active-curriculum-offerings",
-    (signal) =>
-      mode === "create"
-        ? loadCurriculumSubjectList({ includeInactive: false }, signal)
-        : Promise.resolve({ ok: true as const, status: 200, data: [] }),
+    `${mode}-curriculum-offerings`,
+    (signal) => loadCurriculumSubjectList({ includeInactive: false }, signal),
     describeCurriculumListError,
   );
   const [fieldErrors, setFieldErrors] = useState<AssessmentFieldErrors>({});
@@ -172,6 +200,17 @@ export function AssessmentMetadataForm({
   const controllerRef = useRef<AbortController | null>(null);
   const requestGenerationRef = useRef(0);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const currentOffering = initialAssessment?.curriculum_subject ?? null;
+  const offeringOptions: OfferingOption[] = (() => {
+    const active = offerings.state.status === "loaded" ? offerings.state.data : [];
+    if (!currentOffering) return active;
+    return [
+      currentOffering,
+      ...active.filter((offering) => offering.id !== currentOffering.id),
+    ];
+  })();
+  const hasQuestions = (initialAssessment?.questions.length ?? 0) > 0;
+  const offeringMutationLocked = mode === "edit" && hasQuestions;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -187,6 +226,12 @@ export function AssessmentMetadataForm({
 
   function updateField(field: AssessmentMetadataField, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
+    if (
+      !values.curriculum_subject &&
+      (field === "subject" || field === "grade_level")
+    ) {
+      legacyValuesRef.current[field] = value;
+    }
     setFieldErrors((current) => {
       if (!current[field]) return current;
       const next = { ...current };
@@ -197,14 +242,16 @@ export function AssessmentMetadataForm({
   }
 
   function updateOffering(value: string) {
-    const selected = offerings.state.status === "loaded"
-      ? offerings.state.data.find((offering) => String(offering.id) === value)
-      : undefined;
+    const selected = offeringOptions.find((offering) => String(offering.id) === value);
     setValues((current) => ({
       ...current,
       curriculum_subject: value,
-      subject: selected?.subject.name ?? "",
-      grade_level: selected?.grade_level.name ?? "",
+      subject: value
+        ? selected?.subject.name ?? ""
+        : legacyValuesRef.current.subject,
+      grade_level: value
+        ? selected?.grade_level.name ?? ""
+        : legacyValuesRef.current.grade_level,
     }));
     setFieldErrors((current) => {
       const next = { ...current };
@@ -220,7 +267,7 @@ export function AssessmentMetadataForm({
     event.preventDefault();
     if (pendingRef.current) return;
 
-    const validationErrors = validateMetadata(values);
+    const validationErrors = validateMetadata(values, mode);
     if (mode === "create" && !values.curriculum_subject) {
       delete validationErrors.subject;
       validationErrors.curriculum_subject = "Select a curriculum offering.";
@@ -257,7 +304,7 @@ export function AssessmentMetadataForm({
             )
           : await updateAssessment(
               assessmentId as number,
-              metadataFromValues(values),
+              updateMetadataFromValues(values, initialAssessment),
               controller.signal,
             );
 
@@ -300,9 +347,9 @@ export function AssessmentMetadataForm({
   }
 
   const fieldError = (field: AssessmentMetadataField) => fieldErrors[field];
-  const isCreateLoading = mode === "create" && offerings.state.status === "loading";
+  const isOfferingLoading = offerings.state.status === "loading";
   const noOfferings = mode === "create" && offerings.state.status === "loaded" && offerings.state.data.length === 0;
-  const offeringLoadError = mode === "create" && offerings.state.status === "error";
+  const offeringLoadError = offerings.state.status === "error";
   const descriptionClass =
     "min-h-28 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-950 outline-none transition placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200";
 
@@ -343,28 +390,34 @@ export function AssessmentMetadataForm({
           ) : null}
         </div>
 
-        {mode === "create" ? (
+        {mode === "create" || mode === "edit" ? (
           <div>
             <Label htmlFor="assessment-curriculum-offering">Curriculum offering</Label>
             <select
               id="assessment-curriculum-offering"
               value={values.curriculum_subject}
-              disabled={isPending || isCreateLoading || noOfferings || offeringLoadError}
+              disabled={isPending || isOfferingLoading || noOfferings || offeringLoadError || offeringMutationLocked}
               aria-invalid={Boolean(fieldError("curriculum_subject"))}
               aria-describedby={fieldError("curriculum_subject") ? "curriculum-offering-error" : undefined}
               onChange={(event) => updateOffering(event.target.value)}
               className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-950 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 aria-invalid:border-red-400"
             >
-              <option value="">
-                {isCreateLoading ? "Loading curriculum offerings…" : "Select a curriculum offering"}
+              <option value="" disabled={Boolean(currentOffering)}>
+                {isOfferingLoading
+                  ? "Loading curriculum offerings…"
+                  : mode === "edit" && !currentOffering
+                    ? "Keep legacy Subject and Grade Level"
+                    : "Select a curriculum offering"}
               </option>
-              {offerings.state.status === "loaded"
-                ? offerings.state.data.map((offering) => (
-                    <option key={offering.id} value={offering.id}>
+              {offeringOptions.map((offering) => (
+                    <option
+                      key={offering.id}
+                      value={offering.id}
+                      disabled={mode === "edit" && !offering.is_active}
+                    >
                       {offeringLabel(offering)}
                     </option>
-                  ))
-                : null}
+                  ))}
             </select>
             {noOfferings ? (
               <p className="mt-2 text-sm text-slate-600">An administrator must configure an active Curriculum Offering before a new Assessment can be created.</p>
@@ -374,6 +427,11 @@ export function AssessmentMetadataForm({
                 <span>{offerings.state.status === "error" ? offerings.state.message : "We could not load curriculum offerings."}</span>
                 <Button type="button" variant="outline" size="sm" onClick={offerings.reload}>Retry</Button>
               </div>
+            ) : null}
+            {offeringMutationLocked ? (
+              <p className="mt-2 text-sm text-amber-900">
+                Curriculum context cannot be linked or changed after questions have been added.
+              </p>
             ) : null}
             {fieldError("curriculum_subject") ? (
               <p id="curriculum-offering-error" className="mt-2 text-sm text-red-700">{fieldError("curriculum_subject")}</p>
@@ -387,7 +445,7 @@ export function AssessmentMetadataForm({
           </div>
         ) : null}
 
-        {mode === "edit" ? (
+        {mode === "edit" && !values.curriculum_subject ? (
           <div>
             <Label htmlFor="assessment-subject">Subject</Label>
             <Input
@@ -411,14 +469,14 @@ export function AssessmentMetadataForm({
         ) : null}
 
         <div className="grid gap-6 sm:grid-cols-2">
-          <div hidden={mode === "create"}>
+          <div hidden={mode === "create" || Boolean(values.curriculum_subject)}>
             <Label htmlFor="assessment-grade-level">Grade level</Label>
             <Input
               id="assessment-grade-level"
               name="grade_level"
               value={values.grade_level}
               maxLength={ASSESSMENT_METADATA_LIMITS.grade_level}
-              disabled={isPending || mode === "create"}
+              disabled={isPending || mode === "create" || Boolean(values.curriculum_subject)}
               aria-invalid={Boolean(fieldError("grade_level"))}
               aria-describedby={
                 fieldError("grade_level") ? "grade-level-error" : undefined
@@ -500,7 +558,11 @@ export function AssessmentMetadataForm({
         <Button
           type="submit"
           size="lg"
-          disabled={isPending || isCreateLoading || noOfferings || offeringLoadError}
+          disabled={
+            isPending ||
+            (mode === "create" &&
+              (isOfferingLoading || noOfferings || offeringLoadError))
+          }
           className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30"
         >
           {isPending ? (

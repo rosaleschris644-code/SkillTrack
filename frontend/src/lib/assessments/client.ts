@@ -28,6 +28,7 @@ import {
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
   type AssessmentMetadataInput,
+  type AssessmentUpdateMetadataInput,
   type AssessmentCreateMetadataInput,
   type AssessmentListItem,
   type AssessmentValidationReport,
@@ -68,6 +69,7 @@ const METADATA_FIELDS = new Set<AssessmentMetadataField>([
   "subject",
   "grade_level",
   "duration_minutes",
+  "curriculum_subject",
 ]);
 
 export type AssessmentClientResult<T> =
@@ -300,7 +302,7 @@ export function createAssessment(
 
 export function updateAssessment(
   assessmentId: number,
-  metadata: AssessmentMetadataInput,
+  metadata: AssessmentUpdateMetadataInput,
   signal: AbortSignal,
 ): Promise<AssessmentClientResult<AssessmentDetail>> {
   return requestAssessment(
