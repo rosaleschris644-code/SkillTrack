@@ -6,6 +6,7 @@ from .views import CurriculumFrameworkDeletionPreviewView
 from .views import CurriculumSubjectConfigDetailView
 from .views import CurriculumSubjectConfigListView
 from .views import CurriculumSubjectDeletionPreviewView
+from .views import CurriculumSubjectOfferingListView
 from .views import GradeLevelConfigDetailView
 from .views import GradeLevelConfigListView
 from .views import GradeLevelDeletionPreviewView
@@ -18,6 +19,11 @@ app_name = "academics"
 
 urlpatterns = [
     path("skills/", SkillListView.as_view(), name="skill-list"),
+    path(
+        "curriculum-subjects/",
+        CurriculumSubjectOfferingListView.as_view(),
+        name="curriculum-subject-offering-list",
+    ),
     path(
         "config/grade-levels/",
         GradeLevelConfigListView.as_view(),

@@ -6,7 +6,8 @@ const mockLoadOfferings = vi.fn();
 const mockUpdateAssessment = vi.fn();
 
 vi.mock("@/lib/academics/client", () => ({
-  loadCurriculumSubjectList: (...args: unknown[]) => mockLoadOfferings(...args),
+  loadCurriculumSubjectOfferingList: (...args: unknown[]) =>
+    mockLoadOfferings(...args),
 }));
 vi.mock("@/lib/assessments/client", () => ({
   createAssessment: vi.fn(),

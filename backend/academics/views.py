@@ -77,6 +77,38 @@ class SkillListView(APIView):
         return Response(SkillListSerializer(skills, many=True).data)
 
 
+class CurriculumSubjectOfferingListView(APIView):
+    """Read-only active Curriculum Offerings for assessment authoring.
+
+    Distinct from CurriculumSubjectConfigListView (admin-only, includes
+    inactive records, supports config filters): teachers need read access
+    to select a Curriculum Offering while creating/editing an Assessment,
+    but must never see inactive offerings or reach the admin config surface.
+    """
+
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request):
+        curriculum_subjects = (
+            CurriculumSubject.objects.select_related(
+                "framework", "subject", "grade_level"
+            )
+            .filter(is_active=True)
+            .order_by(
+                "framework__name",
+                "framework__code",
+                "grade_level__position",
+                "subject__name",
+                "id",
+            )
+        )
+        return Response(
+            CurriculumSubjectConfigSerializer(
+                curriculum_subjects, many=True
+            ).data
+        )
+
+
 def _include_inactive(request):
     """True only for an explicit include_inactive=true query param.
 

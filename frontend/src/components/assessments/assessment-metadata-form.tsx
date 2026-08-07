@@ -20,7 +20,7 @@ import {
   type AssessmentUpdateMetadataInput,
 } from "@/lib/assessments/types";
 import {
-  loadCurriculumSubjectList,
+  loadCurriculumSubjectOfferingList,
 } from "@/lib/academics/client";
 import type { CurriculumSubjectRecord } from "@/lib/academics/types";
 import {
@@ -189,7 +189,7 @@ export function AssessmentMetadataForm({
   });
   const offerings = useCurriculumList(
     `${mode}-curriculum-offerings`,
-    (signal) => loadCurriculumSubjectList({ includeInactive: false }, signal),
+    (signal) => loadCurriculumSubjectOfferingList(signal),
     describeCurriculumListError,
   );
   const [fieldErrors, setFieldErrors] = useState<AssessmentFieldErrors>({});

@@ -155,6 +155,23 @@ export function loadCurriculumSubjectList(
   );
 }
 
+/**
+ * Active Curriculum Offerings for assessment authoring — teacher-readable,
+ * distinct from loadCurriculumSubjectList (admin configuration, requires
+ * IsAdminRole, supports include_inactive/other config filters). Backed by
+ * /api/academics/curriculum-subjects, not /api/academics/config/....
+ */
+export function loadCurriculumSubjectOfferingList(
+  signal: AbortSignal,
+): Promise<CurriculumListResult<CurriculumSubjectRecord>> {
+  return loadCurriculumList(
+    "/api/academics/curriculum-subjects",
+    "",
+    parseCurriculumSubjectList,
+    signal,
+  );
+}
+
 export type AcademicsMutationResult<T, TField extends string> =
   | { ok: true; status: number; data: T }
   | {

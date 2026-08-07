@@ -8,7 +8,8 @@ const mockCreateAssessment = vi.fn();
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: push }) }));
 vi.mock("@/lib/academics/client", () => ({
-  loadCurriculumSubjectList: (...args: unknown[]) => mockLoadOfferings(...args),
+  loadCurriculumSubjectOfferingList: (...args: unknown[]) =>
+    mockLoadOfferings(...args),
   describeCurriculumListError: (status: number) =>
     status === 503
       ? "SkillTrack is temporarily unavailable. Please try again."
@@ -67,10 +68,7 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
   it("loads active offerings with an AbortSignal and disables controls while loading", async () => {
     mockLoadOfferings.mockReturnValue(new Promise(() => {}));
     render(<AssessmentCreatePage />);
-    expect(mockLoadOfferings).toHaveBeenCalledWith(
-      { includeInactive: false },
-      expect.any(AbortSignal),
-    );
+    expect(mockLoadOfferings).toHaveBeenCalledWith(expect.any(AbortSignal));
     expect(screen.getByLabelText("Curriculum offering")).toBeDisabled();
     expect(screen.getByRole("button", { name: /create draft/i })).toBeDisabled();
     expect(mockCreateAssessment).not.toHaveBeenCalled();
