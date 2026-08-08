@@ -71,7 +71,9 @@ Main permissions:
 - View audit logs.
 - Manage skill categories and proficiency thresholds.
 
-The administrator does not normally create or grade assessments.
+The administrator does not normally create or grade assessments; the current prototype enforces this in the frontend as well as by convention — the administrator has no Assessments navigation item and cannot use the frontend assessment-authoring UI (Teacher is the sole normal frontend assessment-authoring role).
+
+**Current prototype implementation status** (see the project handoff, Section 12.36, for the authoritative record): a bounded custom "User management"/"Create user" module is implemented — an administrator can list, search, and filter teacher/student/parent accounts, create a teacher, student, or parent account, and activate/deactivate a managed account, all from the normal SkillTrack frontend at `/workspace/users`. Administrator accounts are not created or managed through this module. Role editing, password reset, bulk import, class/section/subject/skill management, parent-student verification, system settings, and audit logs remain handled through Django's built-in admin and are not yet part of the custom frontend.
 
 ---
 
