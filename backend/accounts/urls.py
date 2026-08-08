@@ -1,5 +1,7 @@
 from django.urls import path
 
+from .views import AdminUserListCreateView
+from .views import AdminUserStatusView
 from .views import CurrentUserView
 from .views import LoginView
 from .views import LogoutView
@@ -14,4 +16,14 @@ urlpatterns = [
     path("me/", CurrentUserView.as_view(), name="me"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("students/", StudentListView.as_view(), name="students"),
+    path(
+        "admin/users/",
+        AdminUserListCreateView.as_view(),
+        name="admin-user-list-create",
+    ),
+    path(
+        "admin/users/<int:user_id>/status/",
+        AdminUserStatusView.as_view(),
+        name="admin-user-status",
+    ),
 ]

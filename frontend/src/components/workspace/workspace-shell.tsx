@@ -12,6 +12,8 @@ import {
   LayoutDashboard,
   LogOut,
   ShieldCheck,
+  UserCog,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -135,10 +137,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     .join(" ");
   const initials = getInitials(user);
   const logoutPending = isLoggingOut || isLeaving;
-  const canAuthorAssessments =
-    user.role === "TEACHER" || user.role === "ADMIN";
+  const canAuthorAssessments = user.role === "TEACHER";
   const canViewAssignedAssessments = user.role === "STUDENT";
   const canManageCurriculum = user.role === "ADMIN";
+  const canManageUsers = user.role === "ADMIN";
   const canViewReports = user.role === "PARENT";
   const canViewParentRequests = user.role === "TEACHER";
   const hasLiveWorkspaceSummary =
@@ -149,6 +151,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   );
   const assignedAreCurrent = pathname.startsWith("/workspace/assigned");
   const curriculumIsCurrent = pathname.startsWith("/workspace/curriculum");
+  const usersAreCurrent = pathname.startsWith("/workspace/users");
   const reportsAreCurrent = pathname.startsWith("/workspace/reports");
   const parentRequestsAreCurrent = pathname.startsWith(
     "/workspace/parent-requests",
@@ -317,6 +320,21 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 Assigned assessments
               </Link>
             ) : null}
+            {canManageUsers ? (
+              <Link
+                href="/workspace/users"
+                data-users-nav
+                aria-current={usersAreCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  usersAreCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
+                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                }`}
+              >
+                <Users aria-hidden="true" className="size-4" />
+                Users
+              </Link>
+            ) : null}
             {canManageCurriculum ? (
               <Link
                 href="/workspace/curriculum"
@@ -412,6 +430,37 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 </h2>
                 <div className="mt-5">
                   <StudentDashboardSummaryPanel />
+                </div>
+              </section>
+            ) : null}
+
+            {user.role === "ADMIN" ? (
+              <section
+                aria-labelledby="user-administration-heading"
+                data-user-administration-notice
+                className="mt-8 grid gap-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6"
+              >
+                <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-200">
+                  <UserCog aria-hidden="true" className="size-5" />
+                </span>
+                <div>
+                  <h2
+                    id="user-administration-heading"
+                    className="font-semibold text-emerald-950"
+                  >
+                    User administration
+                  </h2>
+                  <p className="mt-1 text-sm leading-6 text-emerald-900/80">
+                    Manage teacher, student, and parent accounts, roles at
+                    creation, and account status. Advanced administration
+                    remains available through Django Admin.
+                  </p>
+                  <Link
+                    href="/workspace/users"
+                    className="mt-3 inline-flex min-h-9 items-center justify-center rounded-xl border border-emerald-300 bg-white px-4 text-sm font-semibold text-emerald-900 outline-none transition hover:bg-emerald-100 focus-visible:ring-3 focus-visible:ring-emerald-500/30"
+                  >
+                    Manage users
+                  </Link>
                 </div>
               </section>
             ) : null}

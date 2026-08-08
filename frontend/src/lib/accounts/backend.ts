@@ -13,11 +13,67 @@ import { apiError, authJsonResponse } from "@/lib/auth/responses";
 import { parseBackendRefreshResponse } from "@/lib/auth/types";
 import type { SuccessParser } from "@/lib/accounts/types";
 
+export type AccountsMethod = "GET" | "POST" | "PATCH";
+
+interface AccountsBackendRequest<T> {
+  path: string;
+  method: AccountsMethod;
+  body?: Record<string, unknown>;
+  parseSuccess: SuccessParser<T>;
+  // Statuses whose sanitized JSON body should reach the caller as-is — e.g.
+  // a 400 with field errors a create/status form needs to display. Every
+  // other status keeps the generic messages below unchanged.
+  passthroughErrorStatuses?: ReadonlySet<number>;
+}
+
 type RefreshResult =
   | { kind: "success"; access: string; refresh?: string }
   | { kind: "authentication" }
   | { kind: "unavailable" }
   | { kind: "invalid" };
+
+const FORBIDDEN_ERROR_KEYS = /(password|token|cookie|authorization|secret)/i;
+const SAFE_ERROR_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
+
+function sanitizeErrorJson(value: unknown, depth = 0): unknown | undefined {
+  if (depth > 5) {
+    return undefined;
+  }
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    (typeof value === "string" && value.length <= 1000)
+  ) {
+    return value;
+  }
+  if (Array.isArray(value) && value.length <= 100) {
+    const sanitized = value.map((item) => sanitizeErrorJson(item, depth + 1));
+    return sanitized.some((item) => item === undefined)
+      ? undefined
+      : sanitized;
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value);
+    if (entries.length > 100) {
+      return undefined;
+    }
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of entries) {
+      if (!SAFE_ERROR_KEY.test(key) || FORBIDDEN_ERROR_KEYS.test(key)) {
+        return undefined;
+      }
+      const sanitized = sanitizeErrorJson(item, depth + 1);
+      if (sanitized === undefined) {
+        return undefined;
+      }
+      result[key] = sanitized;
+    }
+    return result;
+  }
+
+  return undefined;
+}
 
 async function refreshAccountsSession(
   refreshToken: string,
@@ -64,12 +120,22 @@ function refreshFailureResponse(result: RefreshResult): Response {
   return clearAuthCookies(apiError("Authentication required.", 401));
 }
 
-function safeBackendFailure(response: DjangoResponse): Response {
+function safeBackendFailure<T>(
+  response: DjangoResponse,
+  request: AccountsBackendRequest<T>,
+): Response {
   if (response.failure || response.status >= 500) {
     return apiError(
       "SkillTrack is temporarily unavailable. Please try again.",
       503,
     );
+  }
+  if (request.passthroughErrorStatuses?.has(response.status)) {
+    const error = sanitizeErrorJson(response.data);
+    if (error !== undefined) {
+      return authJsonResponse(error, { status: response.status });
+    }
+    return apiError("SkillTrack returned an invalid response.", 502);
   }
   if (response.status === 403) {
     return apiError("Forbidden.", 403);
@@ -82,8 +148,7 @@ function safeBackendFailure(response: DjangoResponse): Response {
 }
 
 export async function requestAccountsBackend<T>(
-  path: string,
-  parseSuccess: SuccessParser<T>,
+  request: AccountsBackendRequest<T>,
 ): Promise<Response> {
   const { access, refresh } = await readAuthCookies();
   let accessToken = access;
@@ -113,8 +178,9 @@ export async function requestAccountsBackend<T>(
     accessToken = refreshResult.access;
   }
 
-  let backendResponse = await requestDjango(path, {
-    method: "GET",
+  let backendResponse = await requestDjango(request.path, {
+    method: request.method,
+    body: request.body,
     accessToken,
   });
 
@@ -125,8 +191,9 @@ export async function requestAccountsBackend<T>(
       return refreshFailureResponse(refreshResult);
     }
     refreshedTokens = refreshResult;
-    backendResponse = await requestDjango(path, {
-      method: "GET",
+    backendResponse = await requestDjango(request.path, {
+      method: request.method,
+      body: request.body,
       accessToken: refreshResult.access,
     });
   }
@@ -135,10 +202,10 @@ export async function requestAccountsBackend<T>(
     return clearAuthCookies(apiError("Authentication required.", 401));
   }
   if (!backendResponse.ok) {
-    return finalize(safeBackendFailure(backendResponse));
+    return finalize(safeBackendFailure(backendResponse, request));
   }
 
-  const parsed = parseSuccess(backendResponse.data);
+  const parsed = request.parseSuccess(backendResponse.data);
   if (!parsed) {
     return finalize(
       apiError("SkillTrack returned an invalid response.", 502),

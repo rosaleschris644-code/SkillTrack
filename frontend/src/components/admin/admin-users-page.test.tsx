@@ -1,0 +1,250 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const mockLoadAdminUsers = vi.fn();
+const mockCreateAdminUser = vi.fn();
+const mockUpdateAdminUserStatus = vi.fn();
+
+vi.mock("@/lib/accounts/client", () => ({
+  loadAdminUsers: (...args: unknown[]) => mockLoadAdminUsers(...args),
+  createAdminUser: (...args: unknown[]) => mockCreateAdminUser(...args),
+  updateAdminUserStatus: (...args: unknown[]) =>
+    mockUpdateAdminUserStatus(...args),
+}));
+
+import { AdminUsersPage } from "@/components/admin/admin-users-page";
+
+const TEACHER = {
+  id: 1,
+  username: "terry.teach",
+  role: "TEACHER" as const,
+  is_active: true,
+  first_name: "Terry",
+  last_name: "Teach",
+};
+
+const INACTIVE_STUDENT = {
+  id: 2,
+  username: "sam.student",
+  role: "STUDENT" as const,
+  is_active: false,
+  first_name: "Sam",
+  last_name: "Student",
+};
+
+beforeEach(() => {
+  mockLoadAdminUsers.mockReset();
+  mockCreateAdminUser.mockReset();
+  mockUpdateAdminUserStatus.mockReset();
+});
+
+describe("AdminUsersPage", () => {
+  it("shows a loading state before data resolves", () => {
+    mockLoadAdminUsers.mockReturnValue(new Promise(() => {}));
+    render(<AdminUsersPage />);
+    expect(screen.getByText("Loading users.")).toBeInTheDocument();
+  });
+
+  it("renders username, role, and status for each user", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER, INACTIVE_STUDENT],
+    });
+
+    render(<AdminUsersPage />);
+
+    const teacherRow = (
+      await screen.findByText("@terry.teach · Teacher")
+    ).closest("li")!;
+    const studentRow = screen.getByText("@sam.student · Student").closest(
+      "li",
+    )!;
+    expect(within(teacherRow).getByText("Active")).toBeInTheDocument();
+    expect(within(studentRow).getByText("Inactive")).toBeInTheDocument();
+  });
+
+  it("shows an empty state when no users exist", async () => {
+    mockLoadAdminUsers.mockResolvedValue({ ok: true, status: 200, data: [] });
+
+    render(<AdminUsersPage />);
+
+    expect(await screen.findByText("No users found.")).toBeInTheDocument();
+  });
+
+  it("shows an error state and supports retry", async () => {
+    mockLoadAdminUsers.mockResolvedValueOnce({ ok: false, status: 503 });
+    mockLoadAdminUsers.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [TEACHER],
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+
+    expect(
+      await screen.findByText(
+        "SkillTrack is temporarily unavailable. Please try again.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByText("@terry.teach · Teacher")).toBeInTheDocument();
+  });
+
+  it("filters the loaded list by search text client-side", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER, INACTIVE_STUDENT],
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await screen.findByText("@terry.teach · Teacher");
+
+    await user.type(screen.getByLabelText("Search users"), "sam");
+
+    expect(screen.queryByText("@terry.teach · Teacher")).not.toBeInTheDocument();
+    expect(screen.getByText("@sam.student · Student")).toBeInTheDocument();
+  });
+
+  it("shows a search-no-results state", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER],
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await screen.findByText("@terry.teach · Teacher");
+
+    await user.type(screen.getByLabelText("Search users"), "nobody");
+
+    expect(
+      await screen.findByText("No users match your search."),
+    ).toBeInTheDocument();
+  });
+
+  it("reloads with a role filter", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER],
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await waitFor(() => expect(mockLoadAdminUsers).toHaveBeenCalledTimes(1));
+
+    await user.selectOptions(screen.getByLabelText("Role"), "STUDENT");
+
+    await waitFor(() => expect(mockLoadAdminUsers).toHaveBeenCalledTimes(2));
+    expect(mockLoadAdminUsers.mock.calls[1][0]).toEqual({
+      role: "STUDENT",
+      status: undefined,
+    });
+  });
+
+  it("reloads with a status filter", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER],
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await waitFor(() => expect(mockLoadAdminUsers).toHaveBeenCalledTimes(1));
+
+    await user.selectOptions(screen.getByLabelText("Status"), "inactive");
+
+    await waitFor(() => expect(mockLoadAdminUsers).toHaveBeenCalledTimes(2));
+    expect(mockLoadAdminUsers.mock.calls[1][0]).toEqual({
+      role: undefined,
+      status: "inactive",
+    });
+  });
+
+  it("opens the create dialog from the Add user button", async () => {
+    mockLoadAdminUsers.mockResolvedValue({ ok: true, status: 200, data: [] });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await screen.findByText("No users found.");
+
+    await user.click(screen.getByRole("button", { name: /add user/i }));
+
+    expect(
+      await screen.findByRole("dialog", { name: /add user/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a success banner and reloads the list after creating a user", async () => {
+    mockLoadAdminUsers.mockResolvedValue({ ok: true, status: 200, data: [] });
+    mockCreateAdminUser.mockResolvedValue({
+      ok: true,
+      status: 201,
+      data: { ...TEACHER, username: "new-teacher" },
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await screen.findByText("No users found.");
+
+    await user.click(screen.getByRole("button", { name: /add user/i }));
+    const dialog = await screen.findByRole("dialog", { name: /add user/i });
+    await user.type(within(dialog).getByLabelText(/^username/i), "new-teacher");
+    await user.type(within(dialog).getByLabelText(/^password/i), "Correct-Horse-42");
+    await user.type(
+      within(dialog).getByLabelText(/confirm password/i),
+      "Correct-Horse-42",
+    );
+    await user.click(within(dialog).getByRole("button", { name: /create user/i }));
+
+    expect(
+      await screen.findByText(/teacher account "new-teacher" created/i),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockLoadAdminUsers).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens the status confirmation dialog and deactivates a user", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER],
+    });
+    mockUpdateAdminUserStatus.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...TEACHER, is_active: false },
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await screen.findByText("@terry.teach · Teacher");
+
+    await user.click(
+      screen.getByRole("button", { name: /deactivate terry.teach/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Deactivate" }),
+    );
+
+    await waitFor(() =>
+      expect(mockUpdateAdminUserStatus).toHaveBeenCalledWith(
+        1,
+        false,
+        expect.anything(),
+      ),
+    );
+    expect(
+      await screen.findByText(/"terry.teach" deactivated/i),
+    ).toBeInTheDocument();
+  });
+});

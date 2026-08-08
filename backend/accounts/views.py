@@ -1,4 +1,8 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from rest_framework import generics
+from rest_framework import serializers
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
@@ -8,9 +12,14 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .models import User
+from .permissions import IsAdminRole
 from .permissions import IsTeacherOrAdmin
+from .serializers import AdminUserCreateSerializer
+from .serializers import AdminUserListSerializer
+from .serializers import AdminUserStatusSerializer
 from .serializers import LoginSerializer
 from .serializers import LogoutSerializer
+from .serializers import MANAGED_ROLE_VALUES
 from .serializers import StudentPickerSerializer
 from .serializers import UserSerializer
 
@@ -42,6 +51,90 @@ class StudentListView(generics.ListAPIView):
             is_active=True,
             role=User.Role.STUDENT,
         ).order_by("last_name", "first_name", "username", "id")
+
+
+class AdminUserListCreateView(APIView):
+    """Admin User Management v1: list/create TEACHER, STUDENT, and PARENT
+    accounts only. ADMIN accounts are never listed or creatable here — see
+    ``accounts.serializers.MANAGED_ROLES``.
+    """
+
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def get(self, request):
+        queryset = User.objects.filter(role__in=MANAGED_ROLE_VALUES)
+
+        search = request.query_params.get("search")
+        if search:
+            queryset = queryset.filter(
+                Q(username__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+            )
+
+        role = request.query_params.get("role")
+        if role is not None:
+            if role not in MANAGED_ROLE_VALUES:
+                return Response(
+                    {"role": ["Enter a valid role."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(role=role)
+
+        status_param = request.query_params.get("status")
+        if status_param == "active":
+            queryset = queryset.filter(is_active=True)
+        elif status_param == "inactive":
+            queryset = queryset.filter(is_active=False)
+        elif status_param is not None:
+            return Response(
+                {"status": ["Enter a valid status."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        queryset = queryset.order_by("username", "id")
+        return Response(AdminUserListSerializer(queryset, many=True).data)
+
+    def post(self, request):
+        serializer = AdminUserCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(
+            AdminUserListSerializer(user).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AdminUserStatusView(APIView):
+    """Admin User Management v1: activate/deactivate one managed account.
+
+    Narrowly scoped by design: only ``is_active`` may be set (enforced by
+    ``AdminUserStatusSerializer`), and only TEACHER/STUDENT/PARENT accounts
+    are reachable at all — an ADMIN target id resolves as a generic 404,
+    identical to a nonexistent id, so an ADMIN account's existence is never
+    distinguishable through this endpoint.
+    """
+
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def patch(self, request, user_id):
+        user = get_object_or_404(
+            User, pk=user_id, role__in=MANAGED_ROLE_VALUES,
+        )
+        serializer = AdminUserStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user.is_active = serializer.validated_data["is_active"]
+        try:
+            user.full_clean(validate_constraints=False)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+        try:
+            user.save(update_fields=["is_active"])
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+
+        return Response(AdminUserListSerializer(user).data)
 
 
 class LogoutView(generics.GenericAPIView):

@@ -1,9 +1,17 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.tokens import TokenError
 
 from .models import User
+
+# The v1 Admin User Management surface manages only these three roles.
+# ADMIN accounts are deliberately never listed, created, or mutated
+# through this endpoint group — see accounts/views.py.
+MANAGED_ROLES = (User.Role.TEACHER, User.Role.STUDENT, User.Role.PARENT)
+MANAGED_ROLE_VALUES = tuple(role.value for role in MANAGED_ROLES)
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -24,6 +32,87 @@ class StudentPickerSerializer(serializers.ModelSerializer):
         model = User
         fields = ("id", "username", "first_name", "last_name")
         read_only_fields = fields
+
+
+class AdminUserListSerializer(serializers.ModelSerializer):
+    """An Admin's read view of one managed (TEACHER/STUDENT/PARENT) account.
+
+    Deliberately excludes password, JWT, and permission internals — only
+    the fields the Admin Users UI needs to display and act on.
+    """
+
+    class Meta:
+        model = User
+        fields = ("id", "username", "role", "is_active", "first_name", "last_name")
+        read_only_fields = fields
+
+
+class AdminUserCreateSerializer(serializers.Serializer):
+    """Creates one TEACHER/STUDENT/PARENT account for the Admin Users UI.
+
+    A plain ``Serializer`` rather than a ``ModelSerializer``: password
+    hashing must go through ``User.objects.create_user()``, not a
+    ModelSerializer's default unhashed instance construction, so this
+    validates the input shape and hands the actual creation to ``save()``.
+    """
+
+    username = serializers.CharField(max_length=150)
+    role = serializers.ChoiceField(
+        choices=[(role.value, role.label) for role in MANAGED_ROLES],
+    )
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    first_name = serializers.CharField(
+        max_length=150, required=False, allow_blank=True, default="",
+    )
+    last_name = serializers.CharField(
+        max_length=150, required=False, allow_blank=True, default="",
+    )
+
+    def validate_username(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Enter a username.")
+        if User.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError(
+                "A user with this username already exists.",
+            )
+        return value
+
+    def validate_password(self, value):
+        try:
+            validate_password(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(list(exc.messages)) from exc
+        return value
+
+    def create(self, validated_data):
+        return User.objects.create_user(
+            username=validated_data["username"],
+            password=validated_data["password"],
+            role=validated_data["role"],
+            first_name=validated_data.get("first_name", ""),
+            last_name=validated_data.get("last_name", ""),
+            is_active=True,
+        )
+
+
+class AdminUserStatusSerializer(serializers.Serializer):
+    """Shape guard only — ``is_active`` is the sole field this endpoint
+    ever accepts. Username, role, and password changes are rejected here
+    before the request ever reaches the model, so this endpoint can never
+    be used to edit anything but active/inactive status.
+    """
+
+    is_active = serializers.BooleanField()
+
+    def validate(self, attrs):
+        allowed_fields = {"is_active"}
+        unknown = set(self.initial_data.keys()) - allowed_fields
+        if unknown:
+            raise serializers.ValidationError(
+                "This request has unknown fields.",
+            )
+        return attrs
 
 
 class LoginSerializer(TokenObtainPairSerializer):

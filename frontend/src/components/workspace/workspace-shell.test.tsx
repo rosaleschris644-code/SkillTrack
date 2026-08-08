@@ -86,3 +86,86 @@ describe("WorkspaceShell parent report navigation", () => {
     },
   );
 });
+
+describe("WorkspaceShell assessments navigation", () => {
+  it("shows the Assessments link for a teacher", () => {
+    renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+      user: MOCK_USERS.TEACHER,
+    });
+
+    expect(
+      screen.getByRole("link", { name: /^assessments$/i }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["ADMIN", "STUDENT", "PARENT"] as const)(
+    "hides the Assessments link for role %s",
+    (role) => {
+      renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+        user: MOCK_USERS[role],
+      });
+
+      expect(
+        screen.queryByRole("link", { name: /^assessments$/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
+});
+
+describe("WorkspaceShell administrator workspace overview", () => {
+  it("describes user administration as an implemented SkillTrack module, not Django-Admin-only or Planned", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
+
+    expect(screen.getByText("User administration")).toBeInTheDocument();
+    expect(
+      screen.getByText(/manage teacher, student, and parent accounts/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/handled through django admin for this prototype/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("User access")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Manage approved accounts and role assignments."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("links to /workspace/users", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
+
+    expect(
+      screen.getByRole("link", { name: /manage users/i }),
+    ).toHaveAttribute("href", "/workspace/users");
+  });
+
+  it("still lists the remaining admin modules as planned", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
+
+    expect(screen.getByText("Assessment governance")).toBeInTheDocument();
+    expect(screen.getByText("System reports")).toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceShell users navigation", () => {
+  it("shows the Users link for an administrator", () => {
+    renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+      user: MOCK_USERS.ADMIN,
+    });
+
+    expect(
+      screen.getByRole("link", { name: /^users$/i }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["TEACHER", "STUDENT", "PARENT"] as const)(
+    "hides the Users link for role %s",
+    (role) => {
+      renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+        user: MOCK_USERS[role],
+      });
+
+      expect(
+        screen.queryByRole("link", { name: /^users$/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
+});

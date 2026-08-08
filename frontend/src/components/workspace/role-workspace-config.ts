@@ -22,10 +22,6 @@ export const ROLE_WORKSPACE_CONFIG = {
       "Your workspace will support user access, assessment governance, and platform oversight as the system grows.",
     plannedModules: [
       {
-        name: "User access",
-        description: "Manage approved accounts and role assignments.",
-      },
-      {
         name: "Assessment governance",
         description:
           "Review assessment standards and platform-wide controls.",

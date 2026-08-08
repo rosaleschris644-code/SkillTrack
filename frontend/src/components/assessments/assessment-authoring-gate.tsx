@@ -11,7 +11,7 @@ export function AssessmentAuthoringGate({
   children: React.ReactNode;
 }) {
   const { user } = useAuth();
-  const isAllowed = user?.role === "TEACHER" || user?.role === "ADMIN";
+  const isAllowed = user?.role === "TEACHER";
 
   if (isAllowed) {
     return children;
@@ -29,8 +29,8 @@ export function AssessmentAuthoringGate({
         Assessment authoring is unavailable.
       </h1>
       <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
-        Assessment authoring is available only to teachers and administrators.
-        Your account remains protected by the server&apos;s authorization rules.
+        Assessment authoring is available only to teachers. Your account
+        remains protected by the server&apos;s authorization rules.
       </p>
       <Link
         href="/workspace"
