@@ -1,0 +1,230 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const mockLoadLinkedStudents = vi.fn();
+const mockLoadReportableResults = vi.fn();
+const mockCreateRequest = vi.fn();
+
+vi.mock("@/lib/parent-portal/client", () => ({
+  loadLinkedStudents: (...args: unknown[]) =>
+    mockLoadLinkedStudents(...args),
+  loadReportableResults: (...args: unknown[]) =>
+    mockLoadReportableResults(...args),
+  createParentReportRequest: (...args: unknown[]) =>
+    mockCreateRequest(...args),
+}));
+
+import { ParentReportsListPage } from "@/components/parent-portal/parent-reports-list-page";
+
+const STUDENT = {
+  id: 2,
+  username: "student.user",
+  first_name: "Sam",
+  last_name: "Student",
+};
+
+const RESULT_NO_REQUEST = {
+  id: 17,
+  assignment_id: 30,
+  assessment_id: 5,
+  assessment_title: "Fractions Quiz",
+  student: STUDENT,
+  submitted_at: "2026-01-01T00:00:00Z",
+  earned_points: 8,
+  total_points: 10,
+  percentage: 80,
+  request_id: null,
+  request_status: null,
+};
+
+const RESULT_PENDING = {
+  ...RESULT_NO_REQUEST,
+  id: 18,
+  request_id: 41,
+  request_status: "PENDING" as const,
+};
+
+beforeEach(() => {
+  mockLoadLinkedStudents.mockReset();
+  mockLoadReportableResults.mockReset();
+  mockCreateRequest.mockReset();
+});
+
+describe("ParentReportsListPage", () => {
+  it("shows a loading state before data resolves", () => {
+    mockLoadLinkedStudents.mockReturnValue(new Promise(() => {}));
+    mockLoadReportableResults.mockReturnValue(new Promise(() => {}));
+
+    render(<ParentReportsListPage />);
+
+    expect(screen.getByText("Loading your reports.")).toBeInTheDocument();
+  });
+
+  it("shows an empty state when there is no verified linked child", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [] });
+    mockLoadReportableResults.mockResolvedValue({ ok: true, status: 200, data: [] });
+
+    render(<ParentReportsListPage />);
+
+    expect(
+      await screen.findByText(/no verified linked learner/i),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an empty state when there are no submitted results", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [STUDENT],
+    });
+    mockLoadReportableResults.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [],
+    });
+
+    render(<ParentReportsListPage />);
+
+    expect(
+      await screen.findByText(/no submitted results/i),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an error state and supports retry", async () => {
+    mockLoadLinkedStudents.mockResolvedValueOnce({ ok: false, status: 503 });
+    mockLoadReportableResults.mockResolvedValueOnce({ ok: false, status: 503 });
+    mockLoadLinkedStudents.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [STUDENT],
+    });
+    mockLoadReportableResults.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [RESULT_NO_REQUEST],
+    });
+    const user = userEvent.setup();
+
+    render(<ParentReportsListPage />);
+
+    expect(
+      await screen.findByText(
+        "SkillTrack is temporarily unavailable. Please try again.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByText("Fractions Quiz")).toBeInTheDocument();
+  });
+
+  it("renders a result with a Request report action when no request exists", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [STUDENT],
+    });
+    mockLoadReportableResults.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [RESULT_NO_REQUEST],
+    });
+
+    render(<ParentReportsListPage />);
+
+    expect(await screen.findByText("Fractions Quiz")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /request report/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a Pending link instead of a request action when a request already exists", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [STUDENT],
+    });
+    mockLoadReportableResults.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [RESULT_PENDING],
+    });
+
+    render(<ParentReportsListPage />);
+
+    const link = await screen.findByRole("link", { name: /pending/i });
+    expect(link).toHaveAttribute("href", "/workspace/reports/41");
+    expect(
+      screen.queryByRole("button", { name: /request report/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("requests a report and reloads the list on success", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [STUDENT],
+    });
+    mockLoadReportableResults.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [RESULT_NO_REQUEST],
+    });
+    mockLoadReportableResults.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [RESULT_PENDING],
+    });
+    mockCreateRequest.mockResolvedValue({
+      ok: true,
+      status: 201,
+      data: { id: 41, status: "PENDING" },
+    });
+    const user = userEvent.setup();
+
+    render(<ParentReportsListPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /request report/i }),
+    );
+
+    await waitFor(() => expect(mockCreateRequest).toHaveBeenCalledTimes(1));
+    expect(mockCreateRequest.mock.calls[0][0]).toBe(17);
+    expect(await screen.findByRole("link", { name: /pending/i })).toBeInTheDocument();
+  });
+
+  it("shows an inline error when the request action fails", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [STUDENT],
+    });
+    mockLoadReportableResults.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [RESULT_NO_REQUEST],
+    });
+    mockCreateRequest.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: {
+        code: "parent_report_request.already_exists",
+        detail: "A report request already exists for this result.",
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<ParentReportsListPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /request report/i }),
+    );
+
+    expect(
+      await screen.findByText(
+        "A report request already exists for this result.",
+      ),
+    ).toBeInTheDocument();
+  });
+});

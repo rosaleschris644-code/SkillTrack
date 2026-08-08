@@ -1,0 +1,149 @@
+from rest_framework import serializers
+
+from assessments.models import Submission
+from assessments.services import _percentage_for
+
+from .models import ParentReportRequest
+
+
+class UserIdentitySerializer(serializers.Serializer):
+    """The minimal identity fields safe to expose across the Parent/Teacher
+    report workflow — never anything else about the account."""
+
+    id = serializers.IntegerField(read_only=True)
+    username = serializers.CharField(read_only=True)
+    first_name = serializers.CharField(read_only=True)
+    last_name = serializers.CharField(read_only=True)
+
+
+class ParentReportableSubmissionSerializer(serializers.ModelSerializer):
+    """One submitted result a Parent may request, plus any existing request.
+
+    Score/percentage are safe pre-approval metadata per the product spec —
+    only the detailed skill breakdown and recommendation stay gated behind
+    an APPROVED request.
+    """
+
+    assignment_id = serializers.IntegerField(read_only=True)
+    assessment_id = serializers.IntegerField(
+        source="assignment.assessment_id", read_only=True,
+    )
+    assessment_title = serializers.CharField(
+        source="assignment.assessment.title", read_only=True,
+    )
+    student = serializers.SerializerMethodField()
+    percentage = serializers.SerializerMethodField()
+    request_id = serializers.SerializerMethodField()
+    request_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Submission
+        fields = (
+            "id",
+            "assignment_id",
+            "assessment_id",
+            "assessment_title",
+            "student",
+            "submitted_at",
+            "earned_points",
+            "total_points",
+            "percentage",
+            "request_id",
+            "request_status",
+        )
+        read_only_fields = fields
+
+    def get_student(self, obj):
+        return UserIdentitySerializer(obj.assignment.student).data
+
+    def get_percentage(self, obj):
+        return _percentage_for(obj.earned_points, obj.total_points)
+
+    def _existing_request(self, obj):
+        return self.context.get("requests_by_submission", {}).get(obj.id)
+
+    def get_request_id(self, obj):
+        existing = self._existing_request(obj)
+        return existing.id if existing else None
+
+    def get_request_status(self, obj):
+        existing = self._existing_request(obj)
+        return existing.status if existing else None
+
+
+class ParentReportRequestSerializer(serializers.ModelSerializer):
+    """A parent's own request — status metadata only, never report contents.
+
+    Approved report contents are attached separately by the detail view,
+    which only does so once ``status == APPROVED``.
+    """
+
+    submission_id = serializers.IntegerField(read_only=True)
+    assessment_id = serializers.IntegerField(
+        source="submission.assignment.assessment_id", read_only=True,
+    )
+    assessment_title = serializers.CharField(
+        source="submission.assignment.assessment.title", read_only=True,
+    )
+    submitted_at = serializers.DateTimeField(
+        source="submission.submitted_at", read_only=True,
+    )
+
+    class Meta:
+        model = ParentReportRequest
+        fields = (
+            "id",
+            "status",
+            "submission_id",
+            "assessment_id",
+            "assessment_title",
+            "submitted_at",
+            "created_at",
+            "reviewed_at",
+        )
+        read_only_fields = fields
+
+
+class ParentReportRequestCreateSerializer(serializers.Serializer):
+    """Shape guard only — ownership/verification is proven in the service."""
+
+    submission_id = serializers.IntegerField(min_value=1)
+
+
+class TeacherParentReportRequestSerializer(serializers.ModelSerializer):
+    """A teacher/admin's own-assessment view of one Parent report request."""
+
+    parent = serializers.SerializerMethodField()
+    student = serializers.SerializerMethodField()
+    submission_id = serializers.IntegerField(read_only=True)
+    assessment_id = serializers.IntegerField(
+        source="submission.assignment.assessment_id", read_only=True,
+    )
+    assessment_title = serializers.CharField(
+        source="submission.assignment.assessment.title", read_only=True,
+    )
+    submitted_at = serializers.DateTimeField(
+        source="submission.submitted_at", read_only=True,
+    )
+
+    class Meta:
+        model = ParentReportRequest
+        fields = (
+            "id",
+            "status",
+            "parent",
+            "student",
+            "submission_id",
+            "assessment_id",
+            "assessment_title",
+            "submitted_at",
+            "created_at",
+            "reviewed_at",
+        )
+        read_only_fields = fields
+
+    def get_parent(self, obj):
+        return UserIdentitySerializer(obj.parent).data
+
+    def get_student(self, obj):
+        return UserIdentitySerializer(obj.submission.assignment.student).data

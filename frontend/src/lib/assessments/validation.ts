@@ -1,6 +1,7 @@
 import "server-only";
 
 import { apiError } from "@/lib/auth/responses";
+import { parsePositiveResourceId } from "@/lib/resource-id";
 
 const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 
@@ -14,14 +15,7 @@ export interface InvalidJsonObject {
   error: Response;
 }
 
-export function parsePositiveResourceId(value: string): number | null {
-  if (!/^[1-9]\d*$/.test(value)) {
-    return null;
-  }
-
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : null;
-}
+export { parsePositiveResourceId };
 
 export async function readJsonObject(
   request: Request,

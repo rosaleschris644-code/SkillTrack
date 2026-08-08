@@ -1,0 +1,184 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.permissions import IsParentRole
+from accounts.permissions import IsTeacherOrAdmin
+from assessments.models import ResultRecommendation
+from assessments.serializers import StudentRecommendationSerializer
+from assessments.serializers import SubmissionResultSerializer
+from assessments.services import compute_skill_breakdown
+
+from .models import ParentReportRequest
+from .serializers import ParentReportableSubmissionSerializer
+from .serializers import ParentReportRequestCreateSerializer
+from .serializers import ParentReportRequestSerializer
+from .serializers import TeacherParentReportRequestSerializer
+from .serializers import UserIdentitySerializer
+from .services import REPORT_REQUEST_ALREADY_EXISTS_CODE
+from .services import REPORT_REQUEST_ALREADY_EXISTS_MESSAGE
+from .services import REPORT_REQUEST_INVALID_TRANSITION_CODE
+from .services import REPORT_REQUEST_INVALID_TRANSITION_MESSAGE
+from .services import approve_report_request
+from .services import create_report_request
+from .services import get_parent_report_request
+from .services import get_teacher_report_request
+from .services import list_parent_report_requests
+from .services import list_parent_reportable_submissions
+from .services import list_teacher_report_requests
+from .services import list_verified_linked_students
+from .services import reject_report_request
+
+REPORT_REQUEST_INVALID_CODE = "parent_report_request.invalid"
+_REPORT_REQUEST_ERROR_DETAILS = {
+    REPORT_REQUEST_ALREADY_EXISTS_CODE: REPORT_REQUEST_ALREADY_EXISTS_MESSAGE,
+    REPORT_REQUEST_INVALID_TRANSITION_CODE: REPORT_REQUEST_INVALID_TRANSITION_MESSAGE,
+}
+_REPORT_REQUEST_CONFLICT_CODES = {
+    REPORT_REQUEST_ALREADY_EXISTS_CODE,
+    REPORT_REQUEST_INVALID_TRANSITION_CODE,
+}
+
+
+def _report_request_error_response(exc):
+    """Turns a service ValidationError into a safe machine-readable error.
+
+    Same convention as assessments' ``_recommendation_error_response``: only
+    ``exc.code`` is read and looked up in a fixed table, so no raw
+    model/field message can ever reach the response body.
+    """
+    code = getattr(exc, "code", None)
+    if code not in _REPORT_REQUEST_ERROR_DETAILS:
+        code = REPORT_REQUEST_INVALID_CODE
+    detail = _REPORT_REQUEST_ERROR_DETAILS.get(
+        code, "The request could not be completed.",
+    )
+    payload = {"code": code, "detail": detail}
+    if code in _REPORT_REQUEST_CONFLICT_CODES:
+        return Response(payload, status=status.HTTP_409_CONFLICT)
+    return Response(payload, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _approved_report_payload(report_request):
+    submission = report_request.submission
+    result_data = SubmissionResultSerializer(
+        submission,
+        context={"skill_breakdown": compute_skill_breakdown(submission)},
+    ).data
+    recommendation = ResultRecommendation.objects.filter(
+        submission=submission,
+        status=ResultRecommendation.Status.APPROVED,
+    ).first()
+    return {
+        "learner": UserIdentitySerializer(submission.assignment.student).data,
+        "assessment_title": result_data["assessment_title"],
+        "submitted_at": result_data["submitted_at"],
+        "earned_points": result_data["earned_points"],
+        "total_points": result_data["total_points"],
+        "percentage": result_data["percentage"],
+        "skill_breakdown": result_data["skill_breakdown"],
+        "recommendation": (
+            StudentRecommendationSerializer(recommendation).data
+            if recommendation is not None
+            else None
+        ),
+    }
+
+
+class ParentAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsParentRole)
+
+
+class ParentLinkedStudentListView(ParentAPIView):
+    def get(self, request):
+        students = list_verified_linked_students(request.user)
+        return Response(UserIdentitySerializer(students, many=True).data)
+
+
+class ParentReportableResultListView(ParentAPIView):
+    def get(self, request):
+        submissions = list_parent_reportable_submissions(request.user)
+        existing_requests = {
+            report_request.submission_id: report_request
+            for report_request in ParentReportRequest.objects.filter(
+                parent=request.user, submission__in=submissions,
+            )
+        }
+        serializer = ParentReportableSubmissionSerializer(
+            submissions,
+            many=True,
+            context={"requests_by_submission": existing_requests},
+        )
+        return Response(serializer.data)
+
+
+class ParentReportRequestListCreateView(ParentAPIView):
+    def get(self, request):
+        report_requests = list_parent_report_requests(request.user)
+        return Response(
+            ParentReportRequestSerializer(report_requests, many=True).data
+        )
+
+    def post(self, request):
+        serializer = ParentReportRequestCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            report_request = create_report_request(
+                request.user, serializer.validated_data["submission_id"],
+            )
+        except DjangoValidationError as exc:
+            return _report_request_error_response(exc)
+        return Response(
+            ParentReportRequestSerializer(report_request).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ParentReportRequestDetailView(ParentAPIView):
+    def get(self, request, request_id):
+        report_request = get_parent_report_request(request.user, request_id)
+        payload = ParentReportRequestSerializer(report_request).data
+        payload["report"] = (
+            _approved_report_payload(report_request)
+            if report_request.status == ParentReportRequest.Status.APPROVED
+            else None
+        )
+        return Response(payload)
+
+
+class TeacherParentReportAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+
+class TeacherParentReportRequestListView(TeacherParentReportAPIView):
+    def get(self, request):
+        report_requests = list_teacher_report_requests(request.user)
+        return Response(
+            TeacherParentReportRequestSerializer(report_requests, many=True).data
+        )
+
+
+class TeacherParentReportRequestDetailView(TeacherParentReportAPIView):
+    def get(self, request, request_id):
+        report_request = get_teacher_report_request(request_id, request.user)
+        return Response(TeacherParentReportRequestSerializer(report_request).data)
+
+
+class TeacherParentReportRequestApproveView(TeacherParentReportAPIView):
+    def post(self, request, request_id):
+        try:
+            report_request = approve_report_request(request_id, request.user)
+        except DjangoValidationError as exc:
+            return _report_request_error_response(exc)
+        return Response(TeacherParentReportRequestSerializer(report_request).data)
+
+
+class TeacherParentReportRequestRejectView(TeacherParentReportAPIView):
+    def post(self, request, request_id):
+        try:
+            report_request = reject_report_request(request_id, request.user)
+        except DjangoValidationError as exc:
+            return _report_request_error_response(exc)
+        return Response(TeacherParentReportRequestSerializer(report_request).data)

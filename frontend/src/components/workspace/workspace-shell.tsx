@@ -6,7 +6,9 @@ import {
   CircleDashed,
   ClipboardCheck,
   ClipboardList,
+  FileText,
   GraduationCap,
+  Inbox,
   LayoutDashboard,
   LogOut,
   ShieldCheck,
@@ -137,6 +139,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     user.role === "TEACHER" || user.role === "ADMIN";
   const canViewAssignedAssessments = user.role === "STUDENT";
   const canManageCurriculum = user.role === "ADMIN";
+  const canViewReports = user.role === "PARENT";
+  const canViewParentRequests = user.role === "TEACHER";
   const hasLiveWorkspaceSummary =
     user.role === "TEACHER" || user.role === "STUDENT";
   const workspaceIsCurrent = pathname === "/workspace";
@@ -145,6 +149,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   );
   const assignedAreCurrent = pathname.startsWith("/workspace/assigned");
   const curriculumIsCurrent = pathname.startsWith("/workspace/curriculum");
+  const reportsAreCurrent = pathname.startsWith("/workspace/reports");
+  const parentRequestsAreCurrent = pathname.startsWith(
+    "/workspace/parent-requests",
+  );
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -262,6 +270,36 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               >
                 <ClipboardList aria-hidden="true" className="size-4" />
                 Assessments
+              </Link>
+            ) : null}
+            {canViewParentRequests ? (
+              <Link
+                href="/workspace/parent-requests"
+                data-parent-requests-nav
+                aria-current={parentRequestsAreCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  parentRequestsAreCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
+                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                }`}
+              >
+                <Inbox aria-hidden="true" className="size-4" />
+                Parent requests
+              </Link>
+            ) : null}
+            {canViewReports ? (
+              <Link
+                href="/workspace/reports"
+                data-reports-nav
+                aria-current={reportsAreCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  reportsAreCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
+                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                }`}
+              >
+                <FileText aria-hidden="true" className="size-4" />
+                Reports
               </Link>
             ) : null}
             {canViewAssignedAssessments ? (

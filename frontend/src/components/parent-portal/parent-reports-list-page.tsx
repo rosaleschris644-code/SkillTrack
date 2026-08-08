@@ -1,0 +1,250 @@
+"use client";
+
+import { CircleAlert, FileText, LoaderCircle, RotateCw } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  createParentReportRequest,
+  loadLinkedStudents,
+  loadReportableResults,
+} from "@/lib/parent-portal/client";
+import type {
+  ParentReportRequestStatus,
+  ReportableSubmission,
+  UserIdentity,
+} from "@/lib/parent-portal/types";
+
+function describeError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "Reports are available only to parents.";
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not load your reports. Please try again.";
+}
+
+const STATUS_LABEL: Record<ParentReportRequestStatus, string> = {
+  PENDING: "Pending",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+};
+
+const STATUS_STYLES: Record<ParentReportRequestStatus, string> = {
+  PENDING: "border-amber-200 bg-amber-50 text-amber-900",
+  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900",
+  REJECTED: "border-red-200 bg-red-50 text-red-900",
+};
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | {
+      kind: "loaded";
+      students: UserIdentity[];
+      results: ReportableSubmission[];
+    };
+
+export function ParentReportsListPage() {
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [reloadKey, setReloadKey] = useState(0);
+  const [pendingSubmissionId, setPendingSubmissionId] = useState<
+    number | null
+  >(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
+
+  // Render-time reset (React's documented pattern for adjusting state from a
+  // changed prop/key) rather than an unconditional setState in the effect
+  // body, which would trigger a cascading render on every reloadKey change.
+  const [committedReloadKey, setCommittedReloadKey] = useState(reloadKey);
+  if (committedReloadKey !== reloadKey) {
+    setCommittedReloadKey(reloadKey);
+    setPhase({ kind: "loading" });
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    void Promise.all([
+      loadLinkedStudents(controller.signal),
+      loadReportableResults(controller.signal),
+    ])
+      .then(([studentsOutcome, resultsOutcome]) => {
+        if (controller.signal.aborted) return;
+        if (!studentsOutcome.ok) {
+          setPhase({
+            kind: "error",
+            message: describeError(studentsOutcome.status),
+          });
+          return;
+        }
+        if (!resultsOutcome.ok) {
+          setPhase({
+            kind: "error",
+            message: describeError(resultsOutcome.status),
+          });
+          return;
+        }
+        setPhase({
+          kind: "loaded",
+          students: studentsOutcome.data,
+          results: resultsOutcome.data,
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setPhase({ kind: "error", message: describeError(0) });
+      });
+
+    return () => controller.abort();
+  }, [reloadKey]);
+
+  async function handleRequest(submissionId: number) {
+    setPendingSubmissionId(submissionId);
+    setRequestError(null);
+    const controller = new AbortController();
+    const result = await createParentReportRequest(
+      submissionId,
+      controller.signal,
+    );
+    setPendingSubmissionId(null);
+    if (!result.ok) {
+      setRequestError(
+        result.error?.detail ??
+          "We could not submit this request. Please try again.",
+      );
+      return;
+    }
+    setReloadKey((value) => value + 1);
+  }
+
+  let content: React.ReactNode;
+  if (phase.kind === "loading") {
+    content = (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+      >
+        <LoaderCircle
+          aria-hidden="true"
+          className="mr-2 size-5 animate-spin text-sky-700"
+        />
+        Loading your reports.
+      </div>
+    );
+  } else if (phase.kind === "error") {
+    content = (
+      <section
+        data-parent-reports-error
+        role="alert"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <h2 className="font-semibold">Reports unavailable</h2>
+            <p className="mt-1 text-sm leading-6">{phase.message}</p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={() => setReloadKey((value) => value + 1)}
+          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+        >
+          <RotateCw aria-hidden="true" className="size-4" />
+          Try again
+        </Button>
+      </section>
+    );
+  } else if (phase.students.length === 0) {
+    content = (
+      <div
+        data-no-linked-children
+        className="rounded-2xl border border-sky-100 bg-white p-8 text-center text-sm text-slate-600"
+      >
+        No verified linked learner is connected to your account yet. Contact
+        your school administrator to set up a verified link.
+      </div>
+    );
+  } else if (phase.results.length === 0) {
+    content = (
+      <div
+        data-no-reportable-results
+        className="rounded-2xl border border-sky-100 bg-white p-8 text-center text-sm text-slate-600"
+      >
+        No submitted results are available to request yet.
+      </div>
+    );
+  } else {
+    content = (
+      <ul className="space-y-3">
+        {phase.results.map((result) => (
+          <li key={result.id}>
+            <Card className="gap-0 rounded-2xl border border-sky-100 bg-white py-0">
+              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-slate-950">
+                    {result.assessment_title}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {result.student.first_name} {result.student.last_name}{" "}
+                    · {result.earned_points}/{result.total_points} (
+                    {result.percentage}%)
+                  </p>
+                </div>
+                {result.request_status === null ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={pendingSubmissionId === result.id}
+                    onClick={() => void handleRequest(result.id)}
+                    className="h-10 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800"
+                  >
+                    <FileText aria-hidden="true" className="size-3.5" />
+                    {pendingSubmissionId === result.id
+                      ? "Requesting…"
+                      : "Request report"}
+                  </Button>
+                ) : (
+                  <Link
+                    href={`/workspace/reports/${result.request_id}`}
+                    className={`inline-flex min-h-9 shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${STATUS_STYLES[result.request_status]}`}
+                  >
+                    {STATUS_LABEL[result.request_status]}
+                  </Link>
+                )}
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  return (
+    <AssessmentPageShell
+      eyebrow="Reports"
+      title="Learner reports"
+      description="Request a teacher-approved report for a verified linked learner's submitted result, and review the status of your requests."
+      backHref="/workspace"
+      backLabel="Back to workspace"
+    >
+      {requestError ? (
+        <p
+          role="alert"
+          aria-live="assertive"
+          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800"
+        >
+          {requestError}
+        </p>
+      ) : null}
+      {content}
+    </AssessmentPageShell>
+  );
+}
