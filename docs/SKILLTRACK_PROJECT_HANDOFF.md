@@ -2206,20 +2206,35 @@ POST /api/results/{id}/publish/
 
 This block predates Milestone 2H and is retained only as historical draft naming. Recommendation review/approval is now implemented with a different, actual contract (see the "Recommendations" block above); `/api/recommendations/{id}/approve/` above was never built and is superseded, not current. Class-wide/aggregate analytics and result publication (`/api/results/{id}/publish/`) remain genuinely unimplemented and are not superseded by anything built so far.
 
-#### Parent requests and reports
+#### Parent Report Request Workflow v1 (implemented — Section 12.34)
+
+```http
+GET  /api/parent/linked-students/
+GET  /api/parent/reportable-results/
+GET  /api/parent/requests/
+POST /api/parent/requests/
+GET  /api/parent/requests/{request_id}/
+
+GET  /api/parent/teacher/requests/
+GET  /api/parent/teacher/requests/{request_id}/
+POST /api/parent/teacher/requests/{request_id}/approve/
+POST /api/parent/teacher/requests/{request_id}/reject/
+```
+
+A bounded, request-based workflow implemented in a dedicated `backend/parent_portal` app and mounted at `/api/parent/`. A verified Parent (a `ParentStudentLink` with `is_verified=True`) may request read-only, browser-viewable access to a linked Student's reportable submission; the owning Teacher or Admin (`submission.assignment.assessment.created_by == actor`) reviews and approves or rejects the `PENDING` request under atomic/row-lock protection. Only an `APPROVED` request exposes the bounded report — learner safe identity, assessment title, `submitted_at`, `earned_points`, `total_points`, `percentage`, `skill_breakdown`, and an `APPROVED` recommendation only, reusing the existing deterministic `Submission`/`compute_skill_breakdown` functionality and the existing approved-only recommendation contract. `PENDING` and `REJECTED` request detail responses expose `report = null`. Unauthorized object access uses the existing safe generic 404 pattern. See Section 12.34 for the full closure record.
+
+PDF generation, email delivery, notification delivery, and downloadable report files are **not** implemented and remain deferred.
+
+The following earlier planning-draft route names were never built and are retained only as historical/superseded naming, not current contracts:
 
 ```http
 GET   /api/parent/children/
-POST  /api/parent/requests/
-GET   /api/parent/requests/
 PATCH /api/parent-requests/{id}/approve/
 PATCH /api/parent-requests/{id}/reject/
 POST  /api/parent-requests/{id}/generate-report/
 POST  /api/reports/{id}/send-email/
 GET   /api/reports/{id}/download/
 ```
-
-Route names may be refined later while preserving REST clarity and role enforcement.
 
 ### 10.4 Frontend routes
 
@@ -2236,9 +2251,15 @@ GET /workspace/assessments/assign                -> teacher/admin assignable-ass
 GET /workspace/assessments/assign/<assessmentId> -> assign/unassign students for one owned, published assessment
 GET /workspace/assessments/assign/<assessmentId>/results -> submitted-results list for one owned assessment (Teacher Results Review v1, Section 12.29)
 GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId> -> one submitted result's detail, score, and skill breakdown
+GET /workspace/reports                          -> Parent's report request list: verified linked children, reportable submissions, and request status (Parent Report Request Workflow v1, Section 12.34)
+GET /workspace/reports/<requestId>               -> Parent's request detail; only an APPROVED request renders the bounded report
+GET /workspace/parent-requests                   -> Teacher/admin's owner-scoped Parent report request list (Section 12.34)
+GET /workspace/parent-requests/<requestId>        -> Teacher/admin's request detail with Approve/Reject actions while PENDING
 ```
 
 Teachers and administrators can use the assessment authoring, assignment, and results-review routes for assessments they own. Students and parents do not see the Assessments navigation item; direct access renders an intentional unavailable state without mounting assessment data components or requesting `/api/assessments`. This frontend gate is only a navigation and presentation boundary. Django and the same-origin BFF remain the authorization boundaries.
+
+The `/workspace/reports` routes are visible only to PARENT; the `/workspace/parent-requests` routes are visible only to TEACHER. Direct access by any other role renders an intentional unavailable state without mounting the Parent-portal data components. As with the assessment routes above, this is only a navigation/presentation boundary — Django and the same-origin BFF remain the real authorization boundaries (see Section 10.6).
 
 Planned route groups:
 
@@ -2278,6 +2299,8 @@ Generic protected-route redirection is implemented for `/workspace`. The bare-lo
 
 Frontend navigation and visibility protection is implemented for `/workspace` and the assessment authoring routes through the reusable client guard and assessment-authoring gate. Protected content does not render while session state is loading or unauthenticated. Teacher/admin assessment navigation is role-aware, while Student/Parent direct access produces a safe unavailable state without mounting data-fetching children. These frontend checks are not authorization boundaries.
 
+Two further presentation gates were added for the Parent Report Request Workflow v1 (Section 12.34): `ParentReportsGate` (mounts `/workspace/reports*` only for PARENT) and `TeacherParentRequestsGate` (mounts `/workspace/parent-requests*` only for TEACHER). Direct access by any other role renders the same kind of safe unavailable state used elsewhere, without mounting the Parent-portal data components or issuing their requests. As with every other frontend gate in this section, these are navigation/presentation boundaries only — the real authorization boundaries are Django's `IsParentRole`/`IsTeacherOrAdmin` permissions and the verified-link/owner-scoping rules enforced in `parent_portal.services`.
+
 Backend protection is implemented through:
 
 - JWT authentication
@@ -2286,37 +2309,41 @@ Backend protection is implemented through:
 
 ### 10.7 Sidebar and menu items
 
-The reusable workspace navigation is implemented. The Assessments item is functional for teachers and administrators and is omitted for students and parents. Other role modules remain planned/non-interactive where noted by the shell.
+The reusable workspace navigation is implemented. Beyond the always-present `Workspace` item, current functional navigation per role (`frontend/src/components/workspace/workspace-shell.tsx`) is:
 
-Planned teacher menu:
+- **ADMIN:** Workspace, Assessments, Curriculum
+- **TEACHER:** Workspace, Assessments, Parent requests (Section 12.34)
+- **STUDENT:** Workspace, Assigned assessments
+- **PARENT:** Workspace, Reports (Section 12.34)
+
+`Parent requests` and `Reports` are real, functional navigation items as of Parent Report Request Workflow v1 — not planned/non-interactive placeholders. Other role modules listed below remain planned/non-interactive where noted by the shell.
+
+Planned teacher menu (beyond the functional items above):
 
 - Dashboard
 - Classes
-- Assessments
 - Results
 - Analytics
 - Recommendations
-- Parent Requests
 - Settings
 
-Planned student menu:
+Planned student menu (beyond the functional items above):
 
 - Dashboard
-- Assigned Assessments
 - Results
 - Skill Performance
 - Recommendations
 - History
 - Profile
 
-Planned parent menu:
+Planned parent menu (beyond the functional items above):
 
 - Dashboard
 - Children
-- Requests
-- Reports
 - Notifications
 - Profile
+
+`Reports` in this planned list has been implemented as the single `/workspace/reports` navigation item, which now covers browsing verified linked children, requesting a report for a reportable submission, and viewing an approved report. A separate `Children` management view, `Notifications`, and `Profile` remain planned and are not implemented.
 
 ---
 
@@ -3533,7 +3560,7 @@ Verification evidence:
 
 AI Assessment Assistant v1 is complete: implemented, automated-test verified, manually-browser-QA-verified, cleaned up, and source committed. Only live-Gemini verification remains untested, consistent with the same open item recorded for Milestone 2H (Section 12.30).
 
-No implementation milestone is currently in progress as of the superseded `HEAD` `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78`. Phase 2C-5 is recorded in the following closure section; the current source checkpoint is `1032274bcc381e94807e1a6f0af12ccbd65d015c`. Per the existing deadline-first roadmap (Section 14.1), the next task is final regression, browser QA, and release-readiness/presentation preparation; no new feature milestone has been selected beyond that roadmap.
+At the time AI Assessment Assistant v1 closed, no implementation milestone was in progress as of that then-current `HEAD` `c8f10574fc28bbc44ca6d3a00c8040af6be0aa78`. Phase 2C-5 is recorded in the following closure section, which reached source checkpoint `1032274bcc381e94807e1a6f0af12ccbd65d015c` at that time — not today's current checkpoint. See Section 13 for the current `HEAD` (`b4b9164 feat: add parent report request workflow`) and the immediate next task.
 
 ### 12.33 Phase 2C-5 curriculum-aware assessment authoring and publish-validation closure
 
@@ -3545,7 +3572,29 @@ The frontend shares authoritative compatible-Skill state between manual and AI f
 
 Verification evidence supplied for closure: Django system check passed with 0 issues; migration drift was absent; the full backend suite passed 1,173/1,173; the full frontend suite passed 530/530; ESLint, TypeScript, and the Next.js production build passed; static generation produced 25/25 pages. Controlled browser QA passed curriculum-aware manual and AI Skill filtering, canonical AI context display, offering-specific empty states, the subject-neutral Topic placeholder, curriculum publish issue rendering, Review Question navigation, and a real publish request that reached the backend, returned HTTP 400 for an incompatible Skill, and left the Assessment `DRAFT`. Temporary QA records were fully cleaned: Assessment 178, Question 129, Choices 280/281, the temporary Question-Skill link, and the temporary Addition → QA Subject Beta link were removed; Addition was restored to no Curriculum Offering links; cleanup exited 0. No remote push was authorized or performed.
 
-The current repository checkpoint is branch `main` at `1032274bcc381e94807e1a6f0af12ccbd65d015c`; this documentation update is separate from that committed source milestone. No source, test, migration, model, database, or protected-path changes are part of this closure.
+At the time of this Phase 2C-5 closure, the repository checkpoint was branch `main` at `1032274bcc381e94807e1a6f0af12ccbd65d015c`; that documentation update was separate from the committed source milestone. No source, test, migration, model, database, or protected-path changes were part of that closure. (This is a historical snapshot — see Section 13 for the current checkpoint.)
+
+### 12.34 Parent Report Request Workflow v1
+
+Implemented, committed, automated-verified, and controlled-browser-QA-verified **Parent Report Request Workflow v1**, closed at source commit `b4b9164 feat: add parent report request workflow`.
+
+**Architecture and models.** A new, dedicated Django app, `backend/parent_portal`, mounted at `/api/parent/` — the Parent workflow was deliberately not folded into `academics` or `assessments`. Two persistent models: `ParentStudentLink` (a `parent`/`student` pair with role validation — `parent` must have the `PARENT` role and `student` must have the `STUDENT` role — an `is_verified` flag, timestamps, a unique parent/student constraint, and Django admin registration so a verified link can be created/managed today without a custom admin frontend); and `ParentReportRequest` (`parent`, `submission`, `status` of `PENDING`/`APPROVED`/`REJECTED`, `reviewed_by`, `reviewed_at`, timestamps, a duplicate-request constraint, lifecycle validation/constraints mirroring the existing `ResultRecommendation` reviewed-lifecycle pattern, and Django admin registration as an inspection aid only — approval/rejection is not performed through Django admin).
+
+**Endpoints.** See Section 10.3's "Parent Report Request Workflow v1" block for the full, current endpoint list under `/api/parent/`: Parent-facing `linked-students`, `reportable-results`, and `requests` (list/create/detail); Teacher/Admin-facing `teacher/requests` (list/detail) plus `approve`/`reject` actions.
+
+**Authorization and privacy.** A Parent may only see or request a submission whose student has a **verified** `ParentStudentLink` to that Parent; an unrelated or unverified relationship resolves as the same generic not-found response used elsewhere in this codebase, never a distinguishable error. Teacher/Admin review is owner-scoped through `submission.assignment.assessment.created_by == actor`; a request for another owner's assessment resolves identically not-found. Approve/reject transitions run inside `transaction.atomic()` with `select_for_update()`, and only a `PENDING` request may transition — an already-reviewed request rejects a second review attempt as a safe `409` conflict, never a silent overwrite. A `PENDING` or `REJECTED` request's detail response always has `report = null`; only an `APPROVED` request's detail exposes the bounded report (learner safe identity — `id`/`username`/`first_name`/`last_name` — plus `assessment_title`, `submitted_at`, `earned_points`, `total_points`, `percentage`, and `skill_breakdown`, all reusing the existing deterministic `Submission`/`compute_skill_breakdown` functionality rather than any new scoring path). A recommendation is included only if the submission's `ResultRecommendation` is itself `APPROVED`, and then only through the existing approved-only, narrow contract (`content`, `is_teacher_revised`) — raw `generated_content`, provider/source, and any `PENDING`/`REJECTED` recommendation are never exposed to a Parent. Parent access remains request-based, never automatic.
+
+**Frontend.** Same-origin Next.js BFF routes under `frontend/src/app/api/parent/` proxy the Django endpoints above through the existing server-managed authentication architecture; browser code never receives or stores a JWT access/refresh token. Four protected workspace routes were added — `/workspace/reports`, `/workspace/reports/[requestId]`, `/workspace/parent-requests`, `/workspace/parent-requests/[requestId]` — each gated by a dedicated presentation gate (`ParentReportsGate` for PARENT, `TeacherParentRequestsGate` for TEACHER; see Section 10.6) that prevents the wrong role's data components from mounting at all. `Reports` and `Parent requests` are now real, functional `WorkspaceShell` navigation items for PARENT and TEACHER respectively (Section 10.7); STUDENT and ADMIN do not see either item, and ADMIN's existing navigation (including `Curriculum`) is otherwise unchanged. As with every other frontend gate in this handoff, these are navigation/presentation boundaries only — Django and the same-origin BFF remain the real authorization boundaries.
+
+**Server-only import correction.** Manual browser QA on `/workspace/reports/[requestId]` surfaced a Next.js build error ("You're importing a module that depends on 'server-only'"): the two Parent detail Client Components (`parent-report-detail-page.tsx`, `teacher-parent-request-detail-page.tsx`) had imported `parsePositiveResourceId` from the server-only `assessments/validation.ts` module. This was corrected by extracting the pure parsing function into a new client-safe module, `frontend/src/lib/resource-id.ts`, which carries no `"server-only"` import; `assessments/validation.ts` now imports and re-exports that shared function (so its existing server-side API-route importers needed no changes and its own `"server-only"` guard remains intact), and only the two Parent Client Components were repointed to import the client-safe module directly. Parsing behavior is unchanged: only positive decimal integer strings starting `1`-`9`, checked with `Number.isSafeInteger`, otherwise `null`.
+
+**Verification evidence.** Backend: `parent_portal` targeted tests passed 47/47; related `assessments` recommendation/results and `accounts` regression tests passed 92/92; `python manage.py check` passed; `makemigrations --check --dry-run` reported no changes. Frontend: the initial Parent/navigation targeted suite passed 84/84 (including `workspace-shell` navigation tests, 8/8); after the server-only import correction, the Parent-related component/lib targeted tests passed 59/59 and the Parent BFF route tests passed 17/17; ESLint on touched files was clean; the Next.js production build passed after the correction. `npx tsc --noEmit` continued to report the same pre-existing errors in exactly six untouched academics test files — this remains a known, unrelated baseline condition, and this milestone does not claim global TypeScript cleanliness. Consistent with the bounded scope of this milestone, the full backend (1,173-test) and full frontend (530-test) suites recorded in Section 12.33 were **not** rerun after this Parent milestone; those counts belong to the earlier Phase 2C-5 closure and should not be attributed to this one.
+
+**Controlled browser QA.** Parent: the Reports navigation item rendered; a verified linked student's scored submissions rendered; creating a report request persisted as `PENDING`; the pending request's detail showed no protected report data. Teacher: the Parent requests navigation item rendered; a pending request's detail rendered with parent/learner identity; Approve worked; Reject worked; review controls disappeared after a transition where appropriate. Approved flow: the Parent could view the approved report after Teacher approval — an example approved report displayed assessment `sas`, score 2/2, percentage 100%, and a skill breakdown of Color Harmony (1/1, 100%, Proficient) and Physical Fitness (1/1, 100%, Proficient); a hard refresh retained the approved state/report, confirming server persistence; no recommendation panel appeared because that submission had no approved recommendation. Rejected flow: a rejected request displayed the rejected state, and score/skill-breakdown/recommendation/protected report content did not leak. Wrong-role QA: Parent direct access to the Teacher Parent-request route was unavailable with no teacher controls/details; Student direct access to the Parent report route was unavailable with no report data; Admin direct access to both the Parent report route and the Teacher Parent-request route was unavailable with no data/controls; Teacher direct access to the Parent report route was unavailable with no approved Parent report data.
+
+**Deferred.** Consistent with the bounded scope of this milestone: PDF generation, downloadable report files, email delivery, and notification delivery are not implemented. Broader Parent-portal features beyond the bounded request/approve/browser-report workflow above — a `Children` management view, `Notifications`, `Profile`, and any other complex parent-portal capability — remain deferred unless independently implemented elsewhere in this handoff.
+
+The current repository checkpoint is branch `main` at `b4b9164 feat: add parent report request workflow`; this documentation update is separate from that committed source milestone. No source, test, migration, model, database, or protected-path changes are part of this documentation-only update, and no push has occurred.
 
 ## 13. Work Currently in Progress
 
@@ -3553,15 +3602,13 @@ The current repository checkpoint is branch `main` at `1032274bcc381e94807e1a6f0
 
 #### Current state
 
-The `academics` app provides the full bounded academic reference and staffing layer (`AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`), and the student delivery, assignment, results review, recommendation, dashboard, and AI assistant milestones are implemented, verified, and committed. Phase 2C-5 (Section 12.33) is now also complete: curriculum-aware manual and AI Skill compatibility, canonical context display, publish-time revalidation, and structured frontend validation are implemented and verified. Estimated presentation-ready prototype progress is approximately 99%. Student enrolment, broader assignment/roster workflows, scheduling, retakes, notifications, result-publication management, assessment auto-save, class-wide analytics, broader status-workflow redesign, and live-Gemini verification remain pending and are not implied to be complete.
+The `academics` app provides the full bounded academic reference and staffing layer (`AcademicYear`, `GradeLevel`, `Section`, `Subject`, `TeachingClass`, `TeacherClassAssignment`), and the student delivery, assignment, results review, recommendation, dashboard, and AI assistant milestones are implemented, verified, and committed. Phase 2C-5 (Section 12.33) and Parent Report Request Workflow v1 (Section 12.34) are now also complete: curriculum-aware manual and AI Skill compatibility, canonical context display, publish-time revalidation, and structured frontend validation for the former; the bounded Parent request/approval/browser-report workflow, its authorization/privacy rules, and its BFF/frontend surfaces for the latter. Estimated presentation-ready prototype progress is approximately 99%, a figure predating Parent Report Request Workflow v1 and not yet re-assessed for it. Student enrolment, broader assignment/roster workflows, scheduling, retakes, notifications, result-publication management, assessment auto-save, class-wide analytics, broader status-workflow redesign, live-Gemini verification, and the broader/complex Parent-portal features listed in Section 12.34 (PDF/download, email delivery, notification delivery, a `Children` management view, `Profile`) remain pending and are not implied to be complete.
 
-No implementation work is currently in progress. The latest committed source checkpoint is `1032274bcc381e94807e1a6f0af12ccbd65d015c feat: surface curriculum validation issues`; its immediate parent is `de78f38ddec6635ce49c3854537109dd1f0507cc feat: validate curriculum compatibility on publish`, followed by the AI/manual curriculum Skill commits recorded in Section 12.33. Before this handoff documentation update: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; visible untracked entry — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. `.claude/` is a protected path and was not inspected or touched. No push has occurred. This documentation update is separate from the committed Phase 2C-5 source milestone.
+No implementation work is currently in progress. The latest committed source checkpoint is `b4b9164 feat: add parent report request workflow` (Section 12.34); its immediate parent is `d37333c fix: allow teachers to load curriculum offerings`, and the commit before that is `78899f9 docs: close curriculum-aware assessment phase`. The Phase 2C-5 source closure commit remains `1032274bcc381e94807e1a6f0af12ccbd65d015c feat: surface curriculum validation issues` (Section 12.33) — several commits back in that chain, not the immediate parent of `b4b9164`. Before this handoff documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md` was unmodified (verified via `git status --short`); the only visible entry was the untracked, protected `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. `SKILLTRACK_AI_SYNC_REPORT.md` was not read, edited, staged, or otherwise touched by this update. `.claude/` and `.env` are protected paths and were not inspected or touched. No push has occurred. This documentation update is separate from the committed Parent Report Request Workflow v1 source milestone, and does not modify application source, tests, migrations, models, configuration, environment files, or database records.
 
-Teacher Assessment Assignment v1, Teacher Results Review v1, Teacher-Controlled AI Recommendation v1, Basic Role Dashboards and Presentation Polish v1, AI Assessment Assistant v1, and Phase 2C-5 are all complete — none is a planned or in-progress milestone. See Sections 12.28-12.33 for the full records. No new feature milestone has been selected beyond the existing deadline-first roadmap (Section 14.1); the immediate next task is final regression, browser QA, release-readiness documentation, and presentation preparation.
+Teacher Assessment Assignment v1, Teacher Results Review v1, Teacher-Controlled AI Recommendation v1, Basic Role Dashboards and Presentation Polish v1, AI Assessment Assistant v1, Phase 2C-5, and Parent Report Request Workflow v1 are all complete — none is a planned or in-progress milestone. See Sections 12.28-12.34 for the full records. No new feature milestone has been selected beyond the existing deadline-first roadmap (Section 14.1); the immediate next task remains final regression, browser QA, release-readiness documentation, and presentation preparation.
 
-This current change modifies documentation only: `docs/SKILLTRACK_PROJECT_HANDOFF.md`. It does not modify application source, tests, migrations, models, configuration, environment files, database records, or protected paths. No migration was added for the final frontend validation-UX correction.
-
-Current `HEAD` is `1032274bcc381e94807e1a6f0af12ccbd65d015c`; do not reopen the completed curriculum-aware Assessment, student-delivery, teacher-assignment-workflow, teacher-results-review, teacher-recommendation, role-dashboard, or AI-assessment-assistant milestones without a confirmed defect. No milestone is currently in progress.
+Current `HEAD` is `b4b9164 feat: add parent report request workflow`; do not reopen the completed curriculum-aware Assessment, student-delivery, teacher-assignment-workflow, teacher-results-review, teacher-recommendation, role-dashboard, AI-assessment-assistant, or Parent Report Request Workflow v1 milestones without a confirmed defect. No milestone is currently in progress.
 
 #### Risks
 
@@ -3577,9 +3624,11 @@ Current `HEAD` is `1032274bcc381e94807e1a6f0af12ccbd65d015c`; do not reopen the 
 
 ### 14.1 Immediate next task
 
-#### A. Phase 2C-5 complete; next task is final regression/QA and presentation prep
+#### A. Parent Report Request Workflow v1 complete; next task is final regression/QA and presentation prep
 
-The student assessment delivery frontend (Section 12.27), Teacher Assessment Assignment v1 (Section 12.28), Teacher Results Review v1 (Section 12.29), Teacher-Controlled AI Recommendation v1 (Section 12.30), Basic Role Dashboards and Presentation Polish v1 (Section 12.31), AI Assessment Assistant v1 (Section 12.32), and Phase 2C-5 curriculum-aware Assessment work (Section 12.33) are all implemented, verified — including the reported automated and controlled browser evidence — and committed; none should be re-scoped or reopened without a confirmed defect. Only live-Gemini verification remains untested for the AI milestones.
+The student assessment delivery frontend (Section 12.27), Teacher Assessment Assignment v1 (Section 12.28), Teacher Results Review v1 (Section 12.29), Teacher-Controlled AI Recommendation v1 (Section 12.30), Basic Role Dashboards and Presentation Polish v1 (Section 12.31), AI Assessment Assistant v1 (Section 12.32), Phase 2C-5 curriculum-aware Assessment work (Section 12.33), and Parent Report Request Workflow v1 (Section 12.34) are all implemented, verified — including the reported automated and controlled browser evidence — and committed; none should be re-scoped or reopened without a confirmed defect. Only live-Gemini verification remains untested for the AI milestones.
+
+For the Parent workflow specifically: the bounded request/approval/browser-report workflow described in Section 12.34 is implemented and verified. Broader, more complex Parent-portal features — PDF generation/download, email delivery, notifications, and a `Children`/broader profile management view — remain deferred and are not implemented anywhere in this codebase unless a later section of this handoff explicitly says otherwise.
 
 No new feature milestone has been selected beyond the existing deadline-first roadmap below. Per that roadmap, the immediate next task is **final full regression, browser QA, release-readiness documentation, and bug fixes**, followed by code freeze and presentation preparation. Do not begin a new feature milestone from this paragraph alone.
 
@@ -3589,11 +3638,11 @@ Deadline-first roadmap:
 - August 5-6: Teacher-Controlled AI Recommendation v1 — completed early, on August 3.
 - August 7: Basic role dashboards and presentation polish — complete (Milestone 2I).
 - August 3 (ahead of schedule): AI Assessment Assistant v1 — complete (Milestone 2J).
-- August 8: Full regression, browser QA, and bug fixes — immediate next task.
+- August 8: Full regression, browser QA, and bug fixes — immediate next task. Parent Report Request Workflow v1 (Section 12.34) was implemented and committed within this window; its own targeted automated verification and controlled browser QA are recorded in Section 12.34, not the full regression pass this roadmap item still calls for.
 - August 9: Code freeze, demo data, slides, script, and rehearsal.
 - Presentation deadline: August 10, 2026.
 
-Deferred items remaining (once scoped and completed as a possible future milestone): enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, a complex parent portal, automatic result publication, live-Gemini verification (for both Milestone 2H and Milestone 2J), and broader approval/close/archive/status-workflow redesign beyond the existing publish action. None of these is the immediate next task; the roadmap's next step is regression/QA/bug-fix work, not new feature scoping.
+Deferred items remaining (once scoped and completed as a possible future milestone): enrolment/roster management, class-wide or bulk assignment, scheduling, retakes or multiple attempts, notifications, assessment auto-save, advanced/class-wide analytics, PDF generation/download and email delivery for the now-implemented Parent report workflow, a `Children`/broader Parent-profile management view and any other complex parent-portal capability beyond the bounded workflow in Section 12.34, automatic result publication, live-Gemini verification (for both Milestone 2H and Milestone 2J), and broader approval/close/archive/status-workflow redesign beyond the existing publish action. None of these is the immediate next task; the roadmap's next step is regression/QA/bug-fix work, not new feature scoping.
 
 ### 14.2 High priority
 
@@ -5085,7 +5134,9 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is **Phase 2C-5 curriculum-aware Assessment authoring and publish-validation closure**, recorded in full in Section 12.33. The source chain from `67efcc8` through `1032274bcc381e94807e1a6f0af12ccbd65d015c` adds offering selection/context, curriculum-aware manual and AI Skill compatibility, canonical AI context, publish-time revalidation, and structured frontend issue display. Final evidence is 1,173/1,173 backend tests, 530/530 frontend tests, passing ESLint/TypeScript/build/static generation (25/25 pages), and successful controlled browser QA with full cleanup. The prior AI Assessment Assistant v1 record remains in Section 12.32; only live-Gemini verification remains untested for that prior milestone.
+The latest completed work is **Parent Report Request Workflow v1**, recorded in full in Section 12.34, committed as `b4b9164 feat: add parent report request workflow`. A dedicated `backend/parent_portal` app implements a bounded, verified-link-based Parent request/Teacher approval/browser-report workflow (see Section 12.34 for the full endpoint list, authorization rules, and frontend routes). Targeted backend evidence: `parent_portal` tests passed 47/47, related regression tests passed 92/92, `python manage.py check` passed, and migration drift was absent. Targeted frontend evidence: the initial Parent/navigation suite passed 84/84; after a server-only import correction (moving `parsePositiveResourceId` into a new client-safe `frontend/src/lib/resource-id.ts`), the Parent component/lib tests passed 59/59 and the Parent BFF route tests passed 17/17; ESLint was clean and the Next.js production build passed. Controlled browser QA covered the Parent request/approve/reject/approved-report flow and wrong-role denial across Parent, Teacher, Student, and Admin. This milestone deliberately did not rerun the full 1,173-test backend or 530-test frontend suites recorded below for Phase 2C-5; those counts belong to that earlier closure and are not being claimed for this one.
+
+Before that, the latest completed work was **Phase 2C-5 curriculum-aware Assessment authoring and publish-validation closure**, recorded in full in Section 12.33. The source chain from `67efcc8` through `1032274bcc381e94807e1a6f0af12ccbd65d015c` adds offering selection/context, curriculum-aware manual and AI Skill compatibility, canonical AI context, publish-time revalidation, and structured frontend issue display. Final evidence is 1,173/1,173 backend tests, 530/530 frontend tests, passing ESLint/TypeScript/build/static generation (25/25 pages), and successful controlled browser QA with full cleanup. The prior AI Assessment Assistant v1 record remains in Section 12.32; only live-Gemini verification remains untested for that prior milestone.
 
 Before that, the latest completed work was **Basic Role Dashboards and Presentation Polish v1 (Milestone 2I)** recorded in Section 12.31: role-aware dashboard summaries for the teacher, student, parent, and administrator workspaces, including a new backend teacher dashboard summary endpoint (`GET /api/assessments/dashboard-summary/`, owner-scoped for ADMIN, forbidden for STUDENT/PARENT), live teacher summary cards, and a student summary derived from the existing assigned-assessment endpoint. No migration was added. Focused backend tests passed 8/8, the full Django suite passed 648/648, and frontend TypeScript/lint/build/audit all passed. Browser QA was completed for Teacher, Student, Parent, and Admin. The committed source checkpoint was `6b9a642878c63c460982674655be767fffd0cc91 feat: add basic role dashboard summaries`.
 
@@ -5221,11 +5272,11 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment, the student assessment delivery frontend, Teacher Assessment Assignment v1, Teacher Results Review v1, Teacher-Controlled AI Recommendation v1, Basic Role Dashboards and Presentation Polish v1, AI Assessment Assistant v1, and Phase 2C-5 are all committed; the latest source commit is `1032274bcc381e94807e1a6f0af12ccbd65d015c`. All completed milestones are verified, including the Phase 2C-5 browser evidence in Section 12.33. Before this handoff documentation update: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; visible untracked entry — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. `.claude/` is a protected path and was not inspected or touched. No push has occurred. This documentation update is separate from the committed Phase 2C-5 source commit.
+No implementation work is currently in progress. AcademicYear, GradeLevel, Section, Subject, TeachingClass, TeacherClassAssignment, the student assessment delivery frontend, Teacher Assessment Assignment v1, Teacher Results Review v1, Teacher-Controlled AI Recommendation v1, Basic Role Dashboards and Presentation Polish v1, AI Assessment Assistant v1, Phase 2C-5, and Parent Report Request Workflow v1 are all committed; the latest source commit is `b4b9164 feat: add parent report request workflow` (Section 12.34). All completed milestones are verified, including the Phase 2C-5 browser evidence in Section 12.33 and the Parent Report Request Workflow v1 evidence in Section 12.34. Before this handoff documentation update: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; visible untracked entry — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. `.claude/` is a protected path and was not inspected or touched. No push has occurred. This documentation update is separate from the committed Parent Report Request Workflow v1 source commit.
 
 ### 22.3 What is the exact next task?
 
-The exact next task is **final regression, browser QA, release-readiness documentation, and bug fixes**, per the existing deadline-first roadmap (Section 14.1), followed by code freeze, demo data, slides, script, and rehearsal ahead of the August 10, 2026 presentation deadline. Phase 2C-5 and the prior completed delivery, assignment, results, recommendation, dashboard, and AI-assistant milestones are implemented and verified; do not re-scope them as a next milestone. No new feature milestone has been selected or approved beyond the existing roadmap.
+The exact next task is **final regression, browser QA, release-readiness documentation, and bug fixes**, per the existing deadline-first roadmap (Section 14.1), followed by code freeze, demo data, slides, script, and rehearsal ahead of the August 10, 2026 presentation deadline. Phase 2C-5, Parent Report Request Workflow v1, and the prior completed delivery, assignment, results, recommendation, dashboard, and AI-assistant milestones are implemented and verified; do not re-scope them as a next milestone. No new feature milestone has been selected or approved beyond the existing roadmap.
 
 ### 22.4 Which file should be opened first?
 
@@ -5275,7 +5326,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-After confirming the current committed source checkpoint, the next action is **final regression, browser QA, release-readiness documentation, and bug fixes** per the existing deadline-first roadmap (Section 14.1), not a new feature milestone. Phase 2C-5 and the previously completed delivery, assignment, results, recommendation, dashboard, and AI-assistant work are already complete and are not open decisions. Do not stage or recreate completed work; no new milestone's implementation contract has been approved beyond the existing roadmap.
+After confirming the current committed source checkpoint, the next action is **final regression, browser QA, release-readiness documentation, and bug fixes** per the existing deadline-first roadmap (Section 14.1), not a new feature milestone. Phase 2C-5, Parent Report Request Workflow v1, and the previously completed delivery, assignment, results, recommendation, dashboard, and AI-assistant work are already complete and are not open decisions. Do not stage or recreate completed work; no new milestone's implementation contract has been approved beyond the existing roadmap.
 
 ### 22.7 Which decisions are still pending?
 
@@ -5297,9 +5348,10 @@ After confirming the current committed source checkpoint, the next action is **f
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD` (latest source checkpoint): `1032274bcc381e94807e1a6f0af12ccbd65d015c feat: surface curriculum validation issues`
-- Source commit parent: `de78f38ddec6635ce49c3854537109dd1f0507cc feat: validate curriculum compatibility on publish`
-- Prior source milestones: `8ab9212 feat: align AI question skills with curriculum`, `a2c3be6 feat: enforce curriculum-aware AI question drafts`, `67f4b80 feat: align manual question skills with curriculum`, `38c7c39 feat: enforce curriculum-aware question skills`, `9d8d33f feat: add safe assessment curriculum mutation`, `2909fec feat: expose assessment curriculum context`, and `67efcc8 feat: add assessment curriculum offering selection`
+- Current `HEAD` (latest source checkpoint): `b4b9164 feat: add parent report request workflow`
+- Source commit parent: `d37333c fix: allow teachers to load curriculum offerings`
+- Prior source milestones: `78899f9 docs: close curriculum-aware assessment phase`, `1032274bcc381e94807e1a6f0af12ccbd65d015c feat: surface curriculum validation issues` (Phase 2C-5 source closure, Section 12.33 — historical, not the current checkpoint), `de78f38ddec6635ce49c3854537109dd1f0507cc feat: validate curriculum compatibility on publish`, `8ab9212 feat: align AI question skills with curriculum`, `a2c3be6 feat: enforce curriculum-aware AI question drafts`, `67f4b80 feat: align manual question skills with curriculum`, `38c7c39 feat: enforce curriculum-aware question skills`, `9d8d33f feat: add safe assessment curriculum mutation`, `2909fec feat: expose assessment curriculum context`, and `67efcc8 feat: add assessment curriculum offering selection`
+- Parent Report Request Workflow v1 (Section 12.34): dedicated `backend/parent_portal` app; bounded verified-link Parent request/Teacher approve-reject/browser-report workflow; targeted backend 47/47 plus 92/92 regression, targeted frontend 84/84 then 59/59 + 17/17 after a server-only import correction; controlled browser QA across Parent/Teacher/Student/Admin; full backend/frontend suites were not rerun for this milestone
 - Phase 2C-5 (Section 12.33): curriculum-aware Assessment context, manual/AI Skill compatibility, canonical AI context, publish revalidation, and structured frontend validation; complete with the reported 1,173/1,173 backend and 530/530 frontend suites plus controlled browser QA and cleanup
 - Prior feature commit before that: `ca7b22a197fffc8f8f81ccc288d2ef738aaea130 feat: add teacher-controlled AI recommendations`
 - AI Assessment Assistant v1: Teacher-only (`IsTeacherRole`) ephemeral question-draft generate/approve workflow; Gemini primary provider with one bounded attempt and a deterministic, honestly-labelled `RULE_BASED` fallback; strict provider-schema validation (four choices, one correct answer, duplicate rejection); `RULE_BASED` drafts gated behind "Review and edit", `GEMINI` drafts retain direct Add/Edit-and-add; approval persists one `Question`, four `Choice` rows, and one `QuestionSkill` row atomically; no migration; 14 files changed, 3,330 insertions, 0 deletions (Section 12.32) — complete: automated-verified and manually-browser-QA-verified; only live-Gemini verification remains untested
@@ -5307,9 +5359,9 @@ After confirming the current committed source checkpoint, the next action is **f
 - Teacher-Controlled AI Recommendation v1: `ResultRecommendation` model (one per `Submission`, bounded `PENDING_TEACHER_REVIEW`/`APPROVED`/`REJECTED` lifecycle, both terminal states final); owner-scoped generate/approve/edit-approve/reject for TEACHER/ADMIN; approved-only read for STUDENT; `google-genai` provider with deterministic `RULE_BASED` fallback; one new, additive migration; 23 files changed, 3,635 insertions, 3 deletions (Section 12.30) — complete: automated-verified and controlled-browser-QA verified; only live-Gemini verification remains untested
 - Teacher Results Review v1: owner-scoped submitted-results list and detail for TEACHER/ADMIN; generic not-found for cross-owner/mismatched/unsubmitted access; reuses `compute_skill_breakdown`; no new migration; 16 files changed, 1,593 insertions, 2 deletions (Section 12.29)
 - Teacher Assessment Assignment v1: single-student assign/unassign for owned, published assessments; structured safe errors; transactional/row-locked mutations; no new migration; 28 files changed, 2,789 insertions, 21 deletions (Section 12.28)
-- Test suite: Phase 2C-5 full backend suite reported 1,173/1,173 and full frontend suite 530/530, with Django check, migration-drift check, ESLint, TypeScript, production build, and 25/25 static pages passing. Historical Milestone 2J tests remain 94/94 focused, 224/224 relevant regression, and 742/742 full Django; earlier milestone counts remain historical.
+- Test suite: Phase 2C-5 full backend suite reported 1,173/1,173 and full frontend suite 530/530, with Django check, migration-drift check, ESLint, TypeScript, production build, and 25/25 static pages passing. Parent Report Request Workflow v1 ran targeted suites only (backend 47/47 plus 92/92 regression; frontend 84/84, then 59/59 + 17/17 after the server-only import correction) and did not rerun those full suites; the 1,173/530 counts remain specific to Phase 2C-5. Historical Milestone 2J tests remain 94/94 focused, 224/224 relevant regression, and 742/742 full Django; earlier milestone counts remain historical.
 - Before this handoff documentation update: modified — `docs/SKILLTRACK_PROJECT_HANDOFF.md`; visible untracked entry — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0; no push performed. `.claude/` is protected and was not inspected or touched.
-- The current committed source checkpoint is `1032274bcc381e94807e1a6f0af12ccbd65d015c` (`feat: surface curriculum validation issues`); this documentation update follows that source commit.
+- The current committed source checkpoint is `b4b9164` (`feat: add parent report request workflow`); this documentation update follows that source commit. `1032274bcc381e94807e1a6f0af12ccbd65d015c` remains the historical Phase 2C-5 source closure commit, several commits back in the chain above.
 
 ---
 
@@ -5676,7 +5728,7 @@ C:\Users\dmin\Projects\SkillTrack
 
 ### Current status
 
-Current source checkpoint: `1032274bcc381e94807e1a6f0af12ccbd65d015c feat: surface curriculum validation issues`. Phase 2C-5 is complete and closed; the next task is final regression, browser QA, release-readiness documentation, and bug fixes. The older milestone bullets below are historical records and are superseded where they describe an earlier latest checkpoint.
+Current source checkpoint: `b4b9164 feat: add parent report request workflow`. Phase 2C-5 (Section 12.33, source closure `1032274bcc381e94807e1a6f0af12ccbd65d015c`) and Parent Report Request Workflow v1 (Section 12.34) are both complete and closed; the next task is final regression, browser QA, release-readiness documentation, and bug fixes. The older milestone bullets below are historical records and are superseded where they describe an earlier latest checkpoint.
 
 - Foundation complete
 - Frontend scaffold complete
@@ -5754,13 +5806,13 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 - Focused recommendation tests were reported passing 78/78; the full Django suite was reported passing 640/640
 - **Controlled browser QA for Teacher-Controlled AI Recommendation v1 was completed successfully after the source commit**, covering the teacher recommendation panel rendering correctly alongside the unchanged existing score/skill breakdown, honest `Rule-based fallback` source labelling, a `PENDING_TEACHER_REVIEW` recommendation staying hidden from the student, teacher approval producing correct student visibility, a separate edit-and-approve flow producing a `Teacher revised` label and exact teacher-edited student-visible content, a separate reject flow keeping the rejected recommendation hidden from the student, approved/rejected terminal states exposing no unsupported control, and confirmation that the AbortError fix resolved the Next.js dev-overlay "1 Issue" indicator. Two temporary local QA assessments and all dependent records were fully removed afterward; development servers were stopped and ports `3000`/`8000` confirmed clear. Live Gemini has never been exercised (no `GEMINI_API_KEY` configured); the Gemini provider boundary was verified only through mocked automated tests, while the complete `RULE_BASED` path was verified end to end in the browser G�� do not report live-Gemini verification as complete
 - The retained 2F QA assessment, assignment, scored submission, and its existing `APPROVED`/`RULE_BASED` recommendation were confirmed unchanged throughout Milestone 2H's work
-- The current source checkpoint is `1032274bcc381e94807e1a6f0af12ccbd65d015c feat: surface curriculum validation issues`. Before this handoff documentation update: `docs/SKILLTRACK_PROJECT_HANDOFF.md` is the only tracked change; visible untracked entry — `SKILLTRACK_AI_SYNC_REPORT.md`; staged count — 0. `.claude/` is protected and was not inspected or touched. No push has occurred.
+- At this point in the milestone history (right after Teacher-Controlled AI Recommendation v1), the source checkpoint was `1032274bcc381e94807e1a6f0af12ccbd65d015c feat: surface curriculum validation issues` — this is a historical snapshot, superseded by Phase 2C-5 and then Parent Report Request Workflow v1; see "Current status" above for the current checkpoint (`b4b9164`).
 - The existing publish action, single-student assignment/unassignment (Teacher Assessment Assignment v1), submitted-results review (Teacher Results Review v1), and the teacher-controlled recommendation workflow (Milestone 2H, complete including controlled browser QA) are implemented. Arbitrary reorder/drag-and-drop, broader approval/close/archive status-workflow redesign, class-wide/bulk assignment, student enrolment, scheduling, retakes, notifications, automatic result-publication management, assessment auto-save, class-wide/aggregate analytics, live-Gemini verification, and any second AI provider remain unimplemented/untested
-- Estimated presentation-ready prototype progress: approximately 99%; Phase 2C-5 is complete and closed, with only release-readiness work and explicitly deferred items remaining
+- Estimated presentation-ready prototype progress: approximately 99% (predates Parent Report Request Workflow v1, not yet re-assessed for it); Phase 2C-5 is complete and closed, Parent Report Request Workflow v1 (Section 12.34) is also complete and closed, and only release-readiness work and the explicitly deferred items listed above and in Section 14.1 remain — the bounded Parent request/approval/browser-report workflow itself is implemented, not deferred; only its broader/complex extensions (PDF/email/download, notifications, a `Children` management view) remain deferred
 
 ### Immediate next step
 
-Phase 2C-5 is complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and source committed as `1032274bcc381e94807e1a6f0af12ccbd65d015c`. The immediate next step is **final regression, browser QA, release-readiness documentation, and bug fixes** under the existing roadmap, not a new feature implementation. Do not re-scope the completed curriculum-aware Assessment, delivery, assignment, results, recommendation, dashboard, or AI-assistant milestones without a confirmed defect.
+Current source checkpoint: `b4b9164 feat: add parent report request workflow`. Phase 2C-5 (source closure `1032274bcc381e94807e1a6f0af12ccbd65d015c`, historical) and Parent Report Request Workflow v1 (Section 12.34) are both complete: implemented, automated-test verified, controlled-browser-QA verified, cleaned up, and committed. The immediate next step is **final regression, browser QA, release-readiness documentation, and bug fixes**, followed by code freeze and presentation preparation, under the existing roadmap — not a new feature implementation. Do not re-scope the completed curriculum-aware Assessment, delivery, assignment, results, recommendation, dashboard, AI-assistant, or Parent Report Request Workflow v1 milestones without a confirmed defect.
 
 Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 5-6 Teacher-Controlled AI Recommendation v1 (complete); August 7 basic role dashboards and presentation polish (complete, Milestone 2I); August 8 AI Assessment Assistant v1 (complete, Milestone 2J); August 8-9 final regression, browser QA, release-readiness documentation, and bug fixes; August 9 code freeze, demo data, slides, script, and rehearsal; presentation deadline August 10, 2026.
 
