@@ -138,7 +138,7 @@ describe("WorkspaceShell assessments navigation", () => {
 });
 
 describe("WorkspaceShell administrator workspace overview", () => {
-  it("describes user administration as an implemented SkillTrack module, not Django-Admin-only or Planned", () => {
+  it("describes user administration as an implemented SkillTrack capability card, not Django-Admin-only or Planned", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
 
     expect(screen.getByText("User administration")).toBeInTheDocument();
@@ -148,18 +148,35 @@ describe("WorkspaceShell administrator workspace overview", () => {
     expect(
       screen.queryByText(/handled through django admin for this prototype/i),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/advanced administration remains available through django admin/i),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("User access")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Manage approved accounts and role assignments."),
     ).not.toBeInTheDocument();
   });
 
-  it("links to /workspace/users", () => {
+  it("shows a Curriculum configuration capability card", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
+
+    expect(screen.getByText("Curriculum configuration")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /manage frameworks, grade levels, subjects, and curriculum offerings/i,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("links Manage users to /workspace/users and Manage curriculum to /workspace/curriculum", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
 
     expect(
       screen.getByRole("link", { name: /manage users/i }),
     ).toHaveAttribute("href", "/workspace/users");
+    expect(
+      screen.getByRole("link", { name: /manage curriculum/i }),
+    ).toHaveAttribute("href", "/workspace/curriculum");
   });
 
   it("still lists the remaining admin modules as planned", () => {
@@ -168,6 +185,143 @@ describe("WorkspaceShell administrator workspace overview", () => {
     expect(screen.getByText("Assessment governance")).toBeInTheDocument();
     expect(screen.getByText("System reports")).toBeInTheDocument();
   });
+
+  it("does not render a Teacher, Student, or Parent capability card", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
+
+    expect(
+      screen.queryByRole("link", { name: /open assessments/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /view assigned assessments/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /^view reports$/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceShell teacher workspace overview", () => {
+  it("shows the Assessments and Parent requests capability cards with correct routes", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
+
+    expect(
+      screen.getByRole("heading", { name: /^assessments$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /open assessments/i }),
+    ).toHaveAttribute("href", "/workspace/assessments");
+
+    expect(
+      screen.getByRole("heading", { name: /^parent requests$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /review requests/i }),
+    ).toHaveAttribute("href", "/workspace/parent-requests");
+  });
+
+  it("still renders the live Teacher summary panel", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
+
+    expect(screen.getByText("Live summary")).toBeInTheDocument();
+  });
+
+  it("does not render an Admin or Parent capability card", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
+
+    expect(
+      screen.queryByRole("link", { name: /manage users/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /^view reports$/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceShell student workspace overview", () => {
+  it("shows exactly one implemented capability card: Assigned assessments", () => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.STUDENT,
+    });
+
+    expect(
+      screen.getByRole("heading", { name: /assigned assessments/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /view assigned assessments/i }),
+    ).toHaveAttribute("href", "/workspace/assigned");
+
+    expect(container.querySelectorAll("[data-workspace-tool]")).toHaveLength(
+      1,
+    );
+  });
+
+  it("still renders the live Student summary panel", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.STUDENT });
+
+    expect(screen.getByText("Live summary")).toBeInTheDocument();
+  });
+
+  it("does not render an Admin or Teacher capability card", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.STUDENT });
+
+    expect(
+      screen.queryByRole("link", { name: /manage users/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /open assessments/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceShell parent workspace overview", () => {
+  it("shows exactly one implemented capability card: Reports", () => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.PARENT,
+    });
+
+    expect(
+      screen.getByRole("heading", { name: /^reports$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /^view reports$/i }),
+    ).toHaveAttribute("href", "/workspace/reports");
+
+    expect(container.querySelectorAll("[data-workspace-tool]")).toHaveLength(
+      1,
+    );
+  });
+
+  it("does not expose any report contents on the workspace home", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.PARENT });
+
+    expect(screen.queryByText(/earned/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/skill breakdown/i)).not.toBeInTheDocument();
+  });
+
+  it("does not render an Admin or Teacher capability card", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.PARENT });
+
+    expect(
+      screen.queryByRole("link", { name: /manage users/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /open assessments/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceShell removed status banners", () => {
+  it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)(
+    "no longer shows the generic 'Your workspace is ready' banner for role %s",
+    (role) => {
+      renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS[role] });
+
+      expect(
+        screen.queryByText("Your workspace is ready"),
+      ).not.toBeInTheDocument();
+    },
+  );
 });
 
 describe("WorkspaceShell users navigation", () => {
@@ -193,6 +347,43 @@ describe("WorkspaceShell users navigation", () => {
       ).not.toBeInTheDocument();
     },
   );
+});
+
+describe("WorkspaceShell layout height", () => {
+  it("stretches the shell in a column flex layout so the sidebar/main row can grow to fill the viewport", () => {
+    const { container } = renderWithAuth(
+      <WorkspaceShell>
+        <div>child content</div>
+      </WorkspaceShell>,
+      { user: MOCK_USERS.TEACHER },
+    );
+
+    const shell = container.querySelector("[data-workspace-shell]");
+    expect(shell).toHaveClass("flex", "min-h-svh", "flex-col");
+
+    const columns = container.querySelector("[data-workspace-columns]");
+    expect(columns).toHaveClass("flex-1");
+  });
+
+  it("applies the same stretching layout regardless of route/content length", () => {
+    const { container: shortPage } = renderWithAuth(
+      <WorkspaceShell>
+        <div>short</div>
+      </WorkspaceShell>,
+      { user: MOCK_USERS.TEACHER },
+    );
+    const { container: defaultPage } = renderWithAuth(
+      <WorkspaceShell />,
+      { user: MOCK_USERS.TEACHER },
+    );
+
+    expect(
+      shortPage.querySelector("[data-workspace-columns]"),
+    ).toHaveClass("flex-1");
+    expect(
+      defaultPage.querySelector("[data-workspace-columns]"),
+    ).toHaveClass("flex-1");
+  });
 });
 
 describe("WorkspaceShell theme toggle", () => {

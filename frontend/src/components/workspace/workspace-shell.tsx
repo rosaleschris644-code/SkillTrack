@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+  ArrowRight,
   BookOpenCheck,
   CircleDashed,
   ClipboardCheck,
@@ -11,10 +12,9 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
-  ShieldCheck,
-  UserCog,
   Users,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -55,6 +55,140 @@ function getInitials(user: SafeUser): string {
   }
 
   return user.username.trim().charAt(0).toUpperCase() || "U";
+}
+
+interface WorkspaceTool {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  ctaLabel: string;
+  href: string;
+}
+
+const WORKSPACE_TOOLS: Record<SafeUser["role"], readonly WorkspaceTool[]> = {
+  ADMIN: [
+    {
+      icon: Users,
+      title: "User administration",
+      description: "Manage teacher, student, and parent accounts.",
+      ctaLabel: "Manage users",
+      href: "/workspace/users",
+    },
+    {
+      icon: GraduationCap,
+      title: "Curriculum configuration",
+      description:
+        "Manage frameworks, grade levels, subjects, and curriculum offerings.",
+      ctaLabel: "Manage curriculum",
+      href: "/workspace/curriculum",
+    },
+  ],
+  TEACHER: [
+    {
+      icon: ClipboardList,
+      title: "Assessments",
+      description: "Create, manage, assign, and review assessments.",
+      ctaLabel: "Open assessments",
+      href: "/workspace/assessments",
+    },
+    {
+      icon: Inbox,
+      title: "Parent requests",
+      description: "Review parent requests for learner report access.",
+      ctaLabel: "Review requests",
+      href: "/workspace/parent-requests",
+    },
+  ],
+  STUDENT: [
+    {
+      icon: ClipboardCheck,
+      title: "Assigned assessments",
+      description: "Complete assigned assessments and review submitted results.",
+      ctaLabel: "View assigned assessments",
+      href: "/workspace/assigned",
+    },
+  ],
+  PARENT: [
+    {
+      icon: FileText,
+      title: "Reports",
+      description: "Request and review approved learner assessment reports.",
+      ctaLabel: "View reports",
+      href: "/workspace/reports",
+    },
+  ],
+};
+
+const TOOLS_SECTION_HEADING: Record<SafeUser["role"], string> = {
+  ADMIN: "Administration tools",
+  TEACHER: "Teaching tools",
+  STUDENT: "Learning tools",
+  PARENT: "Family tools",
+};
+
+function CapabilityCard({ tool }: { tool: WorkspaceTool }) {
+  const Icon = tool.icon;
+  return (
+    <Card
+      data-workspace-tool
+      className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-32px_rgba(8,47,73,0.45)] ring-0 dark:border-sky-900/40 dark:shadow-none"
+    >
+      <CardHeader className="gap-4 px-5 pt-5 pb-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-sky-100 text-sky-800 ring-1 ring-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:ring-sky-800/60">
+            <Icon aria-hidden="true" className="size-5" />
+          </span>
+          <Badge
+            variant="outline"
+            className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
+          >
+            Available
+          </Badge>
+        </div>
+        <CardTitle className="text-base font-semibold text-foreground">
+          <h3>{tool.title}</h3>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex h-full flex-col px-5 pb-5">
+        <CardDescription className="flex-1 leading-6">
+          {tool.description}
+        </CardDescription>
+        <Link
+          href={tool.href}
+          className="mt-4 inline-flex min-h-10 w-fit items-center gap-2 rounded-xl bg-sky-900 px-4 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+        >
+          {tool.ctaLabel}
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ToolsSection({ role }: { role: SafeUser["role"] }) {
+  const tools = WORKSPACE_TOOLS[role];
+
+  return (
+    <section aria-labelledby="workspace-tools-heading" className="mt-8">
+      <h2
+        id="workspace-tools-heading"
+        className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+      >
+        {TOOLS_SECTION_HEADING[role]}
+      </h2>
+      <div
+        className={
+          tools.length > 1
+            ? "mt-5 grid items-stretch gap-4 sm:grid-cols-2"
+            : "mt-5 grid items-stretch gap-4 sm:max-w-md"
+        }
+      >
+        {tools.map((tool) => (
+          <CapabilityCard key={tool.title} tool={tool} />
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function PlannedModules({
@@ -146,8 +280,6 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canManageUsers = user.role === "ADMIN";
   const canViewReports = user.role === "PARENT";
   const canViewParentRequests = user.role === "TEACHER";
-  const hasLiveWorkspaceSummary =
-    user.role === "TEACHER" || user.role === "STUDENT";
   const workspaceIsCurrent = pathname === "/workspace";
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",
@@ -181,7 +313,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     <div
       data-workspace-shell
       data-workspace-role={user.role}
-      className="min-h-svh overflow-x-hidden bg-sky-50 text-foreground dark:bg-background"
+      className="flex min-h-svh flex-col overflow-x-hidden bg-sky-50 text-foreground dark:bg-background"
       style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
     >
       <header className="border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur dark:border-border dark:bg-card/80">
@@ -242,7 +374,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-[90rem] lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div
+        data-workspace-columns
+        className="mx-auto grid w-full max-w-[90rem] flex-1 lg:grid-cols-[15rem_minmax(0,1fr)]"
+      >
         <aside className="border-b border-sky-100 bg-white/70 px-4 py-3 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7 dark:border-border dark:bg-card/40">
           <nav aria-label="Workspace navigation">
             <p className="hidden px-3 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase lg:block">
@@ -382,27 +517,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               </div>
             </section>
 
-            <section
-              aria-labelledby="foundation-status-heading"
-              className="mt-5 grid gap-5 rounded-2xl border border-sky-200 bg-sky-100/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6 dark:border-sky-900/50 dark:bg-sky-950/30"
-            >
-              <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-sky-800 shadow-sm ring-1 ring-sky-200 dark:bg-card dark:text-sky-300 dark:ring-sky-900/50">
-                <ShieldCheck aria-hidden="true" className="size-5" />
-              </span>
-              <div>
-                <h2
-                  id="foundation-status-heading"
-                  className="font-semibold text-sky-950 dark:text-sky-100"
-                >
-                  Your workspace is ready
-                </h2>
-                <p className="mt-1 text-sm leading-6 text-sky-900/80 dark:text-sky-200/80">
-                  {hasLiveWorkspaceSummary
-                    ? "Use the navigation and live summaries below to access the tools available for your role."
-                    : "Use the workspace navigation below to review the areas available for your role."}
-                </p>
-              </div>
-            </section>
+            <ToolsSection role={user.role} />
 
             {user.role === "TEACHER" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
@@ -434,37 +549,6 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 </h2>
                 <div className="mt-5">
                   <StudentDashboardSummaryPanel />
-                </div>
-              </section>
-            ) : null}
-
-            {user.role === "ADMIN" ? (
-              <section
-                aria-labelledby="user-administration-heading"
-                data-user-administration-notice
-                className="mt-8 grid gap-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6 dark:border-emerald-900/50 dark:bg-emerald-950/30"
-              >
-                <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-200 dark:bg-card dark:text-emerald-300 dark:ring-emerald-900/50">
-                  <UserCog aria-hidden="true" className="size-5" />
-                </span>
-                <div>
-                  <h2
-                    id="user-administration-heading"
-                    className="font-semibold text-emerald-950 dark:text-emerald-100"
-                  >
-                    User administration
-                  </h2>
-                  <p className="mt-1 text-sm leading-6 text-emerald-900/80 dark:text-emerald-200/80">
-                    Manage teacher, student, and parent accounts, roles at
-                    creation, and account status. Advanced administration
-                    remains available through Django Admin.
-                  </p>
-                  <Link
-                    href="/workspace/users"
-                    className="mt-3 inline-flex min-h-9 items-center justify-center rounded-xl border border-emerald-300 bg-white px-4 text-sm font-semibold text-emerald-900 outline-none transition hover:bg-emerald-100 focus-visible:ring-3 focus-visible:ring-emerald-500/30 dark:border-emerald-800/60 dark:bg-card dark:text-emerald-200 dark:hover:bg-emerald-950/40"
-                  >
-                    Manage users
-                  </Link>
                 </div>
               </section>
             ) : null}
