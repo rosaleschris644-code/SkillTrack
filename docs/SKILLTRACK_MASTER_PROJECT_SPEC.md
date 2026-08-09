@@ -163,8 +163,11 @@ Use:
 - Charts and analytics
 - Forms and validation
 - Loading, empty, error, and success states
+- Light/Dark appearance support
 
 Do not use Bootstrap.
+
+**Current prototype implementation status (appearance).** The frontend supports a user-selectable Light/Dark theme, implemented entirely client-side with no backend or database involvement: a theme provider mounted at the app root, class-based theme switching, a system-preference fallback for a first-time visitor, and a persisted explicit choice once the user picks Light or Dark from the toggle available in the authenticated workspace shell (all four roles) and on the login page. Dark mode is a tuned extension of the product's Ocean Blue Serenity visual identity, not a generic gray theme, and covers the entire normal product surface described elsewhere in this document — authentication, the workspace shell, Administrator's bounded user-management module, Curriculum Configuration, the Teacher and Student assessment surfaces, and the Parent portal.
 
 ---
 
