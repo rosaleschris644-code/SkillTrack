@@ -19,6 +19,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import { useAuth } from "@/components/auth/use-auth";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 import {
   ROLE_WORKSPACE_CONFIG,
   type RoleWorkspaceConfig,
@@ -65,15 +66,17 @@ function PlannedModules({
     <section aria-labelledby="planned-modules-heading" className="mt-8">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-semibold text-sky-800">Looking ahead</p>
+          <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
+            Looking ahead
+          </p>
           <h2
             id="planned-modules-heading"
-            className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl"
+            className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
           >
             Planned workspace modules
           </h2>
         </div>
-        <p className="max-w-md text-sm leading-6 text-slate-600">
+        <p className="max-w-md text-sm leading-6 text-muted-foreground">
           These features are planned for a future SkillTrack update.
         </p>
       </div>
@@ -83,26 +86,26 @@ function PlannedModules({
           <Card
             key={module.name}
             data-planned-module
-            className="gap-0 rounded-2xl border border-sky-100 bg-white py-0 shadow-[0_18px_42px_-32px_rgba(8,47,73,0.45)] ring-0"
+            className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-32px_rgba(8,47,73,0.45)] ring-0 dark:border-sky-900/40 dark:shadow-none"
           >
             <CardHeader className="gap-4 px-5 pt-5 pb-3">
               <div className="flex items-center justify-between gap-3">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-800 ring-1 ring-sky-100">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-800 ring-1 ring-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900/50">
                   <CircleDashed aria-hidden="true" className="size-5" />
                 </span>
                 <Badge
                   variant="outline"
-                  className="border-sky-200 bg-sky-50 text-sky-800"
+                  className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
                 >
                   Planned
                 </Badge>
               </div>
-              <CardTitle className="text-base font-semibold text-slate-950">
+              <CardTitle className="text-base font-semibold text-foreground">
                 <h3>{module.name}</h3>
               </CardTitle>
             </CardHeader>
             <CardContent className="px-5 pb-5">
-              <CardDescription className="leading-6 text-slate-600">
+              <CardDescription className="leading-6">
                 {module.description}
               </CardDescription>
             </CardContent>
@@ -122,8 +125,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
   if (!user) {
     return (
-      <main className="flex min-h-svh items-center justify-center bg-sky-50 px-5 text-slate-950">
-        <p role="status" className="max-w-md text-center text-sm text-slate-600">
+      <main className="flex min-h-svh items-center justify-center bg-sky-50 px-5 text-foreground dark:bg-background">
+        <p role="status" className="max-w-md text-center text-sm text-muted-foreground">
           Verified workspace identity is unavailable. Please return to sign in.
         </p>
       </main>
@@ -178,18 +181,18 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     <div
       data-workspace-shell
       data-workspace-role={user.role}
-      className="min-h-svh overflow-x-hidden bg-sky-50 text-slate-950"
+      className="min-h-svh overflow-x-hidden bg-sky-50 text-foreground dark:bg-background"
       style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
     >
-      <header className="border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur">
+      <header className="border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur dark:border-border dark:bg-card/80">
         <div className="mx-auto flex min-h-16 max-w-[90rem] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-sky-900 text-white shadow-sm">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-sky-900 text-white shadow-sm dark:bg-sky-500/90 dark:text-sky-950">
               <BookOpenCheck aria-hidden="true" className="size-5" />
             </span>
             <div className="min-w-0">
               <p className="font-semibold tracking-tight">SkillTrack</p>
-              <p className="truncate text-xs text-slate-500">
+              <p className="truncate text-xs text-muted-foreground">
                 {config.roleLabel} workspace
               </p>
             </div>
@@ -197,26 +200,27 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <div className="hidden min-w-0 text-right sm:block">
-              <p className="truncate text-sm font-semibold text-slate-900">
+              <p className="truncate text-sm font-semibold text-foreground">
                 {displayName}
               </p>
-              <p className="truncate text-xs text-slate-500">
+              <p className="truncate text-xs text-muted-foreground">
                 @{user.username} · {config.roleLabel}
               </p>
             </div>
             <Avatar
               size="lg"
               aria-label={`Initials for ${displayName}`}
-              className="bg-sky-100 text-sky-900 after:border-sky-200"
+              className="bg-sky-100 text-sky-900 after:border-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
             >
               <AvatarFallback
                 data-user-initials={initials}
                 aria-hidden="true"
-                className="bg-sky-100 font-semibold text-sky-900"
+                className="bg-sky-100 font-semibold text-sky-900 dark:bg-sky-900/40 dark:text-sky-200"
               >
                 {initials}
               </AvatarFallback>
             </Avatar>
+            <ThemeToggle className="h-11 w-11" />
             <Button
               data-sign-out
               type="button"
@@ -224,7 +228,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               size="lg"
               disabled={logoutPending}
               onClick={() => void handleLogout()}
-              className="h-11 rounded-xl border-slate-200 px-3 text-slate-800 hover:bg-slate-100 focus-visible:ring-sky-600/30 sm:min-w-31 sm:px-4"
+              className="h-11 rounded-xl px-3 sm:min-w-31 sm:px-4"
             >
               <LogOut aria-hidden="true" className="size-4" />
               <span className="hidden sm:inline">
@@ -239,9 +243,9 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
       </header>
 
       <div className="mx-auto grid max-w-[90rem] lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <aside className="border-b border-sky-100 bg-white/70 px-4 py-3 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7">
+        <aside className="border-b border-sky-100 bg-white/70 px-4 py-3 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7 dark:border-border dark:bg-card/40">
           <nav aria-label="Workspace navigation">
-            <p className="hidden px-3 text-xs font-semibold tracking-[0.14em] text-slate-500 uppercase lg:block">
+            <p className="hidden px-3 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase lg:block">
               {config.eyebrow}
             </p>
             <Link
@@ -250,13 +254,13 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               aria-current={workspaceIsCurrent ? "page" : undefined}
               className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 lg:mt-3 ${
                 workspaceIsCurrent
-                  ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
-                  : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                  ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                  : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
               }`}
             >
               <LayoutDashboard aria-hidden="true" className="size-4" />
               Workspace
-              <span className="ml-auto text-xs font-medium text-sky-700 lg:hidden">
+              <span className="ml-auto text-xs font-medium text-sky-700 lg:hidden dark:text-sky-300">
                 {config.roleLabel}
               </span>
             </Link>
@@ -267,8 +271,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 aria-current={assessmentsAreCurrent ? "page" : undefined}
                 className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
                   assessmentsAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
-                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
                 }`}
               >
                 <ClipboardList aria-hidden="true" className="size-4" />
@@ -282,8 +286,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 aria-current={parentRequestsAreCurrent ? "page" : undefined}
                 className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
                   parentRequestsAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
-                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
                 }`}
               >
                 <Inbox aria-hidden="true" className="size-4" />
@@ -297,8 +301,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 aria-current={reportsAreCurrent ? "page" : undefined}
                 className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
                   reportsAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
-                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
                 }`}
               >
                 <FileText aria-hidden="true" className="size-4" />
@@ -312,8 +316,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 aria-current={assignedAreCurrent ? "page" : undefined}
                 className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
                   assignedAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
-                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
                 }`}
               >
                 <ClipboardCheck aria-hidden="true" className="size-4" />
@@ -327,8 +331,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 aria-current={usersAreCurrent ? "page" : undefined}
                 className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
                   usersAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
-                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
                 }`}
               >
                 <Users aria-hidden="true" className="size-4" />
@@ -342,8 +346,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 aria-current={curriculumIsCurrent ? "page" : undefined}
                 className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
                   curriculumIsCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200"
-                    : "text-slate-700 hover:bg-sky-50 hover:text-sky-950"
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
                 }`}
               >
                 <GraduationCap aria-hidden="true" className="size-4" />
@@ -357,22 +361,22 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
           <div className="mx-auto max-w-6xl">
             {children === undefined ? (
               <>
-            <section className="relative overflow-hidden rounded-[2rem] border border-white/90 bg-white px-6 py-8 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-10 lg:px-10">
+            <section className="relative overflow-hidden rounded-[2rem] border border-white/90 bg-card px-6 py-8 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-10 lg:px-10 dark:border-border dark:shadow-none">
               <div
                 aria-hidden="true"
-                className="absolute -top-24 right-0 size-72 rounded-full bg-cyan-100/70 blur-3xl"
+                className="absolute -top-24 right-0 size-72 rounded-full bg-cyan-100/70 blur-3xl dark:bg-cyan-500/10"
               />
               <div className="relative max-w-3xl">
                 <Badge
                   variant="outline"
-                  className="border-sky-200 bg-sky-50 text-sky-800"
+                  className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
                 >
                   {config.eyebrow}
                 </Badge>
                 <h1 className="mt-5 text-3xl font-semibold tracking-[-0.035em] text-balance sm:text-4xl lg:text-5xl">
                   {config.heading}
                 </h1>
-                <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base sm:leading-7">
+                <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
                   {config.description}
                 </p>
               </div>
@@ -380,19 +384,19 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             <section
               aria-labelledby="foundation-status-heading"
-              className="mt-5 grid gap-5 rounded-2xl border border-sky-200 bg-sky-100/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6"
+              className="mt-5 grid gap-5 rounded-2xl border border-sky-200 bg-sky-100/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6 dark:border-sky-900/50 dark:bg-sky-950/30"
             >
-              <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-sky-800 shadow-sm ring-1 ring-sky-200">
+              <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-sky-800 shadow-sm ring-1 ring-sky-200 dark:bg-card dark:text-sky-300 dark:ring-sky-900/50">
                 <ShieldCheck aria-hidden="true" className="size-5" />
               </span>
               <div>
                 <h2
                   id="foundation-status-heading"
-                  className="font-semibold text-sky-950"
+                  className="font-semibold text-sky-950 dark:text-sky-100"
                 >
                   Your workspace is ready
                 </h2>
-                <p className="mt-1 text-sm leading-6 text-sky-900/80">
+                <p className="mt-1 text-sm leading-6 text-sky-900/80 dark:text-sky-200/80">
                   {hasLiveWorkspaceSummary
                     ? "Use the navigation and live summaries below to access the tools available for your role."
                     : "Use the workspace navigation below to review the areas available for your role."}
@@ -402,12 +406,12 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             {user.role === "TEACHER" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
-                <p className="text-sm font-semibold text-sky-800">
+                <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
                   Your workspace at a glance
                 </p>
                 <h2
                   id="workspace-summary-heading"
-                  className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl"
+                  className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
                   Live summary
                 </h2>
@@ -419,12 +423,12 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             {user.role === "STUDENT" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
-                <p className="text-sm font-semibold text-sky-800">
+                <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
                   Your workspace at a glance
                 </p>
                 <h2
                   id="workspace-summary-heading"
-                  className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl"
+                  className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
                   Live summary
                 </h2>
@@ -438,26 +442,26 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               <section
                 aria-labelledby="user-administration-heading"
                 data-user-administration-notice
-                className="mt-8 grid gap-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6"
+                className="mt-8 grid gap-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:p-6 dark:border-emerald-900/50 dark:bg-emerald-950/30"
               >
-                <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-200">
+                <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-200 dark:bg-card dark:text-emerald-300 dark:ring-emerald-900/50">
                   <UserCog aria-hidden="true" className="size-5" />
                 </span>
                 <div>
                   <h2
                     id="user-administration-heading"
-                    className="font-semibold text-emerald-950"
+                    className="font-semibold text-emerald-950 dark:text-emerald-100"
                   >
                     User administration
                   </h2>
-                  <p className="mt-1 text-sm leading-6 text-emerald-900/80">
+                  <p className="mt-1 text-sm leading-6 text-emerald-900/80 dark:text-emerald-200/80">
                     Manage teacher, student, and parent accounts, roles at
                     creation, and account status. Advanced administration
                     remains available through Django Admin.
                   </p>
                   <Link
                     href="/workspace/users"
-                    className="mt-3 inline-flex min-h-9 items-center justify-center rounded-xl border border-emerald-300 bg-white px-4 text-sm font-semibold text-emerald-900 outline-none transition hover:bg-emerald-100 focus-visible:ring-3 focus-visible:ring-emerald-500/30"
+                    className="mt-3 inline-flex min-h-9 items-center justify-center rounded-xl border border-emerald-300 bg-white px-4 text-sm font-semibold text-emerald-900 outline-none transition hover:bg-emerald-100 focus-visible:ring-3 focus-visible:ring-emerald-500/30 dark:border-emerald-800/60 dark:bg-card dark:text-emerald-200 dark:hover:bg-emerald-950/40"
                   >
                     Manage users
                   </Link>
@@ -469,17 +473,17 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             <section
               aria-labelledby="identity-heading"
-              className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-6"
+              className="mt-8 rounded-2xl border border-border bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-6 dark:shadow-none"
             >
               <div className="flex items-center gap-3">
                 <Avatar
                   size="lg"
                   aria-label={`Initials for ${displayName}`}
-                  className="bg-sky-100 text-sky-900 after:border-sky-200"
+                  className="bg-sky-100 text-sky-900 after:border-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
                 >
                   <AvatarFallback
                     aria-hidden="true"
-                    className="bg-sky-100 font-semibold text-sky-900"
+                    className="bg-sky-100 font-semibold text-sky-900 dark:bg-sky-900/40 dark:text-sky-200"
                   >
                     {initials}
                   </AvatarFallback>
@@ -488,36 +492,36 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                   <h2 id="identity-heading" className="font-semibold">
                     Account details
                   </h2>
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-muted-foreground">
                     You are signed in to your SkillTrack account.
                   </p>
                 </div>
               </div>
 
-              <dl className="mt-5 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-3">
+              <dl className="mt-5 grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
                 {fullName ? (
                   <div>
-                    <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                    <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                       Full name
                     </dt>
-                    <dd className="mt-1 break-words text-sm font-medium text-slate-900">
+                    <dd className="mt-1 break-words text-sm font-medium text-foreground">
                       {fullName}
                     </dd>
                   </div>
                 ) : null}
                 <div>
-                  <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Username
                   </dt>
-                  <dd className="mt-1 break-all text-sm font-medium text-slate-900">
+                  <dd className="mt-1 break-all text-sm font-medium text-foreground">
                     {user.username}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Role
                   </dt>
-                  <dd className="mt-1 text-sm font-medium text-slate-900">
+                  <dd className="mt-1 text-sm font-medium text-foreground">
                     {config.roleLabel}
                   </dd>
                 </div>
@@ -528,13 +532,13 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               <p
                 role="alert"
                 aria-live="assertive"
-                className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800"
+                className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
               >
                 {sessionError}
               </p>
             ) : null}
 
-            <p className="mt-6 text-xs leading-5 text-slate-500">
+            <p className="mt-6 text-xs leading-5 text-muted-foreground">
               Use the workspace navigation to access the features available to
               your role.
             </p>

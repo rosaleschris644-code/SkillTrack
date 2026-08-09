@@ -3,6 +3,7 @@ import { BookOpenCheck, BrainCircuit, ShieldCheck } from "lucide-react";
 
 import { LoginForm } from "@/components/auth/login-form";
 import { getAllowedReturnPath } from "@/components/auth/return-path";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 export const metadata: Metadata = {
   title: "Sign in | SkillTrack",
@@ -18,21 +19,25 @@ export default async function LoginPage({
 
   return (
     <main
-      className="relative min-h-svh overflow-hidden bg-sky-50 px-3 py-3 text-slate-950 sm:px-6 sm:py-6 lg:px-8 lg:py-8"
+      className="relative min-h-svh overflow-hidden bg-sky-50 px-3 py-3 text-foreground sm:px-6 sm:py-6 lg:px-8 lg:py-8 dark:bg-background"
       style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
     >
       <div
         aria-hidden="true"
-        className="absolute -top-32 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-cyan-200/50 blur-3xl"
+        className="absolute -top-32 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-cyan-200/50 blur-3xl dark:bg-cyan-500/10"
       />
       <div
         aria-hidden="true"
-        className="absolute -right-20 bottom-0 h-72 w-72 rounded-full bg-blue-200/45 blur-3xl"
+        className="absolute -right-20 bottom-0 h-72 w-72 rounded-full bg-blue-200/45 blur-3xl dark:bg-blue-500/10"
       />
+
+      <div className="absolute top-3 right-3 z-10 sm:top-6 sm:right-6 lg:top-8 lg:right-8">
+        <ThemeToggle />
+      </div>
 
       <div
         data-login-layout
-        className="relative mx-auto grid min-h-[calc(100svh-1.5rem)] max-w-7xl overflow-hidden rounded-[1.75rem] border border-white/80 bg-white/80 shadow-[0_30px_90px_-45px_rgba(8,47,73,0.45)] backdrop-blur sm:min-h-[calc(100svh-3rem)] lg:grid-cols-[1.08fr_0.92fr] lg:rounded-[2rem]"
+        className="relative mx-auto grid min-h-[calc(100svh-1.5rem)] max-w-7xl overflow-hidden rounded-[1.75rem] border border-white/80 bg-card/80 shadow-[0_30px_90px_-45px_rgba(8,47,73,0.45)] backdrop-blur sm:min-h-[calc(100svh-3rem)] lg:grid-cols-[1.08fr_0.92fr] lg:rounded-[2rem] dark:border-border dark:shadow-[0_30px_90px_-45px_rgba(2,6,23,0.7)]"
       >
         <section className="relative isolate flex min-h-48 flex-col overflow-hidden bg-gradient-to-br from-sky-950 via-cyan-900 to-blue-800 px-6 py-6 text-white sm:min-h-64 sm:px-9 sm:py-8 lg:min-h-full lg:px-14 lg:py-12">
           <div

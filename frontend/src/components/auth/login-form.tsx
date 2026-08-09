@@ -172,9 +172,9 @@ export function LoginForm({
 
   if (status === "loading") {
     return (
-      <Card className="w-full max-w-md gap-0 rounded-3xl border border-sky-100/80 bg-white py-0 shadow-[0_24px_60px_-32px_rgba(8,47,73,0.35)] ring-1 ring-sky-950/5">
+      <Card className="w-full max-w-md gap-0 rounded-3xl border border-sky-100/80 bg-card py-0 shadow-[0_24px_60px_-32px_rgba(8,47,73,0.35)] ring-1 ring-sky-950/5 dark:border-sky-900/40 dark:ring-white/5">
         <CardContent className="flex min-h-80 flex-col items-center justify-center px-6 py-10 text-center sm:px-8">
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
             <LoaderCircle
               aria-hidden="true"
               className="size-6 animate-spin"
@@ -186,10 +186,10 @@ export function LoginForm({
             data-session-loading
             className="mt-5"
           >
-            <h2 className="text-xl font-semibold tracking-tight text-slate-950">
+            <h2 className="text-xl font-semibold tracking-tight text-foreground">
               Checking your session
             </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
               Please wait while SkillTrack securely restores your sign-in.
             </p>
           </div>
@@ -207,7 +207,7 @@ export function LoginForm({
       .join(" ");
 
     return (
-      <Card className="w-full max-w-md gap-0 rounded-3xl border border-emerald-100/80 bg-white py-0 shadow-[0_24px_60px_-32px_rgba(6,78,59,0.35)] ring-1 ring-emerald-950/5">
+      <Card className="w-full max-w-md gap-0 rounded-3xl border border-emerald-100/80 bg-card py-0 shadow-[0_24px_60px_-32px_rgba(6,78,59,0.35)] ring-1 ring-emerald-950/5 dark:border-emerald-900/40 dark:ring-white/5">
         <CardContent className="px-6 py-7 sm:px-8 sm:py-9">
           <div
             ref={feedbackRef}
@@ -217,30 +217,30 @@ export function LoginForm({
             data-auth-success
             className="outline-none"
           >
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] dark:bg-emerald-900/40 dark:text-emerald-300 dark:shadow-none">
               <CheckCircle2 aria-hidden="true" className="size-6" />
             </span>
-            <p className="mt-5 text-sm font-semibold text-emerald-700">
+            <p className="mt-5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
               Authentication successful
             </p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
               Welcome, {fullName || authenticatedUser.username}.
             </h2>
-            <p className="mt-3 text-sm leading-6 text-slate-600">
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">
               Your role workspace will be connected in the next development
               milestone.
             </p>
 
-            <dl className="mt-6 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-slate-50/80 px-4">
+            <dl className="mt-6 divide-y divide-border rounded-2xl border border-border bg-muted/50 px-4">
               <div className="flex items-center justify-between gap-4 py-3">
-                <dt className="text-sm text-slate-500">Username</dt>
-                <dd className="truncate text-sm font-medium text-slate-900">
+                <dt className="text-sm text-muted-foreground">Username</dt>
+                <dd className="truncate text-sm font-medium text-foreground">
                   {authenticatedUser.username}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-4 py-3">
-                <dt className="text-sm text-slate-500">Role</dt>
-                <dd className="rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800">
+                <dt className="text-sm text-muted-foreground">Role</dt>
+                <dd className="rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
                   {ROLE_LABELS[authenticatedUser.role]}
                 </dd>
               </div>
@@ -249,7 +249,7 @@ export function LoginForm({
             {sessionError ? (
               <p
                 role="alert"
-                className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800"
+                className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
               >
                 {sessionError}
               </p>
@@ -260,7 +260,7 @@ export function LoginForm({
                 type="button"
                 size="lg"
                 onClick={() => router.replace(returnPath)}
-                className="mt-6 h-12 w-full rounded-xl bg-sky-800 text-white hover:bg-sky-700 focus-visible:ring-sky-600/30"
+                className="mt-6 h-12 w-full rounded-xl bg-sky-800 text-white hover:bg-sky-700 focus-visible:ring-sky-600/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
               >
                 Continue to workspace
                 <ArrowRight aria-hidden="true" className="size-4" />
@@ -273,7 +273,7 @@ export function LoginForm({
               size="lg"
               disabled={isLoggingOut}
               onClick={() => void logout()}
-              className={`${returnPath ? "mt-3" : "mt-6"} h-12 w-full rounded-xl border-slate-200 text-slate-800 hover:bg-slate-100 focus-visible:ring-sky-600/30`}
+              className={`${returnPath ? "mt-3" : "mt-6"} h-12 w-full rounded-xl`}
             >
               {isLoggingOut ? "Signing out…" : "Sign out"}
               {!isLoggingOut ? (
@@ -287,15 +287,15 @@ export function LoginForm({
   }
 
   return (
-    <Card className="w-full max-w-md gap-0 rounded-3xl border border-sky-100/80 bg-white py-0 shadow-[0_24px_60px_-32px_rgba(8,47,73,0.35)] ring-1 ring-sky-950/5">
+    <Card className="w-full max-w-md gap-0 rounded-3xl border border-sky-100/80 bg-card py-0 shadow-[0_24px_60px_-32px_rgba(8,47,73,0.35)] ring-1 ring-sky-950/5 dark:border-sky-900/40 dark:ring-white/5">
       <CardHeader className="gap-2 px-6 pt-7 pb-5 sm:px-8 sm:pt-9">
-        <div className="mb-2 flex size-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
+        <div className="mb-2 flex size-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:bg-sky-900/40 dark:text-sky-200 dark:shadow-none">
           <LockKeyhole aria-hidden="true" className="size-5" />
         </div>
-        <CardTitle className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
+        <CardTitle className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
           Welcome back
         </CardTitle>
-        <CardDescription className="text-sm leading-6 text-slate-600">
+        <CardDescription className="text-sm leading-6">
           Sign in to continue to SkillTrack.
         </CardDescription>
       </CardHeader>
@@ -307,7 +307,7 @@ export function LoginForm({
             tabIndex={-1}
             role="alert"
             aria-live="assertive"
-            className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+            className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 outline-none focus-visible:ring-2 focus-visible:ring-red-400 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
           >
             {authenticationError ?? sessionError}
           </div>
@@ -320,13 +320,13 @@ export function LoginForm({
           onSubmit={handleSubmit}
         >
           <div className="space-y-2">
-            <Label htmlFor="username" className="text-slate-800">
+            <Label htmlFor="username" className="text-foreground">
               Username
             </Label>
             <div className="relative">
               <UserRound
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 ref={usernameRef}
@@ -350,14 +350,14 @@ export function LoginForm({
                 aria-describedby={
                   fieldErrors.username ? "username-error" : undefined
                 }
-                className="h-12 rounded-xl border-slate-200 bg-white pr-3 pl-10 text-base shadow-sm focus-visible:border-sky-600 focus-visible:ring-sky-600/20 md:text-sm"
+                className="h-12 rounded-xl border-slate-200 bg-card pr-3 pl-10 text-base shadow-sm focus-visible:border-sky-600 focus-visible:ring-sky-600/20 md:text-sm dark:border-input dark:bg-input/30"
               />
             </div>
             {fieldErrors.username ? (
               <p
                 id="username-error"
                 role="alert"
-                className="text-sm text-red-700"
+                className="text-sm text-red-700 dark:text-red-300"
               >
                 {fieldErrors.username}
               </p>
@@ -365,13 +365,13 @@ export function LoginForm({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="password" className="text-slate-800">
+            <Label htmlFor="password" className="text-foreground">
               Password
             </Label>
             <div className="relative">
               <LockKeyhole
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 ref={passwordRef}
@@ -393,14 +393,14 @@ export function LoginForm({
                 aria-describedby={
                   fieldErrors.password ? "password-error" : undefined
                 }
-                className="h-12 rounded-xl border-slate-200 bg-white pr-12 pl-10 text-base shadow-sm focus-visible:border-sky-600 focus-visible:ring-sky-600/20 md:text-sm"
+                className="h-12 rounded-xl border-slate-200 bg-card pr-12 pl-10 text-base shadow-sm focus-visible:border-sky-600 focus-visible:ring-sky-600/20 md:text-sm dark:border-input dark:bg-input/30"
               />
               <button
                 type="button"
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 aria-pressed={showPassword}
                 onClick={() => setShowPassword((visible) => !visible)}
-                className="absolute top-1/2 right-2 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 disabled:pointer-events-none disabled:opacity-50"
+                className="absolute top-1/2 right-2 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 disabled:pointer-events-none disabled:opacity-50"
                 disabled={isSubmitting}
               >
                 {showPassword ? (
@@ -414,7 +414,7 @@ export function LoginForm({
               <p
                 id="password-error"
                 role="alert"
-                className="text-sm text-red-700"
+                className="text-sm text-red-700 dark:text-red-300"
               >
                 {fieldErrors.password}
               </p>
@@ -425,7 +425,7 @@ export function LoginForm({
             type="submit"
             size="lg"
             disabled={isSubmitting}
-            className="h-12 w-full rounded-xl bg-sky-800 px-5 text-sm font-semibold text-white shadow-[0_12px_24px_-12px_rgba(7,89,133,0.8)] hover:bg-sky-700 focus-visible:border-sky-700 focus-visible:ring-sky-600/30"
+            className="h-12 w-full rounded-xl bg-sky-800 px-5 text-sm font-semibold text-white shadow-[0_12px_24px_-12px_rgba(7,89,133,0.8)] hover:bg-sky-700 focus-visible:border-sky-700 focus-visible:ring-sky-600/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
           >
             {isSubmitting ? "Signing in…" : "Sign in"}
             {!isSubmitting ? (
@@ -434,10 +434,10 @@ export function LoginForm({
           </Button>
         </form>
 
-        <div className="mt-6 flex items-start gap-2.5 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500">
+        <div className="mt-6 flex items-start gap-2.5 border-t border-border pt-5 text-xs leading-5 text-muted-foreground">
           <ShieldCheck
             aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-sky-700"
+            className="mt-0.5 size-4 shrink-0 text-sky-700 dark:text-sky-300"
           />
           <p>
             Your sign-in details are sent to SkillTrack through its same-origin

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { ThemeProvider } from "next-themes";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/workspace",
@@ -7,7 +8,31 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
+import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
+import type { SafeUser } from "@/lib/auth/types";
+
+function renderWithThemeAndAuth(user: SafeUser) {
+  const authValue: AuthContextValue = {
+    status: "authenticated",
+    user,
+    sessionError: null,
+    isLoggingOut: false,
+    acceptUser: () => {},
+    reloadSession: async () => {},
+    logout: async () => true,
+  };
+
+  return render(
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+      <AuthContext.Provider value={authValue}>
+        <WorkspaceShell>
+          <div>child content</div>
+        </WorkspaceShell>
+      </AuthContext.Provider>
+    </ThemeProvider>,
+  );
+}
 
 describe("WorkspaceShell curriculum navigation", () => {
   it("shows the Curriculum link for an administrator", () => {
@@ -168,4 +193,34 @@ describe("WorkspaceShell users navigation", () => {
       ).not.toBeInTheDocument();
     },
   );
+});
+
+describe("WorkspaceShell theme toggle", () => {
+  it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)(
+    "is available to role %s",
+    async (role) => {
+      renderWithThemeAndAuth(MOCK_USERS[role]);
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /switch to (dark|light) theme/i }),
+        ).toBeEnabled(),
+      );
+    },
+  );
+
+  it("does not change nav link availability for a role when rendered with ThemeProvider", async () => {
+    renderWithThemeAndAuth(MOCK_USERS.TEACHER);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /theme/i })).toBeEnabled(),
+    );
+
+    expect(
+      screen.getByRole("link", { name: /^assessments$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /^users$/i }),
+    ).not.toBeInTheDocument();
+  });
 });
