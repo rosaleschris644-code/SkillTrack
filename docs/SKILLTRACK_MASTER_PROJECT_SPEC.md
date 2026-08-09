@@ -171,6 +171,8 @@ Do not use Bootstrap.
 
 **Current prototype implementation status (role workspace home).** Each role's `/workspace` home page follows one consistent structure: a role hero, a set of implemented capability cards for that role's available tools, a live at-a-glance summary where the role has one (Teacher, Student), a "Looking ahead" section for planned-but-not-yet-built modules, and an account-details card. Implemented tools are presented as permanent, actionable cards — an icon, a short description, and a call-to-action button to the relevant page — rather than as a status banner; planned modules remain visually secondary with a "Planned" indicator and are not clickable. This structure and its shared visual treatment are the same across Administrator, Teacher, Student, and Parent; only which tools and planned modules appear differs, by role.
 
+**Current prototype implementation status (deployment).** Beyond local development, a production deployment of this reference architecture exists and has been live-tested: the Next.js frontend/BFF on Vercel, the Django backend on Render, and PostgreSQL on Neon. See the project handoff, Section 12.39, for deployment details.
+
 ---
 
 ## 5.2 Backend
