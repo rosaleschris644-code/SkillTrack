@@ -38,6 +38,30 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
+# Render terminates TLS and forwards requests to Django over plain HTTP with
+# this header set, so Django needs to be told to trust it when deciding
+# whether a request is secure (request.is_secure(), the admin login form,
+# CSRF, etc.). Harmless locally: the dev server never sends this header.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Only needed for a browser posting a form directly to Django (i.e. the
+# Django Admin login) from an origin other than ALLOWED_HOSTS itself, such as
+# the Render HTTPS origin. Environment-driven rather than hard-coded so no
+# Render/Vercel domain needs to live in source. Empty by default, which is
+# safe for local development.
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+# Production-only hardening. Left off when DEBUG is on so local HTTP
+# development keeps working without secure-cookie/redirect friction.
+if not DEBUG:
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
 
 # Application definition
 
@@ -59,6 +83,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -90,6 +115,13 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+# Neon (and most managed Postgres providers) require SSL; ordinary local
+# Postgres does not, so this stays opt-in via an environment variable rather
+# than always-on.
+DB_OPTIONS = {}
+if os.getenv("DB_SSL_REQUIRE", "False").lower() == "true":
+    DB_OPTIONS["sslmode"] = "require"
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -98,6 +130,7 @@ DATABASES = {
         "PASSWORD": os.environ["DB_PASSWORD"],
         "HOST": os.getenv("DB_HOST", "localhost"),
         "PORT": os.getenv("DB_PORT", "5432"),
+        "OPTIONS": DB_OPTIONS,
     }
 }
 
@@ -135,8 +168,20 @@ USE_TZ = True
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
+# Only Django's own static assets (admin, DRF browsable API) — the Next.js
+# frontend serves and builds its own static assets independently on Vercel.
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
