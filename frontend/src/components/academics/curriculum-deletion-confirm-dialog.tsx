@@ -285,7 +285,7 @@ export function CurriculumDeletionConfirmDialog({
             ) : null}
             {isBlockedActive ? (
               <>
-                <strong className="font-semibold text-slate-950">
+                <strong className="font-semibold text-foreground">
                   &quot;{recordName}&quot;
                 </strong>{" "}
                 is still active. Deactivate this {resourceLabel} before it can
@@ -294,7 +294,7 @@ export function CurriculumDeletionConfirmDialog({
             ) : null}
             {isBlockedDependencies ? (
               <>
-                <strong className="font-semibold text-slate-950">
+                <strong className="font-semibold text-foreground">
                   &quot;{recordName}&quot;
                 </strong>{" "}
                 still has dependent data and cannot be permanently deleted.
@@ -302,7 +302,7 @@ export function CurriculumDeletionConfirmDialog({
             ) : null}
             {isAllowed ? (
               <>
-                <strong className="font-semibold text-slate-950">
+                <strong className="font-semibold text-foreground">
                   &quot;{recordName}&quot;
                 </strong>{" "}
                 will be permanently deleted. This action is permanent and
@@ -314,7 +314,7 @@ export function CurriculumDeletionConfirmDialog({
         </DialogHeader>
         <DialogBody className="space-y-4">
           {previewState.status === "loading" ? (
-            <div className="flex items-center gap-2 text-sm text-slate-600">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
               Checking dependencies…
             </div>
@@ -340,12 +340,12 @@ export function CurriculumDeletionConfirmDialog({
 
           {isBlockedDependencies && previewData ? (
             <div>
-              <p className="text-sm font-medium text-slate-900">
+              <p className="text-sm font-medium text-foreground">
                 {previewData.blocker_count}{" "}
                 {previewData.blocker_count === 1 ? "dependency" : "dependencies"}{" "}
                 must be removed first:
               </p>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                 {previewData.dependencies.map((dependency) => (
                   <li key={dependency.code} className="break-words">
                     {dependency.label} ({dependency.count})

@@ -483,7 +483,7 @@ export function CurriculumOfferingFormDialog({
             ) : null}
 
             <div>
-              <Label htmlFor="offering-framework" className="text-slate-700">
+              <Label htmlFor="offering-framework" className="text-foreground">
                 Framework
                 <RequiredMark />
               </Label>
@@ -498,7 +498,7 @@ export function CurriculumOfferingFormDialog({
                 onChange={(event) =>
                   updateField("frameworkId", event.target.value)
                 }
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               >
                 <option value="">Select framework</option>
                 {frameworks.data.map((framework) => (
@@ -519,7 +519,7 @@ export function CurriculumOfferingFormDialog({
             </div>
 
             <div>
-              <Label htmlFor="offering-grade-level" className="text-slate-700">
+              <Label htmlFor="offering-grade-level" className="text-foreground">
                 Grade level
                 <RequiredMark />
               </Label>
@@ -534,7 +534,7 @@ export function CurriculumOfferingFormDialog({
                 onChange={(event) =>
                   updateField("gradeLevelId", event.target.value)
                 }
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               >
                 <option value="">Select grade level</option>
                 {gradeLevels.data.map((gradeLevel) => (
@@ -555,7 +555,7 @@ export function CurriculumOfferingFormDialog({
             </div>
 
             <div>
-              <Label htmlFor="offering-subject" className="text-slate-700">
+              <Label htmlFor="offering-subject" className="text-foreground">
                 Subject
                 <RequiredMark />
               </Label>
@@ -570,7 +570,7 @@ export function CurriculumOfferingFormDialog({
                 onChange={(event) =>
                   updateField("subjectId", event.target.value)
                 }
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               >
                 <option value="">Select subject</option>
                 {subjects.data.map((subject) => (
@@ -591,7 +591,7 @@ export function CurriculumOfferingFormDialog({
             </div>
 
             <div>
-              <Label htmlFor="offering-course-type" className="text-slate-700">
+              <Label htmlFor="offering-course-type" className="text-foreground">
                 Course type
               </Label>
               <Select
@@ -599,7 +599,7 @@ export function CurriculumOfferingFormDialog({
                 value={values.courseType}
                 disabled={fieldsDisabled}
                 onChange={(event) => updateCourseType(event.target.value)}
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               >
                 <option value="">Unclassified</option>
                 {Object.entries(COURSE_TYPE_LABELS).map(([value, label]) => (
@@ -612,7 +612,7 @@ export function CurriculumOfferingFormDialog({
 
             {isElective ? (
               <div>
-                <Label htmlFor="offering-track" className="text-slate-700">
+                <Label htmlFor="offering-track" className="text-foreground">
                   Track
                 </Label>
                 <Select
@@ -620,7 +620,7 @@ export function CurriculumOfferingFormDialog({
                   value={values.track}
                   disabled
                   aria-describedby="offering-track-help"
-                  className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3"
+                  className="mt-1.5 h-10 rounded-xl px-3"
                 >
                   <option value={values.track}>
                     {TRACK_LABELS[values.track] ?? values.track}
@@ -637,7 +637,7 @@ export function CurriculumOfferingFormDialog({
 
             {isElective ? (
               <div>
-                <Label htmlFor="offering-cluster" className="text-slate-700">
+                <Label htmlFor="offering-cluster" className="text-foreground">
                   Cluster
                   <RequiredMark />
                 </Label>
@@ -656,7 +656,7 @@ export function CurriculumOfferingFormDialog({
                   onChange={(event) =>
                     updateField("cluster", event.target.value)
                   }
-                  className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                  className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
                 />
                 <p
                   id="offering-cluster-help"
@@ -678,7 +678,7 @@ export function CurriculumOfferingFormDialog({
 
             <label
               htmlFor="offering-is-active"
-              className="flex h-8 items-center gap-2 text-sm font-medium text-slate-700 select-none"
+              className="flex h-8 items-center gap-2 text-sm font-medium text-foreground select-none"
             >
               <Checkbox
                 id="offering-is-active"
@@ -687,7 +687,7 @@ export function CurriculumOfferingFormDialog({
                 onCheckedChange={(checked) =>
                   updateField("is_active", checked)
                 }
-                className="border-slate-300 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 data-[checked]:border-sky-700 data-[checked]:bg-sky-700"
+                className="border-input focus-visible:border-sky-500 focus-visible:ring-sky-500/20 data-[checked]:border-sky-700 data-[checked]:bg-sky-700 dark:data-[checked]:border-sky-500 dark:data-[checked]:bg-sky-500"
               />
               Active
             </label>

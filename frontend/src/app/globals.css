@@ -49,6 +49,17 @@
 }
 
 :root {
+  /*
+   * Tells the browser which native-widget palette to draw with — this is
+   * what native <select>/<option> popups, scrollbars, and other
+   * browser-drawn (not CSS-styled) controls actually key off. Our custom
+   * --background/--foreground tokens only affect elements we style
+   * ourselves; without this, Chrome/Edge on Windows renders the open
+   * <select> popup with its default light UA styling even while the closed
+   * field correctly shows our dark classes, making unselected options
+   * nearly unreadable in dark mode.
+   */
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -92,6 +103,7 @@
    * sidebar-primary keep enough chroma to stay a recognizable sky-blue
    * accent against those dark surfaces.
    */
+  color-scheme: dark;
   --background: oklch(0.19 0.03 235);
   --foreground: oklch(0.96 0.01 235);
   --card: oklch(0.23 0.035 235);
@@ -134,5 +146,20 @@
   }
   html {
     @apply font-sans;
+  }
+  /*
+   * Belt-and-suspenders alongside the :root/.dark `color-scheme` above —
+   * some Chromium builds on Windows still need an explicit background/color
+   * on <option> itself for the open popup to repaint correctly. `--popover`/
+   * `--popover-foreground` are the right tokens semantically (a select
+   * popup is a floating surface, same family as a dropdown-menu popup) and
+   * already flip between light/dark via the existing :root/.dark blocks.
+   * Deliberately scoped to `option`, not `select` — the trigger field's own
+   * background/text already come from the Select primitive's Tailwind
+   * classes (bg-transparent / dark:bg-input/30) and must keep winning.
+   */
+  select option {
+    background-color: var(--popover);
+    color: var(--popover-foreground);
   }
 }

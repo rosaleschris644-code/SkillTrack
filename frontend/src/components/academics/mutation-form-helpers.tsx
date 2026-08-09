@@ -46,11 +46,11 @@ const SKILLTRACK_ACTION_SHELL =
 
 /** Copied verbatim from assessment-list-page.tsx's "Create assessment" CTA. */
 export const SKY_PRIMARY_ACTION_COLORS =
-  "bg-sky-900 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30";
+  "bg-sky-900 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400";
 
 /** Copied verbatim from assessment-list-page.tsx's "Manage assignments" / "Edit metadata" secondary action. */
 export const SKY_SECONDARY_ACTION_COLORS =
-  "border-sky-200 bg-white text-sky-900 hover:bg-sky-50 focus-visible:ring-sky-500/30";
+  "border-sky-200 bg-white text-sky-900 hover:bg-sky-50 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40";
 
 /** Positive/reversible activation treatment, reusing the app's established emerald "active"/"success" tokens. */
 export const EMERALD_POSITIVE_ACTION_COLORS =

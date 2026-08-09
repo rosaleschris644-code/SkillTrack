@@ -255,7 +255,7 @@ export function AdminUserCreateDialog({
             ) : null}
 
             <div>
-              <Label htmlFor="admin-user-username" className="text-slate-700">
+              <Label htmlFor="admin-user-username" className="text-foreground">
                 Username
                 <RequiredMark />
               </Label>
@@ -269,7 +269,7 @@ export function AdminUserCreateDialog({
                   fieldErrors.username ? "admin-user-username-error" : undefined
                 }
                 onChange={(event) => updateField("username", event.target.value)}
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.username ? (
                 <p
@@ -282,7 +282,7 @@ export function AdminUserCreateDialog({
             </div>
 
             <div>
-              <Label htmlFor="admin-user-role" className="text-slate-700">
+              <Label htmlFor="admin-user-role" className="text-foreground">
                 Role
                 <RequiredMark />
               </Label>
@@ -293,7 +293,7 @@ export function AdminUserCreateDialog({
                 onChange={(event) =>
                   updateField("role", event.target.value as ManagedRole)
                 }
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3"
+                className="mt-1.5 h-10 rounded-xl px-3"
               >
                 {MANAGED_ROLES.map((role) => (
                   <option key={role} value={role}>
@@ -305,7 +305,7 @@ export function AdminUserCreateDialog({
 
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
-                <Label htmlFor="admin-user-first-name" className="text-slate-700">
+                <Label htmlFor="admin-user-first-name" className="text-foreground">
                   First name
                 </Label>
                 <Input
@@ -315,11 +315,11 @@ export function AdminUserCreateDialog({
                   onChange={(event) =>
                     updateField("first_name", event.target.value)
                   }
-                  className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                  className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
                 />
               </div>
               <div>
-                <Label htmlFor="admin-user-last-name" className="text-slate-700">
+                <Label htmlFor="admin-user-last-name" className="text-foreground">
                   Last name
                 </Label>
                 <Input
@@ -329,13 +329,13 @@ export function AdminUserCreateDialog({
                   onChange={(event) =>
                     updateField("last_name", event.target.value)
                   }
-                  className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                  className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
                 />
               </div>
             </div>
 
             <div>
-              <Label htmlFor="admin-user-password" className="text-slate-700">
+              <Label htmlFor="admin-user-password" className="text-foreground">
                 Password
                 <RequiredMark />
               </Label>
@@ -351,7 +351,7 @@ export function AdminUserCreateDialog({
                   fieldErrors.password ? "admin-user-password-error" : undefined
                 }
                 onChange={(event) => updateField("password", event.target.value)}
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.password ? (
                 <p
@@ -366,7 +366,7 @@ export function AdminUserCreateDialog({
             <div>
               <Label
                 htmlFor="admin-user-confirm-password"
-                className="text-slate-700"
+                className="text-foreground"
               >
                 Confirm password
                 <RequiredMark />
@@ -387,7 +387,7 @@ export function AdminUserCreateDialog({
                 onChange={(event) =>
                   updateField("confirmPassword", event.target.value)
                 }
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.confirmPassword ? (
                 <p

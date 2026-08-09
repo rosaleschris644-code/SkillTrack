@@ -292,7 +292,7 @@ export function FrameworkFormDialog({
             ) : null}
 
             <div>
-              <Label htmlFor="framework-code" className="text-slate-700">
+              <Label htmlFor="framework-code" className="text-foreground">
                 Code
                 <RequiredMark />
               </Label>
@@ -306,7 +306,7 @@ export function FrameworkFormDialog({
                   fieldErrors.code ? "framework-code-error" : undefined
                 }
                 onChange={(event) => updateField("code", event.target.value)}
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.code ? (
                 <p
@@ -319,7 +319,7 @@ export function FrameworkFormDialog({
             </div>
 
             <div>
-              <Label htmlFor="framework-name" className="text-slate-700">
+              <Label htmlFor="framework-name" className="text-foreground">
                 Name
                 <RequiredMark />
               </Label>
@@ -333,7 +333,7 @@ export function FrameworkFormDialog({
                   fieldErrors.name ? "framework-name-error" : undefined
                 }
                 onChange={(event) => updateField("name", event.target.value)}
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.name ? (
                 <p
@@ -347,7 +347,7 @@ export function FrameworkFormDialog({
 
             <label
               htmlFor="framework-is-active"
-              className="flex h-8 items-center gap-2 text-sm font-medium text-slate-700 select-none"
+              className="flex h-8 items-center gap-2 text-sm font-medium text-foreground select-none"
             >
               <Checkbox
                 id="framework-is-active"
@@ -356,7 +356,7 @@ export function FrameworkFormDialog({
                 onCheckedChange={(checked) =>
                   updateField("is_active", checked)
                 }
-                className="border-slate-300 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 data-[checked]:border-sky-700 data-[checked]:bg-sky-700"
+                className="border-input focus-visible:border-sky-500 focus-visible:ring-sky-500/20 data-[checked]:border-sky-700 data-[checked]:bg-sky-700 dark:data-[checked]:border-sky-500 dark:data-[checked]:bg-sky-500"
               />
               Active
             </label>

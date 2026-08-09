@@ -14,7 +14,7 @@ export function CurriculumConfigPageShell({
     <div data-curriculum-config-page>
       <Link
         href="/workspace"
-        className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-sky-900 outline-none transition hover:bg-white focus-visible:ring-3 focus-visible:ring-sky-500/30"
+        className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-sky-900 outline-none transition hover:bg-white focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-200 dark:hover:bg-sky-500/10"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
         Back to workspace
@@ -27,14 +27,14 @@ export function CurriculumConfigPageShell({
         )}
       >
         <div className="max-w-3xl">
-          <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800">
+          <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
             <GraduationCap aria-hidden="true" className="size-3" />
             Academic structure
           </Badge>
-          <h1 className="mt-4 text-3xl font-semibold tracking-[-0.035em] text-slate-950 sm:text-4xl">
+          <h1 className="mt-4 text-3xl font-semibold tracking-[-0.035em] text-foreground sm:text-4xl">
             Curriculum Configuration
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base sm:leading-7">
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
             These records define the academic structure available in
             SkillTrack — grade levels, subjects, curriculum frameworks, and
             the curriculum offerings that connect them. Nothing here is tied

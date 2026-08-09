@@ -319,7 +319,7 @@ export function SubjectFormDialog({
             ) : null}
 
             <div>
-              <Label htmlFor="subject-name" className="text-slate-700">
+              <Label htmlFor="subject-name" className="text-foreground">
                 Name
                 <RequiredMark />
               </Label>
@@ -334,7 +334,7 @@ export function SubjectFormDialog({
                   fieldErrors.name ? "subject-name-error" : undefined
                 }
                 onChange={(event) => updateField("name", event.target.value)}
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               />
               {fieldErrors.name ? (
                 <p
@@ -347,7 +347,7 @@ export function SubjectFormDialog({
             </div>
 
             <div>
-              <Label htmlFor="subject-parent" className="text-slate-700">
+              <Label htmlFor="subject-parent" className="text-foreground">
                 Parent subject
               </Label>
               <Select
@@ -361,7 +361,7 @@ export function SubjectFormDialog({
                 onChange={(event) =>
                   updateField("parentSubjectId", event.target.value)
                 }
-                className="mt-1.5 h-10 rounded-xl border-slate-200 bg-white px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               >
                 <option value="">No parent subject</option>
                 {selectableParentOptions.map((option) => (
@@ -383,7 +383,7 @@ export function SubjectFormDialog({
 
             <label
               htmlFor="subject-is-active"
-              className="flex h-8 items-center gap-2 text-sm font-medium text-slate-700 select-none"
+              className="flex h-8 items-center gap-2 text-sm font-medium text-foreground select-none"
             >
               <Checkbox
                 id="subject-is-active"
@@ -392,7 +392,7 @@ export function SubjectFormDialog({
                 onCheckedChange={(checked) =>
                   updateField("is_active", checked)
                 }
-                className="border-slate-300 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 data-[checked]:border-sky-700 data-[checked]:bg-sky-700"
+                className="border-input focus-visible:border-sky-500 focus-visible:ring-sky-500/20 data-[checked]:border-sky-700 data-[checked]:bg-sky-700 dark:data-[checked]:border-sky-500 dark:data-[checked]:bg-sky-500"
               />
               Active
             </label>

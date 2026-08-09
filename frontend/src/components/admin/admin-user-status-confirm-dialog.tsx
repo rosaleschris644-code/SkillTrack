@@ -114,7 +114,7 @@ export function AdminUserStatusConfirmDialog({
           <DialogDescription>
             {isCurrentlyActive ? (
               <>
-                <strong className="font-semibold text-slate-950">
+                <strong className="font-semibold text-foreground">
                   &quot;{user.username}&quot;
                 </strong>{" "}
                 will no longer be able to sign in. You can reactivate this
@@ -122,7 +122,7 @@ export function AdminUserStatusConfirmDialog({
               </>
             ) : (
               <>
-                <strong className="font-semibold text-slate-950">
+                <strong className="font-semibold text-foreground">
                   &quot;{user.username}&quot;
                 </strong>{" "}
                 will be able to sign in again.

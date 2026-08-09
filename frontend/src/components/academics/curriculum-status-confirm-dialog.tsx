@@ -101,7 +101,7 @@ export function CurriculumStatusConfirmDialog({
           <DialogDescription>
             {isCurrentlyActive ? (
               <>
-                <strong className="font-semibold text-slate-950">
+                <strong className="font-semibold text-foreground">
                   &quot;{recordName}&quot;
                 </strong>{" "}
                 will no longer appear in the active-only view. You can
@@ -109,7 +109,7 @@ export function CurriculumStatusConfirmDialog({
               </>
             ) : (
               <>
-                <strong className="font-semibold text-slate-950">
+                <strong className="font-semibold text-foreground">
                   &quot;{recordName}&quot;
                 </strong>{" "}
                 will become active again and appear in the active-only view.

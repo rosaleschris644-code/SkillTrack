@@ -6,8 +6,8 @@ export function CurriculumStatusBadge({ isActive }: { isActive: boolean }) {
       variant={isActive ? "default" : "outline"}
       className={
         isActive
-          ? "bg-emerald-100 text-emerald-900"
-          : "border-slate-300 text-slate-600"
+          ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200"
+          : "border-border text-muted-foreground"
       }
     >
       {isActive ? "Active" : "Inactive"}
