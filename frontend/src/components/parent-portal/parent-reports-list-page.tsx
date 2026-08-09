@@ -34,9 +34,9 @@ const STATUS_LABEL: Record<ParentReportRequestStatus, string> = {
 };
 
 const STATUS_STYLES: Record<ParentReportRequestStatus, string> = {
-  PENDING: "border-amber-200 bg-amber-50 text-amber-900",
-  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900",
-  REJECTED: "border-red-200 bg-red-50 text-red-900",
+  PENDING: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200",
+  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200",
+  REJECTED: "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200",
 };
 
 type Phase =
@@ -127,11 +127,11 @@ export function ParentReportsListPage() {
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
       >
         <LoaderCircle
           aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700"
+          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
         Loading your reports.
       </div>
@@ -141,7 +141,7 @@ export function ParentReportsListPage() {
       <section
         data-parent-reports-error
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -155,7 +155,7 @@ export function ParentReportsListPage() {
           variant="outline"
           size="lg"
           onClick={() => setReloadKey((value) => value + 1)}
-          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
@@ -166,7 +166,7 @@ export function ParentReportsListPage() {
     content = (
       <div
         data-no-linked-children
-        className="rounded-2xl border border-sky-100 bg-white p-8 text-center text-sm text-slate-600"
+        className="rounded-2xl border border-sky-100 bg-card p-8 text-center text-sm text-muted-foreground dark:border-sky-900/40"
       >
         No verified linked learner is connected to your account yet. Contact
         your school administrator to set up a verified link.
@@ -176,7 +176,7 @@ export function ParentReportsListPage() {
     content = (
       <div
         data-no-reportable-results
-        className="rounded-2xl border border-sky-100 bg-white p-8 text-center text-sm text-slate-600"
+        className="rounded-2xl border border-sky-100 bg-card p-8 text-center text-sm text-muted-foreground dark:border-sky-900/40"
       >
         No submitted results are available to request yet.
       </div>
@@ -186,13 +186,13 @@ export function ParentReportsListPage() {
       <ul className="space-y-3">
         {phase.results.map((result) => (
           <li key={result.id}>
-            <Card className="gap-0 rounded-2xl border border-sky-100 bg-white py-0">
+            <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40">
               <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-slate-950">
+                  <p className="truncate font-semibold text-foreground">
                     {result.assessment_title}
                   </p>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {result.student.first_name} {result.student.last_name}{" "}
                     · {result.earned_points}/{result.total_points} (
                     {result.percentage}%)
@@ -204,7 +204,7 @@ export function ParentReportsListPage() {
                     size="sm"
                     disabled={pendingSubmissionId === result.id}
                     onClick={() => void handleRequest(result.id)}
-                    className="h-10 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800"
+                    className="h-10 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
                   >
                     <FileText aria-hidden="true" className="size-3.5" />
                     {pendingSubmissionId === result.id
@@ -239,7 +239,7 @@ export function ParentReportsListPage() {
         <p
           role="alert"
           aria-live="assertive"
-          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800"
+          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           {requestError}
         </p>

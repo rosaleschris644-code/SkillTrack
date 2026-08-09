@@ -51,13 +51,13 @@ export function AssessmentStructureValidation({
   const visibleError = publishError ?? error;
 
   return (
-    <section className="rounded-2xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6">
+    <section className="rounded-2xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-slate-950">
+          <h2 className="text-lg font-semibold text-foreground">
             Draft structure
           </h2>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
             Check whether the saved questions and choices form a complete MCQ
             draft. This check does not submit the assessment or change its
             status.
@@ -70,7 +70,7 @@ export function AssessmentStructureValidation({
             size="lg"
             disabled={isPending || isPublishing || isDisabled}
             onClick={onCheck}
-            className="h-11 shrink-0 rounded-xl border-sky-300 bg-white px-4 text-sky-950 hover:bg-sky-100 focus-visible:ring-sky-500/30"
+            className="h-11 shrink-0 rounded-xl border-sky-300 bg-white px-4 text-sky-950 hover:bg-sky-100 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-100 dark:hover:bg-sky-950/40"
           >
             {isPending ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -84,7 +84,7 @@ export function AssessmentStructureValidation({
             size="lg"
             disabled={isPending || isPublishing || isDisabled}
             onClick={onPublish}
-            className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800"
+            className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
           >
             {isPublishing ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -100,7 +100,7 @@ export function AssessmentStructureValidation({
         <div
           role="alert"
           aria-live="assertive"
-          className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
+          className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <p>{visibleError}</p>
@@ -111,7 +111,7 @@ export function AssessmentStructureValidation({
         <div
           role="status"
           aria-live="polite"
-          className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900"
+          className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
         >
           <CircleCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <p>
@@ -125,7 +125,7 @@ export function AssessmentStructureValidation({
         <div
           role="status"
           aria-live="polite"
-          className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-950"
+          className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
         >
           <div className="flex items-start gap-3">
             <CircleAlert

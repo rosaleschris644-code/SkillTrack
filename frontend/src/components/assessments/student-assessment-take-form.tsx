@@ -224,7 +224,7 @@ export function StudentAssessmentTakeForm({
       <div
         role="status"
         aria-live="polite"
-        className="mb-6 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-900"
+        className="mb-6 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200"
       >
         {answeredCount} of {totalQuestions} answered
       </div>
@@ -233,11 +233,11 @@ export function StudentAssessmentTakeForm({
         {assessment.questions.map((question) => (
           <fieldset
             key={question.id}
-            className="rounded-2xl border border-sky-100 bg-white p-5 sm:p-6"
+            className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
           >
-            <legend className="px-1 text-base font-semibold text-slate-950">
+            <legend className="px-1 text-base font-semibold text-foreground">
               {question.position}. {question.prompt}{" "}
-              <span className="font-normal text-slate-500">
+              <span className="font-normal text-muted-foreground">
                 ({question.points} {question.points === 1 ? "point" : "points"})
               </span>
             </legend>
@@ -249,8 +249,8 @@ export function StudentAssessmentTakeForm({
                     key={choice.id}
                     className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition ${
                       isSelected
-                        ? "border-sky-400 bg-sky-50 font-semibold text-sky-950"
-                        : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
+                        ? "border-sky-400 bg-sky-50 font-semibold text-sky-950 dark:border-sky-500/60 dark:bg-sky-950/30 dark:text-sky-100"
+                        : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-input dark:bg-input/10 dark:text-foreground dark:hover:bg-input/30"
                     }`}
                   >
                     <input
@@ -281,7 +281,7 @@ export function StudentAssessmentTakeForm({
           ref={errorRef}
           role="alert"
           tabIndex={-1}
-          className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950 outline-none"
+          className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950 outline-none dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
         >
           <div className="flex items-start gap-3">
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -303,7 +303,7 @@ export function StudentAssessmentTakeForm({
           ref={errorRef}
           role="alert"
           tabIndex={-1}
-          className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none"
+          className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <div className="flex items-start gap-3">
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -316,7 +316,7 @@ export function StudentAssessmentTakeForm({
         type="submit"
         size="lg"
         disabled={!isComplete || isSubmitting}
-        className="mt-6 h-11 w-full rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white hover:bg-sky-800 sm:w-auto"
+        className="mt-6 h-11 w-full rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white hover:bg-sky-800 sm:w-auto dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
       >
         {isSubmitting ? (
           <>

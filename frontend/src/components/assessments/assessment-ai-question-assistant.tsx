@@ -33,10 +33,10 @@ import {
 } from "@/lib/assessments/types";
 
 const SELECT_CLASS =
-  "mt-2 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-950 outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70";
+  "mt-2 h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
 
 const TEXTAREA_CLASS =
-  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-950 outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70";
+  "mt-2 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
 
 const KNOWN_AI_DRAFT_ERROR_CODES = new Set([
   "ai_draft.invalid_request",
@@ -331,35 +331,35 @@ export function AssessmentAiQuestionAssistant({
   return (
     <section
       aria-labelledby="ai-question-assistant-heading"
-      className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7"
+      className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none"
     >
       <h2
         id="ai-question-assistant-heading"
-        className="flex items-center gap-2 text-xl font-semibold text-slate-950"
+        className="flex items-center gap-2 text-xl font-semibold text-foreground"
       >
-        <Sparkles aria-hidden="true" className="size-5 text-sky-800" />
+        <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
         AI question assistant
       </h2>
-      <p className="mt-2 text-sm leading-6 text-slate-600">
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">
         Generate draft multiple-choice questions for this assessment. Nothing
         is added to the assessment until you review a draft and choose to add
         it.
       </p>
 
       {curriculumContext ? (
-        <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-950">
+        <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-950 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-100">
           <p>
             AI drafts will align with {curriculumContext.frameworkCode} —{" "}
             {curriculumContext.gradeLevelName} — {curriculumContext.subjectName}.
           </p>
           {!curriculumContext.isActive ? (
-            <p className="mt-1 text-xs text-amber-900">
+            <p className="mt-1 text-xs text-amber-900 dark:text-amber-200">
               This inactive Curriculum Offering is retained; its configured context remains authoritative for generation.
             </p>
           ) : null}
         </div>
       ) : (
-        <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        <p className="mt-4 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
           This legacy assessment is not linked to a configured Curriculum Offering. AI Skills use the active global Skill list.
         </p>
       )}
@@ -401,7 +401,7 @@ export function AssessmentAiQuestionAssistant({
           <Label htmlFor="ai-draft-skill">Skill</Label>
           {availableSkills.length === 0 ? (
             <div className="mt-2 space-y-2">
-              <p role={skillLoadState === "error" ? "alert" : "status"} className="text-sm text-slate-600">
+              <p role={skillLoadState === "error" ? "alert" : "status"} className="text-sm text-muted-foreground">
                 {skillLoadState === "loading"
                   ? "Loading compatible Skills…"
                   : curriculumContext
@@ -483,7 +483,7 @@ export function AssessmentAiQuestionAssistant({
             type="submit"
             size="lg"
             disabled={!canGenerate || disabled}
-            className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+            className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
           >
             {pendingAction?.kind === "generate" ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -499,9 +499,9 @@ export function AssessmentAiQuestionAssistant({
         <div
           role="status"
           aria-live="polite"
-          className="mt-4 flex items-center gap-2 text-sm text-slate-600"
+          className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
         >
-          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700" />
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700 dark:text-sky-300" />
           Generating question drafts.
         </div>
       ) : null}
@@ -510,7 +510,7 @@ export function AssessmentAiQuestionAssistant({
         <div
           role="alert"
           aria-live="assertive"
-          className="mt-4 flex flex-wrap items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
+          className="mt-4 flex flex-wrap items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span className="flex-1">{generateError}</span>
@@ -520,7 +520,7 @@ export function AssessmentAiQuestionAssistant({
             size="sm"
             disabled={disabled}
             onClick={() => void runGenerate()}
-            className="h-8 rounded-lg border-red-300 bg-white px-3 text-red-900 hover:bg-red-100"
+            className="h-8 rounded-lg border-red-300 bg-white px-3 text-red-900 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
           >
             <RotateCw aria-hidden="true" className="size-3.5" />
             Try again
@@ -534,14 +534,14 @@ export function AssessmentAiQuestionAssistant({
             variant="outline"
             className={
               source === "GEMINI"
-                ? "border-sky-200 bg-sky-50 text-sky-900"
-                : "border-amber-200 bg-amber-50 text-amber-900"
+                ? "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200"
+                : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
             }
           >
             {source === "GEMINI" ? "Gemini" : "Rule-based template fallback"}
           </Badge>
           {source === "RULE_BASED" ? (
-            <span className="text-xs font-medium text-amber-800">
+            <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
               Template fallback — review carefully before adding.
             </span>
           ) : null}
@@ -619,11 +619,11 @@ function DraftCard({
   // canSubmit for consistency with the editing-mode Add button.
   const requiresReviewBeforeAdd = source === "RULE_BASED";
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+    <div className="rounded-xl border border-border bg-muted/40 p-4">
       {error ? (
         <p
           role="alert"
-          className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm leading-6 text-red-900"
+          className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm leading-6 text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {error}
@@ -660,7 +660,7 @@ function DraftCard({
           </div>
 
           <fieldset>
-            <legend className="text-sm font-medium text-slate-950">
+            <legend className="text-sm font-medium text-foreground">
               Choices (select the correct answer)
             </legend>
             <div className="mt-2 space-y-2">
@@ -695,7 +695,7 @@ function DraftCard({
               size="lg"
               disabled={disabled || !canSubmit}
               onClick={onAdd}
-              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
             >
               {pending ? (
                 <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -708,7 +708,7 @@ function DraftCard({
               size="lg"
               disabled={disabled}
               onClick={onCancelEdit}
-              className="h-11 rounded-xl border-slate-200 bg-white px-5 text-slate-700 hover:bg-slate-50"
+              className="h-11 rounded-xl border-slate-200 bg-white px-5 text-slate-700 hover:bg-slate-50 dark:border-input dark:bg-input/30 dark:text-foreground dark:hover:bg-input/50"
             >
               Cancel
             </Button>
@@ -716,15 +716,15 @@ function DraftCard({
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm leading-6 text-slate-900">{draft.prompt}</p>
-          <p className="text-xs font-medium text-slate-500">
+          <p className="text-sm leading-6 text-foreground">{draft.prompt}</p>
+          <p className="text-xs font-medium text-muted-foreground">
             {draft.points} point{draft.points === 1 ? "" : "s"} • {draft.skillName}
           </p>
-          <ul className="space-y-1 text-sm text-slate-700">
+          <ul className="space-y-1 text-sm text-foreground">
             {draft.choices.map((choice, index) => (
               <li key={index} className="flex items-center gap-2">
                 {choice.is_correct ? (
-                  <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-emerald-700" />
+                  <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                 ) : (
                   <span aria-hidden="true" className="size-4 shrink-0" />
                 )}
@@ -742,7 +742,7 @@ function DraftCard({
                 size="lg"
                 disabled={disabled}
                 onClick={onEdit}
-                className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+                className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
               >
                 Review and edit
               </Button>
@@ -753,7 +753,7 @@ function DraftCard({
                   size="lg"
                   disabled={disabled || !canSubmit}
                   onClick={onAdd}
-                  className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+                  className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
                 >
                   {pending ? (
                     <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -766,7 +766,7 @@ function DraftCard({
                   size="lg"
                   disabled={disabled}
                   onClick={onEdit}
-                  className="h-11 rounded-xl border-sky-200 bg-white px-5 text-sky-900 hover:bg-sky-50"
+                  className="h-11 rounded-xl border-sky-200 bg-white px-5 text-sky-900 hover:bg-sky-50 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
                 >
                   Edit and add
                 </Button>
@@ -778,7 +778,7 @@ function DraftCard({
               size="lg"
               disabled={disabled}
               onClick={onDiscard}
-              className="h-11 rounded-xl border-red-200 bg-white px-5 text-red-800 hover:bg-red-50"
+              className="h-11 rounded-xl border-red-200 bg-white px-5 text-red-800 hover:bg-red-50 dark:border-red-900/50 dark:bg-card dark:text-red-300 dark:hover:bg-red-950/40"
             >
               <Trash2 aria-hidden="true" className="size-4" />
               Discard
@@ -793,10 +793,10 @@ function DraftCard({
 function ExplanationNote({ explanation }: { explanation: string }) {
   return (
     <div>
-      <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         AI rationale — not saved to the assessment
       </h3>
-      <p className="mt-1 text-sm leading-6 text-slate-600">{explanation}</p>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">{explanation}</p>
     </div>
   );
 }

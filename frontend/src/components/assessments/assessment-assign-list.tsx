@@ -28,11 +28,11 @@ function AssignableAssessmentListSkeleton() {
       {[0, 1, 2].map((item) => (
         <div
           key={item}
-          className="rounded-2xl border border-sky-100 bg-white p-5"
+          className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40"
         >
-          <Skeleton className="h-5 w-2/3 bg-sky-100" />
-          <Skeleton className="mt-3 h-4 w-1/3 bg-slate-100" />
-          <Skeleton className="mt-6 h-10 w-full bg-slate-100" />
+          <Skeleton className="h-5 w-2/3 bg-sky-100 dark:bg-sky-900/30" />
+          <Skeleton className="mt-3 h-4 w-1/3" />
+          <Skeleton className="mt-6 h-10 w-full" />
         </div>
       ))}
     </div>
@@ -45,17 +45,17 @@ function AssignableAssessmentCard({
   assessment: AssignableAssessmentListItem;
 }) {
   return (
-    <Card className="gap-0 rounded-2xl border border-sky-100 bg-white py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0">
+    <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
       <CardContent className="p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               {assessment.subject}
             </span>
-            <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-slate-950">
+            <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-foreground">
               {assessment.title}
             </h2>
-            <p className="mt-3 flex items-center gap-2 text-sm text-slate-600">
+            <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
               <Users aria-hidden="true" className="size-4" />
               {assessment.assigned_student_count}{" "}
               {assessment.assigned_student_count === 1
@@ -67,7 +67,7 @@ function AssignableAssessmentCard({
             <Link
               id={`assignable-assessment-${assessment.id}-manage`}
               href={`/workspace/assessments/assign/${assessment.id}`}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
             >
               <ClipboardList aria-hidden="true" className="size-4" />
               Manage assignments
@@ -76,7 +76,7 @@ function AssignableAssessmentCard({
             <Link
               id={`assignable-assessment-${assessment.id}-results`}
               href={`/workspace/assessments/assign/${assessment.id}/results`}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
             >
               <LineChart aria-hidden="true" className="size-4" />
               Review results
@@ -133,7 +133,7 @@ export function AssessmentAssignList() {
         id="assessment-assign-list-error"
         role="alert"
         tabIndex={-1}
-        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
       >
         <h2 className="text-lg font-semibold">
           Assignable assessments unavailable
@@ -148,7 +148,7 @@ export function AssessmentAssignList() {
             setError(null);
             setRequestVersion((value) => value + 1);
           }}
-          className="mt-5 h-11 rounded-xl border-red-200 bg-white px-4 text-red-900 hover:bg-red-100"
+          className="mt-5 h-11 rounded-xl border-red-200 bg-white px-4 text-red-900 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
@@ -161,14 +161,14 @@ export function AssessmentAssignList() {
 
   if (items.length === 0) {
     return (
-      <section className="rounded-2xl border border-dashed border-sky-300 bg-white px-6 py-12 text-center">
-        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+      <section className="rounded-2xl border border-dashed border-sky-300 bg-card px-6 py-12 text-center dark:border-sky-800/60">
+        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
           <ClipboardList aria-hidden="true" className="size-6" />
         </span>
-        <h2 className="mt-5 text-xl font-semibold text-slate-950 sm:text-2xl">
+        <h2 className="mt-5 text-xl font-semibold text-foreground sm:text-2xl">
           No published assessments yet.
         </h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600">
+        <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
           Publish an assessment draft before assigning it to students.
         </p>
       </section>
@@ -179,17 +179,17 @@ export function AssessmentAssignList() {
     <section aria-labelledby="assignable-assessments-heading">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-sky-800">
+          <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
             Your published assessments
           </p>
           <h2
             id="assignable-assessments-heading"
-            className="mt-1 text-xl font-semibold text-slate-950"
+            className="mt-1 text-xl font-semibold text-foreground"
           >
             Assignable assessments
           </h2>
         </div>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted-foreground">
           {items.length} {items.length === 1 ? "assessment" : "assessments"}
         </p>
       </div>

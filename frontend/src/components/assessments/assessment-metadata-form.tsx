@@ -351,7 +351,7 @@ export function AssessmentMetadataForm({
   const noOfferings = mode === "create" && offerings.state.status === "loaded" && offerings.state.data.length === 0;
   const offeringLoadError = offerings.state.status === "error";
   const descriptionClass =
-    "min-h-28 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-950 outline-none transition placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200";
+    "min-h-28 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 text-foreground outline-none transition placeholder:text-muted-foreground focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200 dark:bg-input/30";
 
   return (
     <form noValidate onSubmit={(event) => void handleSubmit(event)}>
@@ -361,7 +361,7 @@ export function AssessmentMetadataForm({
           role="alert"
           aria-live="assertive"
           tabIndex={-1}
-          className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+          className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <p className="font-semibold">We could not submit the form.</p>
           <p>{formError}</p>
@@ -381,7 +381,7 @@ export function AssessmentMetadataForm({
             aria-invalid={Boolean(fieldError("title"))}
             aria-describedby={fieldError("title") ? "title-error" : undefined}
             onChange={(event) => updateField("title", event.target.value)}
-            className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+            className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
           />
           {fieldError("title") ? (
             <p id="title-error" className="mt-2 text-sm text-red-700">
@@ -400,7 +400,7 @@ export function AssessmentMetadataForm({
               aria-invalid={Boolean(fieldError("curriculum_subject"))}
               aria-describedby={fieldError("curriculum_subject") ? "curriculum-offering-error" : undefined}
               onChange={(event) => updateOffering(event.target.value)}
-              className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-950 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 aria-invalid:border-red-400"
+              className="mt-2 h-11 w-full rounded-xl border border-input bg-transparent px-3 text-sm text-foreground outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-red-400 dark:bg-input/30"
             >
               <option value="" disabled={Boolean(currentOffering)}>
                 {isOfferingLoading
@@ -420,7 +420,7 @@ export function AssessmentMetadataForm({
                   ))}
             </select>
             {noOfferings ? (
-              <p className="mt-2 text-sm text-slate-600">An administrator must configure an active Curriculum Offering before a new Assessment can be created.</p>
+              <p className="mt-2 text-sm text-muted-foreground">An administrator must configure an active Curriculum Offering before a new Assessment can be created.</p>
             ) : null}
             {offeringLoadError ? (
               <div className="mt-2 flex items-center gap-3 text-sm text-red-700">
@@ -429,15 +429,15 @@ export function AssessmentMetadataForm({
               </div>
             ) : null}
             {offeringMutationLocked ? (
-              <p className="mt-2 text-sm text-amber-900">
+              <p className="mt-2 text-sm text-amber-900 dark:text-amber-200">
                 Curriculum context cannot be linked or changed after questions have been added.
               </p>
             ) : null}
             {fieldError("curriculum_subject") ? (
               <p id="curriculum-offering-error" className="mt-2 text-sm text-red-700">{fieldError("curriculum_subject")}</p>
             ) : null}
-            <p className="mt-2 text-xs text-slate-500">Subject and Grade level come from the selected offering.</p>
-            <div aria-live="polite" className="mt-2 text-sm text-slate-700">
+            <p className="mt-2 text-xs text-muted-foreground">Subject and Grade level come from the selected offering.</p>
+            <div aria-live="polite" className="mt-2 text-sm text-foreground">
               {values.curriculum_subject ? `${values.subject} — ${values.grade_level}` : "Select an offering to see its Subject and Grade level."}
             </div>
             {fieldError("subject") ? <p className="mt-2 text-sm text-red-700">{fieldError("subject")}</p> : null}
@@ -458,7 +458,7 @@ export function AssessmentMetadataForm({
               aria-invalid={Boolean(fieldError("subject"))}
               aria-describedby={fieldError("subject") ? "subject-error" : undefined}
               onChange={(event) => updateField("subject", event.target.value)}
-              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
             />
             {fieldError("subject") ? (
               <p id="subject-error" className="mt-2 text-sm text-red-700">
@@ -484,7 +484,7 @@ export function AssessmentMetadataForm({
               onChange={(event) =>
                 updateField("grade_level", event.target.value)
               }
-              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
             />
             {fieldError("grade_level") ? (
               <p id="grade-level-error" className="mt-2 text-sm text-red-700">
@@ -512,9 +512,9 @@ export function AssessmentMetadataForm({
               onChange={(event) =>
                 updateField("duration_minutes", event.target.value)
               }
-              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+              className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
             />
-            <p id="duration-help" className="mt-2 text-xs text-slate-500">
+            <p id="duration-help" className="mt-2 text-xs text-muted-foreground">
               Optional. Enter a whole number from 1 through 600.
             </p>
             {fieldError("duration_minutes") ? (
@@ -554,7 +554,7 @@ export function AssessmentMetadataForm({
         </div>
       </div>
 
-      <div className="mt-8 flex flex-col-reverse gap-3 border-t border-slate-100 pt-6 sm:flex-row sm:items-center sm:justify-end">
+      <div className="mt-8 flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-end">
         <Button
           type="submit"
           size="lg"
@@ -563,7 +563,7 @@ export function AssessmentMetadataForm({
             (mode === "create" &&
               (isOfferingLoading || noOfferings || offeringLoadError))
           }
-          className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30"
+          className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
         >
           {isPending ? (
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />

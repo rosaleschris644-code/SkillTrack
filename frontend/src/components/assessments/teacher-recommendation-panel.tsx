@@ -26,7 +26,7 @@ import type {
 } from "@/lib/assessments/types";
 
 const TEXTAREA_CLASS =
-  "mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-950 outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70";
+  "mt-2 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
 
 const KNOWN_RECOMMENDATION_ERROR_CODES = new Set([
   "recommendation.already_exists",
@@ -323,20 +323,20 @@ export function TeacherRecommendationPanel({
     return (
       <section
         aria-labelledby="recommendation-panel-heading"
-        className="mt-6 rounded-2xl border border-sky-100 bg-white p-5 sm:p-6"
+        className="mt-6 rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
       >
         <h2
           id="recommendation-panel-heading"
-          className="text-lg font-semibold text-slate-950"
+          className="text-lg font-semibold text-foreground"
         >
           AI recommendation
         </h2>
         <div
           role="status"
           aria-live="polite"
-          className="mt-4 flex items-center gap-2 text-sm text-slate-600"
+          className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
         >
-          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700" />
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700 dark:text-sky-300" />
           Loading recommendation.
         </div>
       </section>
@@ -347,17 +347,17 @@ export function TeacherRecommendationPanel({
     return (
       <section
         aria-labelledby="recommendation-panel-heading"
-        className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-6"
+        className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-6 dark:border-amber-900/50 dark:bg-amber-950/30"
       >
         <h2
           id="recommendation-panel-heading"
-          className="text-lg font-semibold text-amber-950"
+          className="text-lg font-semibold text-amber-950 dark:text-amber-100"
         >
           AI recommendation
         </h2>
         <p
           role="alert"
-          className="mt-2 flex items-start gap-2 text-sm leading-6 text-amber-950"
+          className="mt-2 flex items-start gap-2 text-sm leading-6 text-amber-950 dark:text-amber-100"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {phase.message}
@@ -371,7 +371,7 @@ export function TeacherRecommendationPanel({
             setPhase({ kind: "loading" });
             void reload(controller);
           }}
-          className="mt-4 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+          className="mt-4 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
@@ -383,13 +383,13 @@ export function TeacherRecommendationPanel({
   return (
     <section
       aria-labelledby="recommendation-panel-heading"
-      className="mt-6 rounded-2xl border border-sky-100 bg-white p-5 sm:p-6"
+      className="mt-6 rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
     >
       <h2
         id="recommendation-panel-heading"
-        className="flex items-center gap-2 text-lg font-semibold text-slate-950"
+        className="flex items-center gap-2 text-lg font-semibold text-foreground"
       >
-        <Sparkles aria-hidden="true" className="size-5 text-sky-800" />
+        <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
         AI recommendation
       </h2>
 
@@ -397,7 +397,7 @@ export function TeacherRecommendationPanel({
         <p
           role="alert"
           aria-live="assertive"
-          className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
+          className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {actionError}
@@ -406,7 +406,7 @@ export function TeacherRecommendationPanel({
 
       {phase.kind === "none" ? (
         <div className="mt-4">
-          <p className="text-sm leading-6 text-slate-600">
+          <p className="text-sm leading-6 text-muted-foreground">
             No recommendation has been generated for this result yet.
             Generating one does not make it visible to the student — you
             must review and approve it first.
@@ -416,7 +416,7 @@ export function TeacherRecommendationPanel({
             size="lg"
             disabled={mutating}
             onClick={() => void handleGenerate()}
-            className="mt-4 h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+            className="mt-4 h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
           >
             {mutationPending === "generate" ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -480,7 +480,7 @@ function RecommendationReview({
         <div className="flex flex-wrap items-center gap-2">
           <Badge
             variant="outline"
-            className="border-emerald-200 bg-emerald-50 text-emerald-900"
+            className="border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
           >
             <CircleCheck aria-hidden="true" className="size-3" />
             {recommendation.is_teacher_revised
@@ -498,11 +498,11 @@ function RecommendationReview({
       <div className="mt-4">
         <Badge
           variant="outline"
-          className="border-slate-300 bg-slate-50 text-slate-700"
+          className="border-border bg-muted text-muted-foreground"
         >
           Rejected — not shown to the student
         </Badge>
-        <p className="mt-3 text-sm leading-6 text-slate-600">
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
           This recommendation was reviewed and rejected. It will not be shown
           to the student. Rejection is final for this result in this
           version.
@@ -518,18 +518,18 @@ function RecommendationReview({
       <div className="flex flex-wrap items-center gap-2">
         <Badge
           variant="outline"
-          className="border-sky-200 bg-sky-50 text-sky-900"
+          className="border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200"
         >
           {sourceLabel(recommendation.source)}
         </Badge>
         <Badge
           variant="outline"
-          className="border-amber-200 bg-amber-50 text-amber-900"
+          className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
         >
           Pending teacher review
         </Badge>
       </div>
-      <p className="mt-2 text-xs leading-5 text-slate-500">
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">
         Not visible to the student until you approve it.
       </p>
 
@@ -542,7 +542,7 @@ function RecommendationReview({
               size="lg"
               disabled={mutating}
               onClick={onApprove}
-              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
             >
               {mutationPending === "approve" ? (
                 <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -557,7 +557,7 @@ function RecommendationReview({
               size="lg"
               disabled={mutating}
               onClick={() => setIsEditing(true)}
-              className="h-11 rounded-xl border-sky-200 bg-white px-5 text-sky-900 hover:bg-sky-50"
+              className="h-11 rounded-xl border-sky-200 bg-white px-5 text-sky-900 hover:bg-sky-50 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
             >
               Edit before approving
             </Button>
@@ -568,7 +568,7 @@ function RecommendationReview({
                 size="lg"
                 disabled={mutating}
                 onClick={() => setConfirmingReject(true)}
-                className="h-11 rounded-xl border-red-200 bg-white px-5 text-red-800 hover:bg-red-50"
+                className="h-11 rounded-xl border-red-200 bg-white px-5 text-red-800 hover:bg-red-50 dark:border-red-900/50 dark:bg-card dark:text-red-300 dark:hover:bg-red-950/40"
               >
                 Reject
               </Button>
@@ -576,15 +576,15 @@ function RecommendationReview({
               <div
                 role="alertdialog"
                 aria-label="Confirm rejection"
-                className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2"
+                className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 dark:border-red-900/50 dark:bg-red-950/30"
               >
-                <span className="text-sm text-red-900">Reject this recommendation?</span>
+                <span className="text-sm text-red-900 dark:text-red-200">Reject this recommendation?</span>
                 <Button
                   type="button"
                   size="sm"
                   disabled={mutating}
                   onClick={onReject}
-                  className="h-9 rounded-lg bg-red-800 px-3 text-white hover:bg-red-900"
+                  className="h-9 rounded-lg bg-red-800 px-3 text-white hover:bg-red-900 dark:bg-red-600 dark:hover:bg-red-500"
                 >
                   {mutationPending === "reject" ? (
                     <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -598,7 +598,7 @@ function RecommendationReview({
                   size="sm"
                   disabled={mutating}
                   onClick={() => setConfirmingReject(false)}
-                  className="h-9 rounded-lg border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50"
+                  className="h-9 rounded-lg border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50 dark:border-input dark:bg-input/30 dark:text-foreground dark:hover:bg-input/50"
                 >
                   Cancel
                 </Button>
@@ -626,13 +626,13 @@ function RecommendationReview({
 function ContentSummary({ content }: { content: RecommendationContent }) {
   return (
     <div className="mt-3 space-y-4">
-      <p className="text-sm leading-6 text-slate-700">{content.summary}</p>
+      <p className="text-sm leading-6 text-foreground">{content.summary}</p>
       {content.strengths.length > 0 ? (
         <div>
-          <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Strengths
           </h3>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
             {content.strengths.map((item) => (
               <li key={item}>{item}</li>
             ))}
@@ -641,10 +641,10 @@ function ContentSummary({ content }: { content: RecommendationContent }) {
       ) : null}
       {content.focus_areas.length > 0 ? (
         <div>
-          <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Focus areas
           </h3>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
             {content.focus_areas.map((item) => (
               <li key={item}>{item}</li>
             ))}
@@ -652,10 +652,10 @@ function ContentSummary({ content }: { content: RecommendationContent }) {
         </div>
       ) : null}
       <div>
-        <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+        <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
           Recommended actions
         </h3>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
           {content.recommended_actions.map((item) => (
             <li key={item}>{item}</li>
           ))}
@@ -708,7 +708,7 @@ function EditForm({
           className={TEXTAREA_CLASS}
         />
         {!summaryValid ? (
-          <p role="alert" className="mt-1 text-xs text-red-700">
+          <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-300">
             Summary must not be empty.
           </p>
         ) : null}
@@ -761,7 +761,7 @@ function EditForm({
           className={TEXTAREA_CLASS}
         />
         {!actionsValid ? (
-          <p role="alert" className="mt-1 text-xs text-red-700">
+          <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-300">
             At least one recommended action is required.
           </p>
         ) : null}
@@ -772,7 +772,7 @@ function EditForm({
           type="submit"
           size="lg"
           disabled={!canSave}
-          className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800"
+          className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
         >
           {savingLabel ? (
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -787,7 +787,7 @@ function EditForm({
           size="lg"
           disabled={mutating}
           onClick={onCancel}
-          className="h-11 rounded-xl border-slate-200 bg-white px-5 text-slate-700 hover:bg-slate-50"
+          className="h-11 rounded-xl border-slate-200 bg-white px-5 text-slate-700 hover:bg-slate-50 dark:border-input dark:bg-input/30 dark:text-foreground dark:hover:bg-input/50"
         >
           Cancel
         </Button>

@@ -189,7 +189,7 @@ function QuestionForm({
           role="alert"
           aria-live="assertive"
           tabIndex={-1}
-          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+          className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <p className="font-semibold">We could not save the question.</p>
           <p>{formError}</p>
@@ -207,7 +207,7 @@ function QuestionForm({
             aria-invalid={Boolean(promptError)}
             aria-describedby={promptError ? `${idPrefix}-prompt-error` : undefined}
             onChange={(event) => updateValue("prompt", event.target.value)}
-            className="mt-2 min-h-24 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-6 text-slate-950 outline-none transition placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200"
+            className="mt-2 min-h-24 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 text-foreground outline-none transition placeholder:text-muted-foreground focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200 dark:bg-input/30"
           />
           {promptError ? (
             <p id={`${idPrefix}-prompt-error`} className="mt-2 text-sm text-red-700">
@@ -231,7 +231,7 @@ function QuestionForm({
             aria-invalid={Boolean(pointsError)}
             aria-describedby={pointsError ? `${idPrefix}-points-error` : undefined}
             onChange={(event) => updateValue("points", event.target.value)}
-            className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+            className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
           />
           {pointsError ? (
             <p id={`${idPrefix}-points-error`} className="mt-2 text-sm text-red-700">
@@ -245,12 +245,12 @@ function QuestionForm({
         <Label htmlFor={`${idPrefix}-skills`}>Skills</Label>
         <p
           id={`${idPrefix}-skills-hint`}
-          className="mt-1 text-sm leading-6 text-slate-600"
+          className="mt-1 text-sm leading-6 text-muted-foreground"
         >
           Publishing requires every question to carry at least one active skill.
         </p>
         {skillOptions.length === 0 ? (
-          <p className="mt-2 text-sm leading-6 text-slate-600">
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {emptySkillsMessage}
           </p>
         ) : (
@@ -278,8 +278,8 @@ function QuestionForm({
                     badgeVariants({ variant: "outline" }),
                     "h-8 cursor-pointer px-3 transition disabled:cursor-not-allowed disabled:opacity-70",
                     selected
-                      ? "border-sky-900 bg-sky-900 text-white hover:bg-sky-800"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                      ? "border-sky-900 bg-sky-900 text-white hover:bg-sky-800 dark:border-sky-500 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-input dark:bg-input/30 dark:text-foreground dark:hover:bg-input/50",
                   )}
                 >
                   {selected ? (
@@ -287,7 +287,7 @@ function QuestionForm({
                   ) : null}
                   <span>{skill.name}</span>
                   {skill.status ? (
-                    <span className="ml-1 text-xs text-amber-900">
+                    <span className="ml-1 text-xs text-amber-900 dark:text-amber-300">
                       {skill.status}
                     </span>
                   ) : null}
@@ -317,7 +317,7 @@ function QuestionForm({
         <Button
           type="submit"
           disabled={isPending}
-          className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800"
+          className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
         >
           {isPending ? (
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -388,7 +388,7 @@ function ChoiceForm({
           role="alert"
           aria-live="assertive"
           tabIndex={-1}
-          className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+          className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           <p className="font-semibold">We could not save the choice.</p>
           <p>{formError}</p>
@@ -407,7 +407,7 @@ function ChoiceForm({
           setFieldError(null);
           setFormError(null);
         }}
-        className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+        className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
       />
       {fieldError ? (
         <p id={`${idPrefix}-text-error`} className="mt-2 text-sm text-red-700">
@@ -428,7 +428,7 @@ function ChoiceForm({
         <Button
           type="submit"
           disabled={isPending}
-          className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800"
+          className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
         >
           {isPending ? (
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -463,9 +463,9 @@ export function NewQuestionEditor({
   onSave,
 }: NewQuestionEditorProps) {
   return (
-    <section className="rounded-2xl border border-sky-200 bg-white p-5 shadow-sm sm:p-6">
-      <h3 className="text-lg font-semibold text-slate-950">Add question</h3>
-      <p className="mt-1 text-sm leading-6 text-slate-600">
+    <section className="rounded-2xl border border-sky-200 bg-card p-5 shadow-sm sm:p-6 dark:border-sky-900/50 dark:shadow-none">
+      <h3 className="text-lg font-semibold text-foreground">Add question</h3>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">
         Add the prompt and points first. Choices can be added after the
         question has been saved.
       </p>
@@ -558,32 +558,32 @@ export function AssessmentQuestionEditor({
   const controlsDisabled = isPending || isContentDisabled;
 
   return (
-    <article id={`assessment-question-${question.id}`} tabIndex={-1} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6">
+    <article id={`assessment-question-${question.id}`} tabIndex={-1} className="rounded-2xl border border-slate-200 bg-card p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6 dark:border-border dark:shadow-none">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800">
+            <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
               Question {question.position}
             </Badge>
-            <span className="text-sm font-semibold text-slate-600">
+            <span className="text-sm font-semibold text-muted-foreground">
               {question.points} {question.points === 1 ? "point" : "points"}
             </span>
           </div>
           {!editingQuestion ? (
-            <h3 className="mt-3 break-words whitespace-pre-wrap text-base font-semibold leading-7 text-slate-950">
+            <h3 className="mt-3 break-words whitespace-pre-wrap text-base font-semibold leading-7 text-foreground">
               {question.prompt}
             </h3>
           ) : null}
           {!editingQuestion ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {question.skills.length === 0 ? (
-                <span className="text-sm text-slate-600">No skills tagged.</span>
+                <span className="text-sm text-muted-foreground">No skills tagged.</span>
               ) : (
                 question.skills.map((skill) => (
                   <Badge
                     key={skill.id}
                     variant="outline"
-                    className="border-sky-200 bg-sky-50 text-sky-800"
+                    className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
                   >
                     {skill.name}
                   </Badge>
@@ -624,7 +624,7 @@ export function AssessmentQuestionEditor({
       {confirmingQuestionRemoval ? (
         <div
           id={`question-${question.id}-remove-confirmation`}
-          className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-red-950"
+          className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-red-950 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
         >
           <p className="font-semibold">Remove this question?</p>
           <p className="mt-1 text-sm leading-6">
@@ -636,7 +636,7 @@ export function AssessmentQuestionEditor({
               variant="outline"
               disabled={isPending}
               onClick={onCancelEditor}
-              className="h-11 rounded-xl border-red-200 bg-white text-red-950 hover:bg-red-100"
+              className="h-11 rounded-xl border-red-200 bg-white text-red-950 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
             >
               <X aria-hidden="true" className="size-4" />
               Cancel
@@ -664,7 +664,7 @@ export function AssessmentQuestionEditor({
       ) : null}
 
       {editingQuestion ? (
-        <div className="mt-5 rounded-xl border border-sky-100 bg-sky-50/50 p-4">
+        <div className="mt-5 rounded-xl border border-sky-100 bg-sky-50/50 p-4 dark:border-sky-900/40 dark:bg-sky-950/20">
           <QuestionForm
             idPrefix={`question-${question.id}`}
             initialValues={{
@@ -686,7 +686,7 @@ export function AssessmentQuestionEditor({
       ) : null}
 
       {structureIssues.length > 0 ? (
-        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950">
+        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
           <div className="flex items-start gap-3">
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <div>
@@ -703,13 +703,13 @@ export function AssessmentQuestionEditor({
         </div>
       ) : null}
 
-      <section className="mt-6 border-t border-slate-100 pt-5" aria-labelledby={`question-${question.id}-choices`}>
+      <section className="mt-6 border-t border-border pt-5" aria-labelledby={`question-${question.id}-choices`}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h4 id={`question-${question.id}-choices`} className="font-semibold text-slate-950">
+            <h4 id={`question-${question.id}-choices`} className="font-semibold text-foreground">
               Answer choices
             </h4>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-muted-foreground">
               {question.choices.length === 0
                 ? "No choices saved yet."
                 : `${question.choices.length} saved ${question.choices.length === 1 ? "choice" : "choices"}.`}
@@ -722,7 +722,7 @@ export function AssessmentQuestionEditor({
               disabled={controlsDisabled || hasActiveInteraction}
               onClick={onStartAddChoice}
               id={`question-${question.id}-add-choice`}
-              className="h-11 rounded-xl border-sky-200 text-sky-900"
+              className="h-11 rounded-xl border-sky-200 text-sky-900 dark:border-sky-800/60 dark:text-sky-200"
             >
               <Plus aria-hidden="true" className="size-4" />
               Add choice
@@ -731,7 +731,7 @@ export function AssessmentQuestionEditor({
         </div>
 
         {addingChoice ? (
-          <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/50 p-4">
+          <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/50 p-4 dark:border-sky-900/40 dark:bg-sky-950/20">
             <ChoiceForm
               idPrefix={`question-${question.id}-new-choice`}
               initialText=""
@@ -760,8 +760,8 @@ export function AssessmentQuestionEditor({
                   key={choice.id}
                   className={`rounded-xl border p-4 ${
                     choice.is_correct
-                      ? "border-emerald-200 bg-emerald-50/70"
-                      : "border-slate-200 bg-slate-50/60"
+                      ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+                      : "border-border bg-muted/40"
                   }`}
                 >
                   {editingChoice ? (
@@ -778,17 +778,17 @@ export function AssessmentQuestionEditor({
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                             Choice {choice.position}
                           </span>
                           {choice.is_correct ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200">
                               <CircleCheck aria-hidden="true" className="size-3.5" />
                               Correct answer
                             </span>
                           ) : null}
                         </div>
-                        <p className="mt-2 break-words whitespace-pre-wrap text-sm leading-6 text-slate-900">
+                        <p className="mt-2 break-words whitespace-pre-wrap text-sm leading-6 text-foreground">
                           {choice.text}
                         </p>
                       </div>
@@ -800,7 +800,7 @@ export function AssessmentQuestionEditor({
                               variant="outline"
                               disabled={controlsDisabled || hasActiveInteraction}
                               onClick={() => onSetCorrect(choice)}
-                              className="h-11 rounded-xl border-emerald-200 text-emerald-900 hover:bg-emerald-100"
+                              className="h-11 rounded-xl border-emerald-200 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-900/50 dark:text-emerald-200 dark:hover:bg-emerald-950/40"
                             >
                               <Check aria-hidden="true" className="size-4" />
                               Set as correct
@@ -838,7 +838,7 @@ export function AssessmentQuestionEditor({
                   {confirmingChoiceRemoval ? (
                     <div
                       id={`choice-${choice.id}-remove-confirmation`}
-                      className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-red-950"
+                      className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-red-950 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
                     >
                       <p className="font-semibold">
                         Remove this answer choice?
@@ -849,7 +849,7 @@ export function AssessmentQuestionEditor({
                           variant="outline"
                           disabled={isPending}
                           onClick={onCancelEditor}
-                          className="h-11 rounded-xl border-red-200 bg-white text-red-950 hover:bg-red-100"
+                          className="h-11 rounded-xl border-red-200 bg-white text-red-950 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
                         >
                           <X aria-hidden="true" className="size-4" />
                           Cancel

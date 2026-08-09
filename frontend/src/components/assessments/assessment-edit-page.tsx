@@ -221,11 +221,11 @@ export function AssessmentEditPage({
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
       >
         <LoaderCircle
           aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700"
+          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
         Loading assessment details.
       </div>
@@ -235,7 +235,7 @@ export function AssessmentEditPage({
       <section
         data-assessment-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -258,7 +258,7 @@ export function AssessmentEditPage({
               setIsLoading(true);
               setRequestVersion((value) => value + 1);
             }}
-            className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+            className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
           >
             <RotateCw aria-hidden="true" className="size-4" />
             Try again
@@ -280,41 +280,41 @@ export function AssessmentEditPage({
     content = (
       <div className="grid gap-6">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
-          <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
+          <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
             {successMessage ? (
               <div
                 role="status"
                 aria-live="polite"
-                className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+                className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
               >
                 <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
                 {successMessage}
               </div>
             ) : null}
-            <h2 className="text-xl font-semibold text-slate-950">
+            <h2 className="text-xl font-semibold text-foreground">
               Assessment metadata
             </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
               Update the approved metadata fields for this draft.
             </p>
             <section
               aria-labelledby="assessment-curriculum-context-heading"
-              className="mt-5 rounded-2xl border border-sky-100 bg-sky-50/70 p-4"
+              className="mt-5 rounded-2xl border border-sky-100 bg-sky-50/70 p-4 dark:border-sky-900/40 dark:bg-sky-950/20"
             >
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h3
                     id="assessment-curriculum-context-heading"
-                    className="text-sm font-semibold text-slate-950"
+                    className="text-sm font-semibold text-foreground"
                   >
                     Curriculum context
                   </h3>
                   {assessment.curriculum_subject ? (
-                    <p className="mt-2 text-sm text-slate-700">
+                    <p className="mt-2 text-sm text-muted-foreground">
                       {assessment.curriculum_subject.framework.code} — {assessment.curriculum_subject.grade_level.name} — {assessment.curriculum_subject.subject.name}
                     </p>
                   ) : (
-                    <p className="mt-2 text-sm text-slate-600">
+                    <p className="mt-2 text-sm text-muted-foreground">
                       This legacy assessment is not linked to a configured Curriculum Offering.
                     </p>
                   )}
@@ -323,8 +323,8 @@ export function AssessmentEditPage({
                   <span
                     className={
                       assessment.curriculum_subject.is_active
-                        ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800"
-                        : "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900"
+                        ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                        : "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-200"
                     }
                   >
                     {assessment.curriculum_subject.is_active ? "Active" : "Inactive"}
@@ -332,19 +332,19 @@ export function AssessmentEditPage({
                 ) : null}
               </div>
               {assessment.curriculum_subject ? (
-                <dl className="mt-4 grid gap-3 border-t border-sky-100 pt-4 text-sm sm:grid-cols-2">
+                <dl className="mt-4 grid gap-3 border-t border-sky-100 pt-4 text-sm sm:grid-cols-2 dark:border-sky-900/40">
                   <div>
-                    <dt className="font-medium text-slate-600">Subject</dt>
-                    <dd className="mt-1 text-slate-950">{assessment.curriculum_subject.subject.name}</dd>
+                    <dt className="font-medium text-muted-foreground">Subject</dt>
+                    <dd className="mt-1 text-foreground">{assessment.curriculum_subject.subject.name}</dd>
                   </div>
                   <div>
-                    <dt className="font-medium text-slate-600">Grade level</dt>
-                    <dd className="mt-1 text-slate-950">{assessment.curriculum_subject.grade_level.name}</dd>
+                    <dt className="font-medium text-muted-foreground">Grade level</dt>
+                    <dd className="mt-1 text-foreground">{assessment.curriculum_subject.grade_level.name}</dd>
                   </div>
                 </dl>
               ) : null}
               {assessment.curriculum_subject && !assessment.curriculum_subject.is_active ? (
-                <p className="mt-4 text-xs leading-5 text-amber-900">
+                <p className="mt-4 text-xs leading-5 text-amber-900 dark:text-amber-200">
                   This inactive offering remains linked to the draft and is shown for historical context.
                 </p>
               ) : null}
@@ -371,14 +371,14 @@ export function AssessmentEditPage({
             </div>
           </section>
 
-          <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950">
+          <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-semibold">Draft foundation</h2>
               <AssessmentStatusBadge />
             </div>
-            <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1">
+            <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1 dark:border-sky-900/50">
               <div>
-                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
+                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase dark:text-sky-300">
                   Questions
                 </dt>
                 <dd className="mt-1 text-lg font-semibold">
@@ -386,7 +386,7 @@ export function AssessmentEditPage({
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase">
+                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase dark:text-sky-300">
                   Total points
                 </dt>
                 <dd className="mt-1 text-lg font-semibold">
@@ -394,7 +394,7 @@ export function AssessmentEditPage({
                 </dd>
               </div>
             </dl>
-            <p className="mt-5 border-t border-sky-200 pt-5 text-sm leading-6 text-sky-900/80">
+            <p className="mt-5 border-t border-sky-200 pt-5 text-sm leading-6 text-sky-900/80 dark:border-sky-900/50 dark:text-sky-200/80">
               Build the draft&apos;s MCQ questions and answer choices below. The
               server remains authoritative for ownership and Draft status.
             </p>

@@ -75,11 +75,11 @@ function AssessmentListSkeleton() {
       {[0, 1, 2].map((item) => (
         <div
           key={item}
-          className="rounded-2xl border border-sky-100 bg-white p-5"
+          className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40"
         >
-          <Skeleton className="h-5 w-2/3 bg-sky-100" />
-          <Skeleton className="mt-3 h-4 w-1/3 bg-slate-100" />
-          <Skeleton className="mt-6 h-10 w-full bg-slate-100" />
+          <Skeleton className="h-5 w-2/3 bg-sky-100 dark:bg-sky-900/30" />
+          <Skeleton className="mt-3 h-4 w-1/3" />
+          <Skeleton className="mt-6 h-10 w-full" />
         </div>
       ))}
     </div>
@@ -108,20 +108,20 @@ function AssessmentCard({
   onStartRemoval,
 }: AssessmentCardProps) {
   return (
-    <Card className="gap-0 rounded-2xl border border-sky-100 bg-white py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0">
+    <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
       <CardContent className="p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <AssessmentStatusBadge />
-              <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 {assessment.subject}
               </span>
             </div>
-            <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-slate-950">
+            <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-foreground">
               {assessment.title}
             </h2>
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-600">
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
               {assessment.grade_level ? (
                 <span>Grade level: {assessment.grade_level}</span>
               ) : null}
@@ -143,10 +143,10 @@ function AssessmentCard({
               onClick={(event) => {
                 if (editDisabled) event.preventDefault();
               }}
-              className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto ${
+              className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 ${
                 editDisabled
                   ? "pointer-events-none opacity-50"
-                  : "hover:bg-sky-50"
+                  : "hover:bg-sky-50 dark:hover:bg-sky-950/40"
               }`}
             >
               <Pencil aria-hidden="true" className="size-4" />
@@ -160,7 +160,7 @@ function AssessmentCard({
                 disabled={removeDisabled || confirmationOpen}
                 aria-label={`Remove assessment ${assessment.title}`}
                 onClick={onStartRemoval}
-                className="h-11 w-full rounded-xl border-red-200 bg-white px-4 text-red-800 hover:bg-red-50 hover:text-red-900 sm:w-auto"
+                className="h-11 w-full rounded-xl border-red-200 bg-white px-4 text-red-800 hover:bg-red-50 hover:text-red-900 sm:w-auto dark:border-red-900/50 dark:bg-card dark:text-red-300 dark:hover:bg-red-950/40 dark:hover:text-red-200"
               >
                 <Trash2 aria-hidden="true" className="size-4" />
                 Remove assessment
@@ -168,7 +168,7 @@ function AssessmentCard({
             ) : null}
           </div>
         </div>
-        <p className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
+        <p className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <CalendarClock aria-hidden="true" className="size-4" />
           Last updated {formatUpdatedAt(assessment.updated_at)}
         </p>
@@ -178,7 +178,7 @@ function AssessmentCard({
             aria-labelledby={`assessment-${assessment.id}-remove-heading`}
             aria-describedby={`assessment-${assessment.id}-remove-description`}
             aria-busy={deletePending}
-            className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-red-950"
+            className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-red-950 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
           >
             <div className="flex min-w-0 items-start gap-3">
               <CircleAlert
@@ -208,7 +208,7 @@ function AssessmentCard({
                 disabled={deletePending}
                 aria-label={`Cancel removal of assessment ${assessment.title}`}
                 onClick={onCancelRemoval}
-                className="h-11 w-full rounded-xl border-red-200 bg-white text-red-900 hover:bg-red-100 sm:w-auto"
+                className="h-11 w-full rounded-xl border-red-200 bg-white text-red-900 hover:bg-red-100 sm:w-auto dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
               >
                 Cancel
               </Button>
@@ -261,7 +261,7 @@ function AssessmentOperationFeedback({
         role="alert"
         aria-live="assertive"
         tabIndex={-1}
-        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
       >
         <div className="flex items-start gap-3">
           <CircleAlert
@@ -277,7 +277,7 @@ function AssessmentOperationFeedback({
                 variant="outline"
                 disabled={pendingOperation !== null}
                 onClick={onReload}
-                className="mt-3 h-11 rounded-xl border-red-300 bg-white text-red-950 hover:bg-red-100"
+                className="mt-3 h-11 rounded-xl border-red-300 bg-white text-red-950 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
               >
                 <RotateCw aria-hidden="true" className="size-4" />
                 Reload assessments
@@ -294,7 +294,7 @@ function AssessmentOperationFeedback({
       <div
         role="status"
         aria-live="polite"
-        className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+        className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
       >
         <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
         {message}
@@ -307,7 +307,7 @@ function AssessmentOperationFeedback({
       <div
         role="status"
         aria-live="polite"
-        className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-medium text-sky-900"
+        className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-medium text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200"
       >
         <LoaderCircle
           aria-hidden="true"
@@ -723,7 +723,7 @@ export function AssessmentList() {
         role="alert"
         tabIndex={-1}
         aria-busy={pendingOperation === "reload"}
-        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
       >
         <h2 className="text-lg font-semibold">Assessment drafts unavailable</h2>
         <p className="mt-2 text-sm leading-6">{error}</p>
@@ -741,7 +741,7 @@ export function AssessmentList() {
             setError(null);
             setRequestVersion((value) => value + 1);
           }}
-          className="mt-5 h-11 rounded-xl border-red-200 bg-white px-4 text-red-900 hover:bg-red-100"
+          className="mt-5 h-11 rounded-xl border-red-200 bg-white px-4 text-red-900 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
         >
           {pendingOperation === "reload" ? (
             <LoaderCircle
@@ -781,20 +781,20 @@ export function AssessmentList() {
     return (
       <div className="space-y-4">
         {hasOperationFeedback ? operationFeedback : null}
-        <section className="rounded-2xl border border-dashed border-sky-300 bg-white px-6 py-12 text-center">
-          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+        <section className="rounded-2xl border border-dashed border-sky-300 bg-card px-6 py-12 text-center dark:border-sky-800/60">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
             <FilePlus2 aria-hidden="true" className="size-6" />
           </span>
-          <h2 className="mt-5 text-xl font-semibold text-slate-950 sm:text-2xl">
+          <h2 className="mt-5 text-xl font-semibold text-foreground sm:text-2xl">
             Create your first assessment draft.
           </h2>
-          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-slate-600">
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
             Start with the assessment details. Questions and answer choices will
             be added in a separate authoring milestone.
           </p>
           <Link
             href="/workspace/assessments/new"
-            className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30"
+            className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
           >
             <FilePlus2 aria-hidden="true" className="size-4" />
             Create assessment
@@ -808,15 +808,15 @@ export function AssessmentList() {
     <section aria-labelledby="assessment-drafts-heading">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-sky-800">Owned drafts</p>
+          <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">Owned drafts</p>
           <h2
             id="assessment-drafts-heading"
-            className="mt-1 text-xl font-semibold text-slate-950"
+            className="mt-1 text-xl font-semibold text-foreground"
           >
             Your assessment drafts
           </h2>
         </div>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted-foreground">
           {items.length} {items.length === 1 ? "draft" : "drafts"}
         </p>
       </div>

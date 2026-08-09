@@ -76,6 +76,27 @@ describe("TeacherParentRequestsListPage", () => {
     ).toHaveAttribute("href", "/workspace/parent-requests/41");
   });
 
+  it("falls back to @username when a parent or learner has no name on file", async () => {
+    mockLoadRequests.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [
+        {
+          ...REQUEST,
+          parent: { ...PARENT, first_name: "", last_name: "" },
+          student: { ...STUDENT, first_name: "", last_name: "" },
+        },
+      ],
+    });
+    render(<TeacherParentRequestsListPage />);
+
+    const identityLine = await screen.findByText(
+      "Parent: @parent.user · Learner: @student.user",
+    );
+    expect(identityLine).toBeInTheDocument();
+    expect(screen.queryByText(/^Parent: · Learner:/)).not.toBeInTheDocument();
+  });
+
   it("shows an error state and supports retry", async () => {
     mockLoadRequests.mockResolvedValueOnce({ ok: false, status: 503 });
     mockLoadRequests.mockResolvedValueOnce({

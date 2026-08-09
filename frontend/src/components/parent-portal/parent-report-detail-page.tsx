@@ -87,7 +87,7 @@ export function ParentReportDetailPage({
       <section
         data-report-request-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -105,11 +105,11 @@ export function ParentReportDetailPage({
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
       >
         <LoaderCircle
           aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700"
+          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
         Loading report request.
       </div>
@@ -119,7 +119,7 @@ export function ParentReportDetailPage({
       <section
         data-report-request-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -133,7 +133,7 @@ export function ParentReportDetailPage({
           variant="outline"
           size="lg"
           onClick={() => setReloadKey((value) => value + 1)}
-          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
@@ -145,18 +145,18 @@ export function ParentReportDetailPage({
     content = (
       <div
         data-report-request-status={phase.detail.status}
-        className="rounded-2xl border border-sky-100 bg-white p-8 text-center"
+        className="rounded-2xl border border-sky-100 bg-card p-8 text-center dark:border-sky-900/40"
       >
         <span
           className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${
             isPending
-              ? "border-amber-200 bg-amber-50 text-amber-900"
-              : "border-red-200 bg-red-50 text-red-900"
+              ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
+              : "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
           }`}
         >
           {isPending ? "Pending" : "Rejected"}
         </span>
-        <p className="mt-4 text-sm leading-6 text-slate-600">
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">
           {isPending
             ? "Your teacher has not yet reviewed this request. Check back later."
             : "This request was not approved. The report is not available."}
@@ -167,39 +167,39 @@ export function ParentReportDetailPage({
     const { report } = phase.detail;
     content = (
       <div>
-        <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
-          <p className="text-sm text-slate-500">
+        <div className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
+          <p className="text-sm text-muted-foreground">
             {report.learner.first_name} {report.learner.last_name}
           </p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
             {report.assessment_title}
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-muted-foreground">
             Submitted {formatDate(report.submitted_at)}
           </p>
 
-          <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-slate-100 pt-6">
+          <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-border pt-6">
             <div>
-              <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Earned
               </dt>
-              <dd className="mt-1 text-2xl font-semibold text-slate-950">
+              <dd className="mt-1 text-2xl font-semibold text-foreground">
                 {report.earned_points}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Possible
               </dt>
-              <dd className="mt-1 text-2xl font-semibold text-slate-950">
+              <dd className="mt-1 text-2xl font-semibold text-foreground">
                 {report.total_points}
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Percentage
               </dt>
-              <dd className="mt-1 text-2xl font-semibold text-slate-950">
+              <dd className="mt-1 text-2xl font-semibold text-foreground">
                 {report.percentage}%
               </dd>
             </div>
@@ -210,27 +210,27 @@ export function ParentReportDetailPage({
           <section aria-labelledby="skill-breakdown-heading" className="mt-6">
             <h2
               id="skill-breakdown-heading"
-              className="flex items-center gap-2 text-lg font-semibold text-slate-950"
+              className="flex items-center gap-2 text-lg font-semibold text-foreground"
             >
-              <Award aria-hidden="true" className="size-5 text-sky-800" />
+              <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
               Skill breakdown
             </h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {report.skill_breakdown.map((entry) => (
                 <Card
                   key={entry.skill_id}
-                  className="gap-0 rounded-2xl border border-sky-100 bg-white py-0"
+                  className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40"
                 >
                   <CardContent className="p-5">
                     <div className="flex items-start justify-between gap-3">
-                      <h3 className="font-semibold text-slate-950">
+                      <h3 className="font-semibold text-foreground">
                         {entry.skill_name}
                       </h3>
-                      <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900">
+                      <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200">
                         {entry.level}
                       </span>
                     </div>
-                    <p className="mt-3 text-sm text-slate-600">
+                    <p className="mt-3 text-sm text-muted-foreground">
                       {entry.earned} of {entry.possible} points (
                       {entry.percentage}%)
                     </p>
@@ -246,29 +246,29 @@ export function ParentReportDetailPage({
             <div className="flex flex-wrap items-center gap-2">
               <h2
                 id="recommendation-heading"
-                className="flex items-center gap-2 text-lg font-semibold text-slate-950"
+                className="flex items-center gap-2 text-lg font-semibold text-foreground"
               >
-                <Award aria-hidden="true" className="size-5 text-sky-800" />
+                <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
                 Teacher recommendation
               </h2>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900">
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200">
                 {report.recommendation.is_teacher_revised
                   ? "Teacher revised"
                   : "Teacher reviewed"}
               </span>
             </div>
-            <Card className="mt-4 gap-0 rounded-2xl border border-sky-100 bg-white py-0">
+            <Card className="mt-4 gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40">
               <CardContent className="p-5 sm:p-6">
-                <p className="text-sm leading-6 text-slate-700">
+                <p className="text-sm leading-6 text-foreground">
                   {report.recommendation.content.summary}
                 </p>
 
                 {report.recommendation.content.strengths.length > 0 ? (
                   <div className="mt-4">
-                    <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                       Strengths
                     </h3>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
                       {report.recommendation.content.strengths.map((item) => (
                         <li key={item}>{item}</li>
                       ))}
@@ -278,10 +278,10 @@ export function ParentReportDetailPage({
 
                 {report.recommendation.content.focus_areas.length > 0 ? (
                   <div className="mt-4">
-                    <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                       Focus areas
                     </h3>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
                       {report.recommendation.content.focus_areas.map(
                         (item) => (
                           <li key={item}>{item}</li>
@@ -292,10 +292,10 @@ export function ParentReportDetailPage({
                 ) : null}
 
                 <div className="mt-4">
-                  <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Recommended actions
                   </h3>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
                     {report.recommendation.content.recommended_actions.map(
                       (item) => (
                         <li key={item}>{item}</li>
@@ -326,7 +326,7 @@ export function ParentReportDetailPage({
       {content}
       <Link
         href="/workspace/reports"
-        className="mt-8 inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30"
+        className="mt-8 inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
       >
         Back to reports
       </Link>

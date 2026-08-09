@@ -46,9 +46,9 @@ const STATUS_LABEL: Record<ParentReportRequestStatus, string> = {
 };
 
 const STATUS_STYLES: Record<ParentReportRequestStatus, string> = {
-  PENDING: "border-amber-200 bg-amber-50 text-amber-900",
-  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900",
-  REJECTED: "border-red-200 bg-red-50 text-red-900",
+  PENDING: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200",
+  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200",
+  REJECTED: "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200",
 };
 
 type Phase =
@@ -127,7 +127,7 @@ export function TeacherParentRequestDetailPage({
       <section
         data-parent-request-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -146,11 +146,11 @@ export function TeacherParentRequestDetailPage({
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
       >
         <LoaderCircle
           aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700"
+          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
         Loading request.
       </div>
@@ -160,7 +160,7 @@ export function TeacherParentRequestDetailPage({
       <section
         data-parent-request-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -174,7 +174,7 @@ export function TeacherParentRequestDetailPage({
           variant="outline"
           size="lg"
           onClick={() => setReloadKey((value) => value + 1)}
-          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
@@ -185,7 +185,7 @@ export function TeacherParentRequestDetailPage({
     const { request } = phase;
     const isPending = request.status === "PENDING";
     content = (
-      <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
+      <div className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
         <div className="flex flex-wrap items-center gap-3">
           <span
             className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${STATUS_STYLES[request.status]}`}
@@ -193,28 +193,28 @@ export function TeacherParentRequestDetailPage({
             {STATUS_LABEL[request.status]}
           </span>
         </div>
-        <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950">
+        <h2 className="mt-3 text-2xl font-semibold tracking-tight text-foreground">
           {request.assessment_title}
         </h2>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="mt-1 text-sm text-muted-foreground">
           Submitted {formatDate(request.submitted_at)}
         </p>
 
-        <dl className="mt-6 grid gap-4 border-t border-slate-100 pt-6 sm:grid-cols-2">
+        <dl className="mt-6 grid gap-4 border-t border-border pt-6 sm:grid-cols-2">
           <div>
-            <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Parent
             </dt>
-            <dd className="mt-1 text-sm font-medium text-slate-900">
+            <dd className="mt-1 text-sm font-medium text-foreground">
               {request.parent.first_name} {request.parent.last_name} (@
               {request.parent.username})
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               Learner
             </dt>
-            <dd className="mt-1 text-sm font-medium text-slate-900">
+            <dd className="mt-1 text-sm font-medium text-foreground">
               {request.student.first_name} {request.student.last_name} (@
               {request.student.username})
             </dd>
@@ -225,19 +225,19 @@ export function TeacherParentRequestDetailPage({
           <p
             role="alert"
             aria-live="assertive"
-            className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800"
+            className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
           >
             {reviewError}
           </p>
         ) : null}
 
         {isPending ? (
-          <div className="mt-6 flex flex-wrap gap-3 border-t border-slate-100 pt-6">
+          <div className="mt-6 flex flex-wrap gap-3 border-t border-border pt-6">
             <Button
               type="button"
               disabled={isReviewing}
               onClick={() => void handleReview("approve")}
-              className="h-11 rounded-xl bg-emerald-700 px-5 text-white hover:bg-emerald-800"
+              className="h-11 rounded-xl bg-emerald-700 px-5 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
             >
               <Check aria-hidden="true" className="size-4" />
               Approve
@@ -247,7 +247,7 @@ export function TeacherParentRequestDetailPage({
               variant="outline"
               disabled={isReviewing}
               onClick={() => void handleReview("reject")}
-              className="h-11 rounded-xl border-red-300 bg-white px-5 text-red-900 hover:bg-red-50"
+              className="h-11 rounded-xl border-red-300 bg-white px-5 text-red-900 hover:bg-red-50 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
             >
               <X aria-hidden="true" className="size-4" />
               Reject

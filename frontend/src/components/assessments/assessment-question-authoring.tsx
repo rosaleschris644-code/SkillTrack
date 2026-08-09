@@ -1510,13 +1510,13 @@ export function AssessmentQuestionAuthoring({
 
   return (
     <div className="grid gap-6">
-      <section className="rounded-2xl border border-sky-100 bg-white p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7">
+      <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="text-xl font-semibold text-slate-950">
+            <h2 className="text-xl font-semibold text-foreground">
               Assessment questions
             </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
               Build the saved MCQ content for this draft. Questions and choices
               stay in their server-provided order.
             </p>
@@ -1530,7 +1530,7 @@ export function AssessmentQuestionAuthoring({
                 isPending || isReloadRequired || activeEditor !== null
               }
               onClick={() => setActiveEditor({ kind: "new-question" })}
-              className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800"
+              className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
             >
               <ListPlus aria-hidden="true" className="size-4" />
               Add question
@@ -1544,7 +1544,7 @@ export function AssessmentQuestionAuthoring({
             role="status"
             aria-live="polite"
             tabIndex={-1}
-            className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 outline-none focus-visible:ring-3 focus-visible:ring-emerald-300"
+            className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 outline-none focus-visible:ring-3 focus-visible:ring-emerald-300 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
           >
             <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
             {successMessage}
@@ -1557,7 +1557,7 @@ export function AssessmentQuestionAuthoring({
             role="alert"
             aria-live="assertive"
             tabIndex={-1}
-            className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300"
+            className="mt-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
           >
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <div className="min-w-0">
@@ -1569,7 +1569,7 @@ export function AssessmentQuestionAuthoring({
                   variant="outline"
                   disabled={isPending}
                   onClick={() => void reloadAuthoritativeDraft()}
-                  className="mt-3 h-11 rounded-xl border-red-300 bg-white text-red-950 hover:bg-red-100"
+                  className="mt-3 h-11 rounded-xl border-red-300 bg-white text-red-950 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
                 >
                   {pendingOperation === "reload" ? (
                     <LoaderCircle
@@ -1590,14 +1590,14 @@ export function AssessmentQuestionAuthoring({
 
         <div className="mt-5" aria-live="polite">
           {skillLoadState === "loading" ? (
-            <p role="status" className="text-sm text-slate-600">
+            <p role="status" className="text-sm text-muted-foreground">
               Loading compatible Skills…
             </p>
           ) : null}
           {skillLoadState === "error" ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+              className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
             >
               <span>{skillLoadError ?? "We could not load compatible Skills. Please try again."}</span>
               <Button
@@ -1606,7 +1606,7 @@ export function AssessmentQuestionAuthoring({
                 size="sm"
                 onClick={onRetrySkillLoad}
                 disabled={isPending}
-                className="h-9 rounded-lg border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                className="h-9 rounded-lg border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
               >
                 <RotateCw aria-hidden="true" className="size-4" />
                 Retry
@@ -1616,7 +1616,7 @@ export function AssessmentQuestionAuthoring({
           {skillLoadState === "loaded" &&
           assessment.curriculum_subject &&
           availableSkills.length === 0 ? (
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-muted-foreground">
               No active Skills are configured for this Curriculum Offering.
             </p>
           ) : null}
@@ -1628,7 +1628,7 @@ export function AssessmentQuestionAuthoring({
             role="status"
             aria-live="polite"
             tabIndex={-1}
-            className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-950 outline-none focus-visible:ring-3 focus-visible:ring-amber-300"
+            className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-950 outline-none focus-visible:ring-3 focus-visible:ring-amber-300 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
           >
             <div className="flex items-start gap-3">
               <CircleAlert
@@ -1648,7 +1648,7 @@ export function AssessmentQuestionAuthoring({
               variant="outline"
               disabled={isPending || activeEditor !== null}
               onClick={() => void retryPositionRepair()}
-              className="mt-4 h-11 rounded-xl border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+              className="mt-4 h-11 rounded-xl border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
             >
               {pendingOperation === "position-repair" ? (
                 <LoaderCircle
@@ -1685,11 +1685,11 @@ export function AssessmentQuestionAuthoring({
 
           {assessment.questions.length === 0 &&
           activeEditor?.kind !== "new-question" ? (
-            <div className="rounded-2xl border border-dashed border-sky-200 bg-sky-50/60 px-5 py-10 text-center">
-              <p className="font-semibold text-slate-950">
+            <div className="rounded-2xl border border-dashed border-sky-200 bg-sky-50/60 px-5 py-10 text-center dark:border-sky-800/60 dark:bg-sky-950/20">
+              <p className="font-semibold text-foreground">
                 No questions saved yet.
               </p>
-              <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-600">
+              <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
                 Add the first MCQ question, then save its answer choices.
               </p>
             </div>

@@ -32,7 +32,7 @@ const KNOWN_ASSIGNMENT_ERROR_CODES = new Set([
 ]);
 
 const BACK_LINK_CLASS =
-  "mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100 focus-visible:ring-3 focus-visible:ring-amber-500/30";
+  "mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100 focus-visible:ring-3 focus-visible:ring-amber-500/30 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40";
 
 function assignmentsLoadError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -381,7 +381,7 @@ export function AssessmentAssignmentDetailPage({
       <section
         data-assignment-detail-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -402,11 +402,11 @@ export function AssessmentAssignmentDetailPage({
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
       >
         <LoaderCircle
           aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700"
+          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
         Loading assignments.
       </div>
@@ -416,7 +416,7 @@ export function AssessmentAssignmentDetailPage({
       <section
         data-assignment-detail-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -437,7 +437,7 @@ export function AssessmentAssignmentDetailPage({
       <section
         data-assignment-detail-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -451,7 +451,7 @@ export function AssessmentAssignmentDetailPage({
           variant="outline"
           size="lg"
           onClick={() => retryLoad()}
-          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
@@ -486,7 +486,7 @@ export function AssessmentAssignmentDetailPage({
           <div
             role="status"
             aria-live="polite"
-            className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+            className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
           >
             <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
             {actionMessage}
@@ -496,7 +496,7 @@ export function AssessmentAssignmentDetailPage({
           <div
             role="alert"
             aria-live="assertive"
-            className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900"
+            className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
           >
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             {actionError}
@@ -506,7 +506,7 @@ export function AssessmentAssignmentDetailPage({
         {metadataState.kind === "not-assignable" ? (
           <div
             role="status"
-            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
           >
             This assessment is no longer available for new assignments. You
             can still manage its existing assignments below.
@@ -515,7 +515,7 @@ export function AssessmentAssignmentDetailPage({
           <div
             role="alert"
             aria-live="assertive"
-            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
           >
             <p>
               We could not confirm whether this assessment can still receive
@@ -528,7 +528,7 @@ export function AssessmentAssignmentDetailPage({
               variant="outline"
               size="lg"
               onClick={() => retryLoad()}
-              className="mt-3 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+              className="mt-3 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
             >
               <RotateCw aria-hidden="true" className="size-4" />
               Retry

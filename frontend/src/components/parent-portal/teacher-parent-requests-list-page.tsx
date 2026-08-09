@@ -11,7 +11,15 @@ import { loadTeacherParentReportRequests } from "@/lib/parent-portal/client";
 import type {
   ParentReportRequestStatus,
   TeacherParentReportRequest,
+  UserIdentity,
 } from "@/lib/parent-portal/types";
+
+function identityDisplayName(identity: UserIdentity): string {
+  const fullName = [identity.first_name.trim(), identity.last_name.trim()]
+    .filter(Boolean)
+    .join(" ");
+  return fullName || `@${identity.username}`;
+}
 
 function describeError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -31,9 +39,9 @@ const STATUS_LABEL: Record<ParentReportRequestStatus, string> = {
 };
 
 const STATUS_STYLES: Record<ParentReportRequestStatus, string> = {
-  PENDING: "border-amber-200 bg-amber-50 text-amber-900",
-  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900",
-  REJECTED: "border-red-200 bg-red-50 text-red-900",
+  PENDING: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200",
+  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200",
+  REJECTED: "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200",
 };
 
 type Phase =
@@ -80,11 +88,11 @@ export function TeacherParentRequestsListPage() {
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-white text-sm text-slate-600"
+        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
       >
         <LoaderCircle
           aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700"
+          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
         Loading parent requests.
       </div>
@@ -94,7 +102,7 @@ export function TeacherParentRequestsListPage() {
       <section
         data-parent-requests-error
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950"
+        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
       >
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -108,7 +116,7 @@ export function TeacherParentRequestsListPage() {
           variant="outline"
           size="lg"
           onClick={() => setReloadKey((value) => value + 1)}
-          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100"
+          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
@@ -119,7 +127,7 @@ export function TeacherParentRequestsListPage() {
     content = (
       <div
         data-no-parent-requests
-        className="rounded-2xl border border-sky-100 bg-white p-8 text-center text-sm text-slate-600"
+        className="rounded-2xl border border-sky-100 bg-card p-8 text-center text-sm text-muted-foreground dark:border-sky-900/40"
       >
         No parents have requested a report for your assessments yet.
       </div>
@@ -130,16 +138,15 @@ export function TeacherParentRequestsListPage() {
         {phase.requests.map((item) => (
           <li key={item.id}>
             <Link href={`/workspace/parent-requests/${item.id}`}>
-              <Card className="gap-0 rounded-2xl border border-sky-100 bg-white py-0 transition hover:border-sky-200 hover:shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)]">
+              <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 transition hover:border-sky-200 hover:shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] dark:border-sky-900/40 dark:hover:border-sky-800/60">
                 <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-slate-950">
+                    <p className="truncate font-semibold text-foreground">
                       {item.assessment_title}
                     </p>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Parent: {item.parent.first_name} {item.parent.last_name}{" "}
-                      · Learner: {item.student.first_name}{" "}
-                      {item.student.last_name}
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Parent: {identityDisplayName(item.parent)} · Learner:{" "}
+                      {identityDisplayName(item.student)}
                     </p>
                   </div>
                   <span
