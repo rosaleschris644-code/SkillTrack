@@ -3,6 +3,7 @@ from django.db import IntegrityError
 from django.db import transaction
 from rest_framework import serializers
 
+from .models import AcademicYear
 from .models import CurriculumFramework
 from .models import CurriculumSubject
 from .models import GradeLevel
@@ -14,6 +15,13 @@ class SkillListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Skill
         fields = ("id", "name")
+        read_only_fields = fields
+
+
+class AcademicYearSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AcademicYear
+        fields = ("id", "name", "starts_on", "ends_on", "is_active")
         read_only_fields = fields
 
 
@@ -89,6 +97,23 @@ class FullCleanWriteMixin:
                 {"non_field_errors": [CURRICULUM_CONFIG_CONFLICT_MESSAGE]}
             ) from exc
         return instance
+
+
+class AcademicYearWriteSerializer(
+    FullCleanWriteMixin, serializers.ModelSerializer
+):
+    """Writes metadata while reserving is_active for the activation action."""
+
+    class Meta:
+        model = AcademicYear
+        fields = ("name", "starts_on", "ends_on")
+
+    def create(self, validated_data):
+        # Academic years are inactive until explicitly activated through
+        # activate_academic_year(); unlike curriculum reference rows, they
+        # must not inherit FullCleanWriteMixin's active-on-create default.
+        instance = self.Meta.model(**validated_data)
+        return self._full_clean_and_save(instance)
 
 
 class GradeLevelConfigSerializer(serializers.ModelSerializer):

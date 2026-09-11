@@ -1,5 +1,8 @@
 from django.urls import path
 
+from .views import AcademicYearActivateView
+from .views import AcademicYearDetailView
+from .views import AcademicYearListCreateView
 from .views import CurriculumFrameworkConfigDetailView
 from .views import CurriculumFrameworkConfigListView
 from .views import CurriculumFrameworkDeletionPreviewView
@@ -18,6 +21,21 @@ from .views import SubjectDeletionPreviewView
 app_name = "academics"
 
 urlpatterns = [
+    path(
+        "academic-years/",
+        AcademicYearListCreateView.as_view(),
+        name="academic-year-list",
+    ),
+    path(
+        "academic-years/<int:pk>/",
+        AcademicYearDetailView.as_view(),
+        name="academic-year-detail",
+    ),
+    path(
+        "academic-years/<int:pk>/activate/",
+        AcademicYearActivateView.as_view(),
+        name="academic-year-activate",
+    ),
     path("skills/", SkillListView.as_view(), name="skill-list"),
     path(
         "curriculum-subjects/",

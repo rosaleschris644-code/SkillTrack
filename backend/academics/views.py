@@ -11,11 +11,14 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdminRole
 from accounts.permissions import IsTeacherOrAdmin
 
+from .models import AcademicYear
 from .models import CurriculumFramework
 from .models import CurriculumSubject
 from .models import GradeLevel
 from .models import Skill
 from .models import Subject
+from .serializers import AcademicYearSerializer
+from .serializers import AcademicYearWriteSerializer
 from .serializers import CurriculumFrameworkConfigSerializer
 from .serializers import CurriculumFrameworkWriteSerializer
 from .serializers import CurriculumSubjectConfigSerializer
@@ -25,6 +28,7 @@ from .serializers import GradeLevelWriteSerializer
 from .serializers import SkillListSerializer
 from .serializers import SubjectConfigSerializer
 from .serializers import SubjectWriteSerializer
+from .services import activate_academic_year
 from .services import inspect_curriculum_deletion
 
 
@@ -138,6 +142,41 @@ class CurriculumConfigAPIView(APIView):
     """
 
     permission_classes = (IsAuthenticated, IsAdminRole)
+
+
+class AcademicYearListCreateView(CurriculumConfigAPIView):
+    def get(self, request):
+        academic_years = AcademicYear.objects.order_by("-starts_on", "-id")
+        return Response(AcademicYearSerializer(academic_years, many=True).data)
+
+    def post(self, request):
+        serializer = AcademicYearWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        academic_year = serializer.save()
+        return Response(
+            AcademicYearSerializer(academic_year).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AcademicYearDetailView(CurriculumConfigAPIView):
+    def patch(self, request, pk):
+        academic_year = get_object_or_404(AcademicYear, pk=pk)
+        serializer = AcademicYearWriteSerializer(
+            academic_year,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        academic_year = serializer.save()
+        return Response(AcademicYearSerializer(academic_year).data)
+
+
+class AcademicYearActivateView(CurriculumConfigAPIView):
+    def post(self, request, pk):
+        get_object_or_404(AcademicYear, pk=pk)
+        academic_year = activate_academic_year(year_id=pk)
+        return Response(AcademicYearSerializer(academic_year).data)
 
 
 DELETION_BLOCKED_ACTIVE_MESSAGE = (
