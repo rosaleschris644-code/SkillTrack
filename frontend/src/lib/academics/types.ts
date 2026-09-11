@@ -21,6 +21,17 @@ function isString(value: unknown): value is string {
   return typeof value === "string";
 }
 
+function isDateOnlyString(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(parsed.valueOf()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
 export function parseSkillRecord(value: unknown): SkillRecord | null {
   if (!isRecord(value)) {
     return null;
@@ -56,6 +67,41 @@ function parseArray<T>(
 
 export function parseSkillList(value: unknown): SkillRecord[] | null {
   return parseArray(value, parseSkillRecord);
+}
+
+export interface AcademicYearRecord {
+  id: number;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  is_active: boolean;
+}
+
+export function parseAcademicYearRecord(
+  value: unknown,
+): AcademicYearRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name, starts_on, ends_on, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !isDateOnlyString(starts_on) ||
+    !isDateOnlyString(ends_on) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, name, starts_on, ends_on, is_active };
+}
+
+export function parseAcademicYearList(
+  value: unknown,
+): AcademicYearRecord[] | null {
+  return parseArray(value, parseAcademicYearRecord);
 }
 
 function isBoolean(value: unknown): value is boolean {
@@ -289,6 +335,16 @@ export interface GradeLevelCreateInput {
 export type GradeLevelPatchInput = Partial<GradeLevelCreateInput>;
 
 export type GradeLevelField = keyof GradeLevelCreateInput;
+
+export interface AcademicYearCreateInput {
+  name: string;
+  starts_on: string;
+  ends_on: string;
+}
+
+export type AcademicYearPatchInput = Partial<AcademicYearCreateInput>;
+
+export type AcademicYearField = keyof AcademicYearCreateInput;
 
 export interface CurriculumFrameworkCreateInput {
   code: string;

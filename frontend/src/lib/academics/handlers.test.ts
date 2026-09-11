@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/academics/backend", () => ({
   requestAcademicsBackend: vi.fn(),
   requestAcademicsDeleteBackend: vi.fn(),
+  requestAcademicsMutationBackend: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/origin", () => ({
@@ -12,11 +13,13 @@ vi.mock("@/lib/auth/origin", () => ({
 import {
   requestAcademicsBackend,
   requestAcademicsDeleteBackend,
+  requestAcademicsMutationBackend,
 } from "@/lib/academics/backend";
 import {
   buildAcademicsListPath,
   handleAcademicsDelete,
   handleAcademicsGet,
+  handleAcademicsMutation,
 } from "@/lib/academics/handlers";
 import { validateMutationOrigin } from "@/lib/auth/origin";
 
@@ -24,11 +27,15 @@ const mockRequestAcademicsBackend = vi.mocked(requestAcademicsBackend);
 const mockRequestAcademicsDeleteBackend = vi.mocked(
   requestAcademicsDeleteBackend,
 );
+const mockRequestAcademicsMutationBackend = vi.mocked(
+  requestAcademicsMutationBackend,
+);
 const mockValidateMutationOrigin = vi.mocked(validateMutationOrigin);
 
 beforeEach(() => {
   mockRequestAcademicsBackend.mockReset();
   mockRequestAcademicsDeleteBackend.mockReset();
+  mockRequestAcademicsMutationBackend.mockReset();
   mockValidateMutationOrigin.mockReset();
   mockValidateMutationOrigin.mockReturnValue(null);
 });
@@ -138,6 +145,57 @@ describe("handleAcademicsGet", () => {
       "/api/academics/config/grade-levels/",
       parser,
     );
+  });
+});
+
+describe("handleAcademicsMutation", () => {
+  it("validates origin and forwards a parsed JSON body", async () => {
+    const parser = vi.fn();
+    const sentinelResponse = new Response(null, { status: 201 });
+    mockRequestAcademicsMutationBackend.mockResolvedValueOnce(sentinelResponse);
+    const request = new Request(
+      "http://localhost/api/academics/academic-years",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "2026-2027" }),
+      },
+    );
+
+    const result = await handleAcademicsMutation(
+      request,
+      "/api/academics/academic-years/",
+      "POST",
+      parser,
+    );
+
+    expect(result).toBe(sentinelResponse);
+    expect(mockValidateMutationOrigin).toHaveBeenCalledWith(request);
+    expect(mockRequestAcademicsMutationBackend).toHaveBeenCalledWith({
+      path: "/api/academics/academic-years/",
+      method: "POST",
+      body: { name: "2026-2027" },
+      parseSuccess: parser,
+    });
+  });
+
+  it("rejects a disallowed origin without forwarding the mutation", async () => {
+    const originError = new Response(null, { status: 403 });
+    mockValidateMutationOrigin.mockReturnValueOnce(originError);
+    const request = new Request(
+      "http://localhost/api/academics/academic-years",
+      { method: "POST" },
+    );
+
+    const result = await handleAcademicsMutation(
+      request,
+      "/api/academics/academic-years/",
+      "POST",
+      vi.fn(),
+    );
+
+    expect(result).toBe(originError);
+    expect(mockRequestAcademicsMutationBackend).not.toHaveBeenCalled();
   });
 });
 

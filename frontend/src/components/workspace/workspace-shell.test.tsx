@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "next-themes";
 
+const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
+
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/workspace",
+  usePathname: () => navigationMocks.pathname,
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 
@@ -11,6 +13,10 @@ import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
 import type { SafeUser } from "@/lib/auth/types";
+
+beforeEach(() => {
+  navigationMocks.pathname = "/workspace";
+});
 
 function renderWithThemeAndAuth(user: SafeUser) {
   const authValue: AuthContextValue = {
@@ -347,6 +353,42 @@ describe("WorkspaceShell users navigation", () => {
       ).not.toBeInTheDocument();
     },
   );
+});
+
+describe("WorkspaceShell School Setup navigation", () => {
+  it("shows the School Setup link for an administrator", () => {
+    renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+      user: MOCK_USERS.ADMIN,
+    });
+
+    expect(
+      screen.getByRole("link", { name: /^school setup$/i }),
+    ).toHaveAttribute("href", "/workspace/school-setup");
+  });
+
+  it.each(["TEACHER", "STUDENT", "PARENT"] as const)(
+    "hides the School Setup link for role %s",
+    (role) => {
+      renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+        user: MOCK_USERS[role],
+      });
+
+      expect(
+        screen.queryByRole("link", { name: /^school setup$/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("marks School Setup current on its route", () => {
+    navigationMocks.pathname = "/workspace/school-setup";
+    renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+      user: MOCK_USERS.ADMIN,
+    });
+
+    expect(
+      screen.getByRole("link", { name: /^school setup$/i }),
+    ).toHaveAttribute("aria-current", "page");
+  });
 });
 
 describe("WorkspaceShell layout height", () => {

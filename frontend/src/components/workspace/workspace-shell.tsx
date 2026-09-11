@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpenCheck,
+  CalendarRange,
   CircleDashed,
   ClipboardCheck,
   ClipboardList,
@@ -277,6 +278,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canAuthorAssessments = user.role === "TEACHER";
   const canViewAssignedAssessments = user.role === "STUDENT";
   const canManageCurriculum = user.role === "ADMIN";
+  const canManageSchoolSetup = user.role === "ADMIN";
   const canManageUsers = user.role === "ADMIN";
   const canViewReports = user.role === "PARENT";
   const canViewParentRequests = user.role === "TEACHER";
@@ -286,6 +288,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   );
   const assignedAreCurrent = pathname.startsWith("/workspace/assigned");
   const curriculumIsCurrent = pathname.startsWith("/workspace/curriculum");
+  const schoolSetupIsCurrent = pathname.startsWith("/workspace/school-setup");
   const usersAreCurrent = pathname.startsWith("/workspace/users");
   const reportsAreCurrent = pathname.startsWith("/workspace/reports");
   const parentRequestsAreCurrent = pathname.startsWith(
@@ -475,6 +478,21 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               >
                 <Users aria-hidden="true" className="size-4" />
                 Users
+              </Link>
+            ) : null}
+            {canManageSchoolSetup ? (
+              <Link
+                href="/workspace/school-setup"
+                data-school-setup-nav
+                aria-current={schoolSetupIsCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  schoolSetupIsCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
+                }`}
+              >
+                <CalendarRange aria-hidden="true" className="size-4" />
+                School Setup
               </Link>
             ) : null}
             {canManageCurriculum ? (

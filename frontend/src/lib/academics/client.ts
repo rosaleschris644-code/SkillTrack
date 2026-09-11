@@ -1,4 +1,6 @@
 import {
+  parseAcademicYearList,
+  parseAcademicYearRecord,
   parseCurriculumDeletionError,
   parseCurriculumDeletionPreview,
   parseCurriculumFrameworkList,
@@ -11,6 +13,10 @@ import {
   parseSkillList,
   parseSubjectList,
   parseSubjectRecord,
+  type AcademicYearCreateInput,
+  type AcademicYearField,
+  type AcademicYearPatchInput,
+  type AcademicYearRecord,
   type CurriculumDeletionError,
   type CurriculumDeletionPreview,
   type CurriculumFrameworkCreateInput,
@@ -107,6 +113,17 @@ async function loadCurriculumList<T>(
     : { ok: false, status: 502 };
 }
 
+export function loadAcademicYearList(
+  signal: AbortSignal,
+): Promise<CurriculumListResult<AcademicYearRecord>> {
+  return loadCurriculumList(
+    "/api/academics/academic-years",
+    "",
+    parseAcademicYearList,
+    signal,
+  );
+}
+
 export function loadGradeLevelList(
   filters: CurriculumListFilters,
   signal: AbortSignal,
@@ -185,6 +202,11 @@ const GRADE_LEVEL_FIELDS = new Set<GradeLevelField>([
   "name",
   "position",
   "is_active",
+]);
+const ACADEMIC_YEAR_FIELDS = new Set<AcademicYearField>([
+  "name",
+  "starts_on",
+  "ends_on",
 ]);
 const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
   "code",
@@ -274,6 +296,52 @@ export function createGradeLevel(
     parseGradeLevelRecord,
     GRADE_LEVEL_FIELDS,
     "We could not create the grade level. Please try again.",
+    signal,
+  );
+}
+
+export function createAcademicYear(
+  input: AcademicYearCreateInput,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<AcademicYearRecord, AcademicYearField>> {
+  return requestAcademicsMutation(
+    "/api/academics/academic-years",
+    "POST",
+    input,
+    parseAcademicYearRecord,
+    ACADEMIC_YEAR_FIELDS,
+    "We could not create the School Year. Please try again.",
+    signal,
+  );
+}
+
+export function updateAcademicYear(
+  academicYearId: number,
+  input: AcademicYearPatchInput,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<AcademicYearRecord, AcademicYearField>> {
+  return requestAcademicsMutation(
+    `/api/academics/academic-years/${academicYearId}`,
+    "PATCH",
+    input,
+    parseAcademicYearRecord,
+    ACADEMIC_YEAR_FIELDS,
+    "We could not save the School Year. Please try again.",
+    signal,
+  );
+}
+
+export function activateAcademicYear(
+  academicYearId: number,
+  signal: AbortSignal,
+): Promise<AcademicsMutationResult<AcademicYearRecord, AcademicYearField>> {
+  return requestAcademicsMutation(
+    `/api/academics/academic-years/${academicYearId}/activate`,
+    "POST",
+    {},
+    parseAcademicYearRecord,
+    ACADEMIC_YEAR_FIELDS,
+    "We could not activate the School Year. Please try again.",
     signal,
   );
 }
