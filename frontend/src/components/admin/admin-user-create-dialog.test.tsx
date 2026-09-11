@@ -119,6 +119,35 @@ describe("AdminUserCreateDialog", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows a Django password-policy error under the password field", async () => {
+    mockCreateAdminUser.mockResolvedValue({
+      ok: false,
+      status: 400,
+      fieldErrors: {
+        password: "This password is too common.",
+      },
+      nonFieldError: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByLabelText(/^username/i), "new-teacher");
+    await user.type(screen.getByLabelText(/^password/i), "Common-Password-42");
+    await user.type(
+      screen.getByLabelText(/confirm password/i),
+      "Common-Password-42",
+    );
+    await user.click(screen.getByRole("button", { name: /create user/i }));
+
+    const passwordInput = screen.getByLabelText(/^password/i);
+    const error = await screen.findByText("This password is too common.");
+    expect(passwordInput).toHaveAttribute(
+      "aria-describedby",
+      "admin-user-password-error",
+    );
+    expect(error).toHaveAttribute("id", "admin-user-password-error");
+  });
+
   it("prevents a duplicate submission while a request is pending", async () => {
     let resolveCreate: (value: unknown) => void = () => {};
     mockCreateAdminUser.mockReturnValue(

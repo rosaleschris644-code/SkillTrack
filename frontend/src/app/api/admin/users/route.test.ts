@@ -73,6 +73,7 @@ describe("POST /api/admin/users", () => {
         method: "POST",
         body: { username: "new-teacher", role: "TEACHER", password: "x" },
         passthroughErrorStatuses: new Set([400]),
+        allowPasswordValidationError: true,
       }),
     );
   });

@@ -30,5 +30,6 @@ export async function POST(request: Request) {
     "POST",
     parseAdminUserRecord,
     PASSTHROUGH_STATUSES,
+    { allowPasswordValidationError: true },
   );
 }

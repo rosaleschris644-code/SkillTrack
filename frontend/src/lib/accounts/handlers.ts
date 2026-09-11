@@ -18,6 +18,7 @@ export async function handleAccountsMutation<T>(
   method: "POST" | "PATCH",
   parser: SuccessParser<T>,
   passthroughErrorStatuses?: ReadonlySet<number>,
+  options: { allowPasswordValidationError?: boolean } = {},
 ): Promise<Response> {
   const originError = validateMutationOrigin(request);
   if (originError) {
@@ -35,6 +36,8 @@ export async function handleAccountsMutation<T>(
     body: parsedBody.body,
     parseSuccess: parser,
     passthroughErrorStatuses,
+    allowPasswordValidationError:
+      options.allowPasswordValidationError === true,
   });
 }
 
