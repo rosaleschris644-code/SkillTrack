@@ -386,6 +386,33 @@ describe("WorkspaceShell layout height", () => {
   });
 });
 
+describe("WorkspaceShell desktop geometry", () => {
+  it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)(
+    "uses the same viewport-wide shell and fixed sidebar track for role %s",
+    (role) => {
+      const { container } = renderWithAuth(
+        <WorkspaceShell>
+          <div>child content</div>
+        </WorkspaceShell>,
+        { user: MOCK_USERS[role] },
+      );
+
+      const headerInner = container.querySelector(
+        "[data-workspace-header-inner]",
+      );
+      const columns = container.querySelector("[data-workspace-columns]");
+
+      expect(headerInner).toHaveClass("w-full");
+      expect(headerInner).not.toHaveClass("mx-auto", "max-w-[90rem]");
+      expect(columns).toHaveClass(
+        "w-full",
+        "lg:grid-cols-[15rem_minmax(0,1fr)]",
+      );
+      expect(columns).not.toHaveClass("mx-auto", "max-w-[90rem]");
+    },
+  );
+});
+
 describe("WorkspaceShell theme toggle", () => {
   it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)(
     "is available to role %s",

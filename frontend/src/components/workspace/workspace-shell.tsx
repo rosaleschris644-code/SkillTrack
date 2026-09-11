@@ -317,7 +317,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
       style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
     >
       <header className="border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur dark:border-border dark:bg-card/80">
-        <div className="mx-auto flex min-h-16 max-w-[90rem] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+        <div
+          data-workspace-header-inner
+          className="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8"
+        >
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-sky-900 text-white shadow-sm dark:bg-sky-500/90 dark:text-sky-950">
               <BookOpenCheck aria-hidden="true" className="size-5" />
@@ -376,7 +379,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
       <div
         data-workspace-columns
-        className="mx-auto grid w-full max-w-[90rem] flex-1 lg:grid-cols-[15rem_minmax(0,1fr)]"
+        className="grid w-full flex-1 lg:grid-cols-[15rem_minmax(0,1fr)]"
       >
         <aside className="border-b border-sky-100 bg-white/70 px-4 py-3 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7 dark:border-border dark:bg-card/40">
           <nav aria-label="Workspace navigation">
