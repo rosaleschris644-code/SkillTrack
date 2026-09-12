@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "Manage School Years and school structure.",
 };
 
-export default function SchoolSetupPage() {
+export default function SchoolSetupRoutePage() {
   return (
     <WorkspaceShell>
       <SchoolSetupGate>
