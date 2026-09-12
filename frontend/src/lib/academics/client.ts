@@ -10,6 +10,8 @@ import {
   parseGradeLevelList,
   parseGradeLevelRecord,
   parseMutationErrors,
+  parseSectionList,
+  parseSectionRecord,
   parseSkillList,
   parseSubjectList,
   parseSubjectRecord,
@@ -31,6 +33,10 @@ import {
   type GradeLevelField,
   type GradeLevelPatchInput,
   type GradeLevelRecord,
+  type SectionCreateInput,
+  type SectionField,
+  type SectionPatchInput,
+  type SectionRecord,
   type SkillRecord,
   type SubjectCreateInput,
   type SubjectField,
@@ -87,7 +93,7 @@ async function loadCurriculumList<T>(
   path: string,
   query: string,
   parser: SuccessParser<T[]>,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<CurriculumListResult<T>> {
   const response = await fetch(`${path}${query}`, {
     method: "GET",
@@ -120,6 +126,17 @@ export function loadAcademicYearList(
     "/api/academics/academic-years",
     "",
     parseAcademicYearList,
+    signal,
+  );
+}
+
+export function loadSections(
+  signal?: AbortSignal,
+): Promise<CurriculumListResult<SectionRecord>> {
+  return loadCurriculumList(
+    "/api/academics/sections",
+    "",
+    parseSectionList,
     signal,
   );
 }
@@ -208,6 +225,11 @@ const ACADEMIC_YEAR_FIELDS = new Set<AcademicYearField>([
   "starts_on",
   "ends_on",
 ]);
+const SECTION_FIELDS = new Set<SectionField>([
+  "name",
+  "academic_year",
+  "grade_level",
+]);
 const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
   "code",
   "name",
@@ -235,7 +257,7 @@ async function requestAcademicsMutation<T, TField extends string>(
   parser: SuccessParser<T>,
   errorFields: ReadonlySet<TField>,
   fallbackMessage: string,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<AcademicsMutationResult<T, TField>> {
   const response = await fetch(path, {
     method,
@@ -342,6 +364,37 @@ export function activateAcademicYear(
     parseAcademicYearRecord,
     ACADEMIC_YEAR_FIELDS,
     "We could not activate the School Year. Please try again.",
+    signal,
+  );
+}
+
+export function createSection(
+  input: SectionCreateInput,
+  signal?: AbortSignal,
+): Promise<AcademicsMutationResult<SectionRecord, SectionField>> {
+  return requestAcademicsMutation(
+    "/api/academics/sections",
+    "POST",
+    input,
+    parseSectionRecord,
+    SECTION_FIELDS,
+    "We could not create the section. Please try again.",
+    signal,
+  );
+}
+
+export function updateSection(
+  sectionId: number,
+  input: SectionPatchInput,
+  signal?: AbortSignal,
+): Promise<AcademicsMutationResult<SectionRecord, SectionField>> {
+  return requestAcademicsMutation(
+    `/api/academics/sections/${sectionId}`,
+    "PATCH",
+    input,
+    parseSectionRecord,
+    SECTION_FIELDS,
+    "We could not save the section. Please try again.",
     signal,
   );
 }

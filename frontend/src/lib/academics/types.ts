@@ -147,6 +147,37 @@ export function parseGradeLevelList(
   return parseArray(value, parseGradeLevelRecord);
 }
 
+export interface SectionRecord {
+  id: number;
+  name: string;
+  academic_year: AcademicYearRecord;
+  grade_level: GradeLevelRecord;
+}
+
+export function parseSectionRecord(value: unknown): SectionRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name } = value;
+  const academic_year = parseAcademicYearRecord(value.academic_year);
+  const grade_level = parseGradeLevelRecord(value.grade_level);
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !academic_year ||
+    !grade_level
+  ) {
+    return null;
+  }
+
+  return { id, name, academic_year, grade_level };
+}
+
+export function parseSectionList(value: unknown): SectionRecord[] | null {
+  return parseArray(value, parseSectionRecord);
+}
+
 export interface SubjectRecord {
   id: number;
   name: string;
@@ -345,6 +376,16 @@ export interface AcademicYearCreateInput {
 export type AcademicYearPatchInput = Partial<AcademicYearCreateInput>;
 
 export type AcademicYearField = keyof AcademicYearCreateInput;
+
+export interface SectionCreateInput {
+  name: string;
+  academic_year: number;
+  grade_level: number;
+}
+
+export type SectionPatchInput = Partial<SectionCreateInput>;
+
+export type SectionField = keyof SectionCreateInput;
 
 export interface CurriculumFrameworkCreateInput {
   code: string;
