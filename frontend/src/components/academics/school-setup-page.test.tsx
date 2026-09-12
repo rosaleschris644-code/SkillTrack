@@ -1,0 +1,39 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+vi.mock("@/components/academics/school-years-page", () => ({
+  SchoolYearsPage: () => <p>School Years panel content</p>,
+}));
+vi.mock("@/components/academics/sections-section", () => ({
+  SectionsSection: () => <p>Sections panel content</p>,
+}));
+
+import { SchoolSetupPage } from "@/components/academics/school-setup-page";
+
+describe("SchoolSetupPage", () => {
+  it("renders one shared heading with School Years selected by default", () => {
+    render(<SchoolSetupPage />);
+
+    expect(
+      screen.getAllByRole("heading", { name: "School Setup", level: 1 }),
+    ).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: "School Years" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("School Years panel content")).toBeVisible();
+  });
+
+  it("switches locally to Sections without rendering future modules", async () => {
+    const user = userEvent.setup();
+    render(<SchoolSetupPage />);
+
+    await user.click(screen.getByRole("tab", { name: "Sections" }));
+
+    expect(screen.getByText("Sections panel content")).toBeVisible();
+    expect(screen.queryByText(/teacher assignment/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/student roster/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /classes/i })).not.toBeInTheDocument();
+  });
+});

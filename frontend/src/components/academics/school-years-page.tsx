@@ -1,7 +1,6 @@
 "use client";
 
-import { ArrowLeft, CalendarRange, Pencil, Plus } from "lucide-react";
-import Link from "next/link";
+import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -152,37 +151,10 @@ export function SchoolYearsPage() {
   }
 
   return (
-    <div data-school-setup-page>
-      <Link
-        href="/workspace"
-        className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-sky-900 outline-none transition hover:bg-white focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-200 dark:hover:bg-sky-500/10"
-      >
-        <ArrowLeft aria-hidden="true" className="size-4" />
-        Back to workspace
-      </Link>
-
-      <section className="mt-2 overflow-hidden rounded-[2rem] border border-white/90 bg-card px-6 py-7 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-9 dark:border-border dark:shadow-none">
-        <div className="max-w-3xl">
-          <Badge
-            variant="outline"
-            className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
-          >
-            <CalendarRange aria-hidden="true" className="size-3" />
-            School structure
-          </Badge>
-          <h1 className="mt-4 text-3xl font-semibold tracking-[-0.035em] text-foreground sm:text-4xl">
-            School Setup
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
-            Manage the School Years that organize your school&apos;s academic
-            calendar.
-          </p>
-        </div>
-      </section>
-
+    <div data-school-years-panel>
       <section
         aria-labelledby="school-years-heading"
-        className={cn("mt-6 p-5 sm:p-6", CURRICULUM_PANEL_SURFACE)}
+        className={cn("p-5 sm:p-6", CURRICULUM_PANEL_SURFACE)}
       >
         {successMessage ? (
           <MutationSuccessBanner message={successMessage} />

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { SchoolSetupGate } from "@/components/academics/school-setup-gate";
-import { SchoolYearsPage } from "@/components/academics/school-years-page";
+import { SchoolSetupPage } from "@/components/academics/school-setup-page";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 
 export const metadata: Metadata = {
@@ -13,7 +13,7 @@ export default function SchoolSetupPage() {
   return (
     <WorkspaceShell>
       <SchoolSetupGate>
-        <SchoolYearsPage />
+        <SchoolSetupPage />
       </SchoolSetupGate>
     </WorkspaceShell>
   );
