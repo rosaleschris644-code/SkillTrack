@@ -13,6 +13,8 @@ from .views import CurriculumSubjectOfferingListView
 from .views import GradeLevelConfigDetailView
 from .views import GradeLevelConfigListView
 from .views import GradeLevelDeletionPreviewView
+from .views import SectionDetailView
+from .views import SectionListCreateView
 from .views import SkillListView
 from .views import SubjectConfigDetailView
 from .views import SubjectConfigListView
@@ -35,6 +37,12 @@ urlpatterns = [
         "academic-years/<int:pk>/activate/",
         AcademicYearActivateView.as_view(),
         name="academic-year-activate",
+    ),
+    path("sections/", SectionListCreateView.as_view(), name="section-list"),
+    path(
+        "sections/<int:pk>/",
+        SectionDetailView.as_view(),
+        name="section-detail",
     ),
     path("skills/", SkillListView.as_view(), name="skill-list"),
     path(

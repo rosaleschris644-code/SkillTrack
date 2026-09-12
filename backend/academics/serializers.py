@@ -7,6 +7,7 @@ from .models import AcademicYear
 from .models import CurriculumFramework
 from .models import CurriculumSubject
 from .models import GradeLevel
+from .models import Section
 from .models import Skill
 from .models import Subject
 
@@ -121,6 +122,28 @@ class GradeLevelConfigSerializer(serializers.ModelSerializer):
         model = GradeLevel
         fields = ("id", "name", "position", "is_active")
         read_only_fields = fields
+
+
+class SectionSerializer(serializers.ModelSerializer):
+    academic_year = AcademicYearSerializer(read_only=True)
+    grade_level = GradeLevelConfigSerializer(read_only=True)
+
+    class Meta:
+        model = Section
+        fields = ("id", "name", "academic_year", "grade_level")
+        read_only_fields = fields
+
+
+class SectionWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):
+    class Meta:
+        model = Section
+        fields = ("name", "academic_year", "grade_level")
+
+    def create(self, validated_data):
+        # Section has no is_active field, so it must not inherit the
+        # curriculum-reference create default from FullCleanWriteMixin.
+        instance = self.Meta.model(**validated_data)
+        return self._full_clean_and_save(instance)
 
 
 class GradeLevelWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):

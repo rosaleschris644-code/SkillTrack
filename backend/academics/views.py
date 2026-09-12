@@ -15,6 +15,7 @@ from .models import AcademicYear
 from .models import CurriculumFramework
 from .models import CurriculumSubject
 from .models import GradeLevel
+from .models import Section
 from .models import Skill
 from .models import Subject
 from .serializers import AcademicYearSerializer
@@ -25,6 +26,8 @@ from .serializers import CurriculumSubjectConfigSerializer
 from .serializers import CurriculumSubjectWriteSerializer
 from .serializers import GradeLevelConfigSerializer
 from .serializers import GradeLevelWriteSerializer
+from .serializers import SectionSerializer
+from .serializers import SectionWriteSerializer
 from .serializers import SkillListSerializer
 from .serializers import SubjectConfigSerializer
 from .serializers import SubjectWriteSerializer
@@ -177,6 +180,39 @@ class AcademicYearActivateView(CurriculumConfigAPIView):
         get_object_or_404(AcademicYear, pk=pk)
         academic_year = activate_academic_year(year_id=pk)
         return Response(AcademicYearSerializer(academic_year).data)
+
+
+class SectionListCreateView(CurriculumConfigAPIView):
+    def get(self, request):
+        sections = Section.objects.select_related(
+            "academic_year", "grade_level"
+        )
+        return Response(SectionSerializer(sections, many=True).data)
+
+    def post(self, request):
+        serializer = SectionWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        section = serializer.save()
+        return Response(
+            SectionSerializer(section).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SectionDetailView(CurriculumConfigAPIView):
+    def patch(self, request, pk):
+        section = get_object_or_404(
+            Section.objects.select_related("academic_year", "grade_level"),
+            pk=pk,
+        )
+        serializer = SectionWriteSerializer(
+            section,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        section = serializer.save()
+        return Response(SectionSerializer(section).data)
 
 
 DELETION_BLOCKED_ACTIVE_MESSAGE = (
