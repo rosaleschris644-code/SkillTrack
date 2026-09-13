@@ -8,6 +8,9 @@ vi.mock("@/components/academics/school-years-page", () => ({
 vi.mock("@/components/academics/sections-section", () => ({
   SectionsSection: () => <p>Sections panel content</p>,
 }));
+vi.mock("@/components/academics/teaching-classes-section", () => ({
+  TeachingClassesSection: () => <p>Classes panel content</p>,
+}));
 
 import { SchoolSetupPage } from "@/components/academics/school-setup-page";
 
@@ -25,15 +28,24 @@ describe("SchoolSetupPage", () => {
     expect(screen.getByText("School Years panel content")).toBeVisible();
   });
 
-  it("switches locally to Sections without rendering future modules", async () => {
+  it("shows all current tabs without rendering future modules", async () => {
     const user = userEvent.setup();
     render(<SchoolSetupPage />);
 
     await user.click(screen.getByRole("tab", { name: "Sections" }));
 
     expect(screen.getByText("Sections panel content")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Classes" })).toBeInTheDocument();
     expect(screen.queryByText(/teacher assignment/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/student roster/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: /classes/i })).not.toBeInTheDocument();
+  });
+
+  it("switches locally to the Classes panel", async () => {
+    const user = userEvent.setup();
+    render(<SchoolSetupPage />);
+
+    await user.click(screen.getByRole("tab", { name: "Classes" }));
+
+    expect(screen.getByText("Classes panel content")).toBeVisible();
   });
 });
