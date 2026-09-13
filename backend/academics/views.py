@@ -1,9 +1,13 @@
+from django.core.exceptions import NON_FIELD_ERRORS
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.db.models import RestrictedError
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -19,6 +23,7 @@ from .models import Section
 from .models import Skill
 from .models import Subject
 from .models import TeachingClass
+from .models import TeacherClassAssignment
 from .serializers import AcademicYearSerializer
 from .serializers import AcademicYearWriteSerializer
 from .serializers import CurriculumFrameworkConfigSerializer
@@ -34,8 +39,13 @@ from .serializers import SubjectConfigSerializer
 from .serializers import SubjectWriteSerializer
 from .serializers import TeachingClassSerializer
 from .serializers import TeachingClassWriteSerializer
+from .serializers import TeacherClassAssignmentSerializer
+from .serializers import TeacherClassAssignmentWriteSerializer
 from .services import activate_academic_year
 from .services import inspect_curriculum_deletion
+from .services import create_teacher_class_assignment
+from .services import delete_teacher_class_assignment
+from .services import update_teacher_class_assignment
 
 
 def _parse_positive_int(raw_value):
@@ -259,6 +269,112 @@ class TeachingClassDetailView(CurriculumConfigAPIView):
         serializer.is_valid(raise_exception=True)
         teaching_class = serializer.save()
         return Response(TeachingClassSerializer(teaching_class).data)
+
+
+def _teacher_class_assignment_queryset():
+    return TeacherClassAssignment.objects.select_related(
+        "teaching_class",
+        "teaching_class__section",
+        "teaching_class__section__academic_year",
+        "teaching_class__section__grade_level",
+        "teaching_class__subject",
+        "teacher",
+    )
+
+
+def _raise_assignment_validation_error(exc):
+    if hasattr(exc, "message_dict"):
+        detail = dict(exc.message_dict)
+        non_field_messages = detail.pop(NON_FIELD_ERRORS, None)
+        if non_field_messages:
+            detail["non_field_errors"] = non_field_messages
+    else:
+        detail = {"non_field_errors": exc.messages}
+    raise DRFValidationError(detail=detail) from exc
+
+
+class TeacherClassAssignmentListCreateView(CurriculumConfigAPIView):
+    def get(self, request):
+        assignments = _teacher_class_assignment_queryset()
+        raw_values = request.query_params.getlist("teaching_class")
+        if raw_values:
+            if len(raw_values) > 1:
+                return Response(
+                    {
+                        "teaching_class": [
+                            "Provide only one teaching_class value."
+                        ]
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            teaching_class_id = _parse_positive_int(raw_values[0])
+            if teaching_class_id is None:
+                return Response(
+                    {
+                        "teaching_class": [
+                            "Enter a valid teaching class ID."
+                        ]
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            assignments = assignments.filter(
+                teaching_class_id=teaching_class_id
+            )
+        return Response(
+            TeacherClassAssignmentSerializer(assignments, many=True).data
+        )
+
+    def post(self, request):
+        serializer = TeacherClassAssignmentWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            assignment = create_teacher_class_assignment(
+                **serializer.validated_data
+            )
+        except DjangoValidationError as exc:
+            _raise_assignment_validation_error(exc)
+        assignment = get_object_or_404(
+            _teacher_class_assignment_queryset(),
+            pk=assignment.pk,
+        )
+        return Response(
+            TeacherClassAssignmentSerializer(assignment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TeacherClassAssignmentDetailView(CurriculumConfigAPIView):
+    def patch(self, request, pk):
+        get_object_or_404(TeacherClassAssignment, pk=pk)
+        serializer = TeacherClassAssignmentWriteSerializer(
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            assignment = update_teacher_class_assignment(
+                assignment_id=pk,
+                **serializer.validated_data,
+            )
+        except TeacherClassAssignment.DoesNotExist as exc:
+            raise Http404 from exc
+        except DjangoValidationError as exc:
+            _raise_assignment_validation_error(exc)
+        assignment = get_object_or_404(
+            _teacher_class_assignment_queryset(),
+            pk=assignment.pk,
+        )
+        return Response(TeacherClassAssignmentSerializer(assignment).data)
+
+    def delete(self, request, pk):
+        get_object_or_404(TeacherClassAssignment, pk=pk)
+        try:
+            delete_teacher_class_assignment(assignment_id=pk)
+        except TeacherClassAssignment.DoesNotExist as exc:
+            raise Http404 from exc
+        except DjangoValidationError as exc:
+            _raise_assignment_validation_error(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 DELETION_BLOCKED_ACTIVE_MESSAGE = (

@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db import transaction
@@ -11,6 +12,7 @@ from .models import Section
 from .models import Skill
 from .models import Subject
 from .models import TeachingClass
+from .models import TeacherClassAssignment
 
 
 class SkillListSerializer(serializers.ModelSerializer):
@@ -170,6 +172,49 @@ class TeachingClassWriteSerializer(
     class Meta:
         model = TeachingClass
         fields = ("section", "subject", "is_active")
+        validators = []
+
+
+class TeacherClassAssignmentTeacherSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = get_user_model()
+        fields = ("id", "username", "first_name", "last_name", "is_active")
+        read_only_fields = fields
+
+
+class TeacherClassAssignmentSerializer(serializers.ModelSerializer):
+    teaching_class = TeachingClassSerializer(read_only=True)
+    teacher = TeacherClassAssignmentTeacherSerializer(read_only=True)
+    effective_end_date = serializers.DateField(read_only=True)
+    status = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = TeacherClassAssignment
+        fields = (
+            "id",
+            "teaching_class",
+            "teacher",
+            "role",
+            "start_date",
+            "end_date",
+            "effective_end_date",
+            "status",
+        )
+        read_only_fields = fields
+
+
+class TeacherClassAssignmentWriteSerializer(serializers.ModelSerializer):
+    """Performs transport validation; assignment services own domain rules."""
+
+    class Meta:
+        model = TeacherClassAssignment
+        fields = (
+            "teaching_class",
+            "teacher",
+            "role",
+            "start_date",
+            "end_date",
+        )
         validators = []
 
 

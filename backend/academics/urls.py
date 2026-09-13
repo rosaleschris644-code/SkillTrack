@@ -21,6 +21,8 @@ from .views import SubjectConfigListView
 from .views import SubjectDeletionPreviewView
 from .views import TeachingClassDetailView
 from .views import TeachingClassListCreateView
+from .views import TeacherClassAssignmentDetailView
+from .views import TeacherClassAssignmentListCreateView
 
 app_name = "academics"
 
@@ -55,6 +57,16 @@ urlpatterns = [
         "teaching-classes/<int:pk>/",
         TeachingClassDetailView.as_view(),
         name="teaching-class-detail",
+    ),
+    path(
+        "teacher-class-assignments/",
+        TeacherClassAssignmentListCreateView.as_view(),
+        name="teacher-class-assignment-list",
+    ),
+    path(
+        "teacher-class-assignments/<int:pk>/",
+        TeacherClassAssignmentDetailView.as_view(),
+        name="teacher-class-assignment-detail",
     ),
     path("skills/", SkillListView.as_view(), name="skill-list"),
     path(
