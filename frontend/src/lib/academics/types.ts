@@ -238,6 +238,121 @@ export function parseTeachingClassList(
   return parseArray(value, parseTeachingClassRecord);
 }
 
+export type TeacherClassAssignmentRole = "PRIMARY" | "CO_TEACHER";
+
+export type TeacherClassAssignmentStatus =
+  | "UPCOMING"
+  | "CURRENT"
+  | "ENDED";
+
+export interface TeacherClassAssignmentTeacherRecord {
+  id: number;
+  username: string;
+  first_name: string;
+  last_name: string;
+  is_active: boolean;
+}
+
+export function parseTeacherClassAssignmentTeacherRecord(
+  value: unknown,
+): TeacherClassAssignmentTeacherRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, username, first_name, last_name, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(username) ||
+    !isString(first_name) ||
+    !isString(last_name) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, username, first_name, last_name, is_active };
+}
+
+const TEACHER_CLASS_ASSIGNMENT_ROLES = new Set<TeacherClassAssignmentRole>([
+  "PRIMARY",
+  "CO_TEACHER",
+]);
+const TEACHER_CLASS_ASSIGNMENT_STATUSES =
+  new Set<TeacherClassAssignmentStatus>(["UPCOMING", "CURRENT", "ENDED"]);
+
+function isTeacherClassAssignmentRole(
+  value: unknown,
+): value is TeacherClassAssignmentRole {
+  return (
+    typeof value === "string" &&
+    TEACHER_CLASS_ASSIGNMENT_ROLES.has(value as TeacherClassAssignmentRole)
+  );
+}
+
+function isTeacherClassAssignmentStatus(
+  value: unknown,
+): value is TeacherClassAssignmentStatus {
+  return (
+    typeof value === "string" &&
+    TEACHER_CLASS_ASSIGNMENT_STATUSES.has(
+      value as TeacherClassAssignmentStatus,
+    )
+  );
+}
+
+export interface TeacherClassAssignmentRecord {
+  id: number;
+  teaching_class: TeachingClassRecord;
+  teacher: TeacherClassAssignmentTeacherRecord;
+  role: TeacherClassAssignmentRole;
+  start_date: string;
+  end_date: string | null;
+  effective_end_date: string;
+  status: TeacherClassAssignmentStatus;
+}
+
+export function parseTeacherClassAssignmentRecord(
+  value: unknown,
+): TeacherClassAssignmentRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, role, start_date, end_date, effective_end_date, status } = value;
+  const teaching_class = parseTeachingClassRecord(value.teaching_class);
+  const teacher = parseTeacherClassAssignmentTeacherRecord(value.teacher);
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !teaching_class ||
+    !teacher ||
+    !isTeacherClassAssignmentRole(role) ||
+    !isDateOnlyString(start_date) ||
+    (end_date !== null && !isDateOnlyString(end_date)) ||
+    !isDateOnlyString(effective_end_date) ||
+    !isTeacherClassAssignmentStatus(status)
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    teaching_class,
+    teacher,
+    role,
+    start_date,
+    end_date,
+    effective_end_date,
+    status,
+  };
+}
+
+export function parseTeacherClassAssignmentList(
+  value: unknown,
+): TeacherClassAssignmentRecord[] | null {
+  return parseArray(value, parseTeacherClassAssignmentRecord);
+}
+
 export interface SubjectRecord {
   id: number;
   name: string;
@@ -456,6 +571,20 @@ export interface TeachingClassCreateInput {
 export type TeachingClassPatchInput = Partial<TeachingClassCreateInput>;
 
 export type TeachingClassField = keyof TeachingClassCreateInput;
+
+export interface TeacherClassAssignmentCreateInput {
+  teaching_class: number;
+  teacher: number;
+  role: TeacherClassAssignmentRole;
+  start_date: string;
+  end_date: string | null;
+}
+
+export type TeacherClassAssignmentPatchInput =
+  Partial<TeacherClassAssignmentCreateInput>;
+
+export type TeacherClassAssignmentField =
+  keyof TeacherClassAssignmentCreateInput;
 
 export interface CurriculumFrameworkCreateInput {
   code: string;

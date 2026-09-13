@@ -313,10 +313,10 @@ function safeDeleteFailure(response: DjangoResponse): Response {
       503,
     );
   }
-  if (response.status === 409) {
+  if (response.status === 400 || response.status === 409) {
     const error = sanitizeErrorJson(response.data);
     if (error !== undefined) {
-      return authJsonResponse(error, { status: 409 });
+      return authJsonResponse(error, { status: response.status });
     }
     return apiError("SkillTrack returned an invalid response.", 502);
   }
@@ -334,9 +334,10 @@ function safeDeleteFailure(response: DjangoResponse): Response {
  * A separate entry point from requestAcademicsMutationBackend: DELETE sends
  * no request body and a successful response is an empty 204, so neither the
  * JSON-body-required mutation path nor its JSON-success-parsing behavior
- * apply here. Structured 409 conflict bodies (active_record/
- * has_dependencies/deletion_conflict) are forwarded sanitized but otherwise
- * unaltered, same as the mutation path does for 400 validation bodies.
+ * apply here. Structured 400 validation bodies and 409 conflict bodies
+ * (active_record/has_dependencies/deletion_conflict) are forwarded sanitized
+ * but otherwise unaltered, same as the mutation path does for 400 validation
+ * bodies.
  */
 export async function requestAcademicsDeleteBackend(
   path: string,

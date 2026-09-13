@@ -17,6 +17,8 @@ import {
   parseSubjectRecord,
   parseTeachingClassList,
   parseTeachingClassRecord,
+  parseTeacherClassAssignmentList,
+  parseTeacherClassAssignmentRecord,
   type AcademicYearCreateInput,
   type AcademicYearField,
   type AcademicYearPatchInput,
@@ -49,6 +51,10 @@ import {
   type TeachingClassField,
   type TeachingClassPatchInput,
   type TeachingClassRecord,
+  type TeacherClassAssignmentCreateInput,
+  type TeacherClassAssignmentField,
+  type TeacherClassAssignmentPatchInput,
+  type TeacherClassAssignmentRecord,
 } from "@/lib/academics/types";
 import {
   buildCurriculumListQuery,
@@ -158,6 +164,22 @@ export function loadTeachingClasses(
   );
 }
 
+export function loadTeacherClassAssignments(
+  filters: { teachingClassId?: number } = {},
+  signal?: AbortSignal,
+): Promise<CurriculumListResult<TeacherClassAssignmentRecord>> {
+  const query =
+    filters.teachingClassId === undefined
+      ? ""
+      : `?teaching_class=${encodeURIComponent(filters.teachingClassId)}`;
+  return loadCurriculumList(
+    "/api/academics/teacher-class-assignments",
+    query,
+    parseTeacherClassAssignmentList,
+    signal,
+  );
+}
+
 export function loadGradeLevelList(
   filters: CurriculumListFilters,
   signal: AbortSignal,
@@ -252,6 +274,14 @@ const TEACHING_CLASS_FIELDS = new Set<TeachingClassField>([
   "subject",
   "is_active",
 ]);
+const TEACHER_CLASS_ASSIGNMENT_FIELDS =
+  new Set<TeacherClassAssignmentField>([
+    "teaching_class",
+    "teacher",
+    "role",
+    "start_date",
+    "end_date",
+  ]);
 const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
   "code",
   "name",
@@ -454,6 +484,95 @@ export function updateTeachingClass(
     "We could not save the class. Please try again.",
     signal,
   );
+}
+
+export function createTeacherClassAssignment(
+  input: TeacherClassAssignmentCreateInput,
+  signal?: AbortSignal,
+): Promise<
+  AcademicsMutationResult<
+    TeacherClassAssignmentRecord,
+    TeacherClassAssignmentField
+  >
+> {
+  return requestAcademicsMutation(
+    "/api/academics/teacher-class-assignments",
+    "POST",
+    input,
+    parseTeacherClassAssignmentRecord,
+    TEACHER_CLASS_ASSIGNMENT_FIELDS,
+    "We could not create the teacher assignment. Please try again.",
+    signal,
+  );
+}
+
+export function updateTeacherClassAssignment(
+  assignmentId: number,
+  input: TeacherClassAssignmentPatchInput,
+  signal?: AbortSignal,
+): Promise<
+  AcademicsMutationResult<
+    TeacherClassAssignmentRecord,
+    TeacherClassAssignmentField
+  >
+> {
+  return requestAcademicsMutation(
+    `/api/academics/teacher-class-assignments/${assignmentId}`,
+    "PATCH",
+    input,
+    parseTeacherClassAssignmentRecord,
+    TEACHER_CLASS_ASSIGNMENT_FIELDS,
+    "We could not save the teacher assignment. Please try again.",
+    signal,
+  );
+}
+
+export type TeacherClassAssignmentDeleteResult =
+  | { ok: true; status: 204 }
+  | {
+      ok: false;
+      status: number;
+      fieldErrors: Partial<Record<TeacherClassAssignmentField, string>>;
+      nonFieldError: string | null;
+    };
+
+export async function deleteTeacherClassAssignment(
+  assignmentId: number,
+  signal?: AbortSignal,
+): Promise<TeacherClassAssignmentDeleteResult> {
+  const fallbackMessage =
+    "We could not delete the teacher assignment. Please try again.";
+  const response = await fetch(
+    `/api/academics/teacher-class-assignments/${assignmentId}`,
+    {
+      method: "DELETE",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    },
+  );
+
+  if (response.status === 204) {
+    return { ok: true, status: 204 };
+  }
+
+  let errorValue: unknown = null;
+  try {
+    errorValue = await response.json();
+  } catch {
+    // No JSON body; parseMutationErrors safely supplies the fallback.
+  }
+  const { fieldErrors, nonFieldError } = parseMutationErrors(
+    errorValue,
+    TEACHER_CLASS_ASSIGNMENT_FIELDS,
+    fallbackMessage,
+  );
+  return {
+    ok: false,
+    status: response.status,
+    fieldErrors,
+    nonFieldError,
+  };
 }
 
 export function updateGradeLevel(
