@@ -178,6 +178,66 @@ export function parseSectionList(value: unknown): SectionRecord[] | null {
   return parseArray(value, parseSectionRecord);
 }
 
+export interface TeachingClassSubjectRecord {
+  id: number;
+  name: string;
+  is_active: boolean;
+}
+
+export function parseTeachingClassSubjectRecord(
+  value: unknown,
+): TeachingClassSubjectRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, name, is_active };
+}
+
+export interface TeachingClassRecord {
+  id: number;
+  section: SectionRecord;
+  subject: TeachingClassSubjectRecord;
+  is_active: boolean;
+}
+
+export function parseTeachingClassRecord(
+  value: unknown,
+): TeachingClassRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, is_active } = value;
+  const section = parseSectionRecord(value.section);
+  const subject = parseTeachingClassSubjectRecord(value.subject);
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !section ||
+    !subject ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, section, subject, is_active };
+}
+
+export function parseTeachingClassList(
+  value: unknown,
+): TeachingClassRecord[] | null {
+  return parseArray(value, parseTeachingClassRecord);
+}
+
 export interface SubjectRecord {
   id: number;
   name: string;
@@ -386,6 +446,16 @@ export interface SectionCreateInput {
 export type SectionPatchInput = Partial<SectionCreateInput>;
 
 export type SectionField = keyof SectionCreateInput;
+
+export interface TeachingClassCreateInput {
+  section: number;
+  subject: number;
+  is_active: boolean;
+}
+
+export type TeachingClassPatchInput = Partial<TeachingClassCreateInput>;
+
+export type TeachingClassField = keyof TeachingClassCreateInput;
 
 export interface CurriculumFrameworkCreateInput {
   code: string;

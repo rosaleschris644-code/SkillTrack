@@ -15,6 +15,8 @@ import {
   parseSkillList,
   parseSubjectList,
   parseSubjectRecord,
+  parseTeachingClassList,
+  parseTeachingClassRecord,
   type AcademicYearCreateInput,
   type AcademicYearField,
   type AcademicYearPatchInput,
@@ -43,6 +45,10 @@ import {
   type SubjectPatchInput,
   type SubjectRecord,
   type SuccessParser,
+  type TeachingClassCreateInput,
+  type TeachingClassField,
+  type TeachingClassPatchInput,
+  type TeachingClassRecord,
 } from "@/lib/academics/types";
 import {
   buildCurriculumListQuery,
@@ -141,6 +147,17 @@ export function loadSections(
   );
 }
 
+export function loadTeachingClasses(
+  signal?: AbortSignal,
+): Promise<CurriculumListResult<TeachingClassRecord>> {
+  return loadCurriculumList(
+    "/api/academics/teaching-classes",
+    "",
+    parseTeachingClassList,
+    signal,
+  );
+}
+
 export function loadGradeLevelList(
   filters: CurriculumListFilters,
   signal: AbortSignal,
@@ -229,6 +246,11 @@ const SECTION_FIELDS = new Set<SectionField>([
   "name",
   "academic_year",
   "grade_level",
+]);
+const TEACHING_CLASS_FIELDS = new Set<TeachingClassField>([
+  "section",
+  "subject",
+  "is_active",
 ]);
 const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
   "code",
@@ -395,6 +417,41 @@ export function updateSection(
     parseSectionRecord,
     SECTION_FIELDS,
     "We could not save the section. Please try again.",
+    signal,
+  );
+}
+
+export function createTeachingClass(
+  input: TeachingClassCreateInput,
+  signal?: AbortSignal,
+): Promise<
+  AcademicsMutationResult<TeachingClassRecord, TeachingClassField>
+> {
+  return requestAcademicsMutation(
+    "/api/academics/teaching-classes",
+    "POST",
+    input,
+    parseTeachingClassRecord,
+    TEACHING_CLASS_FIELDS,
+    "We could not create the class. Please try again.",
+    signal,
+  );
+}
+
+export function updateTeachingClass(
+  teachingClassId: number,
+  input: TeachingClassPatchInput,
+  signal?: AbortSignal,
+): Promise<
+  AcademicsMutationResult<TeachingClassRecord, TeachingClassField>
+> {
+  return requestAcademicsMutation(
+    `/api/academics/teaching-classes/${teachingClassId}`,
+    "PATCH",
+    input,
+    parseTeachingClassRecord,
+    TEACHING_CLASS_FIELDS,
+    "We could not save the class. Please try again.",
     signal,
   );
 }
