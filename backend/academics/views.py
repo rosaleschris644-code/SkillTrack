@@ -18,6 +18,7 @@ from .models import GradeLevel
 from .models import Section
 from .models import Skill
 from .models import Subject
+from .models import TeachingClass
 from .serializers import AcademicYearSerializer
 from .serializers import AcademicYearWriteSerializer
 from .serializers import CurriculumFrameworkConfigSerializer
@@ -31,6 +32,8 @@ from .serializers import SectionWriteSerializer
 from .serializers import SkillListSerializer
 from .serializers import SubjectConfigSerializer
 from .serializers import SubjectWriteSerializer
+from .serializers import TeachingClassSerializer
+from .serializers import TeachingClassWriteSerializer
 from .services import activate_academic_year
 from .services import inspect_curriculum_deletion
 
@@ -213,6 +216,49 @@ class SectionDetailView(CurriculumConfigAPIView):
         serializer.is_valid(raise_exception=True)
         section = serializer.save()
         return Response(SectionSerializer(section).data)
+
+
+class TeachingClassListCreateView(CurriculumConfigAPIView):
+    def get(self, request):
+        teaching_classes = TeachingClass.objects.select_related(
+            "section",
+            "section__academic_year",
+            "section__grade_level",
+            "subject",
+        )
+        return Response(
+            TeachingClassSerializer(teaching_classes, many=True).data
+        )
+
+    def post(self, request):
+        serializer = TeachingClassWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        teaching_class = serializer.save()
+        return Response(
+            TeachingClassSerializer(teaching_class).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class TeachingClassDetailView(CurriculumConfigAPIView):
+    def patch(self, request, pk):
+        teaching_class = get_object_or_404(
+            TeachingClass.objects.select_related(
+                "section",
+                "section__academic_year",
+                "section__grade_level",
+                "subject",
+            ),
+            pk=pk,
+        )
+        serializer = TeachingClassWriteSerializer(
+            teaching_class,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        teaching_class = serializer.save()
+        return Response(TeachingClassSerializer(teaching_class).data)
 
 
 DELETION_BLOCKED_ACTIVE_MESSAGE = (

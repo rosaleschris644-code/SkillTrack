@@ -10,6 +10,7 @@ from .models import GradeLevel
 from .models import Section
 from .models import Skill
 from .models import Subject
+from .models import TeachingClass
 
 
 class SkillListSerializer(serializers.ModelSerializer):
@@ -144,6 +145,32 @@ class SectionWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):
         # curriculum-reference create default from FullCleanWriteMixin.
         instance = self.Meta.model(**validated_data)
         return self._full_clean_and_save(instance)
+
+
+class TeachingClassSubjectSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Subject
+        fields = ("id", "name", "is_active")
+        read_only_fields = fields
+
+
+class TeachingClassSerializer(serializers.ModelSerializer):
+    section = SectionSerializer(read_only=True)
+    subject = TeachingClassSubjectSerializer(read_only=True)
+
+    class Meta:
+        model = TeachingClass
+        fields = ("id", "section", "subject", "is_active")
+        read_only_fields = fields
+
+
+class TeachingClassWriteSerializer(
+    FullCleanWriteMixin, serializers.ModelSerializer
+):
+    class Meta:
+        model = TeachingClass
+        fields = ("section", "subject", "is_active")
+        validators = []
 
 
 class GradeLevelWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):
