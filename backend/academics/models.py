@@ -939,3 +939,160 @@ class Section(models.Model):
 
     def __str__(self):
         return f"{self.academic_year} / {self.grade_level} / {self.name}"
+
+
+class StudentEnrollment(models.Model):
+    class Status(models.TextChoices):
+        UPCOMING = "UPCOMING", "Upcoming"
+        CURRENT = "CURRENT", "Current"
+        ENDED = "ENDED", "Ended"
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="student_enrollments",
+    )
+    section = models.ForeignKey(
+        Section,
+        on_delete=models.PROTECT,
+        related_name="student_enrollments",
+    )
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Student enrollment"
+        verbose_name_plural = "Student enrollments"
+        ordering = (
+            "-section__academic_year__starts_on",
+            "-section__academic_year__id",
+            "section__grade_level__position",
+            "section__grade_level__id",
+            "section__name",
+            "section__id",
+            "student__last_name",
+            "student__first_name",
+            "student__username",
+            "-start_date",
+            "id",
+        )
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__isnull=True) | Q(end_date__gte=F("start_date")),
+                name="academics_student_enrollment_end_not_before_start",
+            ),
+        ]
+
+    @property
+    def effective_end_date(self):
+        return self.end_date or self.section.academic_year.ends_on
+
+    def status_on(self, reference_date=None):
+        reference_date = reference_date or timezone.localdate()
+        if reference_date < self.start_date:
+            return self.Status.UPCOMING
+        if reference_date > self.effective_end_date:
+            return self.Status.ENDED
+        return self.Status.CURRENT
+
+    @property
+    def status(self):
+        return self.status_on()
+
+    def student_display_name(self):
+        name = " ".join(
+            part.strip()
+            for part in (self.student.first_name, self.student.last_name)
+            if part and part.strip()
+        )
+        return name or self.student.username
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        original = None
+        if self.pk and not self._state.adding:
+            original = type(self).objects.filter(pk=self.pk).values(
+                "student_id",
+                "section_id",
+            ).first()
+
+        is_new = self._state.adding or original is None
+        identity_changed = not is_new and (
+            self.student_id != original["student_id"]
+            or self.section_id != original["section_id"]
+        )
+        if is_new or identity_changed:
+            user_model = self._meta.get_field("student").remote_field.model
+            if self.student_id and not user_model.objects.filter(
+                pk=self.student_id,
+                is_active=True,
+                role=user_model.Role.STUDENT,
+            ).exists():
+                errors.setdefault("student", []).append(
+                    "Select an active student."
+                )
+            if self.section_id and not Section.objects.filter(
+                pk=self.section_id,
+                academic_year__is_active=True,
+                grade_level__is_active=True,
+            ).exists():
+                errors.setdefault("section", []).append(
+                    "Select a section whose academic year and grade level are active."
+                )
+
+        section = None
+        if self.section_id:
+            section = Section.objects.select_related("academic_year").filter(
+                pk=self.section_id,
+            ).first()
+        academic_year = section.academic_year if section else None
+
+        if academic_year and self.start_date:
+            if not academic_year.starts_on <= self.start_date <= academic_year.ends_on:
+                errors.setdefault("start_date", []).append(
+                    "The start date must be within the section academic year."
+                )
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            errors.setdefault("end_date", []).append(
+                "The end date must be on or after the start date."
+            )
+        if academic_year and self.end_date:
+            if not academic_year.starts_on <= self.end_date <= academic_year.ends_on:
+                errors.setdefault("end_date", []).append(
+                    "The end date must be within the section academic year."
+                )
+
+        dates_are_usable = bool(
+            academic_year
+            and self.start_date
+            and academic_year.starts_on <= self.start_date <= academic_year.ends_on
+            and (
+                self.end_date is None
+                or self.start_date <= self.end_date <= academic_year.ends_on
+            )
+        )
+        if self.student_id and dates_are_usable:
+            candidate_end = self.end_date or academic_year.ends_on
+            overlaps = type(self).objects.filter(
+                student_id=self.student_id,
+                section__academic_year_id=academic_year.pk,
+                start_date__lte=candidate_end,
+            ).filter(Q(end_date__isnull=True) | Q(end_date__gte=self.start_date))
+            if self.pk:
+                overlaps = overlaps.exclude(pk=self.pk)
+            if overlaps.exists():
+                errors.setdefault("section", []).append(
+                    "This student already has an enrollment covering the selected dates in this academic year."
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not getattr(self, "_skip_enrollment_validation", False):
+            self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.section} - {self.student_display_name()}"

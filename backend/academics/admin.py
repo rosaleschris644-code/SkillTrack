@@ -7,13 +7,16 @@ from .models import AcademicYear
 from .models import GradeLevel
 from .models import Section
 from .models import Skill
+from .models import StudentEnrollment
 from .models import Subject
 from .models import TeachingClass
 from .models import TeacherClassAssignment
 from .services import activate_academic_year
 from .services import create_teacher_class_assignment
+from .services import create_student_enrollment
 from .services import delete_teacher_class_assignment
 from .services import update_teacher_class_assignment
+from .services import update_student_enrollment
 
 
 class AcademicYearAdminForm(forms.ModelForm):
@@ -127,6 +130,38 @@ class TeacherClassAssignmentAdminForm(forms.ModelForm):
         ).order_by(*TeachingClass._meta.ordering)
         self.fields["teaching_class"].error_messages["invalid_choice"] = (
             "Select an active class whose subject, academic year, and grade level are active."
+        )
+
+
+class StudentEnrollmentAdminForm(forms.ModelForm):
+    class Meta:
+        model = StudentEnrollment
+        fields = ("student", "section", "start_date", "end_date")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        user_model = StudentEnrollment._meta.get_field("student").remote_field.model
+        student_query = Q(is_active=True, role=user_model.Role.STUDENT)
+        if self.instance.student_id is not None:
+            student_query |= Q(pk=self.instance.student_id)
+        self.fields["student"].queryset = user_model.objects.filter(
+            student_query
+        ).order_by("last_name", "first_name", "username", "id")
+        self.fields["student"].error_messages["invalid_choice"] = (
+            "Select an active student."
+        )
+
+        section_query = Q(
+            academic_year__is_active=True,
+            grade_level__is_active=True,
+        )
+        if self.instance.section_id is not None:
+            section_query |= Q(pk=self.instance.section_id)
+        self.fields["section"].queryset = Section.objects.filter(
+            section_query
+        ).order_by(*Section._meta.ordering)
+        self.fields["section"].error_messages["invalid_choice"] = (
+            "Select a section whose academic year and grade level are active."
         )
 
 
@@ -311,6 +346,85 @@ class TeacherClassAssignmentAdmin(admin.ModelAdmin):
     @admin.display(description="Teacher")
     def display_teacher(self, obj):
         return obj.teacher_display_name()
+
+    @admin.display(description="Status")
+    def display_status(self, obj):
+        return obj.status
+
+
+@admin.register(StudentEnrollment)
+class StudentEnrollmentAdmin(admin.ModelAdmin):
+    form = StudentEnrollmentAdminForm
+    list_display = (
+        "display_student",
+        "section",
+        "display_academic_year",
+        "start_date",
+        "end_date",
+        "display_status",
+    )
+    list_filter = (
+        "section__academic_year",
+        "section__grade_level",
+        "section",
+    )
+    search_fields = (
+        "student__username",
+        "student__first_name",
+        "student__last_name",
+        "student__email",
+        "section__name",
+    )
+    ordering = StudentEnrollment._meta.ordering
+    list_select_related = (
+        "student",
+        "section__academic_year",
+        "section__grade_level",
+    )
+
+    @staticmethod
+    def _is_enrollment_admin(request):
+        return bool(
+            request.user.is_authenticated
+            and request.user.is_active
+            and request.user.is_staff
+            and request.user.role == request.user.Role.ADMIN
+        )
+
+    def has_module_permission(self, request):
+        return self._is_enrollment_admin(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self._is_enrollment_admin(request)
+
+    def has_add_permission(self, request):
+        return self._is_enrollment_admin(request)
+
+    def has_change_permission(self, request, obj=None):
+        return self._is_enrollment_admin(request)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        values = {
+            field_name: form.cleaned_data[field_name]
+            for field_name in ("student", "section", "start_date", "end_date")
+        }
+        if change:
+            saved = update_student_enrollment(enrollment_id=obj.pk, **values)
+        else:
+            saved = create_student_enrollment(**values)
+        obj.pk = saved.pk
+        obj._state.adding = False
+
+    @admin.display(description="Student")
+    def display_student(self, obj):
+        return obj.student_display_name()
+
+    @admin.display(description="School Year")
+    def display_academic_year(self, obj):
+        return obj.section.academic_year
 
     @admin.display(description="Status")
     def display_status(self, obj):

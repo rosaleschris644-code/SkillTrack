@@ -8,6 +8,7 @@ from .models import CurriculumFramework
 from .models import CurriculumSubject
 from .models import GradeLevel
 from .models import Skill
+from .models import StudentEnrollment
 from .models import Subject
 from .models import TeacherClassAssignment
 from .models import TeachingClass
@@ -129,6 +130,69 @@ def delete_teacher_class_assignment(*, assignment_id):
             assignment.delete()
         finally:
             del assignment._skip_assignment_validation
+
+
+def lock_student_enrollment_scope(*, student_ids):
+    student_ids = sorted({item for item in student_ids if item})
+    user_model = StudentEnrollment._meta.get_field("student").remote_field.model
+    list(
+        user_model.objects.select_for_update()
+        .filter(pk__in=student_ids)
+        .order_by("pk")
+    )
+    return list(
+        StudentEnrollment.objects.select_for_update()
+        .filter(student_id__in=student_ids)
+        .order_by("pk")
+    )
+
+
+def lock_student_enrollment_update(*, enrollment_id):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(%s::bigint)",
+            [-enrollment_id],
+        )
+
+
+def _save_validated_student_enrollment(enrollment):
+    enrollment.full_clean()
+    enrollment._skip_enrollment_validation = True
+    try:
+        enrollment.save()
+    finally:
+        del enrollment._skip_enrollment_validation
+    return enrollment
+
+
+def create_student_enrollment(**values):
+    enrollment = StudentEnrollment(**values)
+    with transaction.atomic():
+        lock_student_enrollment_scope(student_ids=(enrollment.student_id,))
+        return _save_validated_student_enrollment(enrollment)
+
+
+def update_student_enrollment(*, enrollment_id, **values):
+    with transaction.atomic():
+        lock_student_enrollment_update(enrollment_id=enrollment_id)
+        original = StudentEnrollment.objects.values("student_id").get(
+            pk=enrollment_id
+        )
+        proposed_student = values.get("student")
+        proposed_student_id = (
+            getattr(proposed_student, "pk", proposed_student)
+            if proposed_student is not None
+            else original["student_id"]
+        )
+        locked_enrollments = lock_student_enrollment_scope(
+            student_ids=(original["student_id"], proposed_student_id),
+        )
+        enrollment = next(
+            item for item in locked_enrollments if item.pk == enrollment_id
+        )
+        for field_name, value in values.items():
+            setattr(enrollment, field_name, value)
+        return _save_validated_student_enrollment(enrollment)
 
 
 @dataclass(frozen=True)
