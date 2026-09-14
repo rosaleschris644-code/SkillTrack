@@ -11,6 +11,9 @@ vi.mock("@/lib/academics/client", () => ({
   loadCurriculumSubjectList: vi
     .fn()
     .mockResolvedValue({ ok: true, status: 200, data: [] }),
+  loadSkillConfigs: vi
+    .fn()
+    .mockResolvedValue({ ok: true, status: 200, data: [] }),
 }));
 
 import { CurriculumConfigPage } from "@/components/academics/curriculum-config-page";
@@ -32,7 +35,7 @@ describe("CurriculumConfigPage structure", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders four accessible tabs for the four resource sections", () => {
+  it("renders five accessible tabs for the five resource sections", () => {
     render(<CurriculumConfigPage />);
     expect(screen.getByRole("tab", { name: /grade levels/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /subjects/i })).toBeInTheDocument();
@@ -40,6 +43,8 @@ describe("CurriculumConfigPage structure", () => {
     expect(
       screen.getByRole("tab", { name: /curriculum offerings/i }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^skills$/i })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(5);
   });
 
   it("defaults to the Grade Levels section", async () => {
@@ -69,6 +74,21 @@ describe("CurriculumConfigPage structure", () => {
       expect(
         screen.getByText("No subjects have been configured yet."),
       ).toBeInTheDocument();
+    });
+  });
+
+  it("switches locally to the Skills section", async () => {
+    const user = userEvent.setup();
+    render(<CurriculumConfigPage />);
+
+    await user.click(screen.getByRole("tab", { name: /^skills$/i }));
+
+    expect(screen.getByRole("tab", { name: /^skills$/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await waitFor(() => {
+      expect(screen.getByText("No skills have been configured yet.")).toBeInTheDocument();
     });
   });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, GraduationCap, Layers, ListTree } from "lucide-react";
+import { BookOpen, GraduationCap, Layers, Lightbulb, ListTree } from "lucide-react";
 
 import { CurriculumConfigPageShell } from "@/components/academics/curriculum-config-page-shell";
 import {
@@ -10,6 +10,7 @@ import {
 import { CurriculumOfferingsSection } from "@/components/academics/sections/curriculum-offerings-section";
 import { FrameworksSection } from "@/components/academics/sections/frameworks-section";
 import { GradeLevelsSection } from "@/components/academics/sections/grade-levels-section";
+import { SkillsSection } from "@/components/academics/sections/skills-section";
 import { SubjectsSection } from "@/components/academics/sections/subjects-section";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 
@@ -18,6 +19,7 @@ const SECTIONS = [
   { value: "subjects", label: "Subjects", icon: BookOpen },
   { value: "frameworks", label: "Frameworks", icon: Layers },
   { value: "curriculum-offerings", label: "Curriculum Offerings", icon: ListTree },
+  { value: "skills", label: "Skills", icon: Lightbulb },
 ] as const;
 
 export function CurriculumConfigPage() {
@@ -47,6 +49,9 @@ export function CurriculumConfigPage() {
         </TabsPanel>
         <TabsPanel value="curriculum-offerings" className="mt-4">
           <CurriculumOfferingsSection />
+        </TabsPanel>
+        <TabsPanel value="skills" className="mt-4">
+          <SkillsSection />
         </TabsPanel>
       </Tabs>
     </CurriculumConfigPageShell>
