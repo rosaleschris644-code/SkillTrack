@@ -16,6 +16,9 @@ vi.mock("@/components/academics/teacher-class-assignments-section", () => ({
     <p>Teacher Assignments panel content</p>
   ),
 }));
+vi.mock("@/components/academics/student-enrollments-section", () => ({
+  StudentEnrollmentsSection: () => <p>Student Roster panel content</p>,
+}));
 
 import { SchoolSetupPage } from "@/components/academics/school-setup-page";
 
@@ -33,7 +36,7 @@ describe("SchoolSetupPage", () => {
     expect(screen.getByText("School Years panel content")).toBeVisible();
   });
 
-  it("shows all current tabs without rendering future modules", async () => {
+  it("shows all five School Setup tabs", async () => {
     const user = userEvent.setup();
     render(<SchoolSetupPage />);
 
@@ -44,7 +47,7 @@ describe("SchoolSetupPage", () => {
     expect(
       screen.getByRole("tab", { name: "Teacher Assignments" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/student roster/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Student Roster" })).toBeInTheDocument();
   });
 
   it("switches locally to the Classes panel", async () => {
@@ -65,6 +68,14 @@ describe("SchoolSetupPage", () => {
     );
 
     expect(screen.getByText("Teacher Assignments panel content")).toBeVisible();
-    expect(screen.queryByText(/student roster/i)).not.toBeInTheDocument();
+  });
+
+  it("switches locally to the Student Roster panel", async () => {
+    const user = userEvent.setup();
+    render(<SchoolSetupPage />);
+
+    await user.click(screen.getByRole("tab", { name: "Student Roster" }));
+
+    expect(screen.getByText("Student Roster panel content")).toBeVisible();
   });
 });

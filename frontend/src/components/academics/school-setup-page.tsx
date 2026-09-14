@@ -9,6 +9,7 @@ import {
 } from "@/components/academics/curriculum-surfaces";
 import { SectionsSection } from "@/components/academics/sections-section";
 import { SchoolYearsPage } from "@/components/academics/school-years-page";
+import { StudentEnrollmentsSection } from "@/components/academics/student-enrollments-section";
 import { TeachingClassesSection } from "@/components/academics/teaching-classes-section";
 import { TeacherClassAssignmentsSection } from "@/components/academics/teacher-class-assignments-section";
 import { Badge } from "@/components/ui/badge";
@@ -38,8 +39,8 @@ export function SchoolSetupPage() {
             School Setup
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
-            Manage School Years, Sections, Classes, and teacher assignments
-            that organize your school&apos;s academic structure.
+            Manage School Years, Sections, Classes, teacher assignments, and
+            Student enrollment records that organize your school.
           </p>
         </div>
       </section>
@@ -64,6 +65,9 @@ export function SchoolSetupPage() {
           >
             Teacher Assignments
           </TabsTab>
+          <TabsTab value="student-roster" className={CURRICULUM_TABS_TAB_SURFACE}>
+            Student Roster
+          </TabsTab>
         </TabsList>
 
         <TabsPanel value="school-years" keepMounted>
@@ -77,6 +81,9 @@ export function SchoolSetupPage() {
         </TabsPanel>
         <TabsPanel value="teacher-assignments" keepMounted>
           <TeacherClassAssignmentsSection />
+        </TabsPanel>
+        <TabsPanel value="student-roster" keepMounted>
+          <StudentEnrollmentsSection />
         </TabsPanel>
       </Tabs>
     </div>
