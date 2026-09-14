@@ -627,6 +627,42 @@ export function parseCurriculumSubjectList(
   return parseArray(value, parseCurriculumSubjectRecord);
 }
 
+export interface SkillConfigRecord {
+  id: number;
+  name: string;
+  is_active: boolean;
+  curriculum_subjects: CurriculumSubjectRecord[];
+}
+
+export function parseSkillConfigRecord(
+  value: unknown,
+): SkillConfigRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, name, is_active } = value;
+  const curriculum_subjects = parseCurriculumSubjectList(
+    value.curriculum_subjects,
+  );
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !isBoolean(is_active) ||
+    !curriculum_subjects
+  ) {
+    return null;
+  }
+
+  return { id, name, is_active, curriculum_subjects };
+}
+
+export function parseSkillConfigList(
+  value: unknown,
+): SkillConfigRecord[] | null {
+  return parseArray(value, parseSkillConfigRecord);
+}
+
 export interface GradeLevelCreateInput {
   name: string;
   position: number;
@@ -728,14 +764,31 @@ export type CurriculumSubjectPatchInput = Partial<CurriculumSubjectCreateInput>;
 
 export type CurriculumSubjectField = keyof CurriculumSubjectCreateInput;
 
+export interface SkillConfigCreateInput {
+  name: string;
+  is_active?: boolean;
+  curriculum_subjects?: number[];
+}
+
+export type SkillConfigPatchInput = Partial<SkillConfigCreateInput>;
+
+export type SkillConfigField = keyof SkillConfigCreateInput;
+
 export type CurriculumDeletionResourceType =
   | "grade_level"
   | "curriculum_framework"
   | "subject"
-  | "curriculum_subject";
+  | "curriculum_subject"
+  | "skill";
 
 const CURRICULUM_DELETION_RESOURCE_TYPES = new Set<CurriculumDeletionResourceType>(
-  ["grade_level", "curriculum_framework", "subject", "curriculum_subject"],
+  [
+    "grade_level",
+    "curriculum_framework",
+    "subject",
+    "curriculum_subject",
+    "skill",
+  ],
 );
 
 function isCurriculumDeletionResourceType(

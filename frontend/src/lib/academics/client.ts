@@ -13,6 +13,8 @@ import {
   parseSectionList,
   parseSectionRecord,
   parseSkillList,
+  parseSkillConfigList,
+  parseSkillConfigRecord,
   parseStudentEnrollmentList,
   parseStudentEnrollmentRecord,
   parseSubjectList,
@@ -44,6 +46,10 @@ import {
   type SectionPatchInput,
   type SectionRecord,
   type SkillRecord,
+  type SkillConfigCreateInput,
+  type SkillConfigField,
+  type SkillConfigPatchInput,
+  type SkillConfigRecord,
   type StudentEnrollmentCreateInput,
   type StudentEnrollmentField,
   type StudentEnrollmentPatchInput,
@@ -65,9 +71,11 @@ import {
 import {
   buildCurriculumListQuery,
   buildSkillListQuery,
+  buildSkillConfigListQuery,
   type CurriculumListFilters,
   type CurriculumSubjectListFilters,
   type SkillListFilters,
+  type SkillConfigListFilters,
 } from "@/lib/academics/query";
 
 export type SkillListResult =
@@ -267,6 +275,44 @@ export function loadCurriculumSubjectOfferingList(
   );
 }
 
+export function loadSkillConfigs(
+  filters: SkillConfigListFilters = {},
+  signal?: AbortSignal,
+): Promise<CurriculumListResult<SkillConfigRecord>> {
+  return loadCurriculumList(
+    "/api/academics/config/skills",
+    buildSkillConfigListQuery(filters),
+    parseSkillConfigList,
+    signal,
+  );
+}
+
+export async function loadSkillConfig(
+  skillId: number,
+  signal?: AbortSignal,
+): Promise<
+  | { ok: true; status: number; data: SkillConfigRecord }
+  | { ok: false; status: number }
+> {
+  const response = await fetch(`/api/academics/config/skills/${skillId}`, {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) return { ok: false, status: response.status };
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return { ok: false, status: 502 };
+  }
+  const data = parseSkillConfigRecord(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502 };
+}
+
 export type AcademicsMutationResult<T, TField extends string> =
   | { ok: true; status: number; data: T }
   | {
@@ -328,6 +374,11 @@ const CURRICULUM_SUBJECT_FIELDS = new Set<CurriculumSubjectField>([
   "track",
   "cluster",
   "is_active",
+]);
+const SKILL_CONFIG_FIELDS = new Set<SkillConfigField>([
+  "name",
+  "is_active",
+  "curriculum_subjects",
 ]);
 
 async function requestAcademicsMutation<T, TField extends string>(
@@ -751,6 +802,37 @@ export function updateCurriculumSubject(
   );
 }
 
+export function createSkillConfig(
+  input: SkillConfigCreateInput,
+  signal?: AbortSignal,
+): Promise<AcademicsMutationResult<SkillConfigRecord, SkillConfigField>> {
+  return requestAcademicsMutation(
+    "/api/academics/config/skills",
+    "POST",
+    input,
+    parseSkillConfigRecord,
+    SKILL_CONFIG_FIELDS,
+    "We could not create the skill. Please try again.",
+    signal,
+  );
+}
+
+export function updateSkillConfig(
+  skillId: number,
+  input: SkillConfigPatchInput,
+  signal?: AbortSignal,
+): Promise<AcademicsMutationResult<SkillConfigRecord, SkillConfigField>> {
+  return requestAcademicsMutation(
+    `/api/academics/config/skills/${skillId}`,
+    "PATCH",
+    input,
+    parseSkillConfigRecord,
+    SKILL_CONFIG_FIELDS,
+    "We could not save the skill. Please try again.",
+    signal,
+  );
+}
+
 export type CurriculumDeletionPreviewResult =
   | { ok: true; status: number; data: CurriculumDeletionPreview }
   | { ok: false; status: number };
@@ -819,6 +901,16 @@ export function previewCurriculumSubjectDeletion(
 ): Promise<CurriculumDeletionPreviewResult> {
   return loadCurriculumDeletionPreview(
     `/api/academics/config/curriculum-subjects/${curriculumSubjectId}/deletion-preview`,
+    signal,
+  );
+}
+
+export function previewSkillDeletion(
+  skillId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeletionPreviewResult> {
+  return loadCurriculumDeletionPreview(
+    `/api/academics/config/skills/${skillId}/deletion-preview`,
     signal,
   );
 }
@@ -909,6 +1001,17 @@ export function deleteCurriculumSubject(
   return requestCurriculumDelete(
     `/api/academics/config/curriculum-subjects/${curriculumSubjectId}`,
     "We could not delete the curriculum offering. Please try again.",
+    signal,
+  );
+}
+
+export function deleteSkill(
+  skillId: number,
+  signal: AbortSignal,
+): Promise<CurriculumDeleteResult> {
+  return requestCurriculumDelete(
+    `/api/academics/config/skills/${skillId}`,
+    "We could not delete the skill. Please try again.",
     signal,
   );
 }

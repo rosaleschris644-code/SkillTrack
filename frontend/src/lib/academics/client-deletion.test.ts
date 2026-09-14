@@ -5,10 +5,12 @@ import {
   deleteFramework,
   deleteGradeLevel,
   deleteSubject,
+  deleteSkill,
   previewCurriculumSubjectDeletion,
   previewFrameworkDeletion,
   previewGradeLevelDeletion,
   previewSubjectDeletion,
+  previewSkillDeletion,
 } from "@/lib/academics/client";
 
 const mockFetch = vi.fn();
@@ -40,6 +42,15 @@ const VALID_PREVIEW = {
   dependencies: [],
 };
 
+it("parses Skill deletion previews through the shared resource contract", async () => {
+  const preview = { ...VALID_PREVIEW, resource_type: "skill" };
+  mockFetch.mockResolvedValueOnce(jsonResponse(200, preview));
+
+  await expect(
+    previewSkillDeletion(1, new AbortController().signal),
+  ).resolves.toEqual({ ok: true, status: 200, data: preview });
+});
+
 const PREVIEW_FUNCTIONS = [
   {
     label: "previewGradeLevelDeletion",
@@ -60,6 +71,11 @@ const PREVIEW_FUNCTIONS = [
     label: "previewCurriculumSubjectDeletion",
     fn: previewCurriculumSubjectDeletion,
     path: "/api/academics/config/curriculum-subjects/1/deletion-preview",
+  },
+  {
+    label: "previewSkillDeletion",
+    fn: previewSkillDeletion,
+    path: "/api/academics/config/skills/1/deletion-preview",
   },
 ] as const;
 
@@ -164,6 +180,12 @@ const DELETE_FUNCTIONS = [
     path: "/api/academics/config/curriculum-subjects/1",
     fallback:
       "We could not delete the curriculum offering. Please try again.",
+  },
+  {
+    label: "deleteSkill",
+    fn: deleteSkill,
+    path: "/api/academics/config/skills/1",
+    fallback: "We could not delete the skill. Please try again.",
   },
 ] as const;
 

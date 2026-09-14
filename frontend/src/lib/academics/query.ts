@@ -6,6 +6,11 @@ export interface SkillListFilters {
   curriculumSubjectId?: number;
 }
 
+export interface SkillConfigListFilters extends CurriculumListFilters {
+  search?: string;
+  curriculumSubjectId?: number;
+}
+
 function isPositiveInteger(value: number): boolean {
   return Number.isInteger(value) && value > 0;
 }
@@ -29,6 +34,29 @@ export function buildSkillListQuery(filters: SkillListFilters): string {
     params.set("curriculum_subject", String(filters.curriculumSubjectId));
   }
 
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export function buildSkillConfigListQuery(
+  filters: SkillConfigListFilters,
+): string {
+  const params = new URLSearchParams();
+  if (filters.includeInactive) {
+    params.set("include_inactive", "true");
+  }
+  if (filters.search) {
+    params.set("search", filters.search);
+  }
+  if (filters.curriculumSubjectId !== undefined) {
+    if (!isPositiveInteger(filters.curriculumSubjectId)) {
+      throw new RangeError("curriculumSubjectId must be a positive integer.");
+    }
+    params.set(
+      "curriculum_subject",
+      String(filters.curriculumSubjectId),
+    );
+  }
   const query = params.toString();
   return query ? `?${query}` : "";
 }
