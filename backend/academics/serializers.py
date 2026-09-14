@@ -10,6 +10,7 @@ from .models import CurriculumSubject
 from .models import GradeLevel
 from .models import Section
 from .models import Skill
+from .models import StudentEnrollment
 from .models import Subject
 from .models import TeachingClass
 from .models import TeacherClassAssignment
@@ -216,6 +217,53 @@ class TeacherClassAssignmentWriteSerializer(serializers.ModelSerializer):
             "end_date",
         )
         validators = []
+
+
+class StudentEnrollmentStudentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = get_user_model()
+        fields = ("id", "username", "first_name", "last_name", "is_active")
+        read_only_fields = fields
+
+
+class StudentEnrollmentSerializer(serializers.ModelSerializer):
+    student = StudentEnrollmentStudentSerializer(read_only=True)
+    section = SectionSerializer(read_only=True)
+    effective_end_date = serializers.DateField(read_only=True)
+    status = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = StudentEnrollment
+        fields = (
+            "id",
+            "student",
+            "section",
+            "start_date",
+            "end_date",
+            "effective_end_date",
+            "status",
+        )
+        read_only_fields = fields
+
+
+class StudentEnrollmentWriteSerializer(serializers.ModelSerializer):
+    """Performs transport validation; enrollment services own domain rules."""
+
+    class Meta:
+        model = StudentEnrollment
+        fields = ("student", "section", "start_date", "end_date")
+        validators = []
+
+    def validate(self, attrs):
+        unexpected_fields = sorted(set(self.initial_data) - set(self.fields))
+        if unexpected_fields:
+            raise serializers.ValidationError(
+                {
+                    field_name: ["This field is not allowed."]
+                    for field_name in unexpected_fields
+                }
+            )
+        return attrs
 
 
 class GradeLevelWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):

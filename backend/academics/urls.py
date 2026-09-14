@@ -16,6 +16,8 @@ from .views import GradeLevelDeletionPreviewView
 from .views import SectionDetailView
 from .views import SectionListCreateView
 from .views import SkillListView
+from .views import StudentEnrollmentDetailView
+from .views import StudentEnrollmentListCreateView
 from .views import SubjectConfigDetailView
 from .views import SubjectConfigListView
 from .views import SubjectDeletionPreviewView
@@ -67,6 +69,16 @@ urlpatterns = [
         "teacher-class-assignments/<int:pk>/",
         TeacherClassAssignmentDetailView.as_view(),
         name="teacher-class-assignment-detail",
+    ),
+    path(
+        "student-enrollments/",
+        StudentEnrollmentListCreateView.as_view(),
+        name="student-enrollment-list",
+    ),
+    path(
+        "student-enrollments/<int:pk>/",
+        StudentEnrollmentDetailView.as_view(),
+        name="student-enrollment-detail",
     ),
     path("skills/", SkillListView.as_view(), name="skill-list"),
     path(

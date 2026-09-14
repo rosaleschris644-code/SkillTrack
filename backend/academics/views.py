@@ -21,6 +21,7 @@ from .models import CurriculumSubject
 from .models import GradeLevel
 from .models import Section
 from .models import Skill
+from .models import StudentEnrollment
 from .models import Subject
 from .models import TeachingClass
 from .models import TeacherClassAssignment
@@ -35,6 +36,8 @@ from .serializers import GradeLevelWriteSerializer
 from .serializers import SectionSerializer
 from .serializers import SectionWriteSerializer
 from .serializers import SkillListSerializer
+from .serializers import StudentEnrollmentSerializer
+from .serializers import StudentEnrollmentWriteSerializer
 from .serializers import SubjectConfigSerializer
 from .serializers import SubjectWriteSerializer
 from .serializers import TeachingClassSerializer
@@ -44,8 +47,10 @@ from .serializers import TeacherClassAssignmentWriteSerializer
 from .services import activate_academic_year
 from .services import inspect_curriculum_deletion
 from .services import create_teacher_class_assignment
+from .services import create_student_enrollment
 from .services import delete_teacher_class_assignment
 from .services import update_teacher_class_assignment
+from .services import update_student_enrollment
 
 
 def _parse_positive_int(raw_value):
@@ -282,7 +287,7 @@ def _teacher_class_assignment_queryset():
     )
 
 
-def _raise_assignment_validation_error(exc):
+def _raise_domain_validation_error(exc):
     if hasattr(exc, "message_dict"):
         detail = dict(exc.message_dict)
         non_field_messages = detail.pop(NON_FIELD_ERRORS, None)
@@ -332,7 +337,7 @@ class TeacherClassAssignmentListCreateView(CurriculumConfigAPIView):
                 **serializer.validated_data
             )
         except DjangoValidationError as exc:
-            _raise_assignment_validation_error(exc)
+            _raise_domain_validation_error(exc)
         assignment = get_object_or_404(
             _teacher_class_assignment_queryset(),
             pk=assignment.pk,
@@ -359,7 +364,7 @@ class TeacherClassAssignmentDetailView(CurriculumConfigAPIView):
         except TeacherClassAssignment.DoesNotExist as exc:
             raise Http404 from exc
         except DjangoValidationError as exc:
-            _raise_assignment_validation_error(exc)
+            _raise_domain_validation_error(exc)
         assignment = get_object_or_404(
             _teacher_class_assignment_queryset(),
             pk=assignment.pk,
@@ -373,8 +378,77 @@ class TeacherClassAssignmentDetailView(CurriculumConfigAPIView):
         except TeacherClassAssignment.DoesNotExist as exc:
             raise Http404 from exc
         except DjangoValidationError as exc:
-            _raise_assignment_validation_error(exc)
+            _raise_domain_validation_error(exc)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _student_enrollment_queryset():
+    return StudentEnrollment.objects.select_related(
+        "student",
+        "section",
+        "section__academic_year",
+        "section__grade_level",
+    )
+
+
+class StudentEnrollmentListCreateView(CurriculumConfigAPIView):
+    def get(self, request):
+        enrollments = _student_enrollment_queryset()
+        raw_values = request.query_params.getlist("section")
+        if raw_values:
+            if len(raw_values) > 1:
+                return Response(
+                    {"section": ["Provide only one section value."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            section_id = _parse_positive_int(raw_values[0])
+            if section_id is None:
+                return Response(
+                    {"section": ["Enter a valid section ID."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            enrollments = enrollments.filter(section_id=section_id)
+        return Response(StudentEnrollmentSerializer(enrollments, many=True).data)
+
+    def post(self, request):
+        serializer = StudentEnrollmentWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            enrollment = create_student_enrollment(**serializer.validated_data)
+        except DjangoValidationError as exc:
+            _raise_domain_validation_error(exc)
+        enrollment = get_object_or_404(
+            _student_enrollment_queryset(),
+            pk=enrollment.pk,
+        )
+        return Response(
+            StudentEnrollmentSerializer(enrollment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class StudentEnrollmentDetailView(CurriculumConfigAPIView):
+    def patch(self, request, pk):
+        get_object_or_404(StudentEnrollment, pk=pk)
+        serializer = StudentEnrollmentWriteSerializer(
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            enrollment = update_student_enrollment(
+                enrollment_id=pk,
+                **serializer.validated_data,
+            )
+        except StudentEnrollment.DoesNotExist as exc:
+            raise Http404 from exc
+        except DjangoValidationError as exc:
+            _raise_domain_validation_error(exc)
+        enrollment = get_object_or_404(
+            _student_enrollment_queryset(),
+            pk=enrollment.pk,
+        )
+        return Response(StudentEnrollmentSerializer(enrollment).data)
 
 
 DELETION_BLOCKED_ACTIVE_MESSAGE = (
