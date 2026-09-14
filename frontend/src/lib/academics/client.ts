@@ -13,6 +13,8 @@ import {
   parseSectionList,
   parseSectionRecord,
   parseSkillList,
+  parseStudentEnrollmentList,
+  parseStudentEnrollmentRecord,
   parseSubjectList,
   parseSubjectRecord,
   parseTeachingClassList,
@@ -42,6 +44,10 @@ import {
   type SectionPatchInput,
   type SectionRecord,
   type SkillRecord,
+  type StudentEnrollmentCreateInput,
+  type StudentEnrollmentField,
+  type StudentEnrollmentPatchInput,
+  type StudentEnrollmentRecord,
   type SubjectCreateInput,
   type SubjectField,
   type SubjectPatchInput,
@@ -180,6 +186,22 @@ export function loadTeacherClassAssignments(
   );
 }
 
+export function loadStudentEnrollments(
+  filters: { sectionId?: number } = {},
+  signal?: AbortSignal,
+): Promise<CurriculumListResult<StudentEnrollmentRecord>> {
+  const query =
+    filters.sectionId === undefined
+      ? ""
+      : `?section=${encodeURIComponent(filters.sectionId)}`;
+  return loadCurriculumList(
+    "/api/academics/student-enrollments",
+    query,
+    parseStudentEnrollmentList,
+    signal,
+  );
+}
+
 export function loadGradeLevelList(
   filters: CurriculumListFilters,
   signal: AbortSignal,
@@ -282,6 +304,12 @@ const TEACHER_CLASS_ASSIGNMENT_FIELDS =
     "start_date",
     "end_date",
   ]);
+const STUDENT_ENROLLMENT_FIELDS = new Set<StudentEnrollmentField>([
+  "student",
+  "section",
+  "start_date",
+  "end_date",
+]);
 const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
   "code",
   "name",
@@ -523,6 +551,37 @@ export function updateTeacherClassAssignment(
     parseTeacherClassAssignmentRecord,
     TEACHER_CLASS_ASSIGNMENT_FIELDS,
     "We could not save the teacher assignment. Please try again.",
+    signal,
+  );
+}
+
+export function createStudentEnrollment(
+  input: StudentEnrollmentCreateInput,
+  signal?: AbortSignal,
+): Promise<AcademicsMutationResult<StudentEnrollmentRecord, StudentEnrollmentField>> {
+  return requestAcademicsMutation(
+    "/api/academics/student-enrollments",
+    "POST",
+    input,
+    parseStudentEnrollmentRecord,
+    STUDENT_ENROLLMENT_FIELDS,
+    "We could not create the student enrollment. Please try again.",
+    signal,
+  );
+}
+
+export function updateStudentEnrollment(
+  enrollmentId: number,
+  input: StudentEnrollmentPatchInput,
+  signal?: AbortSignal,
+): Promise<AcademicsMutationResult<StudentEnrollmentRecord, StudentEnrollmentField>> {
+  return requestAcademicsMutation(
+    `/api/academics/student-enrollments/${enrollmentId}`,
+    "PATCH",
+    input,
+    parseStudentEnrollmentRecord,
+    STUDENT_ENROLLMENT_FIELDS,
+    "We could not save the student enrollment. Please try again.",
     signal,
   );
 }

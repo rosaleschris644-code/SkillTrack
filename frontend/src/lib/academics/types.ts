@@ -353,6 +353,101 @@ export function parseTeacherClassAssignmentList(
   return parseArray(value, parseTeacherClassAssignmentRecord);
 }
 
+export type StudentEnrollmentStatus = "UPCOMING" | "CURRENT" | "ENDED";
+
+export interface StudentEnrollmentStudentRecord {
+  id: number;
+  username: string;
+  first_name: string;
+  last_name: string;
+  is_active: boolean;
+}
+
+export function parseStudentEnrollmentStudentRecord(
+  value: unknown,
+): StudentEnrollmentStudentRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, username, first_name, last_name, is_active } = value;
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !isString(username) ||
+    !isString(first_name) ||
+    !isString(last_name) ||
+    !isBoolean(is_active)
+  ) {
+    return null;
+  }
+
+  return { id, username, first_name, last_name, is_active };
+}
+
+const STUDENT_ENROLLMENT_STATUSES = new Set<StudentEnrollmentStatus>([
+  "UPCOMING",
+  "CURRENT",
+  "ENDED",
+]);
+
+function isStudentEnrollmentStatus(
+  value: unknown,
+): value is StudentEnrollmentStatus {
+  return (
+    typeof value === "string" &&
+    STUDENT_ENROLLMENT_STATUSES.has(value as StudentEnrollmentStatus)
+  );
+}
+
+export interface StudentEnrollmentRecord {
+  id: number;
+  student: StudentEnrollmentStudentRecord;
+  section: SectionRecord;
+  start_date: string;
+  end_date: string | null;
+  effective_end_date: string;
+  status: StudentEnrollmentStatus;
+}
+
+export function parseStudentEnrollmentRecord(
+  value: unknown,
+): StudentEnrollmentRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, start_date, end_date, effective_end_date, status } = value;
+  const student = parseStudentEnrollmentStudentRecord(value.student);
+  const section = parseSectionRecord(value.section);
+  if (
+    !isIntegerAtLeast(id, 1) ||
+    !student ||
+    !section ||
+    !isDateOnlyString(start_date) ||
+    (end_date !== null && !isDateOnlyString(end_date)) ||
+    !isDateOnlyString(effective_end_date) ||
+    !isStudentEnrollmentStatus(status)
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    student,
+    section,
+    start_date,
+    end_date,
+    effective_end_date,
+    status,
+  };
+}
+
+export function parseStudentEnrollmentList(
+  value: unknown,
+): StudentEnrollmentRecord[] | null {
+  return parseArray(value, parseStudentEnrollmentRecord);
+}
+
 export interface SubjectRecord {
   id: number;
   name: string;
@@ -585,6 +680,18 @@ export type TeacherClassAssignmentPatchInput =
 
 export type TeacherClassAssignmentField =
   keyof TeacherClassAssignmentCreateInput;
+
+export interface StudentEnrollmentCreateInput {
+  student: number;
+  section: number;
+  start_date: string;
+  end_date: string | null;
+}
+
+export type StudentEnrollmentPatchInput =
+  Partial<StudentEnrollmentCreateInput>;
+
+export type StudentEnrollmentField = keyof StudentEnrollmentCreateInput;
 
 export interface CurriculumFrameworkCreateInput {
   code: string;
