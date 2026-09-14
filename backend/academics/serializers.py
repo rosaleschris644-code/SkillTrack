@@ -353,6 +353,84 @@ class CurriculumSubjectConfigSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class SkillConfigSerializer(serializers.ModelSerializer):
+    curriculum_subjects = CurriculumSubjectConfigSerializer(
+        many=True,
+        read_only=True,
+    )
+
+    class Meta:
+        model = Skill
+        fields = ("id", "name", "is_active", "curriculum_subjects")
+        read_only_fields = fields
+
+
+class SkillConfigWriteSerializer(serializers.ModelSerializer):
+    curriculum_subjects = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=CurriculumSubject.objects.all(),
+        required=False,
+    )
+
+    class Meta:
+        model = Skill
+        fields = ("name", "is_active", "curriculum_subjects")
+        validators = []
+
+    def validate(self, attrs):
+        unexpected_fields = sorted(set(self.initial_data) - set(self.fields))
+        if unexpected_fields:
+            raise serializers.ValidationError(
+                {
+                    field_name: ["This field is not allowed."]
+                    for field_name in unexpected_fields
+                }
+            )
+        return attrs
+
+    @staticmethod
+    def _validate_skill(instance):
+        try:
+            instance.full_clean(validate_constraints=False)
+            instance.validate_constraints()
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+
+    def create(self, validated_data):
+        curriculum_subjects = validated_data.pop("curriculum_subjects", None)
+        if "is_active" not in self.initial_data:
+            validated_data["is_active"] = True
+        instance = Skill(**validated_data)
+        try:
+            with transaction.atomic():
+                self._validate_skill(instance)
+                instance.save()
+                if curriculum_subjects is not None:
+                    instance.curriculum_subjects.set(curriculum_subjects)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"non_field_errors": [CURRICULUM_CONFIG_CONFLICT_MESSAGE]}
+            ) from exc
+        return instance
+
+    def update(self, instance, validated_data):
+        links_supplied = "curriculum_subjects" in validated_data
+        curriculum_subjects = validated_data.pop("curriculum_subjects", None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        try:
+            with transaction.atomic():
+                self._validate_skill(instance)
+                instance.save()
+                if links_supplied:
+                    instance.curriculum_subjects.set(curriculum_subjects)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                {"non_field_errors": [CURRICULUM_CONFIG_CONFLICT_MESSAGE]}
+            ) from exc
+        return instance
+
+
 class CurriculumSubjectWriteSerializer(
     FullCleanWriteMixin, serializers.ModelSerializer
 ):

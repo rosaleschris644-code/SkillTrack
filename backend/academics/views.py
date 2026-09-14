@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import ProtectedError
+from django.db.models import Prefetch
 from django.db.models import RestrictedError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -36,6 +37,8 @@ from .serializers import GradeLevelWriteSerializer
 from .serializers import SectionSerializer
 from .serializers import SectionWriteSerializer
 from .serializers import SkillListSerializer
+from .serializers import SkillConfigSerializer
+from .serializers import SkillConfigWriteSerializer
 from .serializers import StudentEnrollmentSerializer
 from .serializers import StudentEnrollmentWriteSerializer
 from .serializers import SubjectConfigSerializer
@@ -764,3 +767,88 @@ class CurriculumSubjectDeletionPreviewView(CurriculumDeletionPreviewAPIView):
     model = CurriculumSubject
     resource_type = "curriculum_subject"
     select_related = ("framework", "subject", "grade_level")
+
+
+def _skill_config_queryset():
+    curriculum_subjects = CurriculumSubject.objects.select_related(
+        "framework",
+        "subject",
+        "grade_level",
+    )
+    return Skill.objects.prefetch_related(
+        Prefetch("curriculum_subjects", queryset=curriculum_subjects)
+    ).order_by("name", "id")
+
+
+class SkillConfigListView(CurriculumConfigAPIView):
+    def get(self, request):
+        queryset = _skill_config_queryset()
+        if not _include_inactive(request):
+            queryset = queryset.filter(is_active=True)
+
+        search = request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(name__icontains=search)
+
+        raw_values = request.query_params.getlist("curriculum_subject")
+        if raw_values:
+            if len(raw_values) > 1:
+                return Response(
+                    {
+                        "curriculum_subject": [
+                            "Provide only one curriculum_subject value."
+                        ]
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            curriculum_subject_id = _parse_positive_int(raw_values[0])
+            if curriculum_subject_id is None:
+                return Response(
+                    {
+                        "curriculum_subject": [
+                            "Enter a valid curriculum subject ID."
+                        ]
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(
+                curriculum_subjects__id=curriculum_subject_id
+            ).distinct()
+
+        return Response(SkillConfigSerializer(queryset, many=True).data)
+
+    def post(self, request):
+        serializer = SkillConfigWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        skill = serializer.save()
+        skill = get_object_or_404(_skill_config_queryset(), pk=skill.pk)
+        return Response(
+            SkillConfigSerializer(skill).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SkillConfigDetailView(CurriculumConfigAPIView):
+    def get(self, request, pk):
+        skill = get_object_or_404(_skill_config_queryset(), pk=pk)
+        return Response(SkillConfigSerializer(skill).data)
+
+    def patch(self, request, pk):
+        skill = get_object_or_404(_skill_config_queryset(), pk=pk)
+        serializer = SkillConfigWriteSerializer(
+            skill,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        skill = serializer.save()
+        skill = get_object_or_404(_skill_config_queryset(), pk=skill.pk)
+        return Response(SkillConfigSerializer(skill).data)
+
+    def delete(self, request, pk):
+        return _perform_safe_delete(Skill, pk)
+
+
+class SkillDeletionPreviewView(CurriculumDeletionPreviewAPIView):
+    model = Skill
+    resource_type = "skill"

@@ -16,6 +16,9 @@ from .views import GradeLevelDeletionPreviewView
 from .views import SectionDetailView
 from .views import SectionListCreateView
 from .views import SkillListView
+from .views import SkillConfigDetailView
+from .views import SkillConfigListView
+from .views import SkillDeletionPreviewView
 from .views import StudentEnrollmentDetailView
 from .views import StudentEnrollmentListCreateView
 from .views import SubjectConfigDetailView
@@ -81,6 +84,21 @@ urlpatterns = [
         name="student-enrollment-detail",
     ),
     path("skills/", SkillListView.as_view(), name="skill-list"),
+    path(
+        "config/skills/",
+        SkillConfigListView.as_view(),
+        name="config-skill-list",
+    ),
+    path(
+        "config/skills/<int:pk>/",
+        SkillConfigDetailView.as_view(),
+        name="config-skill-detail",
+    ),
+    path(
+        "config/skills/<int:pk>/deletion-preview/",
+        SkillDeletionPreviewView.as_view(),
+        name="config-skill-deletion-preview",
+    ),
     path(
         "curriculum-subjects/",
         CurriculumSubjectOfferingListView.as_view(),
