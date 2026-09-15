@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.models import UserManager as DjangoUserManager
+from django.core.validators import RegexValidator
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db import transaction
@@ -172,3 +173,46 @@ class User(AbstractUser):
                             errors["is_active"] = "End or remove this teacher's current and upcoming class assignments before deactivating the account."
                         raise ValidationError(errors)
             return super().save(*args, **kwargs)
+
+
+class AccountSetupToken(models.Model):
+    class Purpose(models.TextChoices):
+        ACCOUNT_SETUP = "ACCOUNT_SETUP", "Account setup"
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="account_setup_tokens",
+    )
+    token_digest = models.CharField(
+        max_length=64,
+        unique=True,
+        validators=[
+            RegexValidator(
+                regex=r"^[0-9a-f]{64}$",
+                message="Enter a lowercase SHA-256 hex digest.",
+            ),
+        ],
+    )
+    purpose = models.CharField(
+        max_length=32,
+        choices=Purpose.choices,
+        default=Purpose.ACCOUNT_SETUP,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    invalidated_at = models.DateTimeField(null=True, blank=True)
+    issued_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="issued_account_setup_tokens",
+    )
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+
+    def __str__(self):
+        return f"Account setup token {self.pk} for user {self.user_id}"

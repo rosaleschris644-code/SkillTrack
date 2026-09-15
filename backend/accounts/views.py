@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework import serializers
@@ -17,11 +18,16 @@ from .permissions import IsTeacherOrAdmin
 from .serializers import AdminUserCreateSerializer
 from .serializers import AdminUserListSerializer
 from .serializers import AdminUserStatusSerializer
+from .serializers import AdminAccountSetupTokenIssueSerializer
+from .serializers import AccountSetupCompleteSerializer
+from .serializers import AccountSetupTokenIssueResponseSerializer
 from .serializers import LoginSerializer
 from .serializers import LogoutSerializer
 from .serializers import MANAGED_ROLE_VALUES
 from .serializers import StudentPickerSerializer
 from .serializers import UserSerializer
+from .services import issue_account_setup_token
+from .services import AccountSetupTargetError
 
 
 class LoginView(TokenObtainPairView):
@@ -135,6 +141,40 @@ class AdminUserStatusView(APIView):
             raise serializers.ValidationError(exc.message_dict) from exc
 
         return Response(AdminUserListSerializer(user).data)
+
+
+class AdminAccountSetupTokenIssueView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request, user_id):
+        user = get_object_or_404(
+            User,
+            pk=user_id,
+            role__in=MANAGED_ROLE_VALUES,
+        )
+        serializer = AdminAccountSetupTokenIssueSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            token, raw_token = issue_account_setup_token(
+                user=user,
+                issued_by=request.user,
+            )
+        except AccountSetupTargetError as exc:
+            raise Http404 from exc
+        response = AccountSetupTokenIssueResponseSerializer(
+            {"token": raw_token, "expires_at": token.expires_at},
+        )
+        return Response(response.data, status=status.HTTP_201_CREATED)
+
+
+class AccountSetupCompleteView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = AccountSetupCompleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class LogoutView(generics.GenericAPIView):

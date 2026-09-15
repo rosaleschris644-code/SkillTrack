@@ -2,6 +2,8 @@ from django.urls import path
 
 from .views import AdminUserListCreateView
 from .views import AdminUserStatusView
+from .views import AdminAccountSetupTokenIssueView
+from .views import AccountSetupCompleteView
 from .views import CurrentUserView
 from .views import LoginView
 from .views import LogoutView
@@ -25,5 +27,15 @@ urlpatterns = [
         "admin/users/<int:user_id>/status/",
         AdminUserStatusView.as_view(),
         name="admin-user-status",
+    ),
+    path(
+        "admin/users/<int:user_id>/setup-token/",
+        AdminAccountSetupTokenIssueView.as_view(),
+        name="admin-user-setup-token",
+    ),
+    path(
+        "setup/complete/",
+        AccountSetupCompleteView.as_view(),
+        name="account-setup-complete",
     ),
 ]

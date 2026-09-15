@@ -6,6 +6,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.tokens import TokenError
 
 from .models import User
+from .services import InvalidAccountSetupToken
+from .services import consume_account_setup_token
 
 # The v1 Admin User Management surface manages only these three roles.
 # ADMIN accounts are deliberately never listed, created, or mutated
@@ -113,6 +115,56 @@ class AdminUserStatusSerializer(serializers.Serializer):
                 "This request has unknown fields.",
             )
         return attrs
+
+
+UNKNOWN_FIELDS_ERROR = "This request has unknown fields."
+INVALID_SETUP_TOKEN_ERROR = "This setup link is invalid or expired."
+
+
+class AdminAccountSetupTokenIssueSerializer(serializers.Serializer):
+    def validate(self, attrs):
+        if self.initial_data:
+            raise serializers.ValidationError(UNKNOWN_FIELDS_ERROR)
+        return attrs
+
+
+class AccountSetupTokenIssueResponseSerializer(serializers.Serializer):
+    token = serializers.CharField(read_only=True)
+    expires_at = serializers.DateTimeField(read_only=True)
+
+
+class AccountSetupCompleteSerializer(serializers.Serializer):
+    token = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={
+            "required": INVALID_SETUP_TOKEN_ERROR,
+            "blank": INVALID_SETUP_TOKEN_ERROR,
+            "invalid": INVALID_SETUP_TOKEN_ERROR,
+        },
+    )
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        allowed_fields = {"token", "password"}
+        if set(self.initial_data.keys()) - allowed_fields:
+            raise serializers.ValidationError(UNKNOWN_FIELDS_ERROR)
+        return attrs
+
+    def create(self, validated_data):
+        try:
+            return consume_account_setup_token(
+                raw_token=validated_data["token"],
+                new_password=validated_data["password"],
+            )
+        except InvalidAccountSetupToken as exc:
+            raise serializers.ValidationError(
+                {"token": [INVALID_SETUP_TOKEN_ERROR]},
+            ) from exc
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(
+                {"password": list(exc.messages)},
+            ) from exc
 
 
 class LoginSerializer(TokenObtainPairSerializer):
