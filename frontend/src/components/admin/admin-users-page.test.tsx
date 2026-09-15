@@ -4,11 +4,14 @@ import userEvent from "@testing-library/user-event";
 
 const mockLoadAdminUsers = vi.fn();
 const mockCreateAdminUser = vi.fn();
+const mockIssueAdminAccountSetupToken = vi.fn();
 const mockUpdateAdminUserStatus = vi.fn();
 
 vi.mock("@/lib/accounts/client", () => ({
   loadAdminUsers: (...args: unknown[]) => mockLoadAdminUsers(...args),
   createAdminUser: (...args: unknown[]) => mockCreateAdminUser(...args),
+  issueAdminAccountSetupToken: (...args: unknown[]) =>
+    mockIssueAdminAccountSetupToken(...args),
   updateAdminUserStatus: (...args: unknown[]) =>
     mockUpdateAdminUserStatus(...args),
 }));
@@ -36,6 +39,7 @@ const INACTIVE_STUDENT = {
 beforeEach(() => {
   mockLoadAdminUsers.mockReset();
   mockCreateAdminUser.mockReset();
+  mockIssueAdminAccountSetupToken.mockReset();
   mockUpdateAdminUserStatus.mockReset();
 });
 
@@ -182,6 +186,66 @@ describe("AdminUsersPage", () => {
     expect(
       await screen.findByRole("dialog", { name: /add user/i }),
     ).toBeInTheDocument();
+  });
+
+  it("offers Setup access for managed users and opens it for the selected user", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER, INACTIVE_STUDENT],
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    expect(
+      await screen.findByRole("button", {
+        name: "Setup access for terry.teach",
+      }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Setup access for sam.student" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Set up account access",
+    });
+    expect(within(dialog).getByText("Sam Student")).toBeInTheDocument();
+    expect(within(dialog).getByText("@sam.student · Student")).toBeInTheDocument();
+    expect(mockIssueAdminAccountSetupToken).not.toHaveBeenCalled();
+  });
+
+  it("does not reload the users list after issuing a setup link", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER],
+    });
+    mockIssueAdminAccountSetupToken.mockResolvedValue({
+      ok: true,
+      status: 201,
+      data: {
+        token: "one-time-token",
+        expires_at: "2026-09-16T08:30:00Z",
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await screen.findByRole("button", {
+      name: "Setup access for terry.teach",
+    });
+    expect(mockLoadAdminUsers).toHaveBeenCalledTimes(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "Setup access for terry.teach" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Generate setup link" }),
+    );
+
+    expect(await screen.findByLabelText("Setup link")).toBeInTheDocument();
+    expect(mockLoadAdminUsers).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/one-time-token/)).not.toBeInTheDocument();
   });
 
   it("shows a success banner and reloads the list after creating a user", async () => {

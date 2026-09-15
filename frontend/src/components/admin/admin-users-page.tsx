@@ -1,9 +1,10 @@
 "use client";
 
-import { Plus, Search } from "lucide-react";
+import { KeyRound, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { AdminUserCreateDialog } from "@/components/admin/admin-user-create-dialog";
+import { AdminUserSetupAccessDialog } from "@/components/admin/admin-user-setup-access-dialog";
 import { AdminUserStatusConfirmDialog } from "@/components/admin/admin-user-status-confirm-dialog";
 import {
   CurriculumListEmptyState,
@@ -75,6 +76,8 @@ export function AdminUsersPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [setupAccessRecord, setSetupAccessRecord] =
+    useState<AdminUserRecord | null>(null);
   const [statusRecord, setStatusRecord] = useState<AdminUserRecord | null>(
     null,
   );
@@ -171,8 +174,18 @@ export function AdminUsersPage() {
                     @{user.username} · {ROLE_LABELS[user.role]}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <CurriculumStatusBadge isActive={user.is_active} />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Setup access for ${user.username}`}
+                    onClick={() => setSetupAccessRecord(user)}
+                  >
+                    <KeyRound aria-hidden="true" className="size-3.5" />
+                    Setup access
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -295,6 +308,17 @@ export function AdminUsersPage() {
           );
         }}
       />
+
+      {setupAccessRecord ? (
+        <AdminUserSetupAccessDialog
+          key={setupAccessRecord.id}
+          open={Boolean(setupAccessRecord)}
+          onOpenChange={(open) => {
+            if (!open) setSetupAccessRecord(null);
+          }}
+          user={setupAccessRecord}
+        />
+      ) : null}
 
       {statusRecord ? (
         <AdminUserStatusConfirmDialog
