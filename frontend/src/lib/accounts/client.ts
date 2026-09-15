@@ -1,13 +1,54 @@
 import {
+  parseAccountSetupMutationErrors,
+  parseAccountSetupTokenIssueRecord,
   parseAdminUserList,
   parseAdminUserMutationErrors,
   parseAdminUserRecord,
   parseStudentPickerList,
+  type AccountSetupField,
+  type AccountSetupTokenIssueRecord,
   type AdminUserField,
   type AdminUserRecord,
   type ManagedRole,
   type StudentPickerRecord,
 } from "@/lib/accounts/types";
+
+export type AccountSetupMutationResult<T> =
+  | { ok: true; status: number; data: T }
+  | {
+      ok: false;
+      status: number;
+      fieldErrors: Partial<Record<AccountSetupField, string>>;
+      nonFieldError: string | null;
+    };
+
+export type AccountSetupCompletionResult =
+  | { ok: true; status: 204 }
+  | {
+      ok: false;
+      status: number;
+      fieldErrors: Partial<Record<AccountSetupField, string>>;
+      nonFieldError: string | null;
+    };
+
+const ACCOUNT_SETUP_MUTATION_FALLBACK =
+  "We could not complete account setup. Please try again.";
+
+async function accountSetupFailure(
+  response: Response,
+): Promise<Extract<AccountSetupCompletionResult, { ok: false }>> {
+  let errorValue: unknown = null;
+  try {
+    errorValue = await response.json();
+  } catch {
+    // The typed parser supplies the safe fallback below.
+  }
+  const { fieldErrors, nonFieldError } = parseAccountSetupMutationErrors(
+    errorValue,
+    ACCOUNT_SETUP_MUTATION_FALLBACK,
+  );
+  return { ok: false, status: response.status, fieldErrors, nonFieldError };
+}
 
 export type StudentPickerResult =
   | { ok: true; status: number; data: StudentPickerRecord[] }
@@ -187,4 +228,76 @@ export function updateAdminUserStatus(
     { is_active: isActive },
     signal,
   );
+}
+
+export async function issueAdminAccountSetupToken(
+  userId: number,
+  signal: AbortSignal,
+): Promise<AccountSetupMutationResult<AccountSetupTokenIssueRecord>> {
+  const response = await fetch(`/api/admin/users/${userId}/setup-token`, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+
+  if (!response.ok) {
+    return accountSetupFailure(response);
+  }
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      fieldErrors: {},
+      nonFieldError: ACCOUNT_SETUP_MUTATION_FALLBACK,
+    };
+  }
+
+  const data = parseAccountSetupTokenIssueRecord(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : {
+        ok: false,
+        status: 502,
+        fieldErrors: {},
+        nonFieldError: ACCOUNT_SETUP_MUTATION_FALLBACK,
+      };
+}
+
+export interface AccountSetupCompletionInput {
+  token: string;
+  password: string;
+}
+
+export async function completeAccountSetup(
+  input: AccountSetupCompletionInput,
+  signal: AbortSignal,
+): Promise<AccountSetupCompletionResult> {
+  const response = await fetch("/api/auth/setup/complete", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: input.token, password: input.password }),
+  });
+
+  if (!response.ok) {
+    return accountSetupFailure(response);
+  }
+
+  return response.status === 204
+    ? { ok: true, status: 204 }
+    : {
+        ok: false,
+        status: 502,
+        fieldErrors: {},
+        nonFieldError: ACCOUNT_SETUP_MUTATION_FALLBACK,
+      };
 }

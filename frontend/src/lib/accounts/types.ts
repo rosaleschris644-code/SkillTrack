@@ -24,6 +24,13 @@ export interface AdminUserRecord {
   last_name: string;
 }
 
+export interface AccountSetupTokenIssueRecord {
+  token: string;
+  expires_at: string;
+}
+
+export type AccountSetupField = "token" | "password";
+
 export type AdminUserField =
   | "username"
   | "role"
@@ -46,6 +53,55 @@ function isIntegerAtLeast(value: unknown, minimum: number): value is number {
 
 function isString(value: unknown): value is string {
   return typeof value === "string";
+}
+
+function isValidIsoDateTime(value: string): boolean {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.exec(
+      value,
+    );
+  if (!match) {
+    return false;
+  }
+
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] =
+    match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+
+  return (
+    year >= 1 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= daysInMonth[month - 1] &&
+    hour >= 0 &&
+    hour <= 23 &&
+    minute >= 0 &&
+    minute <= 59 &&
+    second >= 0 &&
+    second <= 59 &&
+    Number.isFinite(Date.parse(value))
+  );
 }
 
 function parseArray<T>(
@@ -125,6 +181,26 @@ export function parseAdminUserList(value: unknown): AdminUserRecord[] | null {
   return parseArray(value, parseAdminUserRecord);
 }
 
+export function parseAccountSetupTokenIssueRecord(
+  value: unknown,
+): AccountSetupTokenIssueRecord | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { token, expires_at } = value;
+  if (
+    !isString(token) ||
+    token.trim().length === 0 ||
+    !isString(expires_at) ||
+    !isValidIsoDateTime(expires_at)
+  ) {
+    return null;
+  }
+
+  return { token, expires_at };
+}
+
 const ADMIN_USER_FIELDS = new Set<AdminUserField>([
   "username",
   "role",
@@ -139,4 +215,64 @@ export function parseAdminUserMutationErrors(
   fallbackMessage: string,
 ): MutationErrorResult<AdminUserField> {
   return parseMutationErrors(value, ADMIN_USER_FIELDS, fallbackMessage);
+}
+
+const ACCOUNT_SETUP_FIELDS = new Set<AccountSetupField>([
+  "token",
+  "password",
+]);
+
+function firstAccountSetupErrorMessage(value: unknown): string | null {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    typeof value[0] !== "string" ||
+    value[0].length === 0 ||
+    value[0].length > 300
+  ) {
+    return null;
+  }
+  return value[0];
+}
+
+export function parseAccountSetupMutationErrors(
+  value: unknown,
+  fallbackMessage: string,
+): MutationErrorResult<AccountSetupField> {
+  const fallback = { fieldErrors: {}, nonFieldError: fallbackMessage };
+  if (!isRecord(value)) {
+    return fallback;
+  }
+
+  const entries = Object.entries(value);
+  if (entries.length === 1 && entries[0][0] === "detail") {
+    const detail = entries[0][1];
+    return typeof detail === "string" &&
+      detail.length > 0 &&
+      detail.length <= 300
+      ? { fieldErrors: {}, nonFieldError: detail }
+      : fallback;
+  }
+
+  const fieldErrors: Partial<Record<AccountSetupField, string>> = {};
+  let nonFieldError: string | null = null;
+  for (const [field, rawMessages] of entries) {
+    const isAllowedField = ACCOUNT_SETUP_FIELDS.has(field as AccountSetupField);
+    if (field !== "non_field_errors" && !isAllowedField) {
+      return fallback;
+    }
+
+    const message = firstAccountSetupErrorMessage(rawMessages);
+    if (!message) {
+      return fallback;
+    }
+
+    if (field === "non_field_errors") {
+      nonFieldError = message;
+    } else {
+      fieldErrors[field as AccountSetupField] = message;
+    }
+  }
+
+  return entries.length > 0 ? { fieldErrors, nonFieldError } : fallback;
 }
