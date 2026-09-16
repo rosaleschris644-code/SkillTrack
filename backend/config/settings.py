@@ -211,13 +211,13 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:3000",
 ]
 
-# Account setup invitation delivery. Local development defaults to the console
-# backend; production defaults to SMTP so missing provider configuration fails
-# visibly instead of pretending that an invitation was delivered.
+# Account setup invitation delivery. Local development defaults to the dummy
+# backend so one-time setup links are discarded rather than printed to stdout;
+# production defaults to SMTP so missing provider configuration fails visibly.
 EMAIL_BACKEND = os.getenv(
     "DJANGO_EMAIL_BACKEND",
     (
-        "django.core.mail.backends.console.EmailBackend"
+        "django.core.mail.backends.dummy.EmailBackend"
         if DEBUG
         else "django.core.mail.backends.smtp.EmailBackend"
     ),
