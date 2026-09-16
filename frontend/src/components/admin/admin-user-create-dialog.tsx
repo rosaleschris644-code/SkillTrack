@@ -43,6 +43,7 @@ interface FormValues {
   confirmPassword: string;
   first_name: string;
   last_name: string;
+  email: string;
 }
 
 const EMPTY_VALUES: FormValues = {
@@ -52,6 +53,7 @@ const EMPTY_VALUES: FormValues = {
   confirmPassword: "",
   first_name: "",
   last_name: "",
+  email: "",
 };
 
 function validate(values: FormValues) {
@@ -175,6 +177,7 @@ export function AdminUserCreateDialog({
           password: values.password,
           first_name: values.first_name.trim(),
           last_name: values.last_name.trim(),
+          ...(values.email ? { email: values.email } : {}),
         },
         controller.signal,
       );
@@ -332,6 +335,41 @@ export function AdminUserCreateDialog({
                   className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
                 />
               </div>
+            </div>
+
+            <div>
+              <Label htmlFor="admin-user-email" className="text-foreground">
+                Email
+              </Label>
+              <Input
+                id="admin-user-email"
+                type="email"
+                autoComplete="email"
+                value={values.email}
+                disabled={isPending}
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={
+                  fieldErrors.email
+                    ? "admin-user-email-help admin-user-email-error"
+                    : "admin-user-email-help"
+                }
+                onChange={(event) => updateField("email", event.target.value)}
+                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
+              />
+              <p
+                id="admin-user-email-help"
+                className="mt-1.5 text-sm text-muted-foreground"
+              >
+                Optional. Used to send the account setup invitation.
+              </p>
+              {fieldErrors.email ? (
+                <p
+                  id="admin-user-email-error"
+                  className="mt-1.5 text-sm text-destructive"
+                >
+                  {fieldErrors.email}
+                </p>
+              ) : null}
             </div>
 
             <div>

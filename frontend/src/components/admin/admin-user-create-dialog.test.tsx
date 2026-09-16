@@ -80,6 +80,64 @@ describe("AdminUserCreateDialog", () => {
     });
   });
 
+  it("offers an optional email field and sends entered email unchanged", async () => {
+    mockCreateAdminUser.mockResolvedValue({
+      ok: true,
+      status: 201,
+      data: {
+        id: 1,
+        username: "new-teacher",
+        role: "TEACHER",
+        is_active: true,
+        first_name: "",
+        last_name: "",
+        email: "Teacher@Example.COM",
+      },
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    const email = screen.getByLabelText(/^email/i);
+    expect(email).not.toBeRequired();
+    expect(email).toHaveAttribute("type", "email");
+    expect(email).toHaveAttribute("autocomplete", "email");
+    await user.type(screen.getByLabelText(/^username/i), "new-teacher");
+    await user.type(email, "Teacher@Example.COM");
+    await user.type(screen.getByLabelText(/^password/i), "Correct-Horse-42");
+    await user.type(screen.getByLabelText(/confirm password/i), "Correct-Horse-42");
+    await user.click(screen.getByRole("button", { name: /create user/i }));
+
+    await waitFor(() => expect(mockCreateAdminUser).toHaveBeenCalledTimes(1));
+    expect(mockCreateAdminUser.mock.calls[0][0].email).toBe(
+      "Teacher@Example.COM",
+    );
+  });
+
+  it("shows and clears a backend email field error", async () => {
+    mockCreateAdminUser.mockResolvedValue({
+      ok: false,
+      status: 400,
+      fieldErrors: { email: "Enter a valid email address." },
+      nonFieldError: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByLabelText(/^username/i), "new-teacher");
+    await user.type(screen.getByLabelText(/^email/i), "invalid");
+    await user.type(screen.getByLabelText(/^password/i), "Correct-Horse-42");
+    await user.type(screen.getByLabelText(/confirm password/i), "Correct-Horse-42");
+    await user.click(screen.getByRole("button", { name: /create user/i }));
+
+    expect(
+      await screen.findByText("Enter a valid email address."),
+    ).toHaveAttribute("id", "admin-user-email-error");
+    await user.type(screen.getByLabelText(/^email/i), ".com");
+    expect(
+      screen.queryByText("Enter a valid email address."),
+    ).not.toBeInTheDocument();
+  });
+
   it("sends the selected role", async () => {
     mockCreateAdminUser.mockResolvedValue({
       ok: true,

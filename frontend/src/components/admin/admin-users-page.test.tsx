@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 const mockLoadAdminUsers = vi.fn();
 const mockCreateAdminUser = vi.fn();
 const mockIssueAdminAccountSetupToken = vi.fn();
+const mockUpdateAdminUserEmail = vi.fn();
+const mockSendAdminAccountSetupInvitation = vi.fn();
 const mockUpdateAdminUserStatus = vi.fn();
 
 vi.mock("@/lib/accounts/client", () => ({
@@ -12,6 +14,10 @@ vi.mock("@/lib/accounts/client", () => ({
   createAdminUser: (...args: unknown[]) => mockCreateAdminUser(...args),
   issueAdminAccountSetupToken: (...args: unknown[]) =>
     mockIssueAdminAccountSetupToken(...args),
+  updateAdminUserEmail: (...args: unknown[]) =>
+    mockUpdateAdminUserEmail(...args),
+  sendAdminAccountSetupInvitation: (...args: unknown[]) =>
+    mockSendAdminAccountSetupInvitation(...args),
   updateAdminUserStatus: (...args: unknown[]) =>
     mockUpdateAdminUserStatus(...args),
 }));
@@ -42,6 +48,8 @@ beforeEach(() => {
   mockLoadAdminUsers.mockReset();
   mockCreateAdminUser.mockReset();
   mockIssueAdminAccountSetupToken.mockReset();
+  mockUpdateAdminUserEmail.mockReset();
+  mockSendAdminAccountSetupInvitation.mockReset();
   mockUpdateAdminUserStatus.mockReset();
 });
 
@@ -68,7 +76,9 @@ describe("AdminUsersPage", () => {
       "li",
     )!;
     expect(within(teacherRow).getByText("Active")).toBeInTheDocument();
+    expect(within(teacherRow).getByText("teacher@example.com")).toBeInTheDocument();
     expect(within(studentRow).getByText("Inactive")).toBeInTheDocument();
+    expect(within(studentRow).getByText("No email address")).toBeInTheDocument();
   });
 
   it("shows an empty state when no users exist", async () => {
@@ -116,6 +126,44 @@ describe("AdminUsersPage", () => {
 
     expect(screen.queryByText("@terry.teach · Teacher")).not.toBeInTheDocument();
     expect(screen.getByText("@sam.student · Student")).toBeInTheDocument();
+  });
+
+  it("filters the loaded list by email client-side", async () => {
+    mockLoadAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [TEACHER, INACTIVE_STUDENT],
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await screen.findByText("@terry.teach · Teacher");
+    await user.type(screen.getByLabelText("Search users"), "teacher@example");
+
+    expect(screen.getByText("@terry.teach · Teacher")).toBeInTheDocument();
+    expect(screen.queryByText("@sam.student · Student")).not.toBeInTheDocument();
+  });
+
+  it("updates the visible email after Setup access saves it", async () => {
+    mockLoadAdminUsers.mockResolvedValue({ ok: true, status: 200, data: [TEACHER] });
+    mockUpdateAdminUserEmail.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...TEACHER, email: "updated@example.com" },
+    });
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Setup access for terry.teach" }),
+    );
+    const email = await screen.findByLabelText("Email");
+    await user.clear(email);
+    await user.type(email, "updated@example.com");
+    await user.click(screen.getByRole("button", { name: "Save email" }));
+
+    expect(await screen.findByText("updated@example.com")).toBeInTheDocument();
+    expect(mockLoadAdminUsers).toHaveBeenCalledTimes(1);
   });
 
   it("shows a search-no-results state", async () => {

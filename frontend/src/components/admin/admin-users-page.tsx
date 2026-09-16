@@ -131,7 +131,8 @@ export function AdminUsersPage() {
       (user) =>
         user.username.toLowerCase().includes(term) ||
         user.first_name.toLowerCase().includes(term) ||
-        user.last_name.toLowerCase().includes(term),
+        user.last_name.toLowerCase().includes(term) ||
+        user.email.toLowerCase().includes(term),
     );
   }, [search, phase]);
 
@@ -156,7 +157,7 @@ export function AdminUsersPage() {
     content = (
       <CurriculumListEmptyState
         title="No users match your search."
-        description="Try a different username or name."
+        description="Try a different username, name, or email."
       />
     );
   } else {
@@ -172,6 +173,9 @@ export function AdminUsersPage() {
                   </p>
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     @{user.username} · {ROLE_LABELS[user.role]}
+                  </p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {user.email || "No email address"}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -245,7 +249,7 @@ export function AdminUsersPage() {
               id="admin-users-search"
               type="search"
               value={search}
-              placeholder="Search by username or name…"
+              placeholder="Search by username, name, or email…"
               onChange={(event) => setSearch(event.target.value)}
               className="pl-8"
             />
@@ -317,6 +321,19 @@ export function AdminUsersPage() {
             if (!open) setSetupAccessRecord(null);
           }}
           user={setupAccessRecord}
+          onUserUpdated={(updatedUser) => {
+            setSetupAccessRecord(updatedUser);
+            setPhase((current) =>
+              current.kind === "loaded"
+                ? {
+                    kind: "loaded",
+                    users: current.users.map((item) =>
+                      item.id === updatedUser.id ? updatedUser : item,
+                    ),
+                  }
+                : current,
+            );
+          }}
         />
       ) : null}
 
