@@ -211,6 +211,32 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:3000",
 ]
 
+# Account setup invitation delivery. Local development defaults to the console
+# backend; production defaults to SMTP so missing provider configuration fails
+# visibly instead of pretending that an invitation was delivered.
+EMAIL_BACKEND = os.getenv(
+    "DJANGO_EMAIL_BACKEND",
+    (
+        "django.core.mail.backends.console.EmailBackend"
+        if DEBUG
+        else "django.core.mail.backends.smtp.EmailBackend"
+    ),
+)
+EMAIL_HOST = os.getenv("DJANGO_EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.getenv("DJANGO_EMAIL_PORT", "25"))
+EMAIL_HOST_USER = os.getenv("DJANGO_EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("DJANGO_EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.getenv("DJANGO_EMAIL_USE_TLS", "False").lower() == "true"
+DEFAULT_FROM_EMAIL = os.getenv(
+    "DJANGO_DEFAULT_FROM_EMAIL",
+    "SkillTrack <webmaster@localhost>",
+)
+EMAIL_TIMEOUT = int(os.getenv("DJANGO_EMAIL_TIMEOUT", "10"))
+SKILLTRACK_FRONTEND_BASE_URL = os.getenv(
+    "SKILLTRACK_FRONTEND_BASE_URL",
+    "http://localhost:3000",
+).rstrip("/")
+
 # Server-side only. Never forwarded to the browser. Empty/missing values are
 # treated as "Gemini not configured" and the recommendation service falls
 # back to the deterministic RULE_BASED provider (see assessments/recommendations.py).

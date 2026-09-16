@@ -19,6 +19,7 @@ class AdminUserListAPITests(APITestCase):
             role=user_model.Role.TEACHER,
             first_name="Terry",
             last_name="Teach",
+            email="teacher@example.com",
         )
         cls.student = user_model.objects.create_user(
             username="admin-users-student",
@@ -89,8 +90,17 @@ class AdminUserListAPITests(APITestCase):
         )
         self.assertEqual(
             set(row.keys()),
-            {"id", "username", "role", "is_active", "first_name", "last_name"},
+            {
+                "id",
+                "username",
+                "role",
+                "is_active",
+                "first_name",
+                "last_name",
+                "email",
+            },
         )
+        self.assertEqual(row["email"], "teacher@example.com")
         self.assertNotIn("password", row)
 
     def test_role_filter(self):
@@ -198,6 +208,46 @@ class AdminUserCreateAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["role"], "PARENT")
+
+    def test_create_accepts_and_normalizes_a_valid_email(self):
+        self.authenticate()
+        response = self.client.post(
+            self.url(),
+            self.valid_payload(email="  teacher.new@example.com  "),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["email"], "teacher.new@example.com")
+        self.assertEqual(
+            get_user_model().objects.get(username="new-teacher").email,
+            "teacher.new@example.com",
+        )
+
+    def test_create_without_email_and_with_blank_email_remain_supported(self):
+        self.authenticate()
+        without_email = self.client.post(
+            self.url(),
+            self.valid_payload(username="without-email"),
+        )
+        blank_email = self.client.post(
+            self.url(),
+            self.valid_payload(username="blank-email", email=""),
+        )
+
+        self.assertEqual(without_email.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(blank_email.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(without_email.data["email"], "")
+        self.assertEqual(blank_email.data["email"], "")
+
+    def test_invalid_email_is_a_structured_field_error(self):
+        self.authenticate()
+        response = self.client.post(
+            self.url(),
+            self.valid_payload(email="not-an-email"),
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"email"})
 
     def test_password_is_hashed_and_usable_and_never_returned(self):
         self.authenticate()
@@ -442,3 +492,112 @@ class AdminUserStatusAPITests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class AdminUserEmailAPITests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.admin = user_model.objects.create_user(
+            username="email-admin",
+            password="test-password",
+            role=user_model.Role.ADMIN,
+        )
+        cls.other_admin = user_model.objects.create_user(
+            username="email-other-admin",
+            password="test-password",
+            role=user_model.Role.ADMIN,
+        )
+        cls.teacher = user_model.objects.create_user(
+            username="email-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+
+    def url(self, user_id):
+        return reverse("accounts:admin-user-email", kwargs={"user_id": user_id})
+
+    def test_admin_can_set_and_clear_email(self):
+        self.client.force_authenticate(user=self.admin)
+        updated = self.client.patch(
+            self.url(self.teacher.pk),
+            {"email": "  teacher@example.com  "},
+            format="json",
+        )
+        cleared = self.client.patch(
+            self.url(self.teacher.pk),
+            {"email": ""},
+            format="json",
+        )
+
+        self.assertEqual(updated.status_code, status.HTTP_200_OK)
+        self.assertEqual(updated.data["email"], "teacher@example.com")
+        self.assertEqual(cleared.status_code, status.HTTP_200_OK)
+        self.assertEqual(cleared.data["email"], "")
+        self.teacher.refresh_from_db()
+        self.assertEqual(self.teacher.email, "")
+
+    def test_invalid_and_unknown_fields_are_rejected(self):
+        self.client.force_authenticate(user=self.admin)
+        invalid = self.client.patch(
+            self.url(self.teacher.pk),
+            {"email": "invalid"},
+            format="json",
+        )
+        unknown = self.client.patch(
+            self.url(self.teacher.pk),
+            {"email": "teacher@example.com", "role": "ADMIN"},
+            format="json",
+        )
+
+        self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("email", invalid.data)
+        self.assertEqual(unknown.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("non_field_errors", unknown.data)
+
+    def test_non_admin_and_anonymous_are_rejected(self):
+        self.client.force_authenticate(user=self.teacher)
+        forbidden = self.client.patch(
+            self.url(self.teacher.pk),
+            {"email": "teacher@example.com"},
+            format="json",
+        )
+        self.client.force_authenticate(user=None)
+        unauthorized = self.client.patch(
+            self.url(self.teacher.pk),
+            {"email": "teacher@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(forbidden.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(unauthorized.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_admin_and_missing_targets_are_the_same_generic_404(self):
+        self.client.force_authenticate(user=self.admin)
+        for target_id in (self.other_admin.pk, 999999):
+            with self.subTest(target_id=target_id):
+                response = self.client.patch(
+                    self.url(target_id),
+                    {"email": "person@example.com"},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_only_patch_is_allowed(self):
+        self.client.force_authenticate(user=self.admin)
+        for method in (
+            self.client.get,
+            self.client.post,
+            self.client.put,
+            self.client.delete,
+        ):
+            with self.subTest(method=method.__name__):
+                response = method(
+                    self.url(self.teacher.pk),
+                    {"email": "teacher@example.com"},
+                    format="json",
+                )
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_405_METHOD_NOT_ALLOWED,
+                )

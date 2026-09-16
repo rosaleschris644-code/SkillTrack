@@ -1,8 +1,13 @@
 import hashlib
 import secrets
 from datetime import timedelta
+from urllib.parse import quote
 
+from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
+from django.core.mail import send_mail
+from django.core.validators import validate_email
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 
@@ -30,8 +35,22 @@ class InvalidAccountSetupToken(Exception):
     """Publicly indistinguishable unusable setup-token state."""
 
 
+class AccountSetupInvitationEmailError(Exception):
+    """The managed target has no usable invitation email address."""
+
+
+class AccountSetupInvitationDeliveryError(Exception):
+    """Synchronous invitation delivery failed without exposing provider data."""
+
+
 def digest_account_setup_token(raw_token):
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def build_account_setup_url(raw_token):
+    base_url = settings.SKILLTRACK_FRONTEND_BASE_URL.rstrip("/")
+    encoded_token = quote(raw_token, safe="-_.!~*'()")
+    return f"{base_url}/setup#token={encoded_token}"
 
 
 @transaction.atomic
@@ -60,6 +79,50 @@ def issue_account_setup_token(*, user, issued_by):
         issued_by=issued_by,
     )
     return token, raw_token
+
+
+@transaction.atomic
+def send_account_setup_invitation(*, user, issued_by):
+    try:
+        target = User.objects.select_for_update().get(pk=user.pk)
+    except User.DoesNotExist as exc:
+        raise AccountSetupTargetError from exc
+    if target.role not in _MANAGED_ACCOUNT_ROLES:
+        raise AccountSetupTargetError
+
+    try:
+        validate_email(target.email)
+    except DjangoValidationError as exc:
+        raise AccountSetupInvitationEmailError from exc
+
+    token, raw_token = issue_account_setup_token(
+        user=target,
+        issued_by=issued_by,
+    )
+    setup_url = build_account_setup_url(raw_token)
+    expiry = timezone.localtime(token.expires_at).isoformat()
+    message = (
+        "You have been invited to set up access to SkillTrack.\n\n"
+        f"Use this one-time setup link:\n{setup_url}\n\n"
+        f"This link expires at {expiry}.\n\n"
+        "If you were not expecting this invitation, you may ignore this message. "
+        "SkillTrack will never send your password by email."
+    )
+
+    try:
+        sent_count = send_mail(
+            subject="Set up your SkillTrack account",
+            message=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[target.email],
+            fail_silently=False,
+        )
+    except Exception as exc:
+        raise AccountSetupInvitationDeliveryError from exc
+    if sent_count != 1:
+        raise AccountSetupInvitationDeliveryError
+
+    return token
 
 
 @transaction.atomic

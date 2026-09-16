@@ -45,7 +45,15 @@ class AdminUserListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "username", "role", "is_active", "first_name", "last_name")
+        fields = (
+            "id",
+            "username",
+            "role",
+            "is_active",
+            "first_name",
+            "last_name",
+            "email",
+        )
         read_only_fields = fields
 
 
@@ -69,6 +77,7 @@ class AdminUserCreateSerializer(serializers.Serializer):
     last_name = serializers.CharField(
         max_length=150, required=False, allow_blank=True, default="",
     )
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
 
     def validate_username(self, value):
         value = value.strip()
@@ -94,6 +103,7 @@ class AdminUserCreateSerializer(serializers.Serializer):
             role=validated_data["role"],
             first_name=validated_data.get("first_name", ""),
             last_name=validated_data.get("last_name", ""),
+            email=validated_data.get("email", ""),
             is_active=True,
         )
 
@@ -117,6 +127,17 @@ class AdminUserStatusSerializer(serializers.Serializer):
         return attrs
 
 
+class AdminUserEmailSerializer(serializers.Serializer):
+    email = serializers.EmailField(allow_blank=True)
+
+    def validate(self, attrs):
+        if set(self.initial_data.keys()) - {"email"}:
+            raise serializers.ValidationError(
+                "This request has unknown fields.",
+            )
+        return attrs
+
+
 UNKNOWN_FIELDS_ERROR = "This request has unknown fields."
 INVALID_SETUP_TOKEN_ERROR = "This setup link is invalid or expired."
 
@@ -130,6 +151,10 @@ class AdminAccountSetupTokenIssueSerializer(serializers.Serializer):
 
 class AccountSetupTokenIssueResponseSerializer(serializers.Serializer):
     token = serializers.CharField(read_only=True)
+    expires_at = serializers.DateTimeField(read_only=True)
+
+
+class AccountSetupInvitationResponseSerializer(serializers.Serializer):
     expires_at = serializers.DateTimeField(read_only=True)
 
 

@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -16,10 +17,12 @@ from .models import User
 from .permissions import IsAdminRole
 from .permissions import IsTeacherOrAdmin
 from .serializers import AdminUserCreateSerializer
+from .serializers import AdminUserEmailSerializer
 from .serializers import AdminUserListSerializer
 from .serializers import AdminUserStatusSerializer
 from .serializers import AdminAccountSetupTokenIssueSerializer
 from .serializers import AccountSetupCompleteSerializer
+from .serializers import AccountSetupInvitationResponseSerializer
 from .serializers import AccountSetupTokenIssueResponseSerializer
 from .serializers import LoginSerializer
 from .serializers import LogoutSerializer
@@ -27,6 +30,9 @@ from .serializers import MANAGED_ROLE_VALUES
 from .serializers import StudentPickerSerializer
 from .serializers import UserSerializer
 from .services import issue_account_setup_token
+from .services import send_account_setup_invitation
+from .services import AccountSetupInvitationDeliveryError
+from .services import AccountSetupInvitationEmailError
 from .services import AccountSetupTargetError
 
 
@@ -143,6 +149,23 @@ class AdminUserStatusView(APIView):
         return Response(AdminUserListSerializer(user).data)
 
 
+class AdminUserEmailView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def patch(self, request, user_id):
+        serializer = AdminUserEmailSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            user = get_object_or_404(
+                User.objects.select_for_update(),
+                pk=user_id,
+                role__in=MANAGED_ROLE_VALUES,
+            )
+            user.email = serializer.validated_data["email"]
+            user.save(update_fields=["email"])
+        return Response(AdminUserListSerializer(user).data)
+
+
 class AdminAccountSetupTokenIssueView(APIView):
     permission_classes = [IsAuthenticated, IsAdminRole]
 
@@ -163,6 +186,44 @@ class AdminAccountSetupTokenIssueView(APIView):
             raise Http404 from exc
         response = AccountSetupTokenIssueResponseSerializer(
             {"token": raw_token, "expires_at": token.expires_at},
+        )
+        return Response(response.data, status=status.HTTP_201_CREATED)
+
+
+class AdminAccountSetupInvitationView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request, user_id):
+        user = get_object_or_404(
+            User,
+            pk=user_id,
+            role__in=MANAGED_ROLE_VALUES,
+        )
+        request_serializer = AdminAccountSetupTokenIssueSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        try:
+            token = send_account_setup_invitation(
+                user=user,
+                issued_by=request.user,
+            )
+        except AccountSetupTargetError as exc:
+            raise Http404 from exc
+        except AccountSetupInvitationEmailError as exc:
+            raise serializers.ValidationError(
+                {
+                    "email": [
+                        "Add a valid email address before sending a setup invitation."
+                    ],
+                },
+            ) from exc
+        except AccountSetupInvitationDeliveryError:
+            return Response(
+                {"detail": "We could not send the setup invitation. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        response = AccountSetupInvitationResponseSerializer(
+            {"expires_at": token.expires_at},
         )
         return Response(response.data, status=status.HTTP_201_CREATED)
 
