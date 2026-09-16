@@ -1,4 +1,6 @@
 import {
+  parseAccountSetupInvitationMutationErrors,
+  parseAccountSetupInvitationRecord,
   parseAccountSetupMutationErrors,
   parseAccountSetupTokenIssueRecord,
   parseAdminUserList,
@@ -6,6 +8,8 @@ import {
   parseAdminUserRecord,
   parseStudentPickerList,
   type AccountSetupField,
+  type AccountSetupInvitationField,
+  type AccountSetupInvitationRecord,
   type AccountSetupTokenIssueRecord,
   type AdminUserField,
   type AdminUserRecord,
@@ -208,6 +212,7 @@ export interface AdminUserCreateInput {
   password: string;
   first_name?: string;
   last_name?: string;
+  email?: string;
 }
 
 export function createAdminUser(
@@ -228,6 +233,85 @@ export function updateAdminUserStatus(
     { is_active: isActive },
     signal,
   );
+}
+
+export function updateAdminUserEmail(
+  userId: number,
+  email: string,
+  signal: AbortSignal,
+): Promise<AdminUserMutationResult<AdminUserRecord>> {
+  return requestAdminUserMutation(
+    `/api/admin/users/${userId}/email`,
+    "PATCH",
+    { email },
+    signal,
+  );
+}
+
+export type AccountSetupInvitationResult =
+  | { ok: true; status: number; data: AccountSetupInvitationRecord }
+  | {
+      ok: false;
+      status: number;
+      fieldErrors: Partial<Record<AccountSetupInvitationField, string>>;
+      nonFieldError: string | null;
+    };
+
+const ACCOUNT_SETUP_INVITATION_FALLBACK =
+  "We could not send the setup invitation. Please try again.";
+
+export async function sendAdminAccountSetupInvitation(
+  userId: number,
+  signal: AbortSignal,
+): Promise<AccountSetupInvitationResult> {
+  const response = await fetch(
+    `/api/admin/users/${userId}/setup-invitation`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    },
+  );
+
+  if (!response.ok) {
+    let errorValue: unknown = null;
+    try {
+      errorValue = await response.json();
+    } catch {
+      // The strict parser supplies the generic fallback below.
+    }
+    const { fieldErrors, nonFieldError } =
+      parseAccountSetupInvitationMutationErrors(
+        errorValue,
+        ACCOUNT_SETUP_INVITATION_FALLBACK,
+      );
+    return { ok: false, status: response.status, fieldErrors, nonFieldError };
+  }
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      fieldErrors: {},
+      nonFieldError: ACCOUNT_SETUP_INVITATION_FALLBACK,
+    };
+  }
+
+  const data = parseAccountSetupInvitationRecord(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : {
+        ok: false,
+        status: 502,
+        fieldErrors: {},
+        nonFieldError: ACCOUNT_SETUP_INVITATION_FALLBACK,
+      };
 }
 
 export async function issueAdminAccountSetupToken(

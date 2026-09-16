@@ -18,6 +18,7 @@ const ACTIVE_USER = {
   is_active: true,
   first_name: "Terry",
   last_name: "Teach",
+  email: "teacher@example.com",
 };
 
 const INACTIVE_USER = { ...ACTIVE_USER, is_active: false };

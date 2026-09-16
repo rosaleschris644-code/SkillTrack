@@ -22,6 +22,7 @@ export interface AdminUserRecord {
   is_active: boolean;
   first_name: string;
   last_name: string;
+  email: string;
 }
 
 export interface AccountSetupTokenIssueRecord {
@@ -29,7 +30,12 @@ export interface AccountSetupTokenIssueRecord {
   expires_at: string;
 }
 
+export interface AccountSetupInvitationRecord {
+  expires_at: string;
+}
+
 export type AccountSetupField = "token" | "password";
+export type AccountSetupInvitationField = "email";
 
 export type AdminUserField =
   | "username"
@@ -37,7 +43,8 @@ export type AdminUserField =
   | "password"
   | "first_name"
   | "last_name"
-  | "is_active";
+  | "is_active"
+  | "email";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -162,19 +169,20 @@ export function parseAdminUserRecord(value: unknown): AdminUserRecord | null {
     return null;
   }
 
-  const { id, username, role, is_active, first_name, last_name } = value;
+  const { id, username, role, is_active, first_name, last_name, email } = value;
   if (
     !isIntegerAtLeast(id, 1) ||
     !isString(username) ||
     !isManagedRole(role) ||
     typeof is_active !== "boolean" ||
     !isString(first_name) ||
-    !isString(last_name)
+    !isString(last_name) ||
+    !isString(email)
   ) {
     return null;
   }
 
-  return { id, username, role, is_active, first_name, last_name };
+  return { id, username, role, is_active, first_name, last_name, email };
 }
 
 export function parseAdminUserList(value: unknown): AdminUserRecord[] | null {
@@ -201,6 +209,21 @@ export function parseAccountSetupTokenIssueRecord(
   return { token, expires_at };
 }
 
+export function parseAccountSetupInvitationRecord(
+  value: unknown,
+): AccountSetupInvitationRecord | null {
+  if (!isRecord(value) || Object.keys(value).length !== 1) {
+    return null;
+  }
+
+  const { expires_at } = value;
+  if (!isString(expires_at) || !isValidIsoDateTime(expires_at)) {
+    return null;
+  }
+
+  return { expires_at };
+}
+
 const ADMIN_USER_FIELDS = new Set<AdminUserField>([
   "username",
   "role",
@@ -208,6 +231,7 @@ const ADMIN_USER_FIELDS = new Set<AdminUserField>([
   "first_name",
   "last_name",
   "is_active",
+  "email",
 ]);
 
 export function parseAdminUserMutationErrors(
@@ -271,6 +295,54 @@ export function parseAccountSetupMutationErrors(
       nonFieldError = message;
     } else {
       fieldErrors[field as AccountSetupField] = message;
+    }
+  }
+
+  return entries.length > 0 ? { fieldErrors, nonFieldError } : fallback;
+}
+
+const ACCOUNT_SETUP_INVITATION_FIELDS = new Set<AccountSetupInvitationField>([
+  "email",
+]);
+
+export function parseAccountSetupInvitationMutationErrors(
+  value: unknown,
+  fallbackMessage: string,
+): MutationErrorResult<AccountSetupInvitationField> {
+  const fallback = { fieldErrors: {}, nonFieldError: fallbackMessage };
+  if (!isRecord(value)) {
+    return fallback;
+  }
+
+  const entries = Object.entries(value);
+  if (entries.length === 1 && entries[0][0] === "detail") {
+    const detail = entries[0][1];
+    return typeof detail === "string" &&
+      detail.length > 0 &&
+      detail.length <= 300
+      ? { fieldErrors: {}, nonFieldError: detail }
+      : fallback;
+  }
+
+  const fieldErrors: Partial<Record<AccountSetupInvitationField, string>> = {};
+  let nonFieldError: string | null = null;
+  for (const [field, rawMessages] of entries) {
+    if (
+      field !== "non_field_errors" &&
+      !ACCOUNT_SETUP_INVITATION_FIELDS.has(
+        field as AccountSetupInvitationField,
+      )
+    ) {
+      return fallback;
+    }
+    const message = firstAccountSetupErrorMessage(rawMessages);
+    if (!message) {
+      return fallback;
+    }
+    if (field === "non_field_errors") {
+      nonFieldError = message;
+    } else {
+      fieldErrors[field as AccountSetupInvitationField] = message;
     }
   }
 

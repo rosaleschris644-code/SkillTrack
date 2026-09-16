@@ -25,6 +25,7 @@ const TEACHER = {
   is_active: true,
   first_name: "Terry",
   last_name: "Teach",
+  email: "teacher@example.com",
 };
 
 const INACTIVE_STUDENT = {
@@ -34,6 +35,7 @@ const INACTIVE_STUDENT = {
   is_active: false,
   first_name: "Sam",
   last_name: "Student",
+  email: "",
 };
 
 beforeEach(() => {

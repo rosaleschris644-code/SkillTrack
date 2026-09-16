@@ -20,6 +20,7 @@ const ACTIVE_USER: AdminUserRecord = {
   is_active: true,
   first_name: "Terry",
   last_name: "Teach",
+  email: "teacher@example.com",
 };
 
 const EXPIRES_AT = "2026-09-16T08:30:00Z";
