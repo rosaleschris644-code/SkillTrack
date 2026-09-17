@@ -1,6 +1,7 @@
 "use client";
 
-import { KeyRound, Plus, Search } from "lucide-react";
+import { KeyRound, Plus, Search, Upload } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { AdminUserCreateDialog } from "@/components/admin/admin-user-create-dialog";
@@ -221,13 +222,22 @@ export function AdminUsersPage() {
       backHref="/workspace"
       backLabel="Back to workspace"
       action={
-        <CurriculumPrimaryButton
-          type="button"
-          onClick={() => setCreateOpen(true)}
-        >
-          <Plus aria-hidden="true" className="size-4" />
-          Add user
-        </CurriculumPrimaryButton>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href="/workspace/users/import"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-5 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+          >
+            <Upload aria-hidden="true" className="size-4" />
+            Import users
+          </Link>
+          <CurriculumPrimaryButton
+            type="button"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus aria-hidden="true" className="size-4" />
+            Add user
+          </CurriculumPrimaryButton>
+        </div>
       }
     >
       {successMessage ? <MutationSuccessBanner message={successMessage} /> : null}

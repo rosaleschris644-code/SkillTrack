@@ -238,6 +238,19 @@ describe("AdminUsersPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers bulk import without replacing individual user creation", async () => {
+    mockLoadAdminUsers.mockResolvedValue({ ok: true, status: 200, data: [] });
+
+    render(<AdminUsersPage />);
+    await screen.findByText("No users found.");
+
+    expect(screen.getByRole("button", { name: /add user/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /import users/i })).toHaveAttribute(
+      "href",
+      "/workspace/users/import",
+    );
+  });
+
   it("offers Setup access for managed users and opens it for the selected user", async () => {
     mockLoadAdminUsers.mockResolvedValue({
       ok: true,
