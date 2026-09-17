@@ -128,6 +128,33 @@ const PREVIEW_ROUTES = [
   },
 ] as const;
 
+type PreviewRoute = (typeof PREVIEW_ROUTES)[number];
+
+function callPreviewGet(
+  route: PreviewRoute,
+  request: Request,
+  value: string,
+) {
+  switch (route.paramName) {
+    case "gradeLevelId":
+      return route.module.GET(request, {
+        params: Promise.resolve({ gradeLevelId: value }),
+      });
+    case "frameworkId":
+      return route.module.GET(request, {
+        params: Promise.resolve({ frameworkId: value }),
+      });
+    case "subjectId":
+      return route.module.GET(request, {
+        params: Promise.resolve({ subjectId: value }),
+      });
+    case "curriculumSubjectId":
+      return route.module.GET(request, {
+        params: Promise.resolve({ curriculumSubjectId: value }),
+      });
+  }
+}
+
 beforeEach(() => {
   mockBuildPath.mockReset();
   mockHandleGet.mockReset();
@@ -217,7 +244,8 @@ describe.each(DETAIL_ROUTES)("$label proxy route", ({ module }) => {
   });
 });
 
-describe.each(PREVIEW_ROUTES)("$label proxy route", ({ module, paramName, djangoPath }) => {
+describe.each(PREVIEW_ROUTES)("$label proxy route", (route) => {
+  const { module, djangoPath } = route;
   it("exports only GET — no POST, PUT, PATCH, or DELETE", () => {
     expect(typeof module.GET).toBe("function");
     for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
@@ -229,9 +257,7 @@ describe.each(PREVIEW_ROUTES)("$label proxy route", ({ module, paramName, django
     const request = new Request(
       "http://localhost/api/academics/config/x/not-a-number/deletion-preview",
     );
-    const response = await module.GET(request, {
-      params: Promise.resolve({ [paramName]: "not-a-number" }),
-    });
+    const response = await callPreviewGet(route, request, "not-a-number");
 
     expect(response.status).toBe(404);
     expect(mockHandleGet).not.toHaveBeenCalled();
@@ -256,9 +282,7 @@ describe.each(PREVIEW_ROUTES)("$label proxy route", ({ module, paramName, django
     const request = new Request(
       "http://localhost/api/academics/config/x/5/deletion-preview",
     );
-    const result = await module.GET(request, {
-      params: Promise.resolve({ [paramName]: "5" }),
-    });
+    const result = await callPreviewGet(route, request, "5");
 
     expect(result).toBe(sentinel);
     expect(mockHandleGet).toHaveBeenCalledTimes(1);
@@ -275,9 +299,7 @@ describe.each(PREVIEW_ROUTES)("$label proxy route", ({ module, paramName, django
     const request = new Request(
       "http://localhost/api/academics/config/x/5/deletion-preview",
     );
-    const result = await module.GET(request, {
-      params: Promise.resolve({ [paramName]: "5" }),
-    });
+    const result = await callPreviewGet(route, request, "5");
 
     expect(result).toBe(upstreamFailure);
   });
@@ -577,9 +599,37 @@ const DELETE_DETAIL_ROUTES = [
   },
 ] as const;
 
+type DeleteDetailRoute = (typeof DELETE_DETAIL_ROUTES)[number];
+
+function callDetailDelete(
+  route: DeleteDetailRoute,
+  request: Request,
+  value: string,
+) {
+  switch (route.paramName) {
+    case "gradeLevelId":
+      return route.module.DELETE(request, {
+        params: Promise.resolve({ gradeLevelId: value }),
+      });
+    case "frameworkId":
+      return route.module.DELETE(request, {
+        params: Promise.resolve({ frameworkId: value }),
+      });
+    case "subjectId":
+      return route.module.DELETE(request, {
+        params: Promise.resolve({ subjectId: value }),
+      });
+    case "curriculumSubjectId":
+      return route.module.DELETE(request, {
+        params: Promise.resolve({ curriculumSubjectId: value }),
+      });
+  }
+}
+
 describe.each(DELETE_DETAIL_ROUTES)(
   "$label DELETE route",
-  ({ module, paramName, djangoPath }) => {
+  (route) => {
+    const { djangoPath } = route;
     it("forwards the request and the exact backend detail path to handleAcademicsDelete", async () => {
       const sentinel = new Response(null, { status: 204 });
       mockHandleDelete.mockResolvedValueOnce(sentinel);
@@ -588,9 +638,7 @@ describe.each(DELETE_DETAIL_ROUTES)(
         "http://localhost/api/academics/config/x/8",
         { method: "DELETE" },
       );
-      const result = await module.DELETE(request, {
-        params: Promise.resolve({ [paramName]: "8" }),
-      });
+      const result = await callDetailDelete(route, request, "8");
 
       expect(result).toBe(sentinel);
       expect(mockHandleDelete).toHaveBeenCalledTimes(1);
@@ -605,9 +653,7 @@ describe.each(DELETE_DETAIL_ROUTES)(
         "http://localhost/api/academics/config/x/not-a-number",
         { method: "DELETE" },
       );
-      const response = await module.DELETE(request, {
-        params: Promise.resolve({ [paramName]: "not-a-number" }),
-      });
+      const response = await callDetailDelete(route, request, "not-a-number");
 
       expect(response.status).toBe(404);
       expect(mockHandleDelete).not.toHaveBeenCalled();
@@ -624,9 +670,7 @@ describe.each(DELETE_DETAIL_ROUTES)(
         "http://localhost/api/academics/config/x/8",
         { method: "DELETE" },
       );
-      const result = await module.DELETE(request, {
-        params: Promise.resolve({ [paramName]: "8" }),
-      });
+      const result = await callDetailDelete(route, request, "8");
 
       expect(result).toBe(conflict);
     });

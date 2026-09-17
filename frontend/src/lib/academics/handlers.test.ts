@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextResponse } from "next/server";
 
 vi.mock("@/lib/academics/backend", () => ({
   requestAcademicsBackend: vi.fn(),
@@ -22,6 +23,7 @@ import {
   handleAcademicsMutation,
 } from "@/lib/academics/handlers";
 import { validateMutationOrigin } from "@/lib/auth/origin";
+import type { SafeApiError } from "@/lib/auth/types";
 
 const mockRequestAcademicsBackend = vi.mocked(requestAcademicsBackend);
 const mockRequestAcademicsDeleteBackend = vi.mocked(
@@ -180,7 +182,10 @@ describe("handleAcademicsMutation", () => {
   });
 
   it("rejects a disallowed origin without forwarding the mutation", async () => {
-    const originError = new Response(null, { status: 403 });
+    const originError = NextResponse.json<SafeApiError>(
+      { detail: "Forbidden." },
+      { status: 403 },
+    );
     mockValidateMutationOrigin.mockReturnValueOnce(originError);
     const request = new Request(
       "http://localhost/api/academics/academic-years",
@@ -223,7 +228,10 @@ describe("handleAcademicsDelete", () => {
   });
 
   it("returns the origin error and never calls requestAcademicsDeleteBackend when origin validation fails", async () => {
-    const originError = new Response(null, { status: 403 });
+    const originError = NextResponse.json<SafeApiError>(
+      { detail: "Forbidden." },
+      { status: 403 },
+    );
     mockValidateMutationOrigin.mockReturnValueOnce(originError);
 
     const request = new Request(

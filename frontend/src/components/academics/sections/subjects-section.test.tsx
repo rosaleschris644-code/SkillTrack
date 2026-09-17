@@ -25,6 +25,8 @@ const mockUpdate = vi.mocked(updateSubject);
 const mockPreviewDeletion = vi.mocked(previewSubjectDeletion);
 const mockDelete = vi.mocked(deleteSubject);
 
+type CreateSubjectResult = Awaited<ReturnType<typeof createSubject>>;
+
 const SUBJECTS = [
   {
     id: 1,
@@ -622,10 +624,12 @@ describe("SubjectsSection", () => {
   });
 
   it("prevents a duplicate submission while a request is pending", async () => {
-    let resolveCreate: (value: unknown) => void = () => {};
+    let resolveCreate: (
+      value: CreateSubjectResult | PromiseLike<CreateSubjectResult>,
+    ) => void = () => {};
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     mockCreate.mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<CreateSubjectResult>((resolve) => {
         resolveCreate = resolve;
       }),
     );

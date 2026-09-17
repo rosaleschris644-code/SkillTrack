@@ -41,6 +41,8 @@ const mockLoadSubjectList = vi.mocked(loadSubjectList);
 const mockLoadFrameworkList = vi.mocked(loadCurriculumFrameworkList);
 const mockLoadGradeLevelList = vi.mocked(loadGradeLevelList);
 
+type CreateGradeLevelResult = Awaited<ReturnType<typeof createGradeLevel>>;
+
 const SAMPLE_GRADE_LEVEL: GradeLevelRecord = {
   id: 1,
   name: "Level Alpha",
@@ -154,9 +156,11 @@ describe("mutation form accessibility", () => {
   });
 
   it("announces submission status via a visible, readable button state", async () => {
-    let resolveCreate: (value: unknown) => void = () => {};
+    let resolveCreate: (
+      value: CreateGradeLevelResult | PromiseLike<CreateGradeLevelResult>,
+    ) => void = () => {};
     mockCreate.mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<CreateGradeLevelResult>((resolve) => {
         resolveCreate = resolve;
       }),
     );

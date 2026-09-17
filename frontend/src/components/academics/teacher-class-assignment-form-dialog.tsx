@@ -118,7 +118,7 @@ function selectableTeachers(
   const currentId = assignment?.teacher.id;
   const eligible: TeacherOption[] = records
     .filter(
-      (record) =>
+      (record): record is AdminUserRecord & { role: "TEACHER" } =>
         record.role === "TEACHER" &&
         (record.is_active || record.id === currentId),
     )

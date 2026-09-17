@@ -12,6 +12,12 @@ vi.mock("@/lib/academics/client", () => ({
 }));
 
 import { SchoolYearFormDialog } from "@/components/academics/school-year-form-dialog";
+import type { AcademicYearRecord } from "@/lib/academics/types";
+
+type OnSaved = (
+  record: AcademicYearRecord,
+  mode: "create" | "edit",
+) => void;
 
 const SCHOOL_YEAR = {
   id: 5,
@@ -26,7 +32,7 @@ beforeEach(() => {
   mockUpdateAcademicYear.mockReset();
 });
 
-function renderCreate(onSaved = vi.fn()) {
+function renderCreate(onSaved: OnSaved = vi.fn<OnSaved>()) {
   const onOpenChange = vi.fn();
   render(
     <SchoolYearFormDialog
@@ -39,7 +45,7 @@ function renderCreate(onSaved = vi.fn()) {
   return { onOpenChange, onSaved };
 }
 
-function CreateDialogHarness({ onSaved }: { onSaved: ReturnType<typeof vi.fn> }) {
+function CreateDialogHarness({ onSaved }: { onSaved: OnSaved }) {
   const [open, setOpen] = useState(false);
 
   return (

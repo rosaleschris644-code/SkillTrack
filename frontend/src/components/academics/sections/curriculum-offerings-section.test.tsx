@@ -34,6 +34,13 @@ const mockUpdate = vi.mocked(updateCurriculumSubject);
 const mockPreviewDeletion = vi.mocked(previewCurriculumSubjectDeletion);
 const mockDelete = vi.mocked(deleteCurriculumSubject);
 
+type FrameworkListResult = Awaited<
+  ReturnType<typeof loadCurriculumFrameworkList>
+>;
+type CreateCurriculumSubjectResult = Awaited<
+  ReturnType<typeof createCurriculumSubject>
+>;
+
 const FRAMEWORK_OPTIONS = [
   { id: 10, code: "FW-A", name: "Framework Alpha", is_active: true },
   { id: 11, code: "FW-B", name: "Framework Beta", is_active: false },
@@ -500,9 +507,11 @@ describe("CurriculumOfferingsSection", () => {
 
   it("disables submission until framework, grade level, and subject options finish loading", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
-    let resolveFrameworks: (value: unknown) => void = () => {};
+    let resolveFrameworks: (
+      value: FrameworkListResult | PromiseLike<FrameworkListResult>,
+    ) => void = () => {};
     mockFrameworkOptions.mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<FrameworkListResult>((resolve) => {
         resolveFrameworks = resolve;
       }),
     );
@@ -968,10 +977,14 @@ describe("CurriculumOfferingsSection", () => {
   });
 
   it("prevents a duplicate submission while a request is pending", async () => {
-    let resolveCreate: (value: unknown) => void = () => {};
+    let resolveCreate: (
+      value:
+        | CreateCurriculumSubjectResult
+        | PromiseLike<CreateCurriculumSubjectResult>,
+    ) => void = () => {};
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     mockCreate.mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<CreateCurriculumSubjectResult>((resolve) => {
         resolveCreate = resolve;
       }),
     );

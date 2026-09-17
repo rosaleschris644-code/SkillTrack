@@ -101,7 +101,7 @@ function selectableStudents(
   const currentId = enrollment?.student.id;
   const eligible: StudentOption[] = records
     .filter(
-      (record) =>
+      (record): record is AdminUserRecord & { role: "STUDENT" } =>
         record.role === "STUDENT" &&
         (record.is_active || record.id === currentId),
     )

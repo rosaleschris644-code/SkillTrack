@@ -25,6 +25,8 @@ const mockUpdate = vi.mocked(updateGradeLevel);
 const mockPreviewDeletion = vi.mocked(previewGradeLevelDeletion);
 const mockDelete = vi.mocked(deleteGradeLevel);
 
+type CreateGradeLevelResult = Awaited<ReturnType<typeof createGradeLevel>>;
+
 const GRADE_LEVELS = [
   { id: 1, name: "Level Alpha", position: 1, is_active: true },
   { id: 2, name: "Level Beta", position: 2, is_active: false },
@@ -544,10 +546,12 @@ describe("GradeLevelsSection", () => {
   });
 
   it("prevents a duplicate submission while a request is pending", async () => {
-    let resolveCreate: (value: unknown) => void = () => {};
+    let resolveCreate: (
+      value: CreateGradeLevelResult | PromiseLike<CreateGradeLevelResult>,
+    ) => void = () => {};
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
     mockCreate.mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<CreateGradeLevelResult>((resolve) => {
         resolveCreate = resolve;
       }),
     );

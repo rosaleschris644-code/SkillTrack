@@ -20,6 +20,7 @@ vi.mock("@/lib/accounts/client", () => ({
 }));
 
 import { TeacherClassAssignmentFormDialog } from "@/components/academics/teacher-class-assignment-form-dialog";
+import type { TeacherClassAssignmentRecord } from "@/lib/academics/types";
 
 const ACTIVE_CLASS = {
   id: 18,
@@ -90,7 +91,7 @@ const INACTIVE_TEACHER = {
   is_active: false,
 };
 
-const ASSIGNMENT = {
+const ASSIGNMENT: TeacherClassAssignmentRecord = {
   id: 27,
   teaching_class: ACTIVE_CLASS,
   teacher: {
@@ -107,7 +108,7 @@ const ASSIGNMENT = {
   status: "CURRENT" as const,
 };
 
-const HISTORICAL_ASSIGNMENT = {
+const HISTORICAL_ASSIGNMENT: TeacherClassAssignmentRecord = {
   ...ASSIGNMENT,
   id: 26,
   teaching_class: HISTORICAL_CLASS,
