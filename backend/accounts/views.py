@@ -8,11 +8,14 @@ from rest_framework import serializers
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .imports import BulkImportRequestError
+from .imports import build_bulk_import_preview
 from .models import User
 from .permissions import IsAdminRole
 from .permissions import IsTeacherOrAdmin
@@ -115,6 +118,18 @@ class AdminUserListCreateView(APIView):
             AdminUserListSerializer(user).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class AdminBulkImportPreviewView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    parser_classes = [MultiPartParser]
+
+    def post(self, request):
+        try:
+            preview = build_bulk_import_preview(request.data)
+        except BulkImportRequestError as exc:
+            return Response(exc.errors, status=status.HTTP_400_BAD_REQUEST)
+        return Response(preview)
 
 
 class AdminUserStatusView(APIView):
