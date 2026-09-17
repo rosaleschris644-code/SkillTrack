@@ -2,17 +2,21 @@ import csv
 import io
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
+from django.db import connection
+from django.db import transaction
 from django.db.models.functions import Lower
 from openpyxl import load_workbook
 from rest_framework import serializers
 
 from academics.models import Section
 from academics.models import StudentEnrollment
+from academics.services import create_student_enrollment
 
 
 MAX_IMPORT_UPLOAD_BYTES = 2 * 1024 * 1024
@@ -21,6 +25,8 @@ IMPORT_HEADERS = ("username", "first_name", "last_name", "email")
 STUDENT_ROSTER = "STUDENT_ROSTER"
 TEACHER = "TEACHER"
 PARENT_GUARDIAN = "PARENT_GUARDIAN"
+# One positive bigint key reserved for serializing bulk-import confirmations.
+BULK_IMPORT_CONFIRMATION_LOCK_KEY = 1_734_209_441
 
 User = get_user_model()
 IMPORT_ROLE_BY_KIND = {
@@ -34,6 +40,16 @@ class BulkImportRequestError(Exception):
     def __init__(self, errors):
         super().__init__("The bulk import request is invalid.")
         self.errors = errors
+
+
+class BulkImportConflict(Exception):
+    def __init__(self, preview):
+        super().__init__("The bulk import can no longer be confirmed.")
+        self.preview = preview
+
+
+class BulkImportCreationError(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -422,3 +438,104 @@ def build_bulk_import_preview(data):
         "rows": rows,
         "errors": {},
     }
+
+
+def _acquire_bulk_import_confirmation_lock():
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(%s::bigint)",
+            [BULK_IMPORT_CONFIRMATION_LOCK_KEY],
+        )
+
+
+def _create_imported_user(*, data, role):
+    return User.objects.create_user(
+        username=data["username"],
+        first_name=data["first_name"],
+        last_name=data["last_name"],
+        email=data["email"],
+        role=role,
+        is_active=True,
+        is_staff=False,
+        is_superuser=False,
+        password=None,
+    )
+
+
+def _safe_user_result(user):
+    return {
+        "id": user.pk,
+        "username": user.username,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "role": user.role,
+    }
+
+
+def confirm_bulk_import(data):
+    try:
+        with transaction.atomic():
+            _acquire_bulk_import_confirmation_lock()
+            preview = build_bulk_import_preview(data)
+            if not preview["summary"]["can_confirm"]:
+                raise BulkImportConflict(preview)
+
+            role = IMPORT_ROLE_BY_KIND[preview["kind"]]
+            context = preview["context"]
+            section = None
+            start_date = None
+            end_date = None
+            if preview["kind"] == STUDENT_ROSTER:
+                section = Section.objects.get(pk=context["section"]["id"])
+                start_date = date.fromisoformat(context["start_date"])
+                end_date = (
+                    date.fromisoformat(context["end_date"])
+                    if context["end_date"] is not None
+                    else None
+                )
+
+            result_rows = []
+            created_enrollments = 0
+            for row in preview["rows"]:
+                user = _create_imported_user(data=row["data"], role=role)
+                enrollment_result = None
+                if preview["kind"] == STUDENT_ROSTER:
+                    enrollment = create_student_enrollment(
+                        student=user,
+                        section=section,
+                        start_date=start_date,
+                        end_date=end_date,
+                    )
+                    created_enrollments += 1
+                    enrollment_result = {
+                        "id": enrollment.pk,
+                        "section_id": enrollment.section_id,
+                        "start_date": enrollment.start_date.isoformat(),
+                        "end_date": (
+                            enrollment.end_date.isoformat()
+                            if enrollment.end_date is not None
+                            else None
+                        ),
+                    }
+                result_rows.append(
+                    {
+                        "row_number": row["row_number"],
+                        "user": _safe_user_result(user),
+                        "student_enrollment": enrollment_result,
+                    }
+                )
+
+            return {
+                "kind": preview["kind"],
+                "summary": {
+                    "created_users": len(result_rows),
+                    "created_enrollments": created_enrollments,
+                },
+                "context": context,
+                "rows": result_rows,
+            }
+    except (BulkImportRequestError, BulkImportConflict):
+        raise
+    except Exception as exc:
+        raise BulkImportCreationError from exc

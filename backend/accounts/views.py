@@ -14,8 +14,11 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .imports import BulkImportConflict
+from .imports import BulkImportCreationError
 from .imports import BulkImportRequestError
 from .imports import build_bulk_import_preview
+from .imports import confirm_bulk_import
 from .models import User
 from .permissions import IsAdminRole
 from .permissions import IsTeacherOrAdmin
@@ -130,6 +133,39 @@ class AdminBulkImportPreviewView(APIView):
         except BulkImportRequestError as exc:
             return Response(exc.errors, status=status.HTTP_400_BAD_REQUEST)
         return Response(preview)
+
+
+class AdminBulkImportConfirmView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    parser_classes = [MultiPartParser]
+
+    def post(self, request):
+        try:
+            result = confirm_bulk_import(request.data)
+        except BulkImportRequestError as exc:
+            return Response(exc.errors, status=status.HTTP_400_BAD_REQUEST)
+        except BulkImportConflict as exc:
+            return Response(
+                {
+                    "detail": (
+                        "The import can no longer be confirmed. "
+                        "Review the latest validation results."
+                    ),
+                    "preview": exc.preview,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except BulkImportCreationError:
+            return Response(
+                {
+                    "detail": (
+                        "The import could not be completed. "
+                        "No records were created."
+                    ),
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(result, status=status.HTTP_201_CREATED)
 
 
 class AdminUserStatusView(APIView):

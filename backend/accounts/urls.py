@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .views import AdminBulkImportConfirmView
 from .views import AdminBulkImportPreviewView
 from .views import AdminUserListCreateView
 from .views import AdminUserEmailView
@@ -21,6 +22,11 @@ urlpatterns = [
     path("me/", CurrentUserView.as_view(), name="me"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("students/", StudentListView.as_view(), name="students"),
+    path(
+        "admin/imports/confirm/",
+        AdminBulkImportConfirmView.as_view(),
+        name="admin-import-confirm",
+    ),
     path(
         "admin/imports/preview/",
         AdminBulkImportPreviewView.as_view(),
