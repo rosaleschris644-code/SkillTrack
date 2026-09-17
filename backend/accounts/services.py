@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import secrets
 from datetime import timedelta
 from urllib.parse import quote
@@ -13,6 +14,9 @@ from django.utils import timezone
 
 from .models import AccountSetupToken
 from .models import User
+
+
+logger = logging.getLogger(__name__)
 
 
 ACCOUNT_SETUP_TOKEN_TTL = timedelta(hours=24)
@@ -118,6 +122,14 @@ def send_account_setup_invitation(*, user, issued_by):
             fail_silently=False,
         )
     except Exception as exc:
+        smtp_code = getattr(exc, "smtp_code", None)
+        if isinstance(smtp_code, bool) or not isinstance(smtp_code, int):
+            smtp_code = None
+        logger.error(
+            "Account setup invitation send failed: exception_class=%s smtp_code=%s",
+            type(exc).__name__,
+            smtp_code,
+        )
         raise AccountSetupInvitationDeliveryError from exc
     if sent_count != 1:
         raise AccountSetupInvitationDeliveryError

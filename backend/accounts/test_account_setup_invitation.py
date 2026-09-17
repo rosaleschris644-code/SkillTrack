@@ -11,11 +11,13 @@ from rest_framework.test import APITestCase
 
 from .models import AccountSetupToken
 from .services import ACCOUNT_SETUP_TOKEN_TTL
+from .services import AccountSetupInvitationDeliveryError
 from .services import InvalidAccountSetupToken
 from .services import build_account_setup_url
 from .services import consume_account_setup_token
 from .services import digest_account_setup_token
 from .services import issue_account_setup_token
+from .services import send_account_setup_invitation
 
 
 VALID_PASSWORD = "Invitation-Violet-Orbit-93!"
@@ -252,6 +254,35 @@ class AccountSetupInvitationAPITests(APITestCase):
             raw_token=prior_raw,
             new_password=VALID_PASSWORD,
         )
+
+    def test_send_failure_logs_only_safe_structural_diagnostics(self):
+        class ProviderPrivateError(RuntimeError):
+            smtp_code = 535
+
+        raw_token = "raw-setup-token-that-must-not-be-logged"
+        provider_detail = "smtp-provider-private-detail-that-must-not-be-logged"
+
+        with (
+            patch("accounts.services.secrets.token_urlsafe", return_value=raw_token),
+            patch(
+                "accounts.services.send_mail",
+                side_effect=ProviderPrivateError(provider_detail),
+            ),
+            self.assertLogs("accounts.services", level="ERROR") as captured,
+            self.assertRaises(AccountSetupInvitationDeliveryError),
+        ):
+            send_account_setup_invitation(
+                user=self.teacher,
+                issued_by=self.admin,
+            )
+
+        log_output = "\n".join(captured.output)
+        self.assertIn("exception_class=ProviderPrivateError", log_output)
+        self.assertIn("smtp_code=535", log_output)
+        self.assertNotIn(provider_detail, log_output)
+        self.assertNotIn(raw_token, log_output)
+        self.assertNotIn("/setup#token=", log_output)
+        self.assertNotIn(self.teacher.email, log_output)
 
 
 class AccountSetupURLTests(APITestCase):
