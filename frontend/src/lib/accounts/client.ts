@@ -1,4 +1,8 @@
 import {
+  parseBulkImportConflict,
+  parseBulkImportConfirmResult,
+  parseBulkImportPreview,
+  parseBulkImportRequestErrors,
   parseAccountSetupInvitationMutationErrors,
   parseAccountSetupInvitationRecord,
   parseAccountSetupMutationErrors,
@@ -14,8 +18,161 @@ import {
   type AdminUserField,
   type AdminUserRecord,
   type ManagedRole,
+  type BulkImportConfirmResult,
+  type BulkImportConflict,
+  type BulkImportInput,
+  type BulkImportPreview,
+  type BulkImportRequestErrors,
   type StudentPickerRecord,
 } from "@/lib/accounts/types";
+
+export type BulkImportPreviewResult =
+  | { ok: true; status: 200; data: BulkImportPreview }
+  | {
+      ok: false;
+      kind: "validation";
+      status: 400;
+      errors: BulkImportRequestErrors;
+    }
+  | { ok: false; kind: "failure"; status: number; message: string };
+
+export type BulkImportConfirmMutationResult =
+  | { ok: true; status: 201; data: BulkImportConfirmResult }
+  | {
+      ok: false;
+      kind: "conflict";
+      status: 409;
+      data: BulkImportConflict;
+    }
+  | {
+      ok: false;
+      kind: "validation";
+      status: 400;
+      errors: BulkImportRequestErrors;
+    }
+  | { ok: false; kind: "failure"; status: number; message: string };
+
+const BULK_IMPORT_FALLBACK =
+  "We could not process this import. Please try again.";
+
+export function buildBulkImportFormData(input: BulkImportInput): FormData {
+  const formData = new FormData();
+  formData.set("kind", input.kind);
+  formData.set("file", input.file, input.file.name);
+  if (input.kind === "STUDENT_ROSTER") {
+    formData.set("section_id", String(input.section_id));
+    formData.set("start_date", input.start_date);
+    if (input.end_date !== undefined && input.end_date !== null) {
+      formData.set("end_date", input.end_date);
+    }
+  }
+  return formData;
+}
+
+async function readResponseJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function previewAdminBulkImport(
+  input: BulkImportInput,
+  signal: AbortSignal,
+): Promise<BulkImportPreviewResult> {
+  const response = await fetch("/api/admin/imports/preview", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    body: buildBulkImportFormData(input),
+  });
+  const value = await readResponseJson(response);
+
+  if (response.status === 200) {
+    const data = parseBulkImportPreview(value);
+    return data
+      ? { ok: true, status: 200, data }
+      : {
+          ok: false,
+          kind: "failure",
+          status: 502,
+          message: BULK_IMPORT_FALLBACK,
+        };
+  }
+  if (response.status === 400) {
+    const errors = parseBulkImportRequestErrors(value);
+    return errors
+      ? { ok: false, kind: "validation", status: 400, errors }
+      : {
+          ok: false,
+          kind: "failure",
+          status: 502,
+          message: BULK_IMPORT_FALLBACK,
+        };
+  }
+  return {
+    ok: false,
+    kind: "failure",
+    status: response.status,
+    message: BULK_IMPORT_FALLBACK,
+  };
+}
+
+export async function confirmAdminBulkImport(
+  input: BulkImportInput,
+  signal: AbortSignal,
+): Promise<BulkImportConfirmMutationResult> {
+  const response = await fetch("/api/admin/imports/confirm", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    body: buildBulkImportFormData(input),
+  });
+  const value = await readResponseJson(response);
+
+  if (response.status === 201) {
+    const data = parseBulkImportConfirmResult(value);
+    return data
+      ? { ok: true, status: 201, data }
+      : {
+          ok: false,
+          kind: "failure",
+          status: 502,
+          message: BULK_IMPORT_FALLBACK,
+        };
+  }
+  if (response.status === 409) {
+    const data = parseBulkImportConflict(value);
+    return data
+      ? { ok: false, kind: "conflict", status: 409, data }
+      : {
+          ok: false,
+          kind: "failure",
+          status: 502,
+          message: BULK_IMPORT_FALLBACK,
+        };
+  }
+  if (response.status === 400) {
+    const errors = parseBulkImportRequestErrors(value);
+    return errors
+      ? { ok: false, kind: "validation", status: 400, errors }
+      : {
+          ok: false,
+          kind: "failure",
+          status: 502,
+          message: BULK_IMPORT_FALLBACK,
+        };
+  }
+  return {
+    ok: false,
+    kind: "failure",
+    status: response.status,
+    message: BULK_IMPORT_FALLBACK,
+  };
+}
 
 export type AccountSetupMutationResult<T> =
   | { ok: true; status: number; data: T }

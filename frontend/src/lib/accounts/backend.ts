@@ -18,7 +18,7 @@ export type AccountsMethod = "GET" | "POST" | "PATCH";
 interface AccountsBackendRequest<T> {
   path: string;
   method: AccountsMethod;
-  body?: Record<string, unknown>;
+  body?: Record<string, unknown> | FormData;
   parseSuccess: SuccessParser<T>;
   // Statuses whose sanitized JSON body should reach the caller as-is — e.g.
   // a 400 with field errors a create/status form needs to display. Every
@@ -28,6 +28,11 @@ interface AccountsBackendRequest<T> {
   // top-level `password` field. This remains opt-in so every other accounts
   // request keeps the default sensitive-key rejection.
   allowPasswordValidationError?: boolean;
+  typedPassthroughErrorStatuses?: ReadonlySet<number>;
+  parsePassthroughError?: (
+    status: number,
+    value: unknown,
+  ) => unknown | null;
 }
 
 type RefreshResult =
@@ -160,8 +165,18 @@ function safeBackendFailure<T>(
     );
   }
   if (request.passthroughErrorStatuses?.has(response.status)) {
+    if (request.typedPassthroughErrorStatuses?.has(response.status)) {
+      const error = request.parsePassthroughError?.(
+        response.status,
+        response.data,
+      );
+      return error
+        ? authJsonResponse(error, { status: response.status })
+        : apiError("SkillTrack returned an invalid response.", 502);
+    }
     const submittedPassword =
       request.allowPasswordValidationError &&
+      !(request.body instanceof FormData) &&
       typeof request.body?.password === "string" &&
       request.body.password.length > 0
         ? request.body.password

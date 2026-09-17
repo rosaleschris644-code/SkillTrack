@@ -46,8 +46,12 @@ export async function requestDjango(
   }
 
   const headers = new Headers({ Accept: "application/json" });
-  if (options.body !== undefined) {
+  let body: BodyInit | undefined;
+  if (options.body instanceof FormData) {
+    body = options.body;
+  } else if (options.body !== undefined) {
     headers.set("Content-Type", "application/json");
+    body = JSON.stringify(options.body);
   }
   if (options.accessToken) {
     headers.set("Authorization", `Bearer ${options.accessToken}`);
@@ -57,8 +61,7 @@ export async function requestDjango(
     const response = await fetch(url, {
       method: options.method,
       headers,
-      body:
-        options.body === undefined ? undefined : JSON.stringify(options.body),
+      body,
       cache: "no-store",
     });
 
