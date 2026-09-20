@@ -249,6 +249,10 @@ describe("AdminUsersPage", () => {
       "href",
       "/workspace/users/import",
     );
+    expect(screen.getByRole("link", { name: /parent & learner links/i })).toHaveAttribute(
+      "href",
+      "/workspace/users/parent-links",
+    );
   });
 
   it("offers Setup access for managed users and opens it for the selected user", async () => {
