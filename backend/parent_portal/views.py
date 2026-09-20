@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsParentRole
+from accounts.permissions import IsAdminRole
 from accounts.permissions import IsTeacherOrAdmin
 from assessments.models import ResultRecommendation
 from assessments.serializers import StudentRecommendationSerializer
@@ -17,6 +18,9 @@ from .serializers import ParentReportRequestCreateSerializer
 from .serializers import ParentReportRequestSerializer
 from .serializers import TeacherParentReportRequestSerializer
 from .serializers import UserIdentitySerializer
+from .serializers import AdminParentStudentLinkCreateSerializer
+from .serializers import AdminParentStudentLinkSerializer
+from .serializers import AdminParentStudentLinkVerificationSerializer
 from .services import REPORT_REQUEST_ALREADY_EXISTS_CODE
 from .services import REPORT_REQUEST_ALREADY_EXISTS_MESSAGE
 from .services import REPORT_REQUEST_INVALID_TRANSITION_CODE
@@ -30,6 +34,77 @@ from .services import list_parent_reportable_submissions
 from .services import list_teacher_report_requests
 from .services import list_verified_linked_students
 from .services import reject_report_request
+from .services import ParentStudentLinkError
+from .services import create_parent_student_link
+from .services import list_admin_parent_student_links
+from .services import set_parent_student_link_verified
+
+
+_LINK_ERROR_DETAILS = {
+    "invalid_parent": ("parent_id", "Select an active Parent account."),
+    "invalid_student": ("student_id", "Select an active Student account."),
+    "inactive_parent": ("parent_id", "Select an active Parent account."),
+    "inactive_student": ("student_id", "Select an active Student account."),
+    "invalid_link": ("non_field_errors", "This link could not be created."),
+}
+
+
+def _link_error_response(exc):
+    if exc.code == "already_exists":
+        return Response(
+            {
+                "code": "parent_student_link.already_exists",
+                "detail": "This parent and learner are already linked.",
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+    field, message = _LINK_ERROR_DETAILS.get(
+        exc.code, ("non_field_errors", "This link could not be updated."),
+    )
+    return Response({field: [message]}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AdminParentStudentLinkAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+
+class AdminParentStudentLinkListCreateView(AdminParentStudentLinkAPIView):
+    def get(self, request):
+        verified = request.query_params.get("verified")
+        if verified not in (None, "true", "false"):
+            return Response(
+                {"verified": ["Use true or false."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        links = list_admin_parent_student_links(
+            verified=None if verified is None else verified == "true",
+        )
+        return Response(AdminParentStudentLinkSerializer(links, many=True).data)
+
+    def post(self, request):
+        serializer = AdminParentStudentLinkCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            link = create_parent_student_link(**serializer.validated_data)
+        except ParentStudentLinkError as exc:
+            return _link_error_response(exc)
+        return Response(
+            AdminParentStudentLinkSerializer(link).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AdminParentStudentLinkVerificationView(AdminParentStudentLinkAPIView):
+    def patch(self, request, link_id):
+        serializer = AdminParentStudentLinkVerificationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            link = set_parent_student_link_verified(
+                link_id, serializer.validated_data["is_verified"],
+            )
+        except ParentStudentLinkError as exc:
+            return _link_error_response(exc)
+        return Response(AdminParentStudentLinkSerializer(link).data)
 
 REPORT_REQUEST_INVALID_CODE = "parent_report_request.invalid"
 _REPORT_REQUEST_ERROR_DETAILS = {

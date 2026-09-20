@@ -20,6 +20,83 @@ REPORT_REQUEST_INVALID_TRANSITION_MESSAGE = (
 )
 
 
+class ParentStudentLinkError(Exception):
+    """A fixed code; API responses never include model/database exception text."""
+
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+def list_admin_parent_student_links(*, verified=None):
+    links = ParentStudentLink.objects.select_related("parent", "student")
+    if verified is not None:
+        links = links.filter(is_verified=verified)
+    return links.order_by("-created_at", "id")
+
+
+def create_parent_student_link(parent_id, student_id):
+    """Create unverified, serializing competing attempts on the two users."""
+    user_model = get_user_model()
+    try:
+        with transaction.atomic():
+            users = {
+                user.pk: user
+                for user in user_model.objects.select_for_update()
+                .filter(pk__in=(parent_id, student_id))
+                .order_by("pk")
+            }
+            parent = users.get(parent_id)
+            student = users.get(student_id)
+            if parent is None or parent.role != user_model.Role.PARENT:
+                raise ParentStudentLinkError("invalid_parent")
+            if student is None or student.role != user_model.Role.STUDENT:
+                raise ParentStudentLinkError("invalid_student")
+            if not parent.is_active:
+                raise ParentStudentLinkError("inactive_parent")
+            if not student.is_active:
+                raise ParentStudentLinkError("inactive_student")
+            if ParentStudentLink.objects.filter(
+                parent_id=parent_id, student_id=student_id,
+            ).exists():
+                raise ParentStudentLinkError("already_exists")
+            link = ParentStudentLink(parent=parent, student=student)
+            try:
+                link.full_clean()
+            except ValidationError as exc:
+                raise ParentStudentLinkError("invalid_link") from exc
+            link.save()
+    except IntegrityError as exc:
+        raise ParentStudentLinkError("already_exists") from exc
+    return link
+
+
+def set_parent_student_link_verified(link_id, is_verified):
+    with transaction.atomic():
+        # Lock only the link row; related users are read after the lock.
+        link = ParentStudentLink.objects.select_for_update().filter(
+            pk=link_id,
+        ).first()
+        if link is None:
+            raise Http404
+        if is_verified:
+            user_model = get_user_model()
+            active_ids = set(user_model.objects.filter(
+                pk__in=(link.parent_id, link.student_id), is_active=True,
+            ).values_list("pk", flat=True))
+            if link.parent_id not in active_ids:
+                raise ParentStudentLinkError("inactive_parent")
+            if link.student_id not in active_ids:
+                raise ParentStudentLinkError("inactive_student")
+        if link.is_verified != is_verified:
+            link.is_verified = is_verified
+            link.save(update_fields=("is_verified", "updated_at"))
+        # Resolve identities while the status mutation is still authoritative.
+        link.parent
+        link.student
+        return link
+
+
 def list_verified_linked_students(parent):
     """The parent's own verified children only — ordered deterministically."""
     user_model = get_user_model()
@@ -42,11 +119,15 @@ def list_parent_reportable_submissions(parent):
 
 
 def list_parent_report_requests(parent):
-    """A parent's own report requests, in any status."""
+    """A parent's requests for currently verified linked learners only."""
     return ParentReportRequest.objects.select_related(
         "submission__assignment__assessment",
         "submission__assignment__student",
-    ).filter(parent=parent)
+    ).filter(
+        parent=parent,
+        submission__assignment__student__student_parent_links__parent=parent,
+        submission__assignment__student__student_parent_links__is_verified=True,
+    )
 
 
 def create_report_request(parent, submission_id) -> ParentReportRequest:
@@ -88,14 +169,19 @@ def create_report_request(parent, submission_id) -> ParentReportRequest:
 
 
 def get_parent_report_request(parent, request_id) -> ParentReportRequest:
-    """One of the parent's own requests, in any status, or Http404.
+    """One of the parent's verified-linked requests, or Http404.
 
-    Another parent's request id resolves identically to a nonexistent one.
+    Another parent's or now-unlinked request resolves as a nonexistent one.
     """
     report_request = ParentReportRequest.objects.select_related(
         "submission__assignment__assessment",
         "submission__assignment__student",
-    ).filter(pk=request_id, parent=parent).first()
+    ).filter(
+        pk=request_id,
+        parent=parent,
+        submission__assignment__student__student_parent_links__parent=parent,
+        submission__assignment__student__student_parent_links__is_verified=True,
+    ).first()
     if report_request is None:
         raise Http404
     return report_request

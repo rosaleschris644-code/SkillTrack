@@ -8,10 +8,22 @@ from .views import TeacherParentReportRequestApproveView
 from .views import TeacherParentReportRequestDetailView
 from .views import TeacherParentReportRequestListView
 from .views import TeacherParentReportRequestRejectView
+from .views import AdminParentStudentLinkListCreateView
+from .views import AdminParentStudentLinkVerificationView
 
 app_name = "parent_portal"
 
 urlpatterns = [
+    path(
+        "admin/links/",
+        AdminParentStudentLinkListCreateView.as_view(),
+        name="admin-link-list-create",
+    ),
+    path(
+        "admin/links/<int:link_id>/verification/",
+        AdminParentStudentLinkVerificationView.as_view(),
+        name="admin-link-verification",
+    ),
     path(
         "linked-students/",
         ParentLinkedStudentListView.as_view(),

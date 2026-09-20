@@ -4,6 +4,7 @@ from assessments.models import Submission
 from assessments.services import _percentage_for
 
 from .models import ParentReportRequest
+from .models import ParentStudentLink
 
 
 class UserIdentitySerializer(serializers.Serializer):
@@ -14,6 +15,43 @@ class UserIdentitySerializer(serializers.Serializer):
     username = serializers.CharField(read_only=True)
     first_name = serializers.CharField(read_only=True)
     last_name = serializers.CharField(read_only=True)
+
+
+class AdminLinkUserIdentitySerializer(UserIdentitySerializer):
+    email = serializers.EmailField(read_only=True)
+    is_active = serializers.BooleanField(read_only=True)
+
+
+class AdminParentStudentLinkSerializer(serializers.ModelSerializer):
+    parent = AdminLinkUserIdentitySerializer(read_only=True)
+    student = AdminLinkUserIdentitySerializer(read_only=True)
+
+    class Meta:
+        model = ParentStudentLink
+        fields = (
+            "id", "parent", "student", "is_verified", "created_at", "updated_at",
+        )
+        read_only_fields = fields
+
+
+class _ExactFieldsSerializer(serializers.Serializer):
+    def validate(self, attrs):
+        if set(self.initial_data) != set(self.fields):
+            unknown = set(self.initial_data) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError({
+                    "non_field_errors": ["This request has unknown fields."],
+                })
+        return attrs
+
+
+class AdminParentStudentLinkCreateSerializer(_ExactFieldsSerializer):
+    parent_id = serializers.IntegerField(min_value=1)
+    student_id = serializers.IntegerField(min_value=1)
+
+
+class AdminParentStudentLinkVerificationSerializer(_ExactFieldsSerializer):
+    is_verified = serializers.BooleanField()
 
 
 class ParentReportableSubmissionSerializer(serializers.ModelSerializer):
