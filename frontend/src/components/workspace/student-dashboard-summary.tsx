@@ -31,7 +31,7 @@ function summaryError(status: number): string {
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
-  return "We could not load your workspace summary. Please try again.";
+  return "We could not load your dashboard summary. Please try again.";
 }
 
 function StudentDashboardSummarySkeleton() {
@@ -41,7 +41,7 @@ function StudentDashboardSummarySkeleton() {
       aria-live="polite"
       className="grid gap-4 sm:grid-cols-3"
     >
-      <span className="sr-only">Loading your workspace summary.</span>
+      <span className="sr-only">Loading your dashboard summary.</span>
       {[0, 1, 2].map((item) => (
         <div key={item} className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40">
           <Skeleton className="h-4 w-1/2 bg-sky-100 dark:bg-sky-900/30" />
@@ -123,7 +123,7 @@ export function StudentDashboardSummaryPanel() {
         tabIndex={-1}
         className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
       >
-        <h2 className="text-lg font-semibold">Workspace summary unavailable</h2>
+        <h2 className="text-lg font-semibold">Dashboard summary unavailable</h2>
         <p className="mt-2 text-sm leading-6">{error}</p>
         <Button
           type="button"
@@ -169,7 +169,7 @@ export function StudentDashboardSummaryPanel() {
   return (
     <section aria-labelledby="student-dashboard-summary-heading">
       <h2 id="student-dashboard-summary-heading" className="sr-only">
-        Your workspace summary
+        Your dashboard summary
       </h2>
       <div className="grid gap-4 sm:grid-cols-3">
         <SummaryCard

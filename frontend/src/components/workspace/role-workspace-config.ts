@@ -19,7 +19,7 @@ export const ROLE_WORKSPACE_CONFIG = {
     eyebrow: "Platform foundation",
     heading: "Manage the SkillTrack foundation.",
     description:
-      "Your workspace will support user access, assessment governance, and platform oversight as the system grows.",
+      "Use your dashboard to manage user access and curriculum configuration, and review available administration tools.",
     plannedModules: [
       {
         name: "Assessment governance",
@@ -34,10 +34,10 @@ export const ROLE_WORKSPACE_CONFIG = {
   },
   TEACHER: {
     roleLabel: "Teacher",
-    eyebrow: "Teaching workspace",
+    eyebrow: "Teaching dashboard",
     heading: "Prepare clearer learning decisions.",
     description:
-      "Your workspace will support assessment creation, student skill review, and teacher-approved recommendations.",
+      "Use your dashboard to create and assign assessments, review results, and manage parent report requests.",
     plannedModules: [
       {
         name: "Student skill progress",
@@ -53,10 +53,10 @@ export const ROLE_WORKSPACE_CONFIG = {
   },
   STUDENT: {
     roleLabel: "Student",
-    eyebrow: "Learning workspace",
+    eyebrow: "Learning dashboard",
     heading: "Understand your developing skills.",
     description:
-      "Your workspace will help you complete assigned assessments and review teacher-approved learning guidance.",
+      "Use your dashboard to complete assigned assessments and review submitted results and teacher-approved guidance.",
     plannedModules: [
       {
         name: "Skill progress",
@@ -72,10 +72,10 @@ export const ROLE_WORKSPACE_CONFIG = {
   },
   PARENT: {
     roleLabel: "Parent",
-    eyebrow: "Family workspace",
+    eyebrow: "Family dashboard",
     heading: "Stay informed about learner progress.",
     description:
-      "Your workspace will provide clear, teacher-reviewed progress information for the learner connected to your account.",
+      "Use your dashboard to request and review approved assessment reports for learners connected to your account.",
     plannedModules: [
       {
         name: "Learner progress",

@@ -38,7 +38,7 @@ function summaryError(status: number): string {
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
-  return "We could not load your workspace summary. Please try again.";
+  return "We could not load your dashboard summary. Please try again.";
 }
 
 function TeacherDashboardSummarySkeleton() {
@@ -48,7 +48,7 @@ function TeacherDashboardSummarySkeleton() {
       aria-live="polite"
       className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
     >
-      <span className="sr-only">Loading your workspace summary.</span>
+      <span className="sr-only">Loading your dashboard summary.</span>
       {[0, 1, 2, 3].map((item) => (
         <div key={item} className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40">
           <Skeleton className="h-4 w-1/2 bg-sky-100 dark:bg-sky-900/30" />
@@ -130,7 +130,7 @@ export function TeacherDashboardSummaryPanel() {
         tabIndex={-1}
         className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
       >
-        <h2 className="text-lg font-semibold">Workspace summary unavailable</h2>
+        <h2 className="text-lg font-semibold">Dashboard summary unavailable</h2>
         <p className="mt-2 text-sm leading-6">{error}</p>
         <Button
           type="button"
@@ -164,7 +164,7 @@ export function TeacherDashboardSummaryPanel() {
           No assessments yet.
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-          Once you create and assign an assessment, your workspace summary will
+          Once you create and assign an assessment, your dashboard summary will
           appear here.
         </p>
         <OpenAssessmentsAction />
@@ -178,7 +178,7 @@ export function TeacherDashboardSummaryPanel() {
         id="teacher-dashboard-summary-heading"
         className="sr-only"
       >
-        Your workspace summary
+        Your dashboard summary
       </h2>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard

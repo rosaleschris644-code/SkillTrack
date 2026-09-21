@@ -355,6 +355,63 @@ describe("WorkspaceShell users navigation", () => {
   );
 });
 
+describe("WorkspaceShell dashboard terminology and current navigation", () => {
+  it.each([
+    ["ADMIN", "Administrator"],
+    ["TEACHER", "Teacher"],
+    ["STUDENT", "Student"],
+    ["PARENT", "Parent"],
+  ] as const)("presents /workspace as the %s Dashboard", (role, roleLabel) => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS[role],
+    });
+
+    const dashboard = screen.getByRole("link", { name: /dashboard/i });
+    expect(dashboard).toHaveAttribute("href", "/workspace");
+    expect(dashboard).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText(`${roleLabel} dashboard`)).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/\bworkspace\b/i);
+  });
+
+  it.each([
+    ["ADMIN", "/workspace/users", "Users"],
+    ["TEACHER", "/workspace/assessments", "Assessments"],
+    ["STUDENT", "/workspace/assigned", "Assigned assessments"],
+    ["PARENT", "/workspace/reports", "Reports"],
+  ] as const)(
+    "keeps the %s child navigation current instead of Dashboard",
+    (role, pathname, childLabel) => {
+      navigationMocks.pathname = pathname;
+      renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+        user: MOCK_USERS[role],
+      });
+
+      expect(screen.getByRole("link", { name: /dashboard/i })).not.toHaveAttribute(
+        "aria-current",
+      );
+      expect(screen.getByRole("link", { name: childLabel })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    },
+  );
+
+  it("keeps capability cards, live summaries, and planned-module status intact", () => {
+    const { unmount } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.TEACHER,
+    });
+    expect(screen.getByRole("heading", { name: "Assessments" })).toBeInTheDocument();
+    expect(screen.getByText("Live summary")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Planned modules" })).toBeInTheDocument();
+    expect(screen.getAllByText("Planned").length).toBeGreaterThan(0);
+    unmount();
+
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.STUDENT });
+    expect(screen.getByRole("heading", { name: "Assigned assessments" })).toBeInTheDocument();
+    expect(screen.getByText("Live summary")).toBeInTheDocument();
+  });
+});
+
 describe("WorkspaceShell School Setup navigation", () => {
   it("shows the School Setup link for an administrator", () => {
     renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {

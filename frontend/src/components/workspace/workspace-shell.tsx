@@ -208,7 +208,7 @@ function PlannedModules({
             id="planned-modules-heading"
             className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
           >
-            Planned workspace modules
+            Planned modules
           </h2>
         </div>
         <p className="max-w-md text-sm leading-6 text-muted-foreground">
@@ -262,7 +262,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     return (
       <main className="flex min-h-svh items-center justify-center bg-sky-50 px-5 text-foreground dark:bg-background">
         <p role="status" className="max-w-md text-center text-sm text-muted-foreground">
-          Verified workspace identity is unavailable. Please return to sign in.
+          Verified dashboard identity is unavailable. Please return to sign in.
         </p>
       </main>
     );
@@ -331,7 +331,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             <div className="min-w-0">
               <p className="font-semibold tracking-tight">SkillTrack</p>
               <p className="truncate text-xs text-muted-foreground">
-                {config.roleLabel} workspace
+                {config.roleLabel} dashboard
               </p>
             </div>
           </div>
@@ -385,7 +385,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         className="grid w-full flex-1 lg:grid-cols-[15rem_minmax(0,1fr)]"
       >
         <aside className="border-b border-sky-100 bg-white/70 px-4 py-3 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7 dark:border-border dark:bg-card/40">
-          <nav aria-label="Workspace navigation">
+          <nav aria-label="Dashboard navigation">
             <p className="hidden px-3 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase lg:block">
               {config.eyebrow}
             </p>
@@ -400,7 +400,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               }`}
             >
               <LayoutDashboard aria-hidden="true" className="size-4" />
-              Workspace
+              Dashboard
               <span className="ml-auto text-xs font-medium text-sky-700 lg:hidden dark:text-sky-300">
                 {config.roleLabel}
               </span>
@@ -543,7 +543,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             {user.role === "TEACHER" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
                 <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
-                  Your workspace at a glance
+                  Your dashboard at a glance
                 </p>
                 <h2
                   id="workspace-summary-heading"
@@ -560,7 +560,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             {user.role === "STUDENT" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
                 <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
-                  Your workspace at a glance
+                  Your dashboard at a glance
                 </p>
                 <h2
                   id="workspace-summary-heading"
@@ -644,7 +644,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             ) : null}
 
             <p className="mt-6 text-xs leading-5 text-muted-foreground">
-              Use the workspace navigation to access the features available to
+              Use the dashboard navigation to access the features available to
               your role.
             </p>
               </>
