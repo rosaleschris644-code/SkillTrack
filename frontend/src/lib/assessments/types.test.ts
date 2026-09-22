@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { parseAssessmentDetail } from "@/lib/assessments/types";
+import {
+  parseAssessmentDetail,
+  parseAssessmentLifecycleApiError,
+  parseAssessmentLifecycleResult,
+  parseManagedAssessmentList,
+  parseStudentAssessmentDetail,
+  parseStudentAssignmentListItem,
+} from "@/lib/assessments/types";
 
 const baseAssessment = {
   id: 1,
@@ -65,5 +72,90 @@ describe("parseAssessmentDetail curriculum context", () => {
     });
 
     expect(result).toBeNull();
+  });
+});
+
+describe("assessment lifecycle parsers", () => {
+  const managedAssessment = {
+    id: 7,
+    title: "Lifecycle assessment",
+    subject: "Science",
+    grade_level: "Grade 8",
+    duration_minutes: 20,
+    question_count: 2,
+    total_points: 10,
+    created_at: "2026-09-20T00:00:00Z",
+    updated_at: "2026-09-21T00:00:00Z",
+  };
+
+  it.each(["DRAFT", "PUBLISHED", "CLOSED"] as const)(
+    "accepts managed status %s",
+    (status) => {
+      expect(parseManagedAssessmentList([{ ...managedAssessment, status }]))
+        .toEqual([{ ...managedAssessment, status }]);
+    },
+  );
+
+  it.each(["FOR_REVIEW", "APPROVED", "ARCHIVED"] as const)(
+    "rejects unmanaged status %s",
+    (status) => {
+      expect(parseManagedAssessmentList([{ ...managedAssessment, status }])).toBeNull();
+    },
+  );
+
+  it("accepts only the exact closed lifecycle result", () => {
+    expect(parseAssessmentLifecycleResult({ id: 12, status: "CLOSED" })).toEqual({
+      id: 12,
+      status: "CLOSED",
+    });
+    expect(parseAssessmentLifecycleResult({ id: 12, status: "PUBLISHED" })).toBeNull();
+    expect(
+      parseAssessmentLifecycleResult({ id: 12, status: "CLOSED", extra: true }),
+    ).toBeNull();
+  });
+
+  it("accepts only the fixed invalid-transition conflict", () => {
+    const error = {
+      code: "assessment.invalid_transition",
+      detail: "This assessment cannot be closed from its current status.",
+    } as const;
+    expect(parseAssessmentLifecycleApiError(error)).toEqual(error);
+    expect(parseAssessmentLifecycleApiError({ ...error, detail: "raw error" })).toBeNull();
+    expect(parseAssessmentLifecycleApiError({ ...error, token: "unsafe" })).toBeNull();
+  });
+
+  it("requires lifecycle status in student list and detail contracts", () => {
+    expect(
+      parseStudentAssignmentListItem({
+        id: 3,
+        assessment_id: 8,
+        assessment_title: "Quiz",
+        assessment_status: "CLOSED",
+        assigned_at: "2026-09-21T00:00:00Z",
+        is_submitted: false,
+      })?.assessment_status,
+    ).toBe("CLOSED");
+    expect(
+      parseStudentAssignmentListItem({
+        id: 3,
+        assessment_id: 8,
+        assessment_title: "Quiz",
+        assigned_at: "2026-09-21T00:00:00Z",
+        is_submitted: false,
+      }),
+    ).toBeNull();
+
+    expect(
+      parseStudentAssessmentDetail({
+        id: 8,
+        title: "Quiz",
+        description: "",
+        instructions: "",
+        status: "CLOSED",
+        duration_minutes: null,
+        total_points: 0,
+        questions: [],
+      })?.status,
+    ).toBe("CLOSED");
   });
 });

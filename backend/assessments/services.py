@@ -55,6 +55,12 @@ class AssessmentValidationResult:
         }
 
 
+ASSESSMENT_INVALID_TRANSITION_CODE = "assessment.invalid_transition"
+ASSESSMENT_INVALID_TRANSITION_MESSAGE = (
+    "This assessment cannot be closed from its current status."
+)
+
+
 def _identity_fields(question, choice=None):
     fields = {
         "question_id": question.pk,
@@ -283,6 +289,42 @@ def publish_assessment(assessment_id, actor) -> AssessmentValidationResult:
         assessment.status = Assessment.Status.PUBLISHED
         assessment.save(update_fields=["status", "updated_at"])
         return result
+
+
+def close_assessment(assessment_id, actor) -> Assessment:
+    """Close an owned published assessment under an authoritative row lock.
+
+    Repeating the transition for an already-closed assessment is deliberately
+    idempotent and does not save the row, so ``updated_at`` remains unchanged.
+    """
+    user_model = get_user_model()
+    allowed_roles = {
+        user_model.Role.ADMIN,
+        user_model.Role.TEACHER,
+    }
+    if getattr(actor, "role", None) not in allowed_roles:
+        raise PermissionDenied
+
+    with transaction.atomic():
+        assessment = (
+            Assessment.objects.select_for_update()
+            .filter(pk=assessment_id, created_by=actor)
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        if assessment.status == Assessment.Status.CLOSED:
+            return assessment
+        if assessment.status != Assessment.Status.PUBLISHED:
+            raise ValidationError(
+                ASSESSMENT_INVALID_TRANSITION_MESSAGE,
+                code=ASSESSMENT_INVALID_TRANSITION_CODE,
+            )
+
+        assessment.status = Assessment.Status.CLOSED
+        assessment.save(update_fields=["status", "updated_at"])
+        return assessment
 
 
 PROFICIENT_THRESHOLD = 80
@@ -615,9 +657,14 @@ def unassign_student(assessment_id, actor, assignment_id) -> None:
     concurrent submit landing in between.
     """
     with transaction.atomic():
-        assessment = _owned_assessment(assessment_id, actor)
+        assessment = _owned_assessment(assessment_id, actor, for_update=True)
         if assessment is None:
             raise Http404
+        if assessment.status != Assessment.Status.PUBLISHED:
+            raise ValidationError(
+                ASSESSMENT_NOT_PUBLISHED_MESSAGE,
+                code=ASSESSMENT_NOT_PUBLISHED_CODE,
+            )
 
         assignment = (
             StudentAssessmentAssignment.objects.select_for_update()

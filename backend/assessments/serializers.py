@@ -202,6 +202,13 @@ class AssessmentListSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class AssessmentLifecycleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Assessment
+        fields = ("id", "status")
+        read_only_fields = fields
+
+
 class AssessmentDetailSerializer(serializers.ModelSerializer):
     created_by = serializers.IntegerField(
         source="created_by_id",
@@ -382,6 +389,7 @@ class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
             "title",
             "description",
             "instructions",
+            "status",
             "duration_minutes",
             "total_points",
             "questions",
@@ -398,6 +406,10 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
         source="assessment.title",
         read_only=True,
     )
+    assessment_status = serializers.CharField(
+        source="assessment.status",
+        read_only=True,
+    )
     # Annotated by the view, matching AssessmentListSerializer's approach to
     # computed list fields rather than querying once per row.
     is_submitted = serializers.BooleanField(read_only=True)
@@ -408,6 +420,7 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
             "id",
             "assessment_id",
             "assessment_title",
+            "assessment_status",
             "assigned_at",
             "is_submitted",
         )

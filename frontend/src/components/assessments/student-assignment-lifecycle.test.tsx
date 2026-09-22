@@ -1,0 +1,63 @@
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  loadAssignedAssessments: vi.fn(),
+}));
+
+vi.mock("@/lib/assessments/client", () => ({
+  loadAssignedAssessments: (...args: unknown[]) => mocks.loadAssignedAssessments(...args),
+}));
+
+import { StudentAssignmentList } from "@/components/assessments/student-assignment-list";
+import type { StudentAssignmentListItem } from "@/lib/assessments/types";
+
+const assignment = (
+  id: number,
+  assessment_status: StudentAssignmentListItem["assessment_status"],
+  is_submitted: boolean,
+): StudentAssignmentListItem => ({
+  id,
+  assessment_id: id + 100,
+  assessment_title: `Assessment ${id}`,
+  assessment_status,
+  assigned_at: "2026-09-21T00:00:00Z",
+  is_submitted,
+});
+
+beforeEach(() => mocks.loadAssignedAssessments.mockReset());
+
+function cardContaining(element: HTMLElement): HTMLElement {
+  const card = element.closest("div.rounded-2xl");
+  if (!(card instanceof HTMLElement)) {
+    throw new Error("Expected assignment card.");
+  }
+  return card;
+}
+
+describe("StudentAssignmentList lifecycle actions", () => {
+  it("keeps closed assignments visible without offering Start", async () => {
+    mocks.loadAssignedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [
+        assignment(1, "PUBLISHED", false),
+        assignment(2, "CLOSED", false),
+        assignment(3, "CLOSED", true),
+      ],
+    });
+    render(<StudentAssignmentList />);
+
+    const publishedCard = cardContaining(await screen.findByText("Assessment 1"));
+    expect(within(publishedCard).getByRole("link", { name: /start assessment/i })).toBeInTheDocument();
+
+    const closedCard = cardContaining(screen.getByText("Assessment 2"));
+    expect(within(closedCard).getByText("Closed")).toBeInTheDocument();
+    expect(within(closedCard).getByRole("link", { name: /view details/i })).toBeInTheDocument();
+    expect(within(closedCard).queryByText(/start assessment/i)).not.toBeInTheDocument();
+    expect(within(closedCard).getByText(/can no longer be started or submitted/i)).toBeInTheDocument();
+
+    const submittedCard = cardContaining(screen.getByText("Assessment 3"));
+    expect(within(submittedCard).getByRole("link", { name: /view result/i })).toBeInTheDocument();
+  });
+});

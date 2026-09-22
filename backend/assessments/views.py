@@ -36,6 +36,7 @@ from .serializers import AiQuestionDraftGenerateRequestSerializer
 from .serializers import AiQuestionDraftGenerateResponseSerializer
 from .serializers import AssessmentDetailSerializer
 from .serializers import AssessmentListSerializer
+from .serializers import AssessmentLifecycleSerializer
 from .serializers import AssessmentWriteSerializer
 from .serializers import ChoiceReadSerializer
 from .serializers import ChoiceWriteSerializer
@@ -64,6 +65,8 @@ from .services import AI_DRAFT_INCOMPATIBLE_SKILL_CODE
 from .services import AI_DRAFT_INCOMPATIBLE_SKILL_MESSAGE
 from .services import ASSESSMENT_NOT_PUBLISHED_CODE
 from .services import ASSESSMENT_NOT_PUBLISHED_MESSAGE
+from .services import ASSESSMENT_INVALID_TRANSITION_CODE
+from .services import ASSESSMENT_INVALID_TRANSITION_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
 from .services import ASSIGNMENT_ALREADY_EXISTS_MESSAGE
 from .services import ASSIGNMENT_HAS_SUBMISSION_CODE
@@ -80,6 +83,7 @@ from .services import approve_ai_question_draft
 from .services import approve_recommendation
 from .services import assign_student
 from .services import compute_skill_breakdown
+from .services import close_assessment
 from .services import generate_recommendation
 from .services import get_recommendation
 from .services import get_student_recommendation
@@ -209,6 +213,33 @@ class AssessmentListCreateView(AuthoringAPIView):
         )
 
 
+class ManagedAssessmentListView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request):
+        assessments = (
+            Assessment.objects.filter(
+                created_by=request.user,
+                status__in=(
+                    Assessment.Status.DRAFT,
+                    Assessment.Status.PUBLISHED,
+                    Assessment.Status.CLOSED,
+                ),
+            )
+            .select_related("created_by")
+            .annotate(
+                question_count=Count("questions"),
+                api_total_points=Coalesce(
+                    Sum("questions__points"),
+                    Value(0),
+                    output_field=IntegerField(),
+                ),
+            )
+            .order_by("-updated_at", "-id")
+        )
+        return Response(AssessmentListSerializer(assessments, many=True).data)
+
+
 class AssessmentDetailView(AuthoringAPIView):
     def get(self, request, assessment_id):
         assessment = self.get_assessment(assessment_id, nested=True)
@@ -255,6 +286,26 @@ class AssessmentPublishView(AuthoringAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(result.as_dict())
+
+
+class AssessmentCloseView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def post(self, request, assessment_id):
+        try:
+            assessment = close_assessment(assessment_id, request.user)
+        except DjangoValidationError as exc:
+            code = getattr(exc, "code", None)
+            if code != ASSESSMENT_INVALID_TRANSITION_CODE:
+                code = ASSESSMENT_INVALID_TRANSITION_CODE
+            return Response(
+                {
+                    "code": code,
+                    "detail": ASSESSMENT_INVALID_TRANSITION_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(AssessmentLifecycleSerializer(assessment).data)
 
 
 def _assignment_error_response(exc):

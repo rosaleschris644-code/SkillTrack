@@ -3,7 +3,9 @@ from django.urls import path
 from .views import AiQuestionDraftApproveView
 from .views import AiQuestionDraftGenerateView
 from .views import AssessmentDetailView
+from .views import AssessmentCloseView
 from .views import AssessmentListCreateView
+from .views import ManagedAssessmentListView
 from .views import AssessmentPublishView
 from .views import AssessmentValidationView
 from .views import AssignableAssessmentListView
@@ -29,6 +31,11 @@ app_name = "assessments"
 urlpatterns = [
     path("", AssessmentListCreateView.as_view(), name="list-create"),
     path(
+        "managed/",
+        ManagedAssessmentListView.as_view(),
+        name="managed-list",
+    ),
+    path(
         "assignable/",
         AssignableAssessmentListView.as_view(),
         name="assignable-list",
@@ -47,6 +54,11 @@ urlpatterns = [
         "<int:assessment_id>/publish/",
         AssessmentPublishView.as_view(),
         name="publish",
+    ),
+    path(
+        "<int:assessment_id>/close/",
+        AssessmentCloseView.as_view(),
+        name="close",
     ),
     path(
         "<int:assessment_id>/ai-question-drafts/generate/",

@@ -30,6 +30,7 @@ interface AssessmentBackendRequest<T> {
   // (e.g. the student result "not submitted yet" 404, or a submit conflict).
   // Every other route keeps the generic messages below unchanged.
   passthroughErrorStatuses?: ReadonlySet<number>;
+  parsePassthroughError?: SuccessParser<unknown>;
 }
 
 type RefreshResult =
@@ -144,7 +145,12 @@ function safeBackendFailure<T>(
   if (request.passthroughErrorStatuses?.has(response.status)) {
     const error = sanitizeErrorJson(response.data);
     if (error !== undefined) {
-      return authJsonResponse(error, { status: response.status });
+      const parsedError = request.parsePassthroughError
+        ? request.parsePassthroughError(error)
+        : error;
+      if (parsedError !== null) {
+        return authJsonResponse(parsedError, { status: response.status });
+      }
     }
     return apiError("SkillTrack returned an invalid response.", 502);
   }

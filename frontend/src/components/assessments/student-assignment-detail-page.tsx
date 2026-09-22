@@ -39,6 +39,10 @@ type Phase =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "take"; assessment: StudentAssessmentDetail }
+  | {
+      kind: "closed" | "unavailable-lifecycle";
+      assessment: StudentAssessmentDetail;
+    }
   | { kind: "result"; result: SubmissionResult };
 
 interface StudentAssignmentDetailPageProps {
@@ -78,7 +82,16 @@ export function StudentAssignmentDetailPage({
 
         if (resultOutcome.error?.code === NOT_SUBMITTED_CODE) {
           if (detailOutcome.ok) {
-            setPhase({ kind: "take", assessment: detailOutcome.data });
+            if (detailOutcome.data.status === "PUBLISHED") {
+              setPhase({ kind: "take", assessment: detailOutcome.data });
+            } else if (detailOutcome.data.status === "CLOSED") {
+              setPhase({ kind: "closed", assessment: detailOutcome.data });
+            } else {
+              setPhase({
+                kind: "unavailable-lifecycle",
+                assessment: detailOutcome.data,
+              });
+            }
           } else {
             setPhase({
               kind: "error",
@@ -192,7 +205,7 @@ export function StudentAssignmentDetailPage({
         <StudentRecommendationPanel assignmentId={assignmentId as number} />
       </>
     );
-  } else {
+  } else if (phase.kind === "take") {
     content = (
       <StudentAssessmentTakeForm
         assignmentId={assignmentId as number}
@@ -200,10 +213,41 @@ export function StudentAssignmentDetailPage({
         onSubmitted={(result) => setPhase({ kind: "result", result })}
       />
     );
+  } else {
+    const isClosed = phase.kind === "closed";
+    content = (
+      <section
+        data-assignment-lifecycle={phase.assessment.status}
+        role="status"
+        className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100"
+      >
+        <div className="flex items-start gap-3">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <div>
+            <h2 className="font-semibold">
+              {isClosed ? "Assessment closed" : "Assessment not available to take"}
+            </h2>
+            <p className="mt-1 text-sm leading-6">
+              {isClosed
+                ? "This assessment is closed and can no longer be started or submitted."
+                : "This assessment is not currently available to start or submit."}
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/workspace/assigned"
+          className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 outline-none transition hover:bg-slate-100 dark:border-slate-700 dark:bg-card dark:text-slate-200 dark:hover:bg-slate-900"
+        >
+          Back to assigned assessments
+        </Link>
+      </section>
+    );
   }
 
   const title =
-    phase.kind === "take"
+    phase.kind === "take" ||
+    phase.kind === "closed" ||
+    phase.kind === "unavailable-lifecycle"
       ? phase.assessment.title
       : phase.kind === "result"
         ? phase.result.assessment_title
@@ -217,6 +261,10 @@ export function StudentAssignmentDetailPage({
         phase.kind === "take"
           ? phase.assessment.instructions ||
             "Choose one answer per question, then submit."
+          : phase.kind === "closed"
+            ? "This assigned assessment is closed and no longer accepts submissions."
+            : phase.kind === "unavailable-lifecycle"
+              ? "This assigned assessment is not currently available to take."
           : "Complete the assessment your teacher assigned to you."
       }
       backHref="/workspace/assigned"

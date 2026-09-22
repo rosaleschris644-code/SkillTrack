@@ -31,18 +31,28 @@ function formatAssignedAt(value: string): string {
   }).format(date);
 }
 
-function AssignmentStatusBadge({ isSubmitted }: { isSubmitted: boolean }) {
+function AssignmentStatusBadge({
+  isSubmitted,
+  assessmentStatus,
+}: {
+  isSubmitted: boolean;
+  assessmentStatus: StudentAssignmentListItem["assessment_status"];
+}) {
+  const isClosed = assessmentStatus === "CLOSED";
+  const label = isSubmitted ? "Submitted" : isClosed ? "Closed" : "Not submitted";
   return (
     <Badge
-      data-assignment-status={isSubmitted ? "SUBMITTED" : "NOT_SUBMITTED"}
+      data-assignment-status={isSubmitted ? "SUBMITTED" : isClosed ? "CLOSED" : "NOT_SUBMITTED"}
       variant="outline"
       className={
         isSubmitted
           ? "border-emerald-200 bg-emerald-50 font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
+          : isClosed
+            ? "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200"
           : "border-border bg-muted font-semibold text-muted-foreground"
       }
     >
-      {isSubmitted ? "Submitted" : "Not submitted"}
+      {label}
     </Badge>
   );
 }
@@ -70,12 +80,17 @@ function StudentAssignmentCard({
 }: {
   assignment: StudentAssignmentListItem;
 }) {
+  const canStart =
+    !assignment.is_submitted && assignment.assessment_status === "PUBLISHED";
   return (
     <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
       <CardContent className="p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <AssignmentStatusBadge isSubmitted={assignment.is_submitted} />
+            <AssignmentStatusBadge
+              isSubmitted={assignment.is_submitted}
+              assessmentStatus={assignment.assessment_status}
+            />
             <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-foreground">
               {assignment.assessment_title}
             </h2>
@@ -87,7 +102,11 @@ function StudentAssignmentCard({
               className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
             >
               <ClipboardList aria-hidden="true" className="size-4" />
-              {assignment.is_submitted ? "View result" : "Start assessment"}
+              {assignment.is_submitted
+                ? "View result"
+                : canStart
+                  ? "Start assessment"
+                  : "View details"}
               <span className="sr-only">
                 {" "}
                 for {assignment.assessment_title}
@@ -95,6 +114,11 @@ function StudentAssignmentCard({
             </Link>
           </div>
         </div>
+        {!assignment.is_submitted && assignment.assessment_status === "CLOSED" ? (
+          <p className="mt-4 text-sm leading-6 text-muted-foreground">
+            This assessment is closed and can no longer be started or submitted.
+          </p>
+        ) : null}
         <p className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <CalendarClock aria-hidden="true" className="size-4" />
           Assigned {formatAssignedAt(assignment.assigned_at)}

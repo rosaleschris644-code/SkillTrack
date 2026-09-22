@@ -66,6 +66,8 @@ export async function handleAssessmentAction<T>(
   request: Request,
   path: string,
   parser: SuccessParser<T>,
+  passthroughErrorStatuses?: ReadonlySet<number>,
+  parsePassthroughError?: SuccessParser<unknown>,
 ): Promise<Response> {
   const originError = validateMutationOrigin(request);
   if (originError) {
@@ -76,5 +78,7 @@ export async function handleAssessmentAction<T>(
     path,
     method: "POST",
     parseSuccess: parser,
+    passthroughErrorStatuses,
+    parsePassthroughError,
   });
 }

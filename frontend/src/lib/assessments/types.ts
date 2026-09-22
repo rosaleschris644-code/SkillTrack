@@ -134,6 +134,26 @@ export interface AssessmentListItem {
   updated_at: string;
 }
 
+export type ManagedAssessmentStatus = Extract<
+  AssessmentStatus,
+  "DRAFT" | "PUBLISHED" | "CLOSED"
+>;
+
+export interface ManagedAssessmentListItem
+  extends Omit<AssessmentListItem, "status"> {
+  status: ManagedAssessmentStatus;
+}
+
+export interface AssessmentLifecycleResult {
+  id: number;
+  status: "CLOSED";
+}
+
+export interface AssessmentLifecycleApiError {
+  code: "assessment.invalid_transition";
+  detail: "This assessment cannot be closed from its current status.";
+}
+
 export interface AssessmentCurriculumSubject {
   id: number;
   is_active: boolean;
@@ -176,6 +196,7 @@ export interface StudentAssignmentListItem {
   id: number;
   assessment_id: number;
   assessment_title: string;
+  assessment_status: AssessmentStatus;
   assigned_at: string;
   is_submitted: boolean;
 }
@@ -208,6 +229,7 @@ export interface StudentAssessmentDetail {
   title: string;
   description: string;
   instructions: string;
+  status: AssessmentStatus;
   duration_minutes: number | null;
   total_points: number;
   questions: StudentQuestionRecord[];
@@ -627,6 +649,50 @@ export function parseAssessmentList(
   value: unknown,
 ): AssessmentListItem[] | null {
   return parseArray(value, parseAssessmentListItem);
+}
+
+export function parseManagedAssessmentListItem(
+  value: unknown,
+): ManagedAssessmentListItem | null {
+  const assessment = parseAssessmentListItem(value);
+  if (
+    !assessment ||
+    (assessment.status !== "DRAFT" &&
+      assessment.status !== "PUBLISHED" &&
+      assessment.status !== "CLOSED")
+  ) {
+    return null;
+  }
+  return { ...assessment, status: assessment.status };
+}
+
+export function parseManagedAssessmentList(
+  value: unknown,
+): ManagedAssessmentListItem[] | null {
+  return parseArray(value, parseManagedAssessmentListItem);
+}
+
+export function parseAssessmentLifecycleResult(
+  value: unknown,
+): AssessmentLifecycleResult | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return null;
+  }
+  const { id, status } = value;
+  return isIntegerAtLeast(id, 1) && status === "CLOSED" ? { id, status } : null;
+}
+
+export function parseAssessmentLifecycleApiError(
+  value: unknown,
+): AssessmentLifecycleApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return null;
+  }
+  const { code, detail } = value;
+  return code === "assessment.invalid_transition" &&
+    detail === "This assessment cannot be closed from its current status."
+    ? { code, detail }
+    : null;
 }
 
 export function parseAssignableAssessmentListItem(
@@ -1087,6 +1153,7 @@ export function parseStudentAssignmentListItem(
     id,
     assessment_id,
     assessment_title,
+    assessment_status,
     assigned_at,
     is_submitted,
   } = value;
@@ -1094,13 +1161,21 @@ export function parseStudentAssignmentListItem(
     !isIntegerAtLeast(id, 1) ||
     !isIntegerAtLeast(assessment_id, 1) ||
     !isString(assessment_title) ||
+    !isAssessmentStatus(assessment_status) ||
     !isNonEmptyString(assigned_at) ||
     typeof is_submitted !== "boolean"
   ) {
     return null;
   }
 
-  return { id, assessment_id, assessment_title, assigned_at, is_submitted };
+  return {
+    id,
+    assessment_id,
+    assessment_title,
+    assessment_status,
+    assigned_at,
+    is_submitted,
+  };
 }
 
 export function parseStudentAssignmentList(
@@ -1227,12 +1302,13 @@ export function parseStudentAssessmentDetail(
 
   const duration = parseNullablePositiveInteger(value.duration_minutes);
   const questions = parseStudentQuestionList(value.questions);
-  const { id, title, description, instructions, total_points } = value;
+  const { id, title, description, instructions, status, total_points } = value;
   if (
     !isIntegerAtLeast(id, 1) ||
     !isString(title) ||
     !isString(description) ||
     !isString(instructions) ||
+    !isAssessmentStatus(status) ||
     duration === false ||
     !isIntegerAtLeast(total_points, 0) ||
     !questions
@@ -1245,6 +1321,7 @@ export function parseStudentAssessmentDetail(
     title,
     description,
     instructions,
+    status,
     duration_minutes: duration,
     total_points,
     questions,

@@ -1,0 +1,137 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  closeAssessment,
+  loadManagedAssessments,
+} from "@/lib/assessments/client";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("assessment lifecycle client", () => {
+  it("loads the dedicated managed-assessment list", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json([
+        {
+          id: 7,
+          title: "Published quiz",
+          subject: "Science",
+          grade_level: "Grade 8",
+          status: "PUBLISHED",
+          duration_minutes: 20,
+          question_count: 2,
+          total_points: 10,
+          created_at: "2026-09-20T00:00:00Z",
+          updated_at: "2026-09-21T00:00:00Z",
+        },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+
+    const result = await loadManagedAssessments(controller.signal);
+
+    expect(result.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/assessments/managed",
+      expect.objectContaining({ signal: controller.signal }),
+    );
+  });
+
+  it("rejects a managed list containing a non-managed lifecycle status", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json([
+          {
+            id: 7,
+            title: "Review quiz",
+            subject: "Science",
+            grade_level: "Grade 8",
+            status: "FOR_REVIEW",
+            duration_minutes: 20,
+            question_count: 2,
+            total_points: 10,
+            created_at: "2026-09-20T00:00:00Z",
+            updated_at: "2026-09-21T00:00:00Z",
+          },
+        ]),
+      ),
+    );
+
+    await expect(
+      loadManagedAssessments(new AbortController().signal),
+    ).resolves.toEqual({
+      ok: false,
+      status: 502,
+      fieldErrors: {},
+      nonFieldError: null,
+    });
+  });
+
+  it("posts close without a body and accepts only a closed result", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json({ id: 7, status: "CLOSED" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(closeAssessment(7, new AbortController().signal)).resolves.toEqual({
+      ok: true,
+      status: 200,
+      data: { id: 7, status: "CLOSED" },
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/assessments/7/close",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchMock.mock.calls[0][1]).not.toHaveProperty("body");
+  });
+
+  it("preserves only the fixed conflict and rejects malformed responses", async () => {
+    const conflict = {
+      code: "assessment.invalid_transition",
+      detail: "This assessment cannot be closed from its current status.",
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(conflict, { status: 409 }))
+      .mockResolvedValueOnce(
+        Response.json({ ...conflict, internal: "unsafe" }, { status: 409 }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: 7, status: "PUBLISHED" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(closeAssessment(7, new AbortController().signal)).resolves.toEqual({
+      ok: false,
+      status: 409,
+      error: conflict,
+    });
+    await expect(closeAssessment(7, new AbortController().signal)).resolves.toEqual({
+      ok: false,
+      status: 502,
+      error: null,
+    });
+    await expect(closeAssessment(7, new AbortController().signal)).resolves.toEqual({
+      ok: false,
+      status: 502,
+      error: null,
+    });
+  });
+
+  it.each([401, 403, 404, 503])(
+    "preserves safe non-conflict status %s without exposing response text",
+    async (status) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          Response.json({ detail: "Safe BFF message." }, { status }),
+        ),
+      );
+
+      await expect(
+        closeAssessment(7, new AbortController().signal),
+      ).resolves.toEqual({ ok: false, status, error: null });
+    },
+  );
+});

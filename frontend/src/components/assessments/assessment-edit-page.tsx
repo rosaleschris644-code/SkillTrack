@@ -374,7 +374,7 @@ export function AssessmentEditPage({
           <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-semibold">Draft foundation</h2>
-              <AssessmentStatusBadge />
+              <AssessmentStatusBadge status="DRAFT" />
             </div>
             <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1 dark:border-sky-900/50">
               <div>

@@ -118,6 +118,11 @@ export function TeacherAssignmentList({
                         This assignment cannot be removed because the student
                         has already submitted the assessment.
                       </p>
+                    ) : !assignmentAllowed ? (
+                      <p className="text-sm text-muted-foreground">
+                        This assignment is preserved while the assessment is
+                        unavailable for assignment changes.
+                      </p>
                     ) : (
                       <Button
                         type="button"

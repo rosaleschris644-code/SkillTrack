@@ -1,7 +1,10 @@
 import {
   parseAiQuestionDraftApiError,
   parseAssessmentDetail,
+  parseAssessmentLifecycleApiError,
+  parseAssessmentLifecycleResult,
   parseAssessmentList,
+  parseManagedAssessmentList,
   parseAssessmentValidationReport,
   parseAssignableAssessmentList,
   parseAssignmentApiError,
@@ -31,8 +34,11 @@ import {
   type AssessmentUpdateMetadataInput,
   type AssessmentCreateMetadataInput,
   type AssessmentListItem,
+  type AssessmentLifecycleApiError,
+  type AssessmentLifecycleResult,
   type AssessmentValidationReport,
   type AssignableAssessmentListItem,
+  type ManagedAssessmentListItem,
   type AssignmentApiError,
   type AssignStudentInput,
   type ChoiceCorrectUpdateInput,
@@ -275,6 +281,57 @@ export function loadAssessmentList(
     signal,
     errorFields: METADATA_FIELDS,
   });
+}
+
+export function loadManagedAssessments(
+  signal: AbortSignal,
+): Promise<AssessmentClientResult<ManagedAssessmentListItem[]>> {
+  return requestAssessment("/api/assessments/managed", parseManagedAssessmentList, {
+    signal,
+    errorFields: METADATA_FIELDS,
+  });
+}
+
+export type AssessmentLifecycleClientResult =
+  | { ok: true; status: number; data: AssessmentLifecycleResult }
+  | {
+      ok: false;
+      status: number;
+      error: AssessmentLifecycleApiError | null;
+    };
+
+export async function closeAssessment(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<AssessmentLifecycleClientResult> {
+  const response = await fetch(`/api/assessments/${assessmentId}/close`, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return { ok: false, status: response.ok ? 502 : response.status, error: null };
+  }
+
+  if (!response.ok) {
+    if (response.status !== 409) {
+      return { ok: false, status: response.status, error: null };
+    }
+    const error = parseAssessmentLifecycleApiError(value);
+    return error
+      ? { ok: false, status: response.status, error }
+      : { ok: false, status: 502, error: null };
+  }
+
+  const data = parseAssessmentLifecycleResult(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
 }
 
 export function loadAssessment(
