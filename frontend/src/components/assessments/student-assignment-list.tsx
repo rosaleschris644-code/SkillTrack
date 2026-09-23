@@ -120,6 +120,11 @@ function StudentAssignmentCard({
             This assessment is closed and can no longer be started or submitted.
           </p>
         ) : null}
+        {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
+          <p className="mt-4 text-sm leading-6 text-muted-foreground">
+            Archived historical record
+          </p>
+        ) : null}
         <p className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
           <CalendarClock aria-hidden="true" className="size-4" />
           Assigned {formatAssignedAt(assignment.assigned_at)}

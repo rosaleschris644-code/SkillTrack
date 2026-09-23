@@ -3,7 +3,6 @@
 import { CalendarClock, ClipboardCheck, Eye } from "lucide-react";
 import Link from "next/link";
 
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { TeacherResultListItem } from "@/lib/assessments/types";
 
@@ -71,15 +70,12 @@ export function TeacherResultList({
             <CardContent className="p-5 sm:p-6">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      variant="outline"
-                      className="border-sky-200 bg-sky-50 font-semibold text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200"
-                    >
-                      {result.earned_points}/{result.total_points} pts (
-                      {result.percentage}%)
-                    </Badge>
-                  </div>
+                  <p className="text-sm font-semibold text-sky-900 dark:text-sky-200">
+                    Score {result.earned_points} / {result.total_points}
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      Percentage {result.percentage}%
+                    </span>
+                  </p>
                   <h3 className="mt-2 break-words text-lg font-semibold tracking-tight text-foreground">
                     {studentDisplayName(result)}
                   </h3>

@@ -508,8 +508,8 @@ export function AssessmentAssignmentDetailPage({
             role="status"
             className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
           >
-            This assessment is no longer available for new assignments. You
-            can still review its preserved assignments below.
+            Assignment management is read-only for this assessment. Existing
+            assignments remain available below.
           </div>
         ) : metadataState.kind === "error" ? (
           <div

@@ -42,21 +42,13 @@ export function StudentAssessmentResult({
           Submitted {formatSubmittedAt(result.submitted_at)}
         </p>
 
-        <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-border pt-6">
+        <dl className="mt-6 grid gap-4 border-t border-border pt-6 sm:grid-cols-2">
           <div>
             <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Earned
+              Score
             </dt>
             <dd className="mt-1 text-2xl font-semibold text-foreground">
-              {result.earned_points}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Possible
-            </dt>
-            <dd className="mt-1 text-2xl font-semibold text-foreground">
-              {result.total_points}
+              {result.earned_points} / {result.total_points}
             </dd>
           </div>
           <div>

@@ -76,11 +76,11 @@ describe("AssessmentAssignmentDetailPage lifecycle controls", () => {
 
     expect(await screen.findByText("Student One")).toBeInTheDocument();
     expect(
-      screen.getByText(/review its preserved assignments below/i),
+      screen.getByText(/assignment management is read-only for this assessment/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /unassign/i })).not.toBeInTheDocument();
     expect(
-      screen.getByText(/preserved while the assessment is unavailable/i),
+      screen.getByText(/preserved while assignment management is read-only/i),
     ).toBeInTheDocument();
   });
 });

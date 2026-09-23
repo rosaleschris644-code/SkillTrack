@@ -74,6 +74,9 @@ describe("StudentAssignmentList lifecycle actions", () => {
 
     const submittedCard = cardContaining(await screen.findByText("Assessment 4"));
     expect(within(submittedCard).getByText("Submitted")).toBeInTheDocument();
+    expect(
+      within(submittedCard).getByText("Archived historical record"),
+    ).toBeInTheDocument();
     expect(within(submittedCard).getByRole("link", { name: /view result/i })).toBeInTheDocument();
     expect(within(submittedCard).queryByRole("link", { name: /start assessment/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Assessment 5")).not.toBeInTheDocument();

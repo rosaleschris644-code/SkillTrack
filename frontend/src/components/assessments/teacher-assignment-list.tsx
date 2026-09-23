@@ -120,8 +120,8 @@ export function TeacherAssignmentList({
                       </p>
                     ) : !assignmentAllowed ? (
                       <p className="text-sm text-muted-foreground">
-                        This assignment is preserved while the assessment is
-                        unavailable for assignment changes.
+                        This assignment is preserved while assignment management
+                        is read-only.
                       </p>
                     ) : (
                       <Button
