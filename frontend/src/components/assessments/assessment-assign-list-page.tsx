@@ -10,7 +10,7 @@ export function AssessmentAssignListPage() {
       title="Assign students to assessments"
       description="Choose one of your own published assessments to manage which students are assigned to complete it."
       backHref="/workspace/assessments"
-      backLabel="Back to assessment drafts"
+      backLabel="Back to assessments"
     >
       <AssessmentAssignList />
     </AssessmentPageShell>

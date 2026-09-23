@@ -14,7 +14,7 @@ export function AssessmentCreatePage() {
       title="Create assessment details"
       description="Start with the assessment metadata. SkillTrack will assign ownership and keep the new assessment in Draft status."
       backHref="/workspace/assessments"
-      backLabel="Back to assessment drafts"
+      backLabel="Back to assessments"
     >
       <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
         <h2 className="text-xl font-semibold text-foreground">Draft metadata</h2>

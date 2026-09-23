@@ -11,7 +11,7 @@ export function AssessmentListPage() {
     <AssessmentPageShell
       eyebrow="Assessment authoring"
       title="Assessments"
-      description="Create draft assessments, manage published assignments, and review closed assessment results."
+      description="Create assessments, manage published assignments, and review closed or archived results."
       backHref="/workspace"
       backLabel="Back to workspace"
       action={

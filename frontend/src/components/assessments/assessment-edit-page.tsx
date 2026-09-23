@@ -453,7 +453,7 @@ export function AssessmentEditPage({
       title="Edit assessment details"
       description="Maintain the safe metadata for this owned draft. Ownership and Draft status remain server-controlled."
       backHref="/workspace/assessments"
-      backLabel="Back to assessment drafts"
+      backLabel="Back to assessments"
     >
       {content}
     </AssessmentPageShell>

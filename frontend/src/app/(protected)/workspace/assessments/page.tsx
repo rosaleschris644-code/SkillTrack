@@ -5,8 +5,8 @@ import { AssessmentListPage } from "@/components/assessments/assessment-list-pag
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 
 export const metadata: Metadata = {
-  title: "Assessment Drafts | SkillTrack",
-  description: "Owned draft assessment metadata authoring.",
+  title: "Assessments | SkillTrack",
+  description: "Create, manage, and review your assessments.",
 };
 
 export default function AssessmentsPage() {

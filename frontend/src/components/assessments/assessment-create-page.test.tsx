@@ -65,6 +65,19 @@ beforeEach(() => {
 });
 
 describe("AssessmentCreatePage curriculum offering flow", () => {
+  it("returns to the assessment area without draft-only wording", async () => {
+    mockLoadOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_A] });
+
+    render(<AssessmentCreatePage />);
+
+    expect(
+      screen.getByRole("link", { name: "Back to assessments" }),
+    ).toHaveAttribute("href", "/workspace/assessments");
+    expect(
+      screen.queryByRole("link", { name: "Back to assessment drafts" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("loads active offerings with an AbortSignal and disables controls while loading", async () => {
     mockLoadOfferings.mockReturnValue(new Promise(() => {}));
     render(<AssessmentCreatePage />);
