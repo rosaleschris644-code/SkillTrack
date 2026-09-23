@@ -86,6 +86,13 @@ describe("AssessmentEditPage curriculum context", () => {
 
     render(<AssessmentEditPage assessmentId="1" created={false} />);
 
+    expect(
+      await screen.findByRole("heading", { name: "Assessment details" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Assessment overview" }),
+    ).toBeInTheDocument();
+
     expect(await screen.findByText("QA-FW — Grade 7 — English")).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /curriculum offering/i })).not.toBeInTheDocument();

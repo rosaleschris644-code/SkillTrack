@@ -338,12 +338,11 @@ export function AssessmentAiQuestionAssistant({
         className="flex items-center gap-2 text-xl font-semibold text-foreground"
       >
         <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
-        AI question assistant
+        Draft with AI
       </h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Generate draft multiple-choice questions for this assessment. Nothing
-        is added to the assessment until you review a draft and choose to add
-        it.
+        Generate reviewable question drafts for this assessment. Nothing is
+        added until you review a draft and choose to add it.
       </p>
 
       {curriculumContext ? (

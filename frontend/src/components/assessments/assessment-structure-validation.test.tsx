@@ -4,6 +4,49 @@ import { describe, expect, it, vi } from "vitest";
 import { AssessmentStructureValidation } from "@/components/assessments/assessment-structure-validation";
 
 describe("AssessmentStructureValidation curriculum issues", () => {
+  it("presents valid results as publish readiness and keeps the publish action available", () => {
+    const onPublish = vi.fn();
+    render(
+      <AssessmentStructureValidation
+        report={{ valid: true, errors: [] }}
+        error={null}
+        isPending={false}
+        onCheck={() => undefined}
+        onPublish={onPublish}
+        isPublishing={false}
+        publishReport={null}
+        publishError={null}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Publish readiness" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Ready to publish.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Publish assessment" }));
+    expect(onPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it("presents structural issues as actions needed before publishing", () => {
+    render(
+      <AssessmentStructureValidation
+        report={{ valid: false, errors: [{ code: "question.missing_skill", message: "Choose a Skill." }] }}
+        error={null}
+        isPending={false}
+        onCheck={() => undefined}
+        onPublish={() => undefined}
+        isPublishing={false}
+        publishReport={null}
+        publishError={null}
+      />,
+    );
+
+    expect(
+      screen.getByText("Needs attention before publishing."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Choose a Skill.")).toBeInTheDocument();
+  });
+
   it("labels curriculum mismatches and routes review to the question ID", () => {
     const onReviewQuestion = vi.fn();
     render(

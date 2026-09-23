@@ -66,6 +66,17 @@ function renderAuthoring(
 }
 
 describe("AssessmentQuestionAuthoring manual Skill loading states", () => {
+  it("identifies questions as the primary authoring area", () => {
+    renderAuthoring("loaded");
+
+    expect(
+      screen.getByRole("heading", { name: "Questions" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Add and manage the saved multiple-choice questions/i),
+    ).toBeInTheDocument();
+  });
+
   it("announces loading and offering-scoped empty states", () => {
     const { unmount } = render(
       <AssessmentQuestionAuthoring

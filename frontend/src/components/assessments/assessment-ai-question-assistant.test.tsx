@@ -38,6 +38,17 @@ function renderAssistant(
 }
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
+  it("keeps AI drafting secondary and reviewable before persistence", () => {
+    renderAssistant();
+
+    expect(
+      screen.getByRole("heading", { name: "Draft with AI" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Nothing is added until you review a draft/i),
+    ).toBeInTheDocument();
+  });
+
   it("shows canonical offering context and only compatible options", () => {
     renderAssistant();
 

@@ -292,10 +292,10 @@ export function AssessmentEditPage({
               </div>
             ) : null}
             <h2 className="text-xl font-semibold text-foreground">
-              Assessment metadata
+              Assessment details
             </h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Update the approved metadata fields for this draft.
+              Update the details for this draft.
             </p>
             <section
               aria-labelledby="assessment-curriculum-context-heading"
@@ -373,7 +373,7 @@ export function AssessmentEditPage({
 
           <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-semibold">Draft foundation</h2>
+              <h2 className="font-semibold">Assessment overview</h2>
               <AssessmentStatusBadge status="DRAFT" />
             </div>
             <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1 dark:border-sky-900/50">
@@ -395,8 +395,8 @@ export function AssessmentEditPage({
               </div>
             </dl>
             <p className="mt-5 border-t border-sky-200 pt-5 text-sm leading-6 text-sky-900/80 dark:border-sky-900/50 dark:text-sky-200/80">
-              Build the draft&apos;s MCQ questions and answer choices below. The
-              server remains authoritative for ownership and Draft status.
+              Add questions and answer choices below, then check publish
+              readiness when the draft is complete.
             </p>
           </aside>
         </div>

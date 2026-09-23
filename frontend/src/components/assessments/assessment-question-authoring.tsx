@@ -1514,11 +1514,11 @@ export function AssessmentQuestionAuthoring({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 className="text-xl font-semibold text-foreground">
-              Assessment questions
+              Questions
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Build the saved MCQ content for this draft. Questions and choices
-              stay in their server-provided order.
+              Add and manage the saved multiple-choice questions for this
+              draft. Questions and choices stay in their server-provided order.
             </p>
           </div>
           {activeEditor?.kind !== "new-question" ? (

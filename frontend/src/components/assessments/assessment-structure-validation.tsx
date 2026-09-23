@@ -55,12 +55,11 @@ export function AssessmentStructureValidation({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-foreground">
-            Draft structure
+            Publish readiness
           </h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Check whether the saved questions and choices form a complete MCQ
-            draft. This check does not submit the assessment or change its
-            status.
+            Check the saved questions and choices before publishing. This check
+            does not publish the assessment or change its status.
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
@@ -77,7 +76,7 @@ export function AssessmentStructureValidation({
             ) : (
               <ScanSearch aria-hidden="true" className="size-4" />
             )}
-            {isPending ? "Checking structure…" : "Check draft structure"}
+            {isPending ? "Checking readiness…" : "Check readiness"}
           </Button>
           <Button
             type="button"
@@ -115,8 +114,8 @@ export function AssessmentStructureValidation({
         >
           <CircleCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <p>
-            <span className="font-semibold">Draft structure is valid.</span>{" "}
-            The saved MCQ content passed the current structural checks.
+            <span className="font-semibold">Ready to publish.</span> The saved
+            MCQ content passed the current structural checks.
           </p>
         </div>
       ) : null}
@@ -133,9 +132,9 @@ export function AssessmentStructureValidation({
               className="mt-0.5 size-5 shrink-0"
             />
             <div className="min-w-0">
-              <p className="font-semibold">Draft structure needs attention.</p>
+              <p className="font-semibold">Needs attention before publishing.</p>
               <p className="mt-1 text-sm leading-6">
-                Correct the saved content below, then run the check again.
+                Correct the saved content below, then check readiness again.
               </p>
             </div>
           </div>
