@@ -136,7 +136,7 @@ export interface AssessmentListItem {
 
 export type ManagedAssessmentStatus = Extract<
   AssessmentStatus,
-  "DRAFT" | "PUBLISHED" | "CLOSED"
+  "DRAFT" | "PUBLISHED" | "CLOSED" | "ARCHIVED"
 >;
 
 export interface ManagedAssessmentListItem
@@ -152,6 +152,16 @@ export interface AssessmentLifecycleResult {
 export interface AssessmentLifecycleApiError {
   code: "assessment.invalid_transition";
   detail: "This assessment cannot be closed from its current status.";
+}
+
+export interface AssessmentArchiveResult {
+  id: number;
+  status: "ARCHIVED";
+}
+
+export interface AssessmentArchiveApiError {
+  code: "assessment.invalid_transition";
+  detail: "This assessment cannot be archived from its current status.";
 }
 
 export interface AssessmentCurriculumSubject {
@@ -659,7 +669,8 @@ export function parseManagedAssessmentListItem(
     !assessment ||
     (assessment.status !== "DRAFT" &&
       assessment.status !== "PUBLISHED" &&
-      assessment.status !== "CLOSED")
+      assessment.status !== "CLOSED" &&
+      assessment.status !== "ARCHIVED")
   ) {
     return null;
   }
@@ -691,6 +702,29 @@ export function parseAssessmentLifecycleApiError(
   const { code, detail } = value;
   return code === "assessment.invalid_transition" &&
     detail === "This assessment cannot be closed from its current status."
+    ? { code, detail }
+    : null;
+}
+
+export function parseAssessmentArchiveResult(
+  value: unknown,
+): AssessmentArchiveResult | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return null;
+  }
+  const { id, status } = value;
+  return isIntegerAtLeast(id, 1) && status === "ARCHIVED" ? { id, status } : null;
+}
+
+export function parseAssessmentArchiveApiError(
+  value: unknown,
+): AssessmentArchiveApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return null;
+  }
+  const { code, detail } = value;
+  return code === "assessment.invalid_transition" &&
+    detail === "This assessment cannot be archived from its current status."
     ? { code, detail }
     : null;
 }

@@ -8,7 +8,7 @@ import { AssessmentPageShell } from "@/components/assessments/assessment-page-sh
 import { TeacherResultList } from "@/components/assessments/teacher-result-list";
 import { Button } from "@/components/ui/button";
 import {
-  loadAssignableAssessments,
+  loadManagedAssessments,
   loadTeacherResults,
   parseAssessmentRouteId,
 } from "@/lib/assessments/client";
@@ -61,7 +61,7 @@ export function AssessmentResultsListPage({
     // own outcome never overrides `phase`.
     void Promise.allSettled([
       loadTeacherResults(assessmentId, controller.signal),
-      loadAssignableAssessments(controller.signal),
+      loadManagedAssessments(controller.signal),
     ]).then(([resultsSettled, metadataSettled]) => {
       if (controller.signal.aborted || generationRef.current !== generation) {
         return;

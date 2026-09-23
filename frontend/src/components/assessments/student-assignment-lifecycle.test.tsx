@@ -60,4 +60,22 @@ describe("StudentAssignmentList lifecycle actions", () => {
     const submittedCard = cardContaining(screen.getByText("Assessment 3"));
     expect(within(submittedCard).getByRole("link", { name: /view result/i })).toBeInTheDocument();
   });
+
+  it("keeps submitted archived work visible but omits unsubmitted archived work", async () => {
+    mocks.loadAssignedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [
+        assignment(4, "ARCHIVED", true),
+        assignment(5, "ARCHIVED", false),
+      ],
+    });
+    render(<StudentAssignmentList />);
+
+    const submittedCard = cardContaining(await screen.findByText("Assessment 4"));
+    expect(within(submittedCard).getByText("Submitted")).toBeInTheDocument();
+    expect(within(submittedCard).getByRole("link", { name: /view result/i })).toBeInTheDocument();
+    expect(within(submittedCard).queryByRole("link", { name: /start assessment/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Assessment 5")).not.toBeInTheDocument();
+  });
 });

@@ -1,5 +1,7 @@
 import {
   parseAiQuestionDraftApiError,
+  parseAssessmentArchiveApiError,
+  parseAssessmentArchiveResult,
   parseAssessmentDetail,
   parseAssessmentLifecycleApiError,
   parseAssessmentLifecycleResult,
@@ -33,6 +35,8 @@ import {
   type AssessmentMetadataInput,
   type AssessmentUpdateMetadataInput,
   type AssessmentCreateMetadataInput,
+  type AssessmentArchiveApiError,
+  type AssessmentArchiveResult,
   type AssessmentListItem,
   type AssessmentLifecycleApiError,
   type AssessmentLifecycleResult,
@@ -329,6 +333,48 @@ export async function closeAssessment(
   }
 
   const data = parseAssessmentLifecycleResult(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export type AssessmentArchiveClientResult =
+  | { ok: true; status: number; data: AssessmentArchiveResult }
+  | {
+      ok: false;
+      status: number;
+      error: AssessmentArchiveApiError | null;
+    };
+
+export async function archiveAssessment(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<AssessmentArchiveClientResult> {
+  const response = await fetch(`/api/assessments/${assessmentId}/archive`, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return { ok: false, status: response.ok ? 502 : response.status, error: null };
+  }
+
+  if (!response.ok) {
+    if (response.status !== 409) {
+      return { ok: false, status: response.status, error: null };
+    }
+    const error = parseAssessmentArchiveApiError(value);
+    return error
+      ? { ok: false, status: response.status, error }
+      : { ok: false, status: 502, error: null };
+  }
+
+  const data = parseAssessmentArchiveResult(value);
   return data
     ? { ok: true, status: response.status, data }
     : { ok: false, status: 502, error: null };

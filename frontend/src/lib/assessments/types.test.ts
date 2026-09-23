@@ -4,6 +4,8 @@ import {
   parseAssessmentDetail,
   parseAssessmentLifecycleApiError,
   parseAssessmentLifecycleResult,
+  parseAssessmentArchiveApiError,
+  parseAssessmentArchiveResult,
   parseManagedAssessmentList,
   parseStudentAssessmentDetail,
   parseStudentAssignmentListItem,
@@ -88,7 +90,7 @@ describe("assessment lifecycle parsers", () => {
     updated_at: "2026-09-21T00:00:00Z",
   };
 
-  it.each(["DRAFT", "PUBLISHED", "CLOSED"] as const)(
+  it.each(["DRAFT", "PUBLISHED", "CLOSED", "ARCHIVED"] as const)(
     "accepts managed status %s",
     (status) => {
       expect(parseManagedAssessmentList([{ ...managedAssessment, status }]))
@@ -96,7 +98,7 @@ describe("assessment lifecycle parsers", () => {
     },
   );
 
-  it.each(["FOR_REVIEW", "APPROVED", "ARCHIVED"] as const)(
+  it.each(["FOR_REVIEW", "APPROVED"] as const)(
     "rejects unmanaged status %s",
     (status) => {
       expect(parseManagedAssessmentList([{ ...managedAssessment, status }])).toBeNull();
@@ -122,6 +124,14 @@ describe("assessment lifecycle parsers", () => {
     expect(parseAssessmentLifecycleApiError(error)).toEqual(error);
     expect(parseAssessmentLifecycleApiError({ ...error, detail: "raw error" })).toBeNull();
     expect(parseAssessmentLifecycleApiError({ ...error, token: "unsafe" })).toBeNull();
+  });
+
+  it("accepts only the exact archived lifecycle result and conflict", () => {
+    expect(parseAssessmentArchiveResult({ id: 12, status: "ARCHIVED" })).toEqual({ id: 12, status: "ARCHIVED" });
+    expect(parseAssessmentArchiveResult({ id: 12, status: "CLOSED" })).toBeNull();
+    const error = { code: "assessment.invalid_transition", detail: "This assessment cannot be archived from its current status." } as const;
+    expect(parseAssessmentArchiveApiError(error)).toEqual(error);
+    expect(parseAssessmentArchiveApiError({ ...error, extra: true })).toBeNull();
   });
 
   it("requires lifecycle status in student list and detail contracts", () => {

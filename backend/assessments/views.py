@@ -67,6 +67,9 @@ from .services import ASSESSMENT_NOT_PUBLISHED_CODE
 from .services import ASSESSMENT_NOT_PUBLISHED_MESSAGE
 from .services import ASSESSMENT_INVALID_TRANSITION_CODE
 from .services import ASSESSMENT_INVALID_TRANSITION_MESSAGE
+from .services import ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE
+from .services import ASSESSMENT_ARCHIVED_CODE
+from .services import ASSESSMENT_ARCHIVED_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
 from .services import ASSIGNMENT_ALREADY_EXISTS_MESSAGE
 from .services import ASSIGNMENT_HAS_SUBMISSION_CODE
@@ -81,6 +84,7 @@ from .services import RECOMMENDATION_INVALID_TRANSITION_CODE
 from .services import RECOMMENDATION_INVALID_TRANSITION_MESSAGE
 from .services import approve_ai_question_draft
 from .services import approve_recommendation
+from .services import archive_assessment
 from .services import assign_student
 from .services import compute_skill_breakdown
 from .services import close_assessment
@@ -125,10 +129,12 @@ RECOMMENDATION_INVALID_CONTENT_MESSAGE = (
 RECOMMENDATION_ERROR_DETAILS = {
     RECOMMENDATION_ALREADY_EXISTS_CODE: RECOMMENDATION_ALREADY_EXISTS_MESSAGE,
     RECOMMENDATION_INVALID_TRANSITION_CODE: RECOMMENDATION_INVALID_TRANSITION_MESSAGE,
+    ASSESSMENT_ARCHIVED_CODE: ASSESSMENT_ARCHIVED_MESSAGE,
 }
 RECOMMENDATION_CONFLICT_CODES = {
     RECOMMENDATION_ALREADY_EXISTS_CODE,
     RECOMMENDATION_INVALID_TRANSITION_CODE,
+    ASSESSMENT_ARCHIVED_CODE,
 }
 
 ASSIGNMENT_CONFLICT_CODES = {
@@ -224,6 +230,7 @@ class ManagedAssessmentListView(APIView):
                     Assessment.Status.DRAFT,
                     Assessment.Status.PUBLISHED,
                     Assessment.Status.CLOSED,
+                    Assessment.Status.ARCHIVED,
                 ),
             )
             .select_related("created_by")
@@ -302,6 +309,26 @@ class AssessmentCloseView(APIView):
                 {
                     "code": code,
                     "detail": ASSESSMENT_INVALID_TRANSITION_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(AssessmentLifecycleSerializer(assessment).data)
+
+
+class AssessmentArchiveView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def post(self, request, assessment_id):
+        try:
+            assessment = archive_assessment(assessment_id, request.user)
+        except DjangoValidationError as exc:
+            code = getattr(exc, "code", None)
+            if code != ASSESSMENT_INVALID_TRANSITION_CODE:
+                code = ASSESSMENT_INVALID_TRANSITION_CODE
+            return Response(
+                {
+                    "code": code,
+                    "detail": ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE,
                 },
                 status=status.HTTP_409_CONFLICT,
             )

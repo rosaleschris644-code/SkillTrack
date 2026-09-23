@@ -59,6 +59,11 @@ ASSESSMENT_INVALID_TRANSITION_CODE = "assessment.invalid_transition"
 ASSESSMENT_INVALID_TRANSITION_MESSAGE = (
     "This assessment cannot be closed from its current status."
 )
+ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE = (
+    "This assessment cannot be archived from its current status."
+)
+ASSESSMENT_ARCHIVED_CODE = "assessment.archived"
+ASSESSMENT_ARCHIVED_MESSAGE = "Archived assessments are read-only."
 
 
 def _identity_fields(question, choice=None):
@@ -323,6 +328,42 @@ def close_assessment(assessment_id, actor) -> Assessment:
             )
 
         assessment.status = Assessment.Status.CLOSED
+        assessment.save(update_fields=["status", "updated_at"])
+        return assessment
+
+
+def archive_assessment(assessment_id, actor) -> Assessment:
+    """Archive an owned closed assessment under an authoritative row lock.
+
+    An already-archived assessment is returned without saving, preserving its
+    historical ``updated_at`` value for safe idempotent retries.
+    """
+    user_model = get_user_model()
+    allowed_roles = {
+        user_model.Role.ADMIN,
+        user_model.Role.TEACHER,
+    }
+    if getattr(actor, "role", None) not in allowed_roles:
+        raise PermissionDenied
+
+    with transaction.atomic():
+        assessment = (
+            Assessment.objects.select_for_update()
+            .filter(pk=assessment_id, created_by=actor)
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        if assessment.status == Assessment.Status.ARCHIVED:
+            return assessment
+        if assessment.status != Assessment.Status.CLOSED:
+            raise ValidationError(
+                ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE,
+                code=ASSESSMENT_INVALID_TRANSITION_CODE,
+            )
+
+        assessment.status = Assessment.Status.ARCHIVED
         assessment.save(update_fields=["status", "updated_at"])
         return assessment
 
@@ -806,6 +847,22 @@ RECOMMENDATION_INVALID_TRANSITION_MESSAGE = (
 )
 
 
+def _locked_owned_assessment_for_recommendation(assessment_id, actor):
+    assessment = (
+        Assessment.objects.select_for_update()
+        .filter(pk=assessment_id, created_by=actor)
+        .first()
+    )
+    if assessment is None:
+        raise Http404
+    if assessment.status == Assessment.Status.ARCHIVED:
+        raise ValidationError(
+            ASSESSMENT_ARCHIVED_MESSAGE,
+            code=ASSESSMENT_ARCHIVED_CODE,
+        )
+    return assessment
+
+
 def _owned_submission_for_recommendation(
     assessment_id,
     assignment_id,
@@ -856,6 +913,11 @@ def generate_recommendation(assessment_id, assignment_id, actor) -> ResultRecomm
     submission = _owned_submission_for_recommendation(
         assessment_id, assignment_id, actor,
     )
+    if submission.assignment.assessment.status == Assessment.Status.ARCHIVED:
+        raise ValidationError(
+            ASSESSMENT_ARCHIVED_MESSAGE,
+            code=ASSESSMENT_ARCHIVED_CODE,
+        )
 
     if ResultRecommendation.objects.filter(submission=submission).exists():
         raise ValidationError(
@@ -867,6 +929,15 @@ def generate_recommendation(assessment_id, assignment_id, actor) -> ResultRecomm
 
     try:
         with transaction.atomic():
+            assessment = _locked_owned_assessment_for_recommendation(
+                assessment_id, actor,
+            )
+            submission = Submission.objects.select_for_update().filter(
+                pk=submission.pk,
+                assignment__assessment=assessment,
+            ).first()
+            if submission is None:
+                raise Http404
             recommendation = ResultRecommendation.objects.create(
                 submission=submission,
                 status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
@@ -895,9 +966,13 @@ def get_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendat
 
 
 def _locked_pending_recommendation(assessment_id, assignment_id, actor):
-    submission = _owned_submission_for_recommendation(
-        assessment_id, assignment_id, actor, for_update=True,
-    )
+    assessment = _locked_owned_assessment_for_recommendation(assessment_id, actor)
+    submission = Submission.objects.select_for_update().filter(
+        assignment_id=assignment_id,
+        assignment__assessment=assessment,
+    ).first()
+    if submission is None:
+        raise Http404
     recommendation = (
         ResultRecommendation.objects.select_for_update()
         .filter(submission=submission)

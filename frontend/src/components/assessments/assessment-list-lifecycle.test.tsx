@@ -3,12 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  archiveAssessment: vi.fn(),
   closeAssessment: vi.fn(),
   deleteAssessment: vi.fn(),
   loadManagedAssessments: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", () => ({
+  archiveAssessment: (...args: unknown[]) => mocks.archiveAssessment(...args),
   closeAssessment: (...args: unknown[]) => mocks.closeAssessment(...args),
   deleteAssessment: (...args: unknown[]) => mocks.deleteAssessment(...args),
   loadManagedAssessments: (...args: unknown[]) => mocks.loadManagedAssessments(...args),
@@ -45,6 +47,7 @@ const closed: AssessmentListItem = {
   title: "Closed quiz",
   status: "CLOSED",
 };
+const archived: AssessmentListItem = { ...base, id: 14, title: "Archived quiz", status: "ARCHIVED" };
 
 beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset());
@@ -111,6 +114,30 @@ describe("AssessmentList lifecycle management", () => {
     expect(await screen.findByText("Assessment closed.")).toBeInTheDocument();
     await waitFor(() => expect(mocks.loadManagedAssessments).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("button", { name: /close assessment/i })).not.toBeInTheDocument();
+  });
+
+  it("archives a closed assessment into the historical section after authoritative reload", async () => {
+    const user = userEvent.setup();
+    mocks.loadManagedAssessments.mockResolvedValue({ ok: true, status: 200, data: [closed] });
+    let resolveArchive: ((value: { ok: true; status: number; data: { id: number; status: "ARCHIVED" } }) => void) | undefined;
+    mocks.archiveAssessment.mockReturnValueOnce(new Promise((resolve) => { resolveArchive = resolve; }));
+    render(<AssessmentList />);
+    await user.click(await screen.findByRole("button", { name: /archive assessment closed quiz/i }));
+    expect(screen.getByText(/finalizes the assessment as a historical record/i)).toBeInTheDocument();
+    expect(screen.getByText(/submitted students keep their results/i)).toBeInTheDocument();
+    expect(screen.getByText(/approved recommendations remain available/i)).toBeInTheDocument();
+    expect(screen.getByText(/no new assignments, submissions, or recommendation review/i)).toBeInTheDocument();
+    expect(screen.getByText(/cannot be reopened/i)).toBeInTheDocument();
+    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [archived] });
+    const confirmArchive = screen.getByRole("button", { name: "Confirm archive" });
+    await user.click(confirmArchive);
+    await user.click(confirmArchive);
+    expect(mocks.archiveAssessment).toHaveBeenCalledTimes(1);
+    resolveArchive?.({ ok: true, status: 200, data: { id: closed.id, status: "ARCHIVED" } });
+    expect(await screen.findByRole("heading", { name: "Archived assessments" })).toBeInTheDocument();
+    const archivedCard = cardContaining(screen.getByText("Archived quiz"));
+    expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
+    expect(within(archivedCard).queryByRole("link", { name: /manage assignments/i })).not.toBeInTheDocument();
   });
 
   it("shows the bounded invalid-transition conflict without claiming success", async () => {

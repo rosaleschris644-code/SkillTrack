@@ -215,6 +215,7 @@ export function StudentAssignmentDetailPage({
     );
   } else {
     const isClosed = phase.kind === "closed";
+    const isArchived = phase.assessment.status === "ARCHIVED";
     content = (
       <section
         data-assignment-lifecycle={phase.assessment.status}
@@ -225,10 +226,12 @@ export function StudentAssignmentDetailPage({
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <div>
             <h2 className="font-semibold">
-              {isClosed ? "Assessment closed" : "Assessment not available to take"}
+              {isArchived ? "Assessment archived" : isClosed ? "Assessment closed" : "Assessment not available to take"}
             </h2>
             <p className="mt-1 text-sm leading-6">
-              {isClosed
+              {isArchived
+                ? "This assessment is archived and can no longer be started or submitted."
+                : isClosed
                 ? "This assessment is closed and can no longer be started or submitted."
                 : "This assessment is not currently available to start or submit."}
             </p>
@@ -264,7 +267,9 @@ export function StudentAssignmentDetailPage({
           : phase.kind === "closed"
             ? "This assigned assessment is closed and no longer accepts submissions."
             : phase.kind === "unavailable-lifecycle"
-              ? "This assigned assessment is not currently available to take."
+              ? phase.assessment.status === "ARCHIVED"
+                ? "This assigned assessment is archived and no longer available to take."
+                : "This assigned assessment is not currently available to take."
           : "Complete the assessment your teacher assigned to you."
       }
       backHref="/workspace/assigned"

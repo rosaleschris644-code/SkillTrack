@@ -26,7 +26,7 @@ vi.mock("@/components/assessments/student-recommendation-panel", () => ({
 
 import { StudentAssignmentDetailPage } from "@/components/assessments/student-assignment-detail-page";
 
-const detail = (status: "PUBLISHED" | "CLOSED") => ({
+const detail = (status: "PUBLISHED" | "CLOSED" | "ARCHIVED") => ({
   id: 9,
   title: "Lifecycle quiz",
   description: "",
@@ -90,5 +90,17 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
     expect(await screen.findByText("Result rendered")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Assessment closed" })).not.toBeInTheDocument();
+  });
+
+  it("shows a safe archived state for an unsubmitted direct detail URL", async () => {
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("ARCHIVED") });
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByRole("heading", { name: "Assessment archived" })).toBeInTheDocument();
+    expect(screen.getByText(/archived and can no longer be started or submitted/i)).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    screen
+      .getAllByRole("link", { name: /back to assigned assessments/i })
+      .forEach((link) => expect(link).toHaveAttribute("href", "/workspace/assigned"));
   });
 });

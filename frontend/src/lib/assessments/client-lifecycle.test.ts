@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   closeAssessment,
+  archiveAssessment,
   loadManagedAssessments,
 } from "@/lib/assessments/client";
 
@@ -86,6 +87,32 @@ describe("assessment lifecycle client", () => {
       expect.objectContaining({ method: "POST" }),
     );
     expect(fetchMock.mock.calls[0][1]).not.toHaveProperty("body");
+  });
+
+  it("posts archive without a body and accepts only an archived result", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 7, status: "ARCHIVED" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(archiveAssessment(7, new AbortController().signal)).resolves.toEqual({ ok: true, status: 200, data: { id: 7, status: "ARCHIVED" } });
+    expect(fetchMock).toHaveBeenCalledWith("/api/assessments/7/archive", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("preserves only the fixed archive conflict and safe non-conflict statuses", async () => {
+    const conflict = { code: "assessment.invalid_transition", detail: "This assessment cannot be archived from its current status." };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(conflict, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ ...conflict, extra: true }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ id: 7, status: "CLOSED" }))
+      .mockResolvedValueOnce(Response.json({ id: 7, status: "ARCHIVED", extra: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(archiveAssessment(7, new AbortController().signal)).resolves.toEqual({ ok: false, status: 409, error: conflict });
+    for (let index = 0; index < 3; index += 1) {
+      await expect(archiveAssessment(7, new AbortController().signal)).resolves.toEqual({ ok: false, status: 502, error: null });
+    }
+  });
+
+  it.each([401, 403, 404, 503])("preserves archive safe failure status %s", async (status) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ detail: "Not exposed" }, { status })));
+    await expect(archiveAssessment(7, new AbortController().signal)).resolves.toEqual({ ok: false, status, error: null });
   });
 
   it("preserves only the fixed conflict and rejects malformed responses", async () => {

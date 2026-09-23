@@ -17,6 +17,8 @@ vi.mock("@/lib/auth/origin", () => ({
 
 import { handleAssessmentAction } from "@/lib/assessments/handlers";
 import {
+  parseAssessmentArchiveApiError,
+  parseAssessmentArchiveResult,
   parseAssessmentLifecycleApiError,
   parseAssessmentLifecycleResult,
 } from "@/lib/assessments/types";
@@ -35,11 +37,11 @@ describe("assessment lifecycle action handling", () => {
     mocks.validateMutationOrigin.mockReturnValueOnce(originFailure);
 
     const response = await handleAssessmentAction(
-      new Request("http://localhost/api/assessments/9/close", { method: "POST" }),
-      "/api/assessments/9/close/",
-      parseAssessmentLifecycleResult,
+      new Request("http://localhost/api/assessments/9/archive", { method: "POST" }),
+      "/api/assessments/9/archive/",
+      parseAssessmentArchiveResult,
       new Set([409]),
-      parseAssessmentLifecycleApiError,
+      parseAssessmentArchiveApiError,
     );
 
     expect(response).toBe(originFailure);

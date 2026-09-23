@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Archive,
   CalendarClock,
   CircleAlert,
   CircleCheck,
@@ -21,13 +22,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  archiveAssessment,
   closeAssessment,
   deleteAssessment,
   loadManagedAssessments,
 } from "@/lib/assessments/client";
 import type { AssessmentListItem } from "@/lib/assessments/types";
 
-type PendingOperation = "close" | "delete" | "reload";
+type PendingOperation = "archive" | "close" | "delete" | "reload";
 
 interface AssessmentRemovalTarget {
   id: number;
@@ -70,6 +72,15 @@ function closeError(status: number): string {
   return "We could not close this assessment. Please try again.";
 }
 
+function archiveError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "You do not have permission to archive this assessment.";
+  if (status === 404) return "This assessment is no longer available.";
+  if (status === 409) return "This assessment cannot be archived from its current status.";
+  if (status === 503) return "SkillTrack is temporarily unavailable. Please try again.";
+  return "We could not archive this assessment. Please try again.";
+}
+
 function removalError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
@@ -109,15 +120,20 @@ interface AssessmentCardProps {
   assessment: AssessmentListItem;
   confirmationOpen: boolean;
   closeConfirmationOpen: boolean;
+  archiveConfirmationOpen: boolean;
   closePending: boolean;
+  archivePending: boolean;
   deletePending: boolean;
   editDisabled: boolean;
   removeDisabled: boolean;
   onCancelRemoval: () => void;
   onCancelClose: () => void;
+  onCancelArchive: () => void;
   onConfirmClose: () => void;
+  onConfirmArchive: () => void;
   onConfirmRemoval: () => void;
   onStartClose: () => void;
+  onStartArchive: () => void;
   onStartRemoval: () => void;
 }
 
@@ -125,15 +141,20 @@ function AssessmentCard({
   assessment,
   confirmationOpen,
   closeConfirmationOpen,
+  archiveConfirmationOpen,
   closePending,
+  archivePending,
   deletePending,
   editDisabled,
   removeDisabled,
   onCancelRemoval,
   onCancelClose,
+  onCancelArchive,
   onConfirmClose,
+  onConfirmArchive,
   onConfirmRemoval,
   onStartClose,
+  onStartArchive,
   onStartRemoval,
 }: AssessmentCardProps) {
   return (
@@ -182,7 +203,7 @@ function AssessmentCard({
                 <Pencil aria-hidden="true" className="size-4" />
                 Edit metadata
               </Link>
-            ) : (
+            ) : assessment.status !== "ARCHIVED" ? (
               <>
                 <Link
                   id={`assessment-${assessment.id}-manage`}
@@ -200,7 +221,15 @@ function AssessmentCard({
                   Review results
                 </Link>
               </>
-            )}
+            ) : assessment.status === "ARCHIVED" ? (
+              <Link
+                href={`/workspace/assessments/assign/${assessment.id}/results`}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+              >
+                <LineChart aria-hidden="true" className="size-4" />
+                Review results
+              </Link>
+            ) : null}
             {assessment.status === "PUBLISHED" ? (
               <Button
                 id={`assessment-${assessment.id}-close`}
@@ -213,6 +242,20 @@ function AssessmentCard({
               >
                 <LockKeyhole aria-hidden="true" className="size-4" />
                 Close assessment
+              </Button>
+            ) : null}
+            {assessment.status === "CLOSED" ? (
+              <Button
+                id={`assessment-${assessment.id}-archive`}
+                type="button"
+                variant="outline"
+                disabled={removeDisabled || archiveConfirmationOpen}
+                aria-label={`Archive assessment ${assessment.title}`}
+                onClick={onStartArchive}
+                className="h-11 w-full rounded-xl border-slate-300 bg-white px-4 text-slate-900 hover:bg-slate-100 sm:w-auto dark:border-slate-700 dark:bg-card dark:text-slate-200 dark:hover:bg-slate-900"
+              >
+                <Archive aria-hidden="true" className="size-4" />
+                Archive assessment
               </Button>
             ) : null}
             {assessment.status === "DRAFT" ? (
@@ -351,6 +394,24 @@ function AssessmentCard({
             </div>
           </div>
         ) : null}
+        {archiveConfirmationOpen ? (
+          <div role="group" aria-labelledby={`assessment-${assessment.id}-archive-heading`} aria-describedby={`assessment-${assessment.id}-archive-description`} aria-busy={archivePending} className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100">
+            <div className="flex min-w-0 items-start gap-3">
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <div className="min-w-0">
+                <h3 id={`assessment-${assessment.id}-archive-heading`} className="break-words font-semibold [overflow-wrap:anywhere]">Archive &ldquo;{assessment.title}&rdquo;?</h3>
+                <p id={`assessment-${assessment.id}-archive-description`} className="mt-1 text-sm leading-6">This finalizes the assessment as a historical record. Submitted students keep their results and approved recommendations remain available. No new assignments, submissions, or recommendation review will be possible, and this assessment cannot be reopened in this version.</p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+              <Button type="button" variant="outline" disabled={archivePending} onClick={onCancelArchive} className="h-11 w-full rounded-xl sm:w-auto">Cancel</Button>
+              <Button id={`assessment-${assessment.id}-confirm-archive`} type="button" disabled={archivePending} onClick={onConfirmArchive} className="h-11 w-full rounded-xl bg-slate-800 px-4 text-white hover:bg-slate-900 sm:w-auto dark:bg-slate-200 dark:text-slate-950">
+                {archivePending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Archive aria-hidden="true" className="size-4" />}
+                {archivePending ? "Archiving assessment..." : "Confirm archive"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -461,6 +522,7 @@ export function AssessmentList() {
   const [activeRemoval, setActiveRemoval] =
     useState<AssessmentRemovalTarget | null>(null);
   const [activeCloseId, setActiveCloseId] = useState<number | null>(null);
+  const [activeArchiveId, setActiveArchiveId] = useState<number | null>(null);
   const [uncertainRemoval, setUncertainRemoval] =
     useState<AssessmentRemovalTarget | null>(null);
   const [pendingOperation, setPendingOperation] =
@@ -469,6 +531,7 @@ export function AssessmentList() {
     null,
   );
   const [pendingCloseId, setPendingCloseId] = useState<number | null>(null);
+  const [pendingArchiveId, setPendingArchiveId] = useState<number | null>(null);
   const [operationMessage, setOperationMessage] = useState<string | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
   const generationRef = useRef(0);
@@ -476,6 +539,7 @@ export function AssessmentList() {
   const pendingRef = useRef(false);
   const deleteGuardRef = useRef<number | null>(null);
   const closeGuardRef = useRef<number | null>(null);
+  const archiveGuardRef = useRef<number | null>(null);
   const operationControllerRef = useRef<AbortController | null>(null);
   const uncertainRemovalRef = useRef<AssessmentRemovalTarget | null>(null);
   const focusTargetRef = useRef<string | null>(null);
@@ -484,6 +548,7 @@ export function AssessmentList() {
     setItems(null);
     setActiveRemoval(null);
     setActiveCloseId(null);
+    setActiveArchiveId(null);
     setOperationMessage(null);
     setOperationError(null);
     setError(listError(status));
@@ -548,6 +613,7 @@ export function AssessmentList() {
   }, [
     activeRemoval,
     activeCloseId,
+    activeArchiveId,
     items,
     error,
     operationError,
@@ -584,6 +650,7 @@ export function AssessmentList() {
       setPendingOperation(null);
       setPendingDeletionId(null);
       setPendingCloseId(null);
+      setPendingArchiveId(null);
     }
   }
 
@@ -706,6 +773,54 @@ export function AssessmentList() {
     if (pendingRef.current || activeCloseId === null) return;
     focusTargetRef.current = `assessment-${activeCloseId}-close`;
     setActiveCloseId(null);
+  }
+
+  function startArchive(assessment: AssessmentListItem) {
+    if (assessment.status !== "CLOSED" || pendingRef.current || archiveGuardRef.current !== null || activeRemoval !== null || activeCloseId !== null || activeArchiveId !== null) return;
+    setOperationMessage(null);
+    setOperationError(null);
+    focusTargetRef.current = `assessment-${assessment.id}-confirm-archive`;
+    setActiveArchiveId(assessment.id);
+  }
+
+  function cancelArchive() {
+    if (pendingRef.current || activeArchiveId === null) return;
+    focusTargetRef.current = `assessment-${activeArchiveId}-archive`;
+    setActiveArchiveId(null);
+  }
+
+  async function confirmArchive(assessment: AssessmentListItem) {
+    if (assessment.status !== "CLOSED" || pendingRef.current || archiveGuardRef.current !== null || activeArchiveId !== assessment.id) return;
+    const controller = beginOperation("archive");
+    if (!controller) return;
+    archiveGuardRef.current = assessment.id;
+    setPendingArchiveId(assessment.id);
+    try {
+      const result = await archiveAssessment(assessment.id, controller.signal);
+      if (!operationIsCurrent(controller)) return;
+      if (!result.ok) {
+        setActiveArchiveId(null);
+        archiveGuardRef.current = null;
+        if (isAuthorizationFailure(result.status)) showListAuthorizationFailure(result.status);
+        else showOperationError(result.error?.detail ?? archiveError(result.status));
+        return;
+      }
+      setActiveArchiveId(null);
+      const authoritative = await loadAuthoritativeList(controller);
+      if (!operationIsCurrent(controller)) return;
+      archiveGuardRef.current = null;
+      if (authoritative.kind === "failure" && isAuthorizationFailure(authoritative.status)) showListAuthorizationFailure(authoritative.status);
+      else if (authoritative.kind !== "success" || authoritative.items.find((item) => item.id === assessment.id)?.status !== "ARCHIVED") showOperationError("Assessment archived, but the latest assessment list could not confirm the archived status. Refresh the page before making another lifecycle change.");
+      else showOperationMessage("Assessment archived.");
+    } catch (reason: unknown) {
+      if (operationIsCurrent(controller) && !(reason instanceof DOMException && reason.name === "AbortError")) {
+        setActiveArchiveId(null);
+        archiveGuardRef.current = null;
+        showOperationError(archiveError(0));
+      }
+    } finally {
+      endOperation(controller);
+    }
   }
 
   async function confirmClose(assessment: AssessmentListItem) {
@@ -1061,11 +1176,14 @@ export function AssessmentList() {
         <div className="mt-4">{operationFeedback}</div>
       ) : null}
       <div className="mt-4 space-y-4">
-        {items.map((assessment) => {
+        {items.filter((assessment) => assessment.status !== "ARCHIVED").map((assessment) => {
           const confirmationOpen = activeRemoval?.id === assessment.id;
           const closeConfirmationOpen = activeCloseId === assessment.id;
           const closePending =
             pendingCloseId === assessment.id && pendingOperation === "close";
+          const archiveConfirmationOpen = activeArchiveId === assessment.id;
+          const archivePending =
+            pendingArchiveId === assessment.id && pendingOperation === "archive";
           const deletePending =
             pendingDeletionId === assessment.id && pendingOperation === "delete";
           const uncertainTarget = uncertainRemoval?.id === assessment.id;
@@ -1075,18 +1193,24 @@ export function AssessmentList() {
               assessment={assessment}
               confirmationOpen={confirmationOpen}
               closeConfirmationOpen={closeConfirmationOpen}
+              archiveConfirmationOpen={archiveConfirmationOpen}
               closePending={closePending}
+              archivePending={archivePending}
               deletePending={deletePending}
               editDisabled={pendingDeletionId === assessment.id || uncertainTarget}
               removeDisabled={
                 activeRemoval !== null ||
                 activeCloseId !== null ||
+                activeArchiveId !== null ||
                 uncertainRemoval !== null ||
                 pendingOperation !== null
               }
               onStartClose={() => startClose(assessment)}
               onCancelClose={cancelClose}
               onConfirmClose={() => void confirmClose(assessment)}
+              onStartArchive={() => startArchive(assessment)}
+              onCancelArchive={cancelArchive}
+              onConfirmArchive={() => void confirmArchive(assessment)}
               onStartRemoval={() => startRemoval(assessment)}
               onCancelRemoval={cancelRemoval}
               onConfirmRemoval={() => {
@@ -1098,6 +1222,36 @@ export function AssessmentList() {
           );
         })}
       </div>
+      {items.some((assessment) => assessment.status === "ARCHIVED") ? (
+        <section aria-labelledby="archived-assessments-heading" className="mt-8">
+          <h3 id="archived-assessments-heading" className="text-lg font-semibold text-foreground">Archived assessments</h3>
+          <div className="mt-4 space-y-4">
+            {items.filter((assessment) => assessment.status === "ARCHIVED").map((assessment) => (
+              <AssessmentCard
+                key={assessment.id}
+                assessment={assessment}
+                confirmationOpen={false}
+                closeConfirmationOpen={false}
+                archiveConfirmationOpen={false}
+                closePending={false}
+                archivePending={false}
+                deletePending={false}
+                editDisabled={false}
+                removeDisabled={pendingOperation !== null}
+                onCancelRemoval={() => undefined}
+                onCancelClose={() => undefined}
+                onCancelArchive={() => undefined}
+                onConfirmClose={() => undefined}
+                onConfirmArchive={() => undefined}
+                onConfirmRemoval={() => undefined}
+                onStartClose={() => undefined}
+                onStartArchive={() => undefined}
+                onStartRemoval={() => undefined}
+              />
+            ))}
+          </div>
+        </section>
+      ) : null}
     </section>
   );
 }

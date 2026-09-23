@@ -413,6 +413,30 @@ class TeacherRecommendationAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_archived_assessment_recommendation_mutations_are_read_only(self):
+        assessment = self.make_assessment(status=Assessment.Status.ARCHIVED)
+        assignment, _submission = self.submit(assessment, self.student)
+        self.authenticate(self.teacher)
+
+        generated = self.generate(assessment.pk, assignment.pk)
+        self.assertEqual(generated.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(generated.data, {"code": "assessment.archived", "detail": "Archived assessments are read-only."})
+
+        recommendation = ResultRecommendation.objects.create(
+            submission=_submission,
+            status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
+            source=ResultRecommendation.Source.RULE_BASED,
+            generated_content=SAMPLE_CONTENT,
+        )
+        for action in ("approve", "reject"):
+            with self.subTest(action=action):
+                response = self.client.patch(self.detail_url(assessment.pk, assignment.pk), {"action": action}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+                self.assertEqual(response.data, {"code": "assessment.archived", "detail": "Archived assessments are read-only."})
+        self.assertEqual(self.client.get(self.detail_url(assessment.pk, assignment.pk)).status_code, status.HTTP_200_OK)
+        recommendation.refresh_from_db()
+        self.assertEqual(recommendation.status, ResultRecommendation.Status.PENDING_TEACHER_REVIEW)
+
     def test_missing_assessment_generate_is_404(self):
         self.authenticate(self.teacher)
         response = self.generate(999999, 1)
@@ -867,6 +891,19 @@ class StudentRecommendationAPITests(APITestCase):
         self.assertEqual(set(response.data.keys()), {"content", "is_teacher_revised"})
         self.assertEqual(response.data["content"], SAMPLE_CONTENT)
         self.assertFalse(response.data["is_teacher_revised"])
+
+    def test_student_keeps_approved_recommendation_after_archive(self):
+        assessment = self.make_assessment()
+        assignment, _submission = self.submit(assessment, self.student)
+        self.generate_and_review(assessment, assignment, action="approve")
+        assessment.status = Assessment.Status.ARCHIVED
+        assessment.save(update_fields=["status", "updated_at"])
+        self.authenticate(self.student)
+
+        response = self.client.get(self.student_url(assignment.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["content"], SAMPLE_CONTENT)
 
     def test_student_sees_teacher_edited_approved_content(self):
         assessment = self.make_assessment()

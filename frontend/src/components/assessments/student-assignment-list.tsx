@@ -39,15 +39,16 @@ function AssignmentStatusBadge({
   assessmentStatus: StudentAssignmentListItem["assessment_status"];
 }) {
   const isClosed = assessmentStatus === "CLOSED";
-  const label = isSubmitted ? "Submitted" : isClosed ? "Closed" : "Not submitted";
+  const isArchived = assessmentStatus === "ARCHIVED";
+  const label = isSubmitted ? "Submitted" : isArchived ? "Archived" : isClosed ? "Closed" : "Not submitted";
   return (
     <Badge
-      data-assignment-status={isSubmitted ? "SUBMITTED" : isClosed ? "CLOSED" : "NOT_SUBMITTED"}
+      data-assignment-status={isSubmitted ? "SUBMITTED" : isArchived ? "ARCHIVED" : isClosed ? "CLOSED" : "NOT_SUBMITTED"}
       variant="outline"
       className={
         isSubmitted
           ? "border-emerald-200 bg-emerald-50 font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
-          : isClosed
+          : isClosed || isArchived
             ? "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200"
           : "border-border bg-muted font-semibold text-muted-foreground"
       }
@@ -196,7 +197,11 @@ export function StudentAssignmentList() {
 
   if (items === null) return <StudentAssignmentListSkeleton />;
 
-  if (items.length === 0) {
+  const visibleItems = items.filter(
+    (assignment) => assignment.is_submitted || assignment.assessment_status !== "ARCHIVED",
+  );
+
+  if (visibleItems.length === 0) {
     return (
       <section className="rounded-2xl border border-dashed border-sky-300 bg-card px-6 py-12 text-center dark:border-sky-800/60">
         <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
@@ -226,11 +231,11 @@ export function StudentAssignmentList() {
           </h2>
         </div>
         <p className="text-sm text-muted-foreground">
-          {items.length} {items.length === 1 ? "assessment" : "assessments"}
+          {visibleItems.length} {visibleItems.length === 1 ? "assessment" : "assessments"}
         </p>
       </div>
       <div className="mt-4 space-y-4">
-        {items.map((assignment) => (
+        {visibleItems.map((assignment) => (
           <StudentAssignmentCard key={assignment.id} assignment={assignment} />
         ))}
       </div>
