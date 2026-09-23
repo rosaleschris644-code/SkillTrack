@@ -54,7 +54,7 @@ beforeEach(() => {
   mocks.loadManagedAssessments.mockResolvedValue({
     ok: true,
     status: 200,
-    data: [published, draft, closed],
+    data: [published, draft, closed, archived],
   });
 });
 
@@ -67,23 +67,40 @@ function cardContaining(element: HTMLElement): HTMLElement {
 }
 
 describe("AssessmentList lifecycle management", () => {
-  it("renders status-specific actions without weakening draft authoring", async () => {
+  it("renders the intended action hierarchy for every visible lifecycle status", async () => {
     render(<AssessmentList />);
 
     const publishedCard = cardContaining(await screen.findByText("Published quiz"));
     expect(within(publishedCard).getByText("Published")).toBeInTheDocument();
+    expect(
+      within(publishedCard).getByRole("group", {
+        name: "Actions for Published quiz",
+      }),
+    ).toBeInTheDocument();
     expect(within(publishedCard).getByRole("button", { name: /close assessment/i })).toBeInTheDocument();
     expect(within(publishedCard).getByRole("link", { name: /manage assignments/i })).toBeInTheDocument();
+    expect(within(publishedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
+    expect(within(publishedCard).queryByRole("button", { name: /archive assessment/i })).not.toBeInTheDocument();
 
     const draftCard = cardContaining(screen.getByText("Draft quiz"));
-    expect(within(draftCard).getByRole("link", { name: /edit metadata/i })).toBeInTheDocument();
+    expect(within(draftCard).getByRole("link", { name: /edit assessment/i })).toBeInTheDocument();
     expect(within(draftCard).getByRole("button", { name: /remove assessment/i })).toBeInTheDocument();
+    expect(within(draftCard).queryByRole("link", { name: /manage assignments|view assignments|review results/i })).not.toBeInTheDocument();
+    expect(within(draftCard).queryByRole("button", { name: /close assessment|archive assessment/i })).not.toBeInTheDocument();
 
     const closedCard = cardContaining(screen.getByText("Closed quiz"));
     expect(within(closedCard).getByText("Closed")).toBeInTheDocument();
     expect(within(closedCard).queryByRole("button", { name: /close assessment/i })).not.toBeInTheDocument();
-    expect(within(closedCard).queryByRole("link", { name: /edit metadata/i })).not.toBeInTheDocument();
+    expect(within(closedCard).queryByRole("link", { name: /edit assessment/i })).not.toBeInTheDocument();
+    expect(within(closedCard).queryByRole("button", { name: /remove assessment/i })).not.toBeInTheDocument();
     expect(within(closedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
+    expect(within(closedCard).getByRole("link", { name: /view assignments/i })).toBeInTheDocument();
+    expect(within(closedCard).getByRole("button", { name: /archive assessment/i })).toBeInTheDocument();
+
+    const archivedCard = cardContaining(screen.getByText("Archived quiz"));
+    expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
+    expect(within(archivedCard).queryByRole("link", { name: /manage assignments|view assignments|edit assessment/i })).not.toBeInTheDocument();
+    expect(within(archivedCard).queryByRole("button", { name: /remove assessment|close assessment|archive assessment/i })).not.toBeInTheDocument();
   });
 
   it("confirms close, prevents duplicate dispatch, and reloads authoritatively", async () => {

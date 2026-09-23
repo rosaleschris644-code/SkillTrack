@@ -98,6 +98,13 @@ function formatUpdatedAt(value: string): string {
   }).format(date);
 }
 
+const PRIMARY_ACTION_CLASS =
+  "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-900 px-4 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400";
+const SECONDARY_ACTION_CLASS =
+  "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40";
+const LIFECYCLE_ACTION_CLASS =
+  "h-11 w-full rounded-xl border-slate-300 bg-white px-4 text-slate-800 hover:bg-slate-50 hover:text-slate-950 sm:w-auto dark:border-slate-700 dark:bg-card dark:text-slate-200 dark:hover:bg-slate-900";
+
 function AssessmentListSkeleton() {
   return (
     <div role="status" aria-live="polite" className="space-y-4">
@@ -158,7 +165,13 @@ function AssessmentCard({
   onStartRemoval,
 }: AssessmentCardProps) {
   return (
-    <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
+    <Card
+      className={
+        assessment.status === "ARCHIVED"
+          ? "gap-0 rounded-2xl border border-slate-200 bg-card py-0 ring-0 dark:border-slate-800"
+          : "gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none"
+      }
+    >
       <CardContent className="p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -184,7 +197,11 @@ function AssessmentCard({
               <span>{assessment.total_points} total points</span>
             </div>
           </div>
-          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+          <div
+            role="group"
+            aria-label={`Actions for ${assessment.title}`}
+            className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end"
+          >
             {assessment.status === "DRAFT" ? (
               <Link
                 id={`assessment-${assessment.id}-edit`}
@@ -194,37 +211,55 @@ function AssessmentCard({
                 onClick={(event) => {
                   if (editDisabled) event.preventDefault();
                 }}
-                className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 ${
+                className={`${PRIMARY_ACTION_CLASS} ${
                   editDisabled
                     ? "pointer-events-none opacity-50"
-                    : "hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                    : ""
                 }`}
               >
                 <Pencil aria-hidden="true" className="size-4" />
-                Edit metadata
+                Edit assessment
               </Link>
-            ) : assessment.status !== "ARCHIVED" ? (
+            ) : assessment.status === "PUBLISHED" ? (
               <>
                 <Link
                   id={`assessment-${assessment.id}-manage`}
                   href={`/workspace/assessments/assign/${assessment.id}`}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+                  className={PRIMARY_ACTION_CLASS}
                 >
                   <ClipboardList aria-hidden="true" className="size-4" />
                   Manage assignments
                 </Link>
                 <Link
                   href={`/workspace/assessments/assign/${assessment.id}/results`}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+                  className={SECONDARY_ACTION_CLASS}
                 >
                   <LineChart aria-hidden="true" className="size-4" />
                   Review results
                 </Link>
               </>
+            ) : assessment.status === "CLOSED" ? (
+              <>
+                <Link
+                  href={`/workspace/assessments/assign/${assessment.id}/results`}
+                  className={PRIMARY_ACTION_CLASS}
+                >
+                  <LineChart aria-hidden="true" className="size-4" />
+                  Review results
+                </Link>
+                <Link
+                  id={`assessment-${assessment.id}-manage`}
+                  href={`/workspace/assessments/assign/${assessment.id}`}
+                  className={SECONDARY_ACTION_CLASS}
+                >
+                  <ClipboardList aria-hidden="true" className="size-4" />
+                  View assignments
+                </Link>
+              </>
             ) : assessment.status === "ARCHIVED" ? (
               <Link
                 href={`/workspace/assessments/assign/${assessment.id}/results`}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+                className={SECONDARY_ACTION_CLASS}
               >
                 <LineChart aria-hidden="true" className="size-4" />
                 Review results
@@ -238,7 +273,7 @@ function AssessmentCard({
                 disabled={removeDisabled || closeConfirmationOpen}
                 aria-label={`Close assessment ${assessment.title}`}
                 onClick={onStartClose}
-                className="h-11 w-full rounded-xl border-amber-300 bg-white px-4 text-amber-900 hover:bg-amber-50 hover:text-amber-950 sm:w-auto dark:border-amber-900/60 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
+                className={LIFECYCLE_ACTION_CLASS}
               >
                 <LockKeyhole aria-hidden="true" className="size-4" />
                 Close assessment
@@ -252,7 +287,7 @@ function AssessmentCard({
                 disabled={removeDisabled || archiveConfirmationOpen}
                 aria-label={`Archive assessment ${assessment.title}`}
                 onClick={onStartArchive}
-                className="h-11 w-full rounded-xl border-slate-300 bg-white px-4 text-slate-900 hover:bg-slate-100 sm:w-auto dark:border-slate-700 dark:bg-card dark:text-slate-200 dark:hover:bg-slate-900"
+                className={LIFECYCLE_ACTION_CLASS}
               >
                 <Archive aria-hidden="true" className="size-4" />
                 Archive assessment
