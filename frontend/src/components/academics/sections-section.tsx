@@ -10,7 +10,6 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import {
   CURRICULUM_PANEL_SURFACE,
-  CURRICULUM_RECORD_SURFACE,
 } from "@/components/academics/curriculum-surfaces";
 import {
   CurriculumPrimaryButton,
@@ -21,7 +20,6 @@ import { SectionFormDialog } from "@/components/academics/section-form-dialog";
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { loadSections } from "@/lib/academics/client";
 import type { SectionRecord } from "@/lib/academics/types";
 import { cn } from "@/lib/utils";
@@ -65,11 +63,11 @@ export function SectionsSection() {
     );
   } else {
     content = (
-      <ul className="grid gap-3 lg:grid-cols-2">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {state.data.map((section) => (
           <li key={section.id}>
-            <Card className={cn("h-full p-0", CURRICULUM_RECORD_SURFACE)}>
-              <CardContent className="flex h-full flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between">
+            <article className="py-4 sm:py-5">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                 <div className="min-w-0">
                   <p className="font-semibold text-foreground">{section.name}</p>
                   <dl className="mt-2 space-y-1 text-sm text-muted-foreground">
@@ -89,19 +87,25 @@ export function SectionsSection() {
                     </div>
                   </dl>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Edit ${section.name}`}
-                  onClick={() => setEditingSection(section)}
-                  className={cn("shrink-0", SKY_SECONDARY_ACTION_COLORS)}
+                <div
+                  role="group"
+                  aria-label={`Actions for ${section.name}`}
+                  className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
                 >
-                  <Pencil aria-hidden="true" className="size-3.5" />
-                  Edit
-                </Button>
-              </CardContent>
-            </Card>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Edit ${section.name}`}
+                    onClick={() => setEditingSection(section)}
+                    className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
+                  >
+                    <Pencil aria-hidden="true" className="size-3.5" />
+                    Edit
+                  </Button>
+                </div>
+              </div>
+            </article>
           </li>
         ))}
       </ul>

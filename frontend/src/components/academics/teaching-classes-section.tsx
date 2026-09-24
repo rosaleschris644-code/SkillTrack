@@ -11,7 +11,6 @@ import {
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import {
   CURRICULUM_PANEL_SURFACE,
-  CURRICULUM_RECORD_SURFACE,
 } from "@/components/academics/curriculum-surfaces";
 import {
   CurriculumPrimaryButton,
@@ -22,7 +21,6 @@ import { TeachingClassFormDialog } from "@/components/academics/teaching-class-f
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { loadTeachingClasses } from "@/lib/academics/client";
 import type { TeachingClassRecord } from "@/lib/academics/types";
 import { cn } from "@/lib/utils";
@@ -65,13 +63,19 @@ export function TeachingClassesSection() {
     );
   } else {
     content = (
-      <ul className="grid gap-3 lg:grid-cols-2">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {state.data.map((teachingClass) => {
           const { section, subject } = teachingClass;
           return (
             <li key={teachingClass.id}>
-              <Card className={cn("h-full p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex h-full flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between">
+              <article
+                className={cn(
+                  "py-4 sm:py-5",
+                  teachingClass.is_active &&
+                    "bg-emerald-50/40 dark:bg-emerald-950/10",
+                )}
+              >
+                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold text-foreground">
@@ -109,19 +113,25 @@ export function TeachingClassesSection() {
                       </div>
                     </dl>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Edit ${subject.name} — ${section.name}`}
-                    onClick={() => setEditingClass(teachingClass)}
-                    className={cn("shrink-0", SKY_SECONDARY_ACTION_COLORS)}
+                  <div
+                    role="group"
+                    aria-label={`Actions for ${subject.name} in ${section.name}`}
+                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
                   >
-                    <Pencil aria-hidden="true" className="size-3.5" />
-                    Edit
-                  </Button>
-                </CardContent>
-              </Card>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Edit ${subject.name} — ${section.name}`}
+                      onClick={() => setEditingClass(teachingClass)}
+                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                      Edit
+                    </Button>
+                  </div>
+                </div>
+              </article>
             </li>
           );
         })}

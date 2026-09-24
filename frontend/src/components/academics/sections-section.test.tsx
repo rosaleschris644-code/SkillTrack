@@ -67,10 +67,14 @@ describe("SectionsSection", () => {
     });
     render(<SectionsSection />);
     const row = (await screen.findByText("Rizal")).closest("li")!;
+    expect(row.querySelector("article")).toBeInTheDocument();
     expect(within(row).getByText("Grade 7")).toBeInTheDocument();
     expect(within(row).getByText("2025-2026")).toBeInTheDocument();
     expect(within(row).getByText("Inactive Grade Level")).toBeInTheDocument();
     expect(within(row).getByText("Historical School Year")).toBeInTheDocument();
+    expect(
+      within(row).getByRole("group", { name: "Actions for Rizal" }),
+    ).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 

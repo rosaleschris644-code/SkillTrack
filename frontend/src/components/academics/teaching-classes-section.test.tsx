@@ -106,6 +106,7 @@ describe("TeachingClassesSection", () => {
     render(<TeachingClassesSection />);
 
     const activeRow = (await screen.findByText("Mathematics")).closest("li")!;
+    expect(activeRow.querySelector("article")).toBeInTheDocument();
     expect(within(activeRow).getByText("Rizal")).toBeInTheDocument();
     expect(within(activeRow).getByText("Grade 7")).toBeInTheDocument();
     expect(within(activeRow).getByText("2026-2027")).toBeInTheDocument();
@@ -116,6 +117,11 @@ describe("TeachingClassesSection", () => {
     expect(within(historicalRow).getByText("Inactive Subject")).toBeInTheDocument();
     expect(within(historicalRow).getByText("Inactive Grade Level")).toBeInTheDocument();
     expect(within(historicalRow).getByText("Historical School Year")).toBeInTheDocument();
+    expect(
+      within(historicalRow).getByRole("group", {
+        name: "Actions for Science in Mabini",
+      }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
