@@ -60,8 +60,15 @@ describe("SchoolYearsPage", () => {
 
     const activeRow = (await screen.findByText("2026-2027")).closest("li")!;
     const inactiveRow = screen.getByText("2027-2028").closest("li")!;
+    expect(activeRow.querySelector("article")).toBeInTheDocument();
+    expect(inactiveRow.querySelector("article")).toBeInTheDocument();
     expect(within(activeRow).getByText("Current School Year")).toBeInTheDocument();
     expect(within(activeRow).getByText("Jun 1, 2026")).toBeInTheDocument();
+    expect(
+      within(activeRow).getByRole("group", {
+        name: "Actions for 2026-2027",
+      }),
+    ).toBeInTheDocument();
     expect(within(activeRow).queryByRole("button", { name: /activate/i })).not.toBeInTheDocument();
     expect(within(inactiveRow).getByText("Inactive")).toBeInTheDocument();
     expect(within(inactiveRow).getByRole("button", { name: /activate 2027-2028/i })).toBeInTheDocument();

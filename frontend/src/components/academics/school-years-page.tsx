@@ -11,7 +11,6 @@ import {
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import {
   CURRICULUM_PANEL_SURFACE,
-  CURRICULUM_RECORD_SURFACE,
 } from "@/components/academics/curriculum-surfaces";
 import {
   CurriculumPrimaryButton,
@@ -24,7 +23,6 @@ import { SchoolYearFormDialog } from "@/components/academics/school-year-form-di
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { loadAcademicYearList } from "@/lib/academics/client";
 import type { AcademicYearRecord } from "@/lib/academics/types";
 import { cn } from "@/lib/utils";
@@ -82,18 +80,17 @@ export function SchoolYearsPage() {
     );
   } else {
     content = (
-      <ul className="space-y-3">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {state.data.map((academicYear) => (
           <li key={academicYear.id}>
-            <Card
+            <article
               className={cn(
-                "p-0",
-                CURRICULUM_RECORD_SURFACE,
+                "py-4 sm:py-5",
                 academicYear.is_active &&
-                  "border-emerald-200 ring-1 ring-emerald-100 dark:border-emerald-900/60 dark:ring-emerald-900/30",
+                  "bg-emerald-50/40 dark:bg-emerald-950/10",
               )}
             >
-              <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-foreground">
@@ -117,14 +114,18 @@ export function SchoolYearsPage() {
                     </div>
                   </dl>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label={`Actions for ${academicYear.name}`}
+                  className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                >
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     aria-label={`Edit ${academicYear.name}`}
                     onClick={() => setEditingRecord(academicYear)}
-                    className={SKY_SECONDARY_ACTION_COLORS}
+                    className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                   >
                     <Pencil aria-hidden="true" className="size-3.5" />
                     Edit
@@ -136,14 +137,17 @@ export function SchoolYearsPage() {
                       size="sm"
                       aria-label={`Activate ${academicYear.name}`}
                       onClick={() => setActivationRecord(academicYear)}
-                      className={EMERALD_POSITIVE_ACTION_COLORS}
+                      className={cn(
+                        "min-h-10",
+                        EMERALD_POSITIVE_ACTION_COLORS,
+                      )}
                     >
                       Activate
                     </Button>
                   ) : null}
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </article>
           </li>
         ))}
       </ul>
