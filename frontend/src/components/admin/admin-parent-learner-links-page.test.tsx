@@ -36,14 +36,28 @@ const LINK = {
 beforeEach(() => { mockLoad.mockReset(); });
 
 describe("AdminParentLearnerLinksPage", () => {
-  it("loads all links and renders both identities, status, and count", async () => {
-    mockLoad.mockResolvedValue({ ok: true, status: 200, data: [LINK] });
+  it("renders compact semantic relationship records with distinct identities and statuses", async () => {
+    mockLoad.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [LINK, { ...LINK, id: 8, is_verified: true }],
+    });
     render(<AdminParentLearnerLinksPage />);
     expect(screen.getByText("Loading parent and learner links.")).toBeInTheDocument();
-    expect(await screen.findByText("Pat Parent")).toBeInTheDocument();
-    expect(screen.getByText("Lee Learner")).toBeInTheDocument();
+    const [parent] = await screen.findAllByText("Pat Parent");
+    const row = parent.closest("li")!;
+    expect(row.querySelector("article")).toBeInTheDocument();
+    expect(within(row).getByText("Lee Learner")).toBeInTheDocument();
+    expect(within(row).getByText("Parent")).toBeInTheDocument();
+    expect(within(row).getByText("Learner")).toBeInTheDocument();
     expect(within(screen.getByRole("list")).getByText("Unverified")).toBeInTheDocument();
-    expect(screen.getByText("1 link shown")).toBeInTheDocument();
+    expect(within(screen.getByRole("list")).getByText("Verified")).toBeInTheDocument();
+    expect(
+      within(row).getByRole("group", {
+        name: "Actions for pat.parent and lee.learner",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("2 links shown")).toBeInTheDocument();
     expect(mockLoad).toHaveBeenCalledWith({ verified: undefined }, expect.any(AbortSignal));
   });
 

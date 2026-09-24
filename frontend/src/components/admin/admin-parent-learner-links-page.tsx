@@ -8,14 +8,13 @@ import { AdminParentLearnerLinkCreateDialog } from "@/components/admin/admin-par
 import {
   CurriculumListEmptyState, CurriculumListErrorState, CurriculumListSkeleton,
 } from "@/components/academics/curriculum-list-states";
-import { CURRICULUM_PANEL_SURFACE, CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
+import { CURRICULUM_PANEL_SURFACE } from "@/components/academics/curriculum-surfaces";
 import {
   AMBER_CAUTION_ACTION_COLORS, CurriculumPrimaryButton,
   EMERALD_POSITIVE_ACTION_COLORS, MutationSuccessBanner,
 } from "@/components/academics/mutation-form-helpers";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -109,22 +108,31 @@ export function AdminParentLearnerLinksPage() {
     content = <CurriculumListEmptyState title="No links match your search." description="Try a different name, username, or email." />;
   } else {
     content = (
-      <ul className="space-y-3">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {visible.map((link) => {
           const canVerify = link.parent.is_active && link.student.is_active;
           return (
             <li key={link.id}>
-              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="grid min-w-0 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] lg:items-center">
+              <article className="py-4 sm:py-5">
+                <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center lg:gap-5">
                   <Identity label="Parent" identity={link.parent} />
                   <Identity label="Learner" identity={link.student} />
-                  <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                  <div
+                    role="group"
+                    aria-label={`Actions for ${link.parent.username} and ${link.student.username}`}
+                    className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1 lg:justify-end"
+                  >
                     <span className={cn("rounded-full border px-2.5 py-1 text-xs font-semibold", link.is_verified
                       ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
                       : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200")}
                     >{link.is_verified ? "Verified" : "Unverified"}</span>
                     <Button type="button" variant="outline" size="sm"
-                      className={link.is_verified ? AMBER_CAUTION_ACTION_COLORS : EMERALD_POSITIVE_ACTION_COLORS}
+                      className={cn(
+                        "min-h-10",
+                        link.is_verified
+                          ? AMBER_CAUTION_ACTION_COLORS
+                          : EMERALD_POSITIVE_ACTION_COLORS,
+                      )}
                       disabled={!link.is_verified && !canVerify}
                       aria-label={`${link.is_verified ? "Mark unverified" : "Verify link"} for ${link.parent.username} and ${link.student.username}`}
                       onClick={() => setConfirmLink(link)}>
@@ -132,8 +140,8 @@ export function AdminParentLearnerLinksPage() {
                     </Button>
                     {!link.is_verified && !canVerify ? <p className="w-full text-xs text-muted-foreground">Both accounts must be active before this link can be verified.</p> : null}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </article>
             </li>
           );
         })}
