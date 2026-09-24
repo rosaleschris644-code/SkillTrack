@@ -13,10 +13,7 @@ import {
   CurriculumListSkeleton,
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
-import {
-  CURRICULUM_PANEL_SURFACE,
-  CURRICULUM_RECORD_SURFACE,
-} from "@/components/academics/curriculum-surfaces";
+import { CURRICULUM_PANEL_SURFACE } from "@/components/academics/curriculum-surfaces";
 import {
   AMBER_CAUTION_ACTION_COLORS,
   CurriculumPrimaryButton,
@@ -25,7 +22,6 @@ import {
 } from "@/components/academics/mutation-form-helpers";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -163,23 +159,27 @@ export function AdminUsersPage() {
     );
   } else {
     content = (
-      <ul className="space-y-2">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {visible.map((user) => (
           <li key={user.id}>
-            <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
-              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <article className="py-4 sm:py-5">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-foreground">
+                  <p className="break-words font-semibold text-foreground">
                     {displayName(user)}
                   </p>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
+                  <p className="mt-1 break-words text-sm text-muted-foreground">
                     @{user.username} · {ROLE_LABELS[user.role]}
                   </p>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
+                  <p className="mt-1 break-all text-sm text-muted-foreground">
                     {user.email || "No email address"}
                   </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <div
+                  role="group"
+                  aria-label={`Actions for ${user.username}`}
+                  className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                >
                   <CurriculumStatusBadge isActive={user.is_active} />
                   <Button
                     type="button"
@@ -187,6 +187,7 @@ export function AdminUsersPage() {
                     size="sm"
                     aria-label={`Setup access for ${user.username}`}
                     onClick={() => setSetupAccessRecord(user)}
+                    className="min-h-10"
                   >
                     <KeyRound aria-hidden="true" className="size-3.5" />
                     Setup access
@@ -199,15 +200,15 @@ export function AdminUsersPage() {
                     onClick={() => setStatusRecord(user)}
                     className={
                       user.is_active
-                        ? AMBER_CAUTION_ACTION_COLORS
-                        : EMERALD_POSITIVE_ACTION_COLORS
+                        ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
+                        : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
                     }
                   >
                     {user.is_active ? "Deactivate" : "Activate"}
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </article>
           </li>
         ))}
       </ul>
@@ -220,9 +221,16 @@ export function AdminUsersPage() {
       title="User administration"
       description="Manage teacher, student, and parent accounts."
       backHref="/workspace"
-      backLabel="Back to workspace"
+      backLabel="Back to dashboard"
       action={
         <div className="flex flex-wrap gap-3">
+          <CurriculumPrimaryButton
+            type="button"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus aria-hidden="true" className="size-4" />
+            Add user
+          </CurriculumPrimaryButton>
           <Link
             href="/workspace/users/parent-links"
             className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-5 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
@@ -237,13 +245,6 @@ export function AdminUsersPage() {
             <Upload aria-hidden="true" className="size-4" />
             Import users
           </Link>
-          <CurriculumPrimaryButton
-            type="button"
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus aria-hidden="true" className="size-4" />
-            Add user
-          </CurriculumPrimaryButton>
         </div>
       }
     >

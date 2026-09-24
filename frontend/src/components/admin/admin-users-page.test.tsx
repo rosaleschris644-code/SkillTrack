@@ -60,7 +60,7 @@ describe("AdminUsersPage", () => {
     expect(screen.getByText("Loading users.")).toBeInTheDocument();
   });
 
-  it("renders username, role, and status for each user", async () => {
+  it("renders compact semantic user records with identity, status, and actions", async () => {
     mockLoadAdminUsers.mockResolvedValue({
       ok: true,
       status: 200,
@@ -75,10 +75,17 @@ describe("AdminUsersPage", () => {
     const studentRow = screen.getByText("@sam.student · Student").closest(
       "li",
     )!;
+    expect(teacherRow.querySelector("article")).toBeInTheDocument();
+    expect(studentRow.querySelector("article")).toBeInTheDocument();
     expect(within(teacherRow).getByText("Active")).toBeInTheDocument();
     expect(within(teacherRow).getByText("teacher@example.com")).toBeInTheDocument();
     expect(within(studentRow).getByText("Inactive")).toBeInTheDocument();
     expect(within(studentRow).getByText("No email address")).toBeInTheDocument();
+    expect(
+      within(teacherRow).getByRole("group", {
+        name: "Actions for terry.teach",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("shows an empty state when no users exist", async () => {
@@ -124,6 +131,7 @@ describe("AdminUsersPage", () => {
 
     await user.type(screen.getByLabelText("Search users"), "sam");
 
+    expect(screen.getByRole("status")).toHaveTextContent("1 user shown");
     expect(screen.queryByText("@terry.teach · Teacher")).not.toBeInTheDocument();
     expect(screen.getByText("@sam.student · Student")).toBeInTheDocument();
   });
@@ -253,6 +261,9 @@ describe("AdminUsersPage", () => {
       "href",
       "/workspace/users/parent-links",
     );
+    expect(
+      screen.getByRole("link", { name: "Back to dashboard" }),
+    ).toHaveAttribute("href", "/workspace");
   });
 
   it("offers Setup access for managed users and opens it for the selected user", async () => {
