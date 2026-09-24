@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockLoadRequests = vi.fn();
@@ -67,12 +67,15 @@ describe("TeacherParentRequestsListPage", () => {
     });
     render(<TeacherParentRequestsListPage />);
 
-    expect(await screen.findByText("Fractions Quiz")).toBeInTheDocument();
-    expect(screen.getByText(/pat parent/i)).toBeInTheDocument();
-    expect(screen.getByText(/sam student/i)).toBeInTheDocument();
-    expect(screen.getByText("Pending")).toBeInTheDocument();
+    const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
+    expect(row.querySelector("article")).toBeInTheDocument();
+    expect(within(row).getByText(/pat parent/i)).toBeInTheDocument();
+    expect(within(row).getByText(/sam student/i)).toBeInTheDocument();
+    expect(within(row).getByText("Pending")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /fractions quiz/i }),
+      within(row).getByRole("link", {
+        name: /review fractions quiz parent request from pat parent for sam student/i,
+      }),
     ).toHaveAttribute("href", "/workspace/parent-requests/41");
   });
 

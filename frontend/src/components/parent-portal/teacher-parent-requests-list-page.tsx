@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { loadTeacherParentReportRequests } from "@/lib/parent-portal/client";
 import type {
   ParentReportRequestStatus,
@@ -134,14 +133,17 @@ export function TeacherParentRequestsListPage() {
     );
   } else {
     content = (
-      <ul className="space-y-3">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {phase.requests.map((item) => (
           <li key={item.id}>
-            <Link href={`/workspace/parent-requests/${item.id}`}>
-              <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 transition hover:border-sky-200 hover:shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] dark:border-sky-900/40 dark:hover:border-sky-800/60">
-                <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+            <Link
+              href={`/workspace/parent-requests/${item.id}`}
+              aria-label={`Review ${item.assessment_title} parent request from ${identityDisplayName(item.parent)} for ${identityDisplayName(item.student)}`}
+              className="block rounded-xl outline-none transition hover:bg-sky-50/70 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:hover:bg-sky-950/20"
+            >
+              <article className="flex min-w-0 flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:py-5">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-foreground">
+                    <p className="break-words font-semibold text-foreground">
                       {item.assessment_title}
                     </p>
                     <p className="mt-1 text-sm text-muted-foreground">
@@ -150,12 +152,11 @@ export function TeacherParentRequestsListPage() {
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${STATUS_STYLES[item.status]}`}
+                    className={`shrink-0 self-start rounded-full border px-2.5 py-1 text-xs font-semibold sm:self-auto ${STATUS_STYLES[item.status]}`}
                   >
                     {STATUS_LABEL[item.status]}
                   </span>
-                </CardContent>
-              </Card>
+              </article>
             </Link>
           </li>
         ))}
