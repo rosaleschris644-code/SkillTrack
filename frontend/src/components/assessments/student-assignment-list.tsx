@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadAssignedAssessments } from "@/lib/assessments/client";
 import type { StudentAssignmentListItem } from "@/lib/assessments/types";
@@ -76,7 +75,7 @@ function StudentAssignmentListSkeleton() {
   );
 }
 
-function StudentAssignmentCard({
+function StudentAssignmentRecord({
   assignment,
 }: {
   assignment: StudentAssignmentListItem;
@@ -84,53 +83,55 @@ function StudentAssignmentCard({
   const canStart =
     !assignment.is_submitted && assignment.assessment_status === "PUBLISHED";
   return (
-    <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
-      <CardContent className="p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <AssignmentStatusBadge
-              isSubmitted={assignment.is_submitted}
-              assessmentStatus={assignment.assessment_status}
-            />
-            <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-foreground">
-              {assignment.assessment_title}
-            </h2>
-          </div>
-          <div className="w-full shrink-0 sm:w-auto">
-            <Link
-              id={`assignment-${assignment.id}-open`}
-              href={`/workspace/assigned/${assignment.id}`}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
-            >
-              <ClipboardList aria-hidden="true" className="size-4" />
-              {assignment.is_submitted
-                ? "View result"
-                : canStart
-                  ? "Start assessment"
-                  : "View details"}
-              <span className="sr-only">
-                {" "}
-                for {assignment.assessment_title}
-              </span>
-            </Link>
-          </div>
+    <article className="flex flex-col gap-3 py-4 sm:py-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
+        <div className="min-w-0">
+          <AssignmentStatusBadge
+            isSubmitted={assignment.is_submitted}
+            assessmentStatus={assignment.assessment_status}
+          />
+          <h2 className="mt-1 break-words text-base font-semibold text-foreground sm:text-lg">
+            {assignment.assessment_title}
+          </h2>
         </div>
-        {!assignment.is_submitted && assignment.assessment_status === "CLOSED" ? (
-          <p className="mt-4 text-sm leading-6 text-muted-foreground">
-            This assessment is closed and can no longer be started or submitted.
-          </p>
-        ) : null}
-        {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
-          <p className="mt-4 text-sm leading-6 text-muted-foreground">
-            Archived historical record
-          </p>
-        ) : null}
-        <p className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
-          <CalendarClock aria-hidden="true" className="size-4" />
-          Assigned {formatAssignedAt(assignment.assigned_at)}
+        <div
+          role="group"
+          aria-label={`Actions for ${assignment.assessment_title}`}
+          className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+        >
+          <Link
+            id={`assignment-${assignment.id}-open`}
+            href={`/workspace/assigned/${assignment.id}`}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+          >
+            <ClipboardList aria-hidden="true" className="size-4" />
+            {assignment.is_submitted
+              ? "View result"
+              : canStart
+                ? "Start assessment"
+                : "View details"}
+            <span className="sr-only">
+              {" "}
+              for {assignment.assessment_title}
+            </span>
+          </Link>
+        </div>
+      </div>
+      {!assignment.is_submitted && assignment.assessment_status === "CLOSED" ? (
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">
+          This assessment is closed and can no longer be started or submitted.
         </p>
-      </CardContent>
-    </Card>
+      ) : null}
+      {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">
+          Archived historical record
+        </p>
+      ) : null}
+      <p className="flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+        <CalendarClock aria-hidden="true" className="size-4" />
+        Assigned {formatAssignedAt(assignment.assigned_at)}
+      </p>
+    </article>
   );
 }
 
@@ -239,11 +240,13 @@ export function StudentAssignmentList() {
           {visibleItems.length} {visibleItems.length === 1 ? "assessment" : "assessments"}
         </p>
       </div>
-      <div className="mt-4 space-y-4">
+      <ul className="mt-4 divide-y divide-sky-100 dark:divide-sky-900/40">
         {visibleItems.map((assignment) => (
-          <StudentAssignmentCard key={assignment.id} assignment={assignment} />
+          <li key={assignment.id}>
+            <StudentAssignmentRecord assignment={assignment} />
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }

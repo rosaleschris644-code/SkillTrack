@@ -27,12 +27,12 @@ const assignment = (
 
 beforeEach(() => mocks.loadAssignedAssessments.mockReset());
 
-function cardContaining(element: HTMLElement): HTMLElement {
-  const card = element.closest("div.rounded-2xl");
-  if (!(card instanceof HTMLElement)) {
-    throw new Error("Expected assignment card.");
+function recordContaining(element: HTMLElement): HTMLElement {
+  const record = element.closest("li");
+  if (!(record instanceof HTMLElement)) {
+    throw new Error("Expected assignment record.");
   }
-  return card;
+  return record;
 }
 
 describe("StudentAssignmentList lifecycle actions", () => {
@@ -48,16 +48,22 @@ describe("StudentAssignmentList lifecycle actions", () => {
     });
     render(<StudentAssignmentList />);
 
-    const publishedCard = cardContaining(await screen.findByText("Assessment 1"));
+    const publishedCard = recordContaining(await screen.findByText("Assessment 1"));
+    expect(publishedCard.querySelector("article")).toBeInTheDocument();
+    expect(
+      within(publishedCard).getByRole("group", {
+        name: "Actions for Assessment 1",
+      }),
+    ).toBeInTheDocument();
     expect(within(publishedCard).getByRole("link", { name: /start assessment/i })).toBeInTheDocument();
 
-    const closedCard = cardContaining(screen.getByText("Assessment 2"));
+    const closedCard = recordContaining(screen.getByText("Assessment 2"));
     expect(within(closedCard).getByText("Closed")).toBeInTheDocument();
     expect(within(closedCard).getByRole("link", { name: /view details/i })).toBeInTheDocument();
     expect(within(closedCard).queryByText(/start assessment/i)).not.toBeInTheDocument();
     expect(within(closedCard).getByText(/can no longer be started or submitted/i)).toBeInTheDocument();
 
-    const submittedCard = cardContaining(screen.getByText("Assessment 3"));
+    const submittedCard = recordContaining(screen.getByText("Assessment 3"));
     expect(within(submittedCard).getByRole("link", { name: /view result/i })).toBeInTheDocument();
   });
 
@@ -72,7 +78,7 @@ describe("StudentAssignmentList lifecycle actions", () => {
     });
     render(<StudentAssignmentList />);
 
-    const submittedCard = cardContaining(await screen.findByText("Assessment 4"));
+    const submittedCard = recordContaining(await screen.findByText("Assessment 4"));
     expect(within(submittedCard).getByText("Submitted")).toBeInTheDocument();
     expect(
       within(submittedCard).getByText("Archived historical record"),
