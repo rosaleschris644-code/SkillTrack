@@ -58,19 +58,19 @@ beforeEach(() => {
   });
 });
 
-function cardContaining(element: HTMLElement): HTMLElement {
-  const card = element.closest("div.rounded-2xl");
-  if (!(card instanceof HTMLElement)) {
-    throw new Error("Expected assessment card.");
+function rowContaining(element: HTMLElement): HTMLElement {
+  const row = element.closest("article");
+  if (!(row instanceof HTMLElement)) {
+    throw new Error("Expected assessment row.");
   }
-  return card;
+  return row;
 }
 
 describe("AssessmentList lifecycle management", () => {
   it("renders the intended action hierarchy for every visible lifecycle status", async () => {
     render(<AssessmentList />);
 
-    const publishedCard = cardContaining(await screen.findByText("Published quiz"));
+    const publishedCard = rowContaining(await screen.findByText("Published quiz"));
     expect(within(publishedCard).getByText("Published")).toBeInTheDocument();
     expect(
       within(publishedCard).getByRole("group", {
@@ -82,13 +82,13 @@ describe("AssessmentList lifecycle management", () => {
     expect(within(publishedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
     expect(within(publishedCard).queryByRole("button", { name: /archive assessment/i })).not.toBeInTheDocument();
 
-    const draftCard = cardContaining(screen.getByText("Draft quiz"));
+    const draftCard = rowContaining(screen.getByText("Draft quiz"));
     expect(within(draftCard).getByRole("link", { name: /edit assessment/i })).toBeInTheDocument();
     expect(within(draftCard).getByRole("button", { name: /remove assessment/i })).toBeInTheDocument();
     expect(within(draftCard).queryByRole("link", { name: /manage assignments|view assignments|review results/i })).not.toBeInTheDocument();
     expect(within(draftCard).queryByRole("button", { name: /close assessment|archive assessment/i })).not.toBeInTheDocument();
 
-    const closedCard = cardContaining(screen.getByText("Closed quiz"));
+    const closedCard = rowContaining(screen.getByText("Closed quiz"));
     expect(within(closedCard).getByText("Closed")).toBeInTheDocument();
     expect(within(closedCard).queryByRole("button", { name: /close assessment/i })).not.toBeInTheDocument();
     expect(within(closedCard).queryByRole("link", { name: /edit assessment/i })).not.toBeInTheDocument();
@@ -97,7 +97,7 @@ describe("AssessmentList lifecycle management", () => {
     expect(within(closedCard).getByRole("link", { name: /view assignments/i })).toBeInTheDocument();
     expect(within(closedCard).getByRole("button", { name: /archive assessment/i })).toBeInTheDocument();
 
-    const archivedCard = cardContaining(screen.getByText("Archived quiz"));
+    const archivedCard = rowContaining(screen.getByText("Archived quiz"));
     expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
     expect(within(archivedCard).queryByRole("link", { name: /manage assignments|view assignments|edit assessment/i })).not.toBeInTheDocument();
     expect(within(archivedCard).queryByRole("button", { name: /remove assessment|close assessment|archive assessment/i })).not.toBeInTheDocument();
@@ -152,7 +152,7 @@ describe("AssessmentList lifecycle management", () => {
     expect(mocks.archiveAssessment).toHaveBeenCalledTimes(1);
     resolveArchive?.({ ok: true, status: 200, data: { id: closed.id, status: "ARCHIVED" } });
     expect(await screen.findByRole("heading", { name: "Archived assessments" })).toBeInTheDocument();
-    const archivedCard = cardContaining(screen.getByText("Archived quiz"));
+    const archivedCard = rowContaining(screen.getByText("Archived quiz"));
     expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
     expect(within(archivedCard).queryByRole("link", { name: /manage assignments/i })).not.toBeInTheDocument();
   });
@@ -181,5 +181,32 @@ describe("AssessmentList lifecycle management", () => {
       "This assessment cannot be closed from its current status.",
     );
     expect(screen.queryByText("Assessment closed.")).not.toBeInTheDocument();
+  });
+
+  it("uses semantic rows with concise metadata and omits absent duration", async () => {
+    const singularDraft: AssessmentListItem = {
+      ...draft,
+      id: 15,
+      title: "Single-question draft",
+      duration_minutes: null,
+      question_count: 1,
+      total_points: 1,
+    };
+    mocks.loadManagedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [published, singularDraft],
+    });
+    render(<AssessmentList />);
+
+    expect(await screen.findByRole("heading", { name: "Your assessments" })).toBeInTheDocument();
+    expect(screen.getAllByRole("list")[0]).toBeInTheDocument();
+    const publishedRow = rowContaining(screen.getByText("Published quiz"));
+    expect(publishedRow).toHaveTextContent("Science · Grade 8 · 30 min · 2 questions · 10 points");
+    expect(publishedRow).toHaveTextContent(/Last updated/i);
+
+    const singularRow = rowContaining(screen.getByText("Single-question draft"));
+    expect(singularRow).toHaveTextContent("Science · Grade 8 · 1 question · 1 point");
+    expect(singularRow).not.toHaveTextContent("min");
   });
 });

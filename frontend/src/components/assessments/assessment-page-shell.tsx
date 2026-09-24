@@ -9,6 +9,7 @@ interface AssessmentPageShellProps {
   description: string;
   backHref: string;
   backLabel: string;
+  compactHeader?: boolean;
   action?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -19,6 +20,7 @@ export function AssessmentPageShell({
   description,
   backHref,
   backLabel,
+  compactHeader = false,
   action,
   children,
 }: AssessmentPageShellProps) {
@@ -32,17 +34,31 @@ export function AssessmentPageShell({
         {backLabel}
       </Link>
 
-      <section className="mt-2 overflow-hidden rounded-[2rem] border border-white/90 bg-card px-6 py-7 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-9 dark:border-border dark:shadow-none">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+      <section
+        className={
+          compactHeader
+            ? "mt-2 border-b border-sky-100 py-5 dark:border-sky-900/40"
+            : "mt-2 overflow-hidden rounded-[2rem] border border-white/90 bg-card px-6 py-7 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-9 dark:border-border dark:shadow-none"
+        }
+      >
+        <div
+          className={`flex flex-col ${
+            compactHeader ? "gap-4" : "gap-6"
+          } lg:flex-row lg:items-end lg:justify-between`}
+        >
           <div className="max-w-3xl">
-            <Badge
-              variant="outline"
-              className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
+            {compactHeader ? null : (
+              <Badge
+                variant="outline"
+                className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
+              >
+                <ClipboardList aria-hidden="true" className="size-3" />
+                {eyebrow}
+              </Badge>
+            )}
+            <h1
+              className={`${compactHeader ? "" : "mt-4 "}text-3xl font-semibold tracking-[-0.035em] text-foreground sm:text-4xl`}
             >
-              <ClipboardList aria-hidden="true" className="size-3" />
-              {eyebrow}
-            </Badge>
-            <h1 className="mt-4 text-3xl font-semibold tracking-[-0.035em] text-foreground sm:text-4xl">
               {title}
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">

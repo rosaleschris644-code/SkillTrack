@@ -19,7 +19,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   archiveAssessment,
@@ -98,8 +97,6 @@ function formatUpdatedAt(value: string): string {
   }).format(date);
 }
 
-const PRIMARY_ACTION_CLASS =
-  "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-900 px-4 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400";
 const SECONDARY_ACTION_CLASS =
   "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40";
 const LIFECYCLE_ACTION_CLASS =
@@ -164,38 +161,45 @@ function AssessmentCard({
   onStartArchive,
   onStartRemoval,
 }: AssessmentCardProps) {
+  const metadata = [
+    assessment.subject,
+    assessment.grade_level,
+    assessment.duration_minutes === null
+      ? null
+      : `${assessment.duration_minutes} min`,
+    `${assessment.question_count} ${
+      assessment.question_count === 1 ? "question" : "questions"
+    }`,
+    `${assessment.total_points} ${
+      assessment.total_points === 1 ? "point" : "points"
+    }`,
+  ].filter((value): value is string => Boolean(value));
+
   return (
-    <Card
-      className={
-        assessment.status === "ARCHIVED"
-          ? "gap-0 rounded-2xl border border-slate-200 bg-card py-0 ring-0 dark:border-slate-800"
-          : "gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none"
-      }
-    >
-      <CardContent className="p-5 sm:p-6">
+    <li>
+      <article
+        className={
+          assessment.status === "ARCHIVED"
+            ? "border-b border-slate-200 py-5 dark:border-slate-800"
+            : "border-b border-sky-100 py-5 dark:border-sky-900/40"
+        }
+      >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <AssessmentStatusBadge status={assessment.status} />
-              <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                {assessment.subject}
-              </span>
             </div>
-            <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-foreground">
+            <h3 className="mt-2 break-words text-lg font-semibold tracking-tight text-foreground">
               {assessment.title}
-            </h2>
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-              {assessment.grade_level ? (
-                <span>Grade level: {assessment.grade_level}</span>
-              ) : null}
-              {assessment.duration_minutes ? (
-                <span>{assessment.duration_minutes} minutes</span>
-              ) : null}
-              <span>
-                {assessment.question_count} {assessment.question_count === 1 ? "question" : "questions"}
-              </span>
-              <span>{assessment.total_points} total points</span>
-            </div>
+            </h3>
+            <p className="mt-2 flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+              {metadata.map((item, index) => (
+                <span key={item}>
+                  {index > 0 ? <span aria-hidden="true"> · </span> : null}
+                  {item}
+                </span>
+              ))}
+            </p>
           </div>
           <div
             role="group"
@@ -211,7 +215,7 @@ function AssessmentCard({
                 onClick={(event) => {
                   if (editDisabled) event.preventDefault();
                 }}
-                className={`${PRIMARY_ACTION_CLASS} ${
+                className={`${SECONDARY_ACTION_CLASS} ${
                   editDisabled
                     ? "pointer-events-none opacity-50"
                     : ""
@@ -225,7 +229,7 @@ function AssessmentCard({
                 <Link
                   id={`assessment-${assessment.id}-manage`}
                   href={`/workspace/assessments/assign/${assessment.id}`}
-                  className={PRIMARY_ACTION_CLASS}
+                  className={SECONDARY_ACTION_CLASS}
                 >
                   <ClipboardList aria-hidden="true" className="size-4" />
                   Manage assignments
@@ -242,7 +246,7 @@ function AssessmentCard({
               <>
                 <Link
                   href={`/workspace/assessments/assign/${assessment.id}/results`}
-                  className={PRIMARY_ACTION_CLASS}
+                  className={SECONDARY_ACTION_CLASS}
                 >
                   <LineChart aria-hidden="true" className="size-4" />
                   Review results
@@ -309,7 +313,7 @@ function AssessmentCard({
             ) : null}
           </div>
         </div>
-        <p className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
+        <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
           <CalendarClock aria-hidden="true" className="size-4" />
           Last updated {formatUpdatedAt(assessment.updated_at)}
         </p>
@@ -447,8 +451,8 @@ function AssessmentCard({
             </div>
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </article>
+    </li>
   );
 }
 
@@ -1191,18 +1195,22 @@ export function AssessmentList() {
     );
   }
 
+  const activeAssessments = items.filter(
+    (assessment) => assessment.status !== "ARCHIVED",
+  );
+  const archivedAssessments = items.filter(
+    (assessment) => assessment.status === "ARCHIVED",
+  );
+
   return (
     <section aria-labelledby="assessments-heading">
       <div className="flex items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">Owned assessments</p>
-          <h2
-            id="assessments-heading"
-            className="mt-1 text-xl font-semibold text-foreground"
-          >
-            Your assessments
-          </h2>
-        </div>
+        <h2
+          id="assessments-heading"
+          className="text-xl font-semibold text-foreground"
+        >
+          Your assessments
+        </h2>
         <p className="text-sm text-muted-foreground">
           {items.length} {items.length === 1 ? "assessment" : "assessments"}
         </p>
@@ -1210,8 +1218,9 @@ export function AssessmentList() {
       {hasOperationFeedback ? (
         <div className="mt-4">{operationFeedback}</div>
       ) : null}
-      <div className="mt-4 space-y-4">
-        {items.filter((assessment) => assessment.status !== "ARCHIVED").map((assessment) => {
+      {activeAssessments.length > 0 ? (
+        <ul className="mt-2">
+          {activeAssessments.map((assessment) => {
           const confirmationOpen = activeRemoval?.id === assessment.id;
           const closeConfirmationOpen = activeCloseId === assessment.id;
           const closePending =
@@ -1255,13 +1264,25 @@ export function AssessmentList() {
               }}
             />
           );
-        })}
-      </div>
-      {items.some((assessment) => assessment.status === "ARCHIVED") ? (
+          })}
+        </ul>
+      ) : null}
+      {archivedAssessments.length > 0 ? (
         <section aria-labelledby="archived-assessments-heading" className="mt-8">
-          <h3 id="archived-assessments-heading" className="text-lg font-semibold text-foreground">Archived assessments</h3>
-          <div className="mt-4 space-y-4">
-            {items.filter((assessment) => assessment.status === "ARCHIVED").map((assessment) => (
+          <div className="flex items-baseline justify-between gap-4">
+            <h2
+              id="archived-assessments-heading"
+              className="text-lg font-semibold text-foreground"
+            >
+              Archived assessments
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {archivedAssessments.length}{" "}
+              {archivedAssessments.length === 1 ? "assessment" : "assessments"}
+            </p>
+          </div>
+          <ul className="mt-2">
+            {archivedAssessments.map((assessment) => (
               <AssessmentCard
                 key={assessment.id}
                 assessment={assessment}
@@ -1284,7 +1305,7 @@ export function AssessmentList() {
                 onStartRemoval={() => undefined}
               />
             ))}
-          </div>
+          </ul>
         </section>
       ) : null}
     </section>
