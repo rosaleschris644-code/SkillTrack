@@ -76,6 +76,10 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
     expect(
       screen.queryByRole("link", { name: "Back to assessment drafts" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Assessment details" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Draft metadata")).not.toBeInTheDocument();
   });
 
   it("loads active offerings with an AbortSignal and disables controls while loading", async () => {

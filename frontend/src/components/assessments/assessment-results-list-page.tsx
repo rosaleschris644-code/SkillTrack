@@ -111,7 +111,7 @@ export function AssessmentResultsListPage({
           </div>
         </div>
         <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignable assessments
+          Back to assignments
         </Link>
       </section>
     );
@@ -146,7 +146,7 @@ export function AssessmentResultsListPage({
           </div>
         </div>
         <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignable assessments
+          Back to assignments
         </Link>
       </section>
     );

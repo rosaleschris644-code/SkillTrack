@@ -190,7 +190,7 @@ export function AssessmentResultDetailPage({
       title={
         phase.kind === "ready" ? phase.result.assessment_title : "Result"
       }
-      description="Review this student's deterministic score and skill breakdown."
+      description="Review this student's score and skill breakdown."
       backHref={backHref}
       backLabel="Back to results"
     >

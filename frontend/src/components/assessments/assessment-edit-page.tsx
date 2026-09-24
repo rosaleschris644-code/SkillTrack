@@ -449,9 +449,9 @@ export function AssessmentEditPage({
 
   return (
     <AssessmentPageShell
-      eyebrow="Draft metadata"
+      eyebrow="Assessment details"
       title="Edit assessment details"
-      description="Maintain the safe metadata for this owned draft. Ownership and Draft status remain server-controlled."
+      description="Update the details and questions before you publish this assessment."
       backHref="/workspace/assessments"
       backLabel="Back to assessments"
     >

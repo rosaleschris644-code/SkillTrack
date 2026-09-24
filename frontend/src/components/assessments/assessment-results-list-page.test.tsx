@@ -26,6 +26,17 @@ beforeEach(() => {
 });
 
 describe("AssessmentResultsListPage lifecycle metadata", () => {
+  it("returns unavailable results to the assignment-management area", () => {
+    render(<AssessmentResultsListPage assessmentId="" />);
+
+    expect(
+      screen.getByRole("link", { name: "Back to assignments" }),
+    ).toHaveAttribute("href", "/workspace/assessments/assign");
+    expect(
+      screen.queryByRole("link", { name: "Back to assignable assessments" }),
+    ).not.toBeInTheDocument();
+  });
+
   it.each(["CLOSED", "ARCHIVED"] as const)("uses the real %s assessment title", async (status) => {
     mocks.loadTeacherResults.mockResolvedValueOnce({ ok: true, status: 200, data: [] });
     mocks.loadManagedAssessments.mockResolvedValueOnce({

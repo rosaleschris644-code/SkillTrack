@@ -393,7 +393,7 @@ export function AssessmentAssignmentDetailPage({
           </div>
         </div>
         <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignable assessments
+          Back to assignments
         </Link>
       </section>
     );
@@ -428,7 +428,7 @@ export function AssessmentAssignmentDetailPage({
           </div>
         </div>
         <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignable assessments
+          Back to assignments
         </Link>
       </section>
     );
@@ -575,7 +575,7 @@ export function AssessmentAssignmentDetailPage({
       title={title}
       description={description}
       backHref="/workspace/assessments/assign"
-      backLabel="Back to assignable assessments"
+      backLabel="Back to assignments"
     >
       {content}
     </AssessmentPageShell>
