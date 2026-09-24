@@ -56,12 +56,19 @@ describe("FrameworksSection", () => {
     expect(screen.getByText("Loading curriculum frameworks.")).toBeInTheDocument();
   });
 
-  it("renders code and name for each framework", async () => {
+  it("renders compact semantic framework records with code, name, and actions", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
     render(<FrameworksSection />);
 
-    expect(await screen.findByText("Framework Alpha")).toBeInTheDocument();
-    expect(screen.getByText("FW-A")).toBeInTheDocument();
+    const name = await screen.findByText("Framework Alpha");
+    const row = name.closest("li")!;
+    expect(row.querySelector("article")).toBeInTheDocument();
+    expect(within(row).getByText("FW-A")).toBeInTheDocument();
+    expect(
+      within(row).getByRole("group", {
+        name: "Actions for FW-A Framework Alpha",
+      }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Framework Beta")).toBeInTheDocument();
     expect(screen.getByText("FW-B")).toBeInTheDocument();
   });

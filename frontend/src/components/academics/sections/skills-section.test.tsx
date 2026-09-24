@@ -141,22 +141,28 @@ describe("SkillsSection", () => {
     expect(await screen.findByText("No skills match your search or filters.")).toBeInTheDocument();
   });
 
-  it("renders Skill status, offering identities, historical labels, and unlinked state", async () => {
+  it("renders compact Skill records with status, offering identities, and actions", async () => {
     mockLoadSkills.mockResolvedValue({
       ok: true,
       status: 200,
       data: [ACTIVE_SKILL, INACTIVE_SKILL],
     });
     render(<SkillsSection />);
-    const activeCard = (await screen.findByText("Analyze evidence")).closest("li")!;
-    expect(within(activeCard).getByText("Active")).toBeInTheDocument();
-    expect(within(activeCard).getByText("K12 — Grade 7 — Science")).toBeInTheDocument();
+    const activeRow = (await screen.findByText("Analyze evidence")).closest("li")!;
+    expect(activeRow.querySelector("article")).toBeInTheDocument();
+    expect(within(activeRow).getByText("Active")).toBeInTheDocument();
+    expect(within(activeRow).getByText("K12 — Grade 7 — Science")).toBeInTheDocument();
     expect(
-      within(activeCard).getByText("OLD — Grade 7 — Earth Science — Historical/inactive"),
+      within(activeRow).getByText("OLD — Grade 7 — Earth Science — Historical/inactive"),
     ).toBeInTheDocument();
-    const inactiveCard = screen.getByText("Legacy skill").closest("li")!;
-    expect(within(inactiveCard).getByText("Inactive")).toBeInTheDocument();
-    expect(within(inactiveCard).getByText("No linked curriculum offerings.")).toBeInTheDocument();
+    expect(
+      within(activeRow).getByRole("group", {
+        name: "Actions for Analyze evidence",
+      }),
+    ).toBeInTheDocument();
+    const inactiveRow = screen.getByText("Legacy skill").closest("li")!;
+    expect(within(inactiveRow).getByText("Inactive")).toBeInTheDocument();
+    expect(within(inactiveRow).getByText("No linked curriculum offerings.")).toBeInTheDocument();
   });
 
   it("combines server-side search, inactive, and numeric offering filters", async () => {

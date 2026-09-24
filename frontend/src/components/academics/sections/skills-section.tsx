@@ -12,7 +12,6 @@ import {
 import { CurriculumListToolbar } from "@/components/academics/curriculum-list-toolbar";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
-import { CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
 import {
   AMBER_CAUTION_ACTION_COLORS,
   CurriculumPrimaryButton,
@@ -29,7 +28,6 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
@@ -209,11 +207,11 @@ export function SkillsSection() {
           }
         />
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
           {state.data.map((skill) => (
             <li key={skill.id}>
-              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex flex-wrap items-start justify-between gap-3 p-4">
+              <article className="py-4 sm:py-5">
+                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold text-foreground">{skill.name}</p>
@@ -239,13 +237,17 @@ export function SkillsSection() {
                       </ul>
                     )}
                   </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label={`Actions for ${skill.name}`}
+                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                  >
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => setEditingRecord(skill)}
-                      className={SKY_SECONDARY_ACTION_COLORS}
+                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                     >
                       <Pencil aria-hidden="true" className="size-3.5" />
                       Edit
@@ -257,8 +259,8 @@ export function SkillsSection() {
                       onClick={() => setStatusRecord(skill)}
                       className={
                         skill.is_active
-                          ? AMBER_CAUTION_ACTION_COLORS
-                          : EMERALD_POSITIVE_ACTION_COLORS
+                          ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
+                          : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
                       }
                     >
                       {skill.is_active ? "Deactivate" : "Activate"}
@@ -270,15 +272,18 @@ export function SkillsSection() {
                         size="sm"
                         aria-label={`Delete ${skill.name}`}
                         onClick={() => setDeletionRecord(skill)}
-                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                        className={cn(
+                          "min-h-10",
+                          ROSE_DESTRUCTIVE_ACTION_COLORS,
+                        )}
                       >
                         <Trash2 aria-hidden="true" className="size-3.5" />
                         Delete
                       </Button>
                     ) : null}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </article>
             </li>
           ))}
         </ul>

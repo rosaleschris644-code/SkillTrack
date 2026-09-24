@@ -12,7 +12,6 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
-import { CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
 import { FrameworkFormDialog } from "@/components/academics/framework-form-dialog";
 import {
   AMBER_CAUTION_ACTION_COLORS,
@@ -27,7 +26,6 @@ import {
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   deleteFramework,
   loadCurriculumFrameworkList,
@@ -145,27 +143,31 @@ export function FrameworksSection() {
           }
         />
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
           {visible.map((framework) => (
             <li key={framework.id}>
-              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <article className="py-4 sm:py-5">
+                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-foreground">
+                    <p className="break-words font-semibold text-foreground">
                       {framework.name}
                     </p>
                     <p className="mt-0.5 font-mono text-sm text-muted-foreground">
                       {framework.code}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label={`Actions for ${framework.code} ${framework.name}`}
+                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                  >
                     <CurriculumStatusBadge isActive={framework.is_active} />
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => setEditingRecord(framework)}
-                      className={SKY_SECONDARY_ACTION_COLORS}
+                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                     >
                       <Pencil aria-hidden="true" className="size-3.5" />
                       Edit
@@ -177,8 +179,8 @@ export function FrameworksSection() {
                       onClick={() => setStatusRecord(framework)}
                       className={
                         framework.is_active
-                          ? AMBER_CAUTION_ACTION_COLORS
-                          : EMERALD_POSITIVE_ACTION_COLORS
+                          ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
+                          : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
                       }
                     >
                       {framework.is_active ? "Deactivate" : "Activate"}
@@ -190,15 +192,18 @@ export function FrameworksSection() {
                         size="sm"
                         aria-label={`Delete ${framework.code} — ${framework.name}`}
                         onClick={() => setDeletionRecord(framework)}
-                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                        className={cn(
+                          "min-h-10",
+                          ROSE_DESTRUCTIVE_ACTION_COLORS,
+                        )}
                       >
                         <Trash2 aria-hidden="true" className="size-3.5" />
                         Delete
                       </Button>
                     ) : null}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </article>
             </li>
           ))}
         </ul>
