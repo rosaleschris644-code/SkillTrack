@@ -329,7 +329,7 @@ export function TeacherRecommendationPanel({
           id="recommendation-panel-heading"
           className="text-lg font-semibold text-foreground"
         >
-          AI recommendation
+          Recommendation review
         </h2>
         <div
           role="status"
@@ -353,7 +353,7 @@ export function TeacherRecommendationPanel({
           id="recommendation-panel-heading"
           className="text-lg font-semibold text-amber-950 dark:text-amber-100"
         >
-          AI recommendation
+          Recommendation review
         </h2>
         <p
           role="alert"
@@ -390,7 +390,7 @@ export function TeacherRecommendationPanel({
         className="flex items-center gap-2 text-lg font-semibold text-foreground"
       >
         <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
-        AI recommendation
+        Recommendation review
       </h2>
 
       {actionError ? (
@@ -514,29 +514,28 @@ function RecommendationReview({
   // PENDING_TEACHER_REVIEW
   const content = recommendation.generated_content;
   return (
-    <div className="mt-4">
+      <div className="mt-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge
-          variant="outline"
-          className="border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200"
-        >
-          {sourceLabel(recommendation.source)}
-        </Badge>
         <Badge
           variant="outline"
           className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
         >
-          Pending teacher review
+          Needs teacher review
         </Badge>
       </div>
       <p className="mt-2 text-xs leading-5 text-muted-foreground">
-        Not visible to the student until you approve it.
+        Generated with {sourceLabel(recommendation.source)}. Review it before
+        approving; it is not visible to the student yet.
       </p>
 
       {!isEditing ? (
         <>
           <ContentSummary content={content} />
-          <div className="mt-5 flex flex-wrap gap-3">
+          <div
+            role="group"
+            aria-label="Recommendation review actions"
+            className="mt-5 flex flex-wrap gap-3"
+          >
             <Button
               type="button"
               size="lg"
@@ -574,11 +573,13 @@ function RecommendationReview({
               </Button>
             ) : (
               <div
-                role="alertdialog"
+                role="group"
                 aria-label="Confirm rejection"
                 className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 dark:border-red-900/50 dark:bg-red-950/30"
               >
-                <span className="text-sm text-red-900 dark:text-red-200">Reject this recommendation?</span>
+                <span className="text-sm text-red-900 dark:text-red-200">
+                  Reject this recommendation? This cannot be undone.
+                </span>
                 <Button
                   type="button"
                   size="sm"
