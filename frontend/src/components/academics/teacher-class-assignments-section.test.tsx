@@ -143,6 +143,7 @@ describe("TeacherClassAssignmentsSection", () => {
 
     const teacher = await screen.findByText("Ada Lovelace");
     const row = teacher.closest("li")!;
+    expect(row.querySelector("article")).toBeInTheDocument();
     expect(within(row).getByText("@ada")).toBeInTheDocument();
     expect(within(row).getByText("Primary Teacher")).toBeInTheDocument();
     expect(within(row).getByText("Current")).toBeInTheDocument();
@@ -152,6 +153,9 @@ describe("TeacherClassAssignmentsSection", () => {
     expect(within(row).getByText("2026-2027")).toBeInTheDocument();
     expect(within(row).getByText("Jun 1, 2026")).toBeInTheDocument();
     expect(within(row).getByText(/Through School Year end.*Mar 31, 2027/i)).toBeInTheDocument();
+    expect(
+      within(row).getByRole("group", { name: "Actions for Ada Lovelace" }),
+    ).toBeInTheDocument();
   });
 
   it("labels inactive teachers and historical Classes without hiding history", async () => {

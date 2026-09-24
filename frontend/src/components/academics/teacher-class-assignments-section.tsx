@@ -10,7 +10,6 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import {
   CURRICULUM_PANEL_SURFACE,
-  CURRICULUM_RECORD_SURFACE,
 } from "@/components/academics/curriculum-surfaces";
 import {
   CurriculumPrimaryButton,
@@ -23,7 +22,6 @@ import { TeacherClassAssignmentRemoveDialog } from "@/components/academics/teach
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
@@ -140,15 +138,14 @@ export function TeacherClassAssignmentsSection() {
     );
   } else {
     content = (
-      <ul className="grid gap-3 xl:grid-cols-2">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {state.data.map((assignment) => {
           const teachingClass = assignment.teaching_class;
           const section = teachingClass.section;
           return (
             <li key={assignment.id}>
-              <Card className={cn("h-full p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex h-full flex-col gap-4 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+              <article className="flex flex-col gap-3 py-4 sm:py-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-foreground">
@@ -171,14 +168,18 @@ export function TeacherClassAssignmentsSection() {
                         @{assignment.teacher.username}
                       </p>
                     </div>
-                    <div className="flex shrink-0 flex-wrap gap-2">
+                    <div
+                      role="group"
+                      aria-label={`Actions for ${displayName(assignment)}`}
+                      className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                    >
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         aria-label={`Edit assignment for ${displayName(assignment)}`}
                         onClick={() => setEditingAssignment(assignment)}
-                        className={SKY_SECONDARY_ACTION_COLORS}
+                        className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                       >
                         <Pencil aria-hidden="true" className="size-3.5" />
                         Edit
@@ -189,7 +190,7 @@ export function TeacherClassAssignmentsSection() {
                         size="sm"
                         aria-label={`Remove assignment for ${displayName(assignment)}`}
                         onClick={() => setRemovingAssignment(assignment)}
-                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                        className={cn("min-h-10", ROSE_DESTRUCTIVE_ACTION_COLORS)}
                       >
                         <Trash2 aria-hidden="true" className="size-3.5" />
                         Remove
@@ -235,8 +236,7 @@ export function TeacherClassAssignmentsSection() {
                       </dd>
                     </div>
                   </dl>
-                </CardContent>
-              </Card>
+              </article>
             </li>
           );
         })}

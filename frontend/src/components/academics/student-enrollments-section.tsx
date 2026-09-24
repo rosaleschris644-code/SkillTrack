@@ -10,7 +10,6 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import {
   CURRICULUM_PANEL_SURFACE,
-  CURRICULUM_RECORD_SURFACE,
 } from "@/components/academics/curriculum-surfaces";
 import {
   CurriculumPrimaryButton,
@@ -21,7 +20,6 @@ import { StudentEnrollmentFormDialog } from "@/components/academics/student-enro
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { loadSections, loadStudentEnrollments } from "@/lib/academics/client";
@@ -95,15 +93,14 @@ export function StudentEnrollmentsSection() {
     );
   } else {
     content = (
-      <ul className="grid gap-3 xl:grid-cols-2">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {state.data.map((enrollment) => {
           const { section, student } = enrollment;
           const name = displayName(enrollment);
           return (
             <li key={enrollment.id}>
-              <Card className={cn("h-full p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex h-full flex-col gap-4 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+              <article className="flex flex-col gap-3 py-4 sm:py-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-foreground">{name}</p>
@@ -113,10 +110,16 @@ export function StudentEnrollmentsSection() {
                       </div>
                       <p className="mt-1 text-sm text-muted-foreground">@{student.username}</p>
                     </div>
-                    <Button type="button" variant="outline" size="sm" aria-label={`Edit enrollment for ${name}`} onClick={() => setEditingEnrollment(enrollment)} className={SKY_SECONDARY_ACTION_COLORS}>
-                      <Pencil aria-hidden="true" className="size-3.5" />
-                      Edit
-                    </Button>
+                    <div
+                      role="group"
+                      aria-label={`Actions for ${name}`}
+                      className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                    >
+                      <Button type="button" variant="outline" size="sm" aria-label={`Edit enrollment for ${name}`} onClick={() => setEditingEnrollment(enrollment)} className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}>
+                        <Pencil aria-hidden="true" className="size-3.5" />
+                        Edit
+                      </Button>
+                    </div>
                   </div>
                   <dl className="grid gap-x-5 gap-y-2 text-sm text-muted-foreground sm:grid-cols-2">
                     <div><dt className="font-medium text-foreground">Section</dt><dd>{section.name}</dd></div>
@@ -125,8 +128,7 @@ export function StudentEnrollmentsSection() {
                     <div><dt className="font-medium text-foreground">Start date</dt><dd>{formatDate(enrollment.start_date)}</dd></div>
                     <div className="sm:col-span-2"><dt className="font-medium text-foreground">End date</dt><dd>{enrollment.end_date ? formatDate(enrollment.end_date) : `Through School Year end (${formatDate(enrollment.effective_end_date)})`}</dd></div>
                   </dl>
-                </CardContent>
-              </Card>
+              </article>
             </li>
           );
         })}

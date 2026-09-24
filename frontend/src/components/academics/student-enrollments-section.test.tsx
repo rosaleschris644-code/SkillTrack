@@ -90,8 +90,12 @@ describe("StudentEnrollmentsSection", () => {
     render(<StudentEnrollmentsSection />);
 
     const currentRow = (await screen.findByText("Grace Hopper")).closest("li")!;
+    expect(currentRow.querySelector("article")).toBeInTheDocument();
     expect(within(currentRow).getByText("Current")).toBeInTheDocument();
     expect(within(currentRow).getByText(/Through School Year end.*Mar 31, 2027/i)).toBeInTheDocument();
+    expect(
+      within(currentRow).getByRole("group", { name: "Actions for Grace Hopper" }),
+    ).toBeInTheDocument();
     const historicalRow = screen.getByText("fallback").closest("li")!;
     expect(within(historicalRow).getByText("Inactive Student")).toBeInTheDocument();
     expect(within(historicalRow).getByText("Historical Section")).toBeInTheDocument();
