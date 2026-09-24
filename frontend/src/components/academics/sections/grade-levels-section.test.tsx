@@ -58,12 +58,17 @@ describe("GradeLevelsSection", () => {
     expect(screen.getByText("Loading grade levels.")).toBeInTheDocument();
   });
 
-  it("renders successful records with name, position, and status", async () => {
+  it("renders compact semantic grade-level records with name, position, status, and actions", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: GRADE_LEVELS });
     render(<GradeLevelsSection />);
 
-    expect(await screen.findByText("Level Alpha")).toBeInTheDocument();
-    expect(screen.getByText("Position 1")).toBeInTheDocument();
+    const gradeName = await screen.findByText("Level Alpha");
+    const row = gradeName.closest("li")!;
+    expect(row.querySelector("article")).toBeInTheDocument();
+    expect(within(row).getByText("Position 1")).toBeInTheDocument();
+    expect(
+      within(row).getByRole("group", { name: "Actions for Level Alpha" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Level Beta")).toBeInTheDocument();
     expect(screen.getByText("Position 2")).toBeInTheDocument();
   });

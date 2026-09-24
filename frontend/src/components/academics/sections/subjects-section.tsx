@@ -12,7 +12,6 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
-import { CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
 import {
   AMBER_CAUTION_ACTION_COLORS,
   CurriculumPrimaryButton,
@@ -28,7 +27,6 @@ import {
 } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   deleteSubject,
   loadSubjectList,
@@ -149,14 +147,14 @@ export function SubjectsSection() {
           }
         />
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
           {visible.map((subject) => (
             <li key={subject.id}>
-              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <article className="py-4 sm:py-5">
+                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate font-semibold text-foreground">
+                      <p className="break-words font-semibold text-foreground">
                         {subject.name}
                       </p>
                       <Badge variant="outline" className="shrink-0">
@@ -170,14 +168,18 @@ export function SubjectsSection() {
                       )}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label={`Actions for ${subject.name}`}
+                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                  >
                     <CurriculumStatusBadge isActive={subject.is_active} />
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => setEditingRecord(subject)}
-                      className={SKY_SECONDARY_ACTION_COLORS}
+                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                     >
                       <Pencil aria-hidden="true" className="size-3.5" />
                       Edit
@@ -189,8 +191,8 @@ export function SubjectsSection() {
                       onClick={() => setStatusRecord(subject)}
                       className={
                         subject.is_active
-                          ? AMBER_CAUTION_ACTION_COLORS
-                          : EMERALD_POSITIVE_ACTION_COLORS
+                          ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
+                          : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
                       }
                     >
                       {subject.is_active ? "Deactivate" : "Activate"}
@@ -202,15 +204,18 @@ export function SubjectsSection() {
                         size="sm"
                         aria-label={`Delete ${subject.name}`}
                         onClick={() => setDeletionRecord(subject)}
-                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                        className={cn(
+                          "min-h-10",
+                          ROSE_DESTRUCTIVE_ACTION_COLORS,
+                        )}
                       >
                         <Trash2 aria-hidden="true" className="size-3.5" />
                         Delete
                       </Button>
                     ) : null}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </article>
             </li>
           ))}
         </ul>

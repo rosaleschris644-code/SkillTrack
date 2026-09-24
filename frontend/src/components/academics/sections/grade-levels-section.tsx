@@ -12,7 +12,6 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
-import { CURRICULUM_RECORD_SURFACE } from "@/components/academics/curriculum-surfaces";
 import { GradeLevelFormDialog } from "@/components/academics/grade-level-form-dialog";
 import {
   AMBER_CAUTION_ACTION_COLORS,
@@ -27,7 +26,6 @@ import {
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   deleteGradeLevel,
   loadGradeLevelList,
@@ -146,27 +144,31 @@ export function GradeLevelsSection() {
           }
         />
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
           {visible.map((grade) => (
             <li key={grade.id}>
-              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <article className="py-4 sm:py-5">
+                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-foreground">
+                    <p className="break-words font-semibold text-foreground">
                       {grade.name}
                     </p>
                     <p className="mt-0.5 text-sm text-muted-foreground">
                       Position {grade.position}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label={`Actions for ${grade.name}`}
+                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                  >
                     <CurriculumStatusBadge isActive={grade.is_active} />
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => setEditingRecord(grade)}
-                      className={SKY_SECONDARY_ACTION_COLORS}
+                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                     >
                       <Pencil aria-hidden="true" className="size-3.5" />
                       Edit
@@ -178,8 +180,8 @@ export function GradeLevelsSection() {
                       onClick={() => setStatusRecord(grade)}
                       className={
                         grade.is_active
-                          ? AMBER_CAUTION_ACTION_COLORS
-                          : EMERALD_POSITIVE_ACTION_COLORS
+                          ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
+                          : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
                       }
                     >
                       {grade.is_active ? "Deactivate" : "Activate"}
@@ -191,15 +193,18 @@ export function GradeLevelsSection() {
                         size="sm"
                         aria-label={`Delete ${grade.name}`}
                         onClick={() => setDeletionRecord(grade)}
-                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
+                        className={cn(
+                          "min-h-10",
+                          ROSE_DESTRUCTIVE_ACTION_COLORS,
+                        )}
                       >
                         <Trash2 aria-hidden="true" className="size-3.5" />
                         Delete
                       </Button>
                     ) : null}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </article>
             </li>
           ))}
         </ul>

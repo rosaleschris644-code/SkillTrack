@@ -70,15 +70,19 @@ describe("SubjectsSection", () => {
     expect(screen.getByText("Loading subjects.")).toBeInTheDocument();
   });
 
-  it("renders a root subject as Root with parent None", async () => {
+  it("renders a compact root subject record with parent metadata and actions", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     render(<SubjectsSection />);
 
     await screen.findByText("Subject One");
-    const rootCard = screen.getByText("Subject One").closest("li");
-    expect(rootCard).not.toBeNull();
-    expect(within(rootCard!).getByText("Root")).toBeInTheDocument();
-    expect(within(rootCard!).getByText("None")).toBeInTheDocument();
+    const rootRow = screen.getByText("Subject One").closest("li");
+    expect(rootRow).not.toBeNull();
+    expect(rootRow!.querySelector("article")).toBeInTheDocument();
+    expect(within(rootRow!).getByText("Root")).toBeInTheDocument();
+    expect(within(rootRow!).getByText("None")).toBeInTheDocument();
+    expect(
+      within(rootRow!).getByRole("group", { name: "Actions for Subject One" }),
+    ).toBeInTheDocument();
   });
 
   it("renders a component subject as Component with its parent name", async () => {
