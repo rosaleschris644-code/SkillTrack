@@ -221,6 +221,22 @@ export function StudentAssessmentTakeForm({
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+      <dl className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
+        <div>
+          <dt className="sr-only">Questions</dt>
+          <dd>
+            {totalQuestions} {totalQuestions === 1 ? "question" : "questions"}
+          </dd>
+        </div>
+        {assessment.duration_minutes !== null ? (
+          <div>
+            <dt className="sr-only">Duration</dt>
+            <dd>
+              Duration: {assessment.duration_minutes} {assessment.duration_minutes === 1 ? "minute" : "minutes"}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
       <div
         role="status"
         aria-live="polite"
@@ -235,9 +251,14 @@ export function StudentAssessmentTakeForm({
             key={question.id}
             className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
           >
-            <legend className="px-1 text-base font-semibold text-foreground">
-              {question.position}. {question.prompt}{" "}
-              <span className="font-normal text-muted-foreground">
+            <legend className="px-1 text-foreground">
+              <span className="block text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Question {question.position}
+              </span>
+              <span className="mt-2 block text-base font-semibold">
+                {question.prompt}
+              </span>
+              <span className="mt-1 block text-sm font-normal text-muted-foreground">
                 ({question.points} {question.points === 1 ? "point" : "points"})
               </span>
             </legend>
@@ -327,6 +348,9 @@ export function StudentAssessmentTakeForm({
           "Submit assessment"
         )}
       </Button>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+        Once submitted, your answers cannot be changed.
+      </p>
     </form>
   );
 }
