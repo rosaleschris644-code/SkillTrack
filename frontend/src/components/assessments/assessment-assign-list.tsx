@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadAssignableAssessments } from "@/lib/assessments/client";
 import type { AssignableAssessmentListItem } from "@/lib/assessments/types";
@@ -39,53 +38,53 @@ function AssignableAssessmentListSkeleton() {
   );
 }
 
-function AssignableAssessmentCard({
+function AssignableAssessmentRecord({
   assessment,
 }: {
   assessment: AssignableAssessmentListItem;
 }) {
   return (
-    <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
-      <CardContent className="p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              {assessment.subject}
-            </span>
-            <h2 className="mt-3 break-words text-xl font-semibold tracking-tight text-foreground">
-              {assessment.title}
-            </h2>
-            <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-              <Users aria-hidden="true" className="size-4" />
-              {assessment.assigned_student_count}{" "}
-              {assessment.assigned_student_count === 1
-                ? "student assigned"
-                : "students assigned"}
-            </p>
-          </div>
-          <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto">
-            <Link
-              id={`assignable-assessment-${assessment.id}-manage`}
-              href={`/workspace/assessments/assign/${assessment.id}`}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sky-900 px-4 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-            >
-              <ClipboardList aria-hidden="true" className="size-4" />
-              Manage assignments
-              <span className="sr-only"> for {assessment.title}</span>
-            </Link>
-            <Link
-              id={`assignable-assessment-${assessment.id}-results`}
-              href={`/workspace/assessments/assign/${assessment.id}/results`}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
-            >
-              <LineChart aria-hidden="true" className="size-4" />
-              Review results
-              <span className="sr-only"> for {assessment.title}</span>
-            </Link>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <article className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:py-5">
+      <div className="min-w-0">
+        <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          {assessment.subject}
+        </span>
+        <h2 className="mt-1 break-words text-base font-semibold text-foreground sm:text-lg">
+          {assessment.title}
+        </h2>
+        <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+          <Users aria-hidden="true" className="size-4" />
+          {assessment.assigned_student_count}{" "}
+          {assessment.assigned_student_count === 1
+            ? "student assigned"
+            : "students assigned"}
+        </p>
+      </div>
+      <div
+        role="group"
+        aria-label={`Actions for ${assessment.title}`}
+        className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+      >
+        <Link
+          id={`assignable-assessment-${assessment.id}-manage`}
+          href={`/workspace/assessments/assign/${assessment.id}`}
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-sky-900 px-4 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+        >
+          <ClipboardList aria-hidden="true" className="size-4" />
+          Manage assignments
+          <span className="sr-only"> for {assessment.title}</span>
+        </Link>
+        <Link
+          id={`assignable-assessment-${assessment.id}-results`}
+          href={`/workspace/assessments/assign/${assessment.id}/results`}
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+        >
+          <LineChart aria-hidden="true" className="size-4" />
+          Review results
+          <span className="sr-only"> for {assessment.title}</span>
+        </Link>
+      </div>
+    </article>
   );
 }
 
@@ -193,11 +192,13 @@ export function AssessmentAssignList() {
           {items.length} {items.length === 1 ? "assessment" : "assessments"}
         </p>
       </div>
-      <div className="mt-4 space-y-4">
+      <ul className="mt-4 divide-y divide-sky-100 dark:divide-sky-900/40">
         {items.map((assessment) => (
-          <AssignableAssessmentCard key={assessment.id} assessment={assessment} />
+          <li key={assessment.id}>
+            <AssignableAssessmentRecord assessment={assessment} />
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }
