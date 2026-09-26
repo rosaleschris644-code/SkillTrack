@@ -1,3 +1,7 @@
+from datetime import datetime
+
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
 
 from academics.models import CurriculumSubject
@@ -421,6 +425,8 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
             "assessment_id",
             "assessment_title",
             "assessment_status",
+            "available_from",
+            "due_at",
             "assigned_at",
             "is_submitted",
         )
@@ -464,14 +470,51 @@ class TeacherAssignmentListItemSerializer(serializers.ModelSerializer):
             "student_username",
             "student_first_name",
             "student_last_name",
+            "available_from",
+            "due_at",
             "assigned_at",
             "is_submitted",
         )
         read_only_fields = fields
 
 
+class ExplicitTimezoneDateTimeField(serializers.DateTimeField):
+    default_error_messages = {
+        "timezone_aware": "Use an ISO 8601 datetime with a timezone offset.",
+    }
+
+    def to_internal_value(self, value):
+        try:
+            parsed = parse_datetime(value) if isinstance(value, str) else value
+        except (ValueError, OverflowError):
+            self.fail("invalid", format="ISO 8601")
+        if isinstance(parsed, datetime) and timezone.is_naive(parsed):
+            self.fail("timezone_aware")
+        result = super().to_internal_value(value)
+        if timezone.is_naive(result):
+            self.fail("timezone_aware")
+        return result
+
+
 class AssignStudentInputSerializer(serializers.Serializer):
     student_id = serializers.IntegerField(min_value=1)
+    available_from = ExplicitTimezoneDateTimeField(
+        required=False,
+        allow_null=True,
+    )
+    due_at = ExplicitTimezoneDateTimeField(
+        required=False,
+        allow_null=True,
+    )
+
+    def validate(self, attrs):
+        available_from = attrs.get("available_from")
+        due_at = attrs.get("due_at")
+        if available_from and due_at and available_from >= due_at:
+            raise serializers.ValidationError(
+                {"due_at": "The deadline must be after the opening time."}
+            )
+        return attrs
 
 
 class SkillBreakdownEntrySerializer(serializers.Serializer):

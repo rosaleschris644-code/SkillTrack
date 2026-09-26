@@ -76,6 +76,8 @@ from .services import ASSIGNMENT_HAS_SUBMISSION_CODE
 from .services import ASSIGNMENT_HAS_SUBMISSION_MESSAGE
 from .services import ASSIGNMENT_INVALID_CODE
 from .services import ASSIGNMENT_INVALID_MESSAGE
+from .services import ASSIGNMENT_NOT_OPEN_CODE
+from .services import ASSIGNMENT_DEADLINE_PASSED_CODE
 from .services import STUDENT_INELIGIBLE_CODE
 from .services import STUDENT_INELIGIBLE_MESSAGE
 from .services import RECOMMENDATION_ALREADY_EXISTS_CODE
@@ -88,6 +90,7 @@ from .services import archive_assessment
 from .services import assign_student
 from .services import compute_skill_breakdown
 from .services import close_assessment
+from .services import enforce_assignment_availability
 from .services import generate_recommendation
 from .services import get_recommendation
 from .services import get_student_recommendation
@@ -108,6 +111,10 @@ SAFE_CONFLICT_MESSAGE = "The request conflicts with existing assessment data."
 SUBMISSION_CONFLICT_CODE = "submission.already_submitted"
 GENERIC_ANSWER_ERROR_CODE = "answers.invalid"
 NOT_SUBMITTED_CODE = "submission.not_found"
+SCHEDULING_FAILURE_CODES = {
+    ASSIGNMENT_NOT_OPEN_CODE,
+    ASSIGNMENT_DEADLINE_PASSED_CODE,
+}
 
 # Fixed, safe detail text per assignment error code. The exception's own
 # message is never used as API detail (see _assignment_error_response); an
@@ -381,6 +388,8 @@ class TeacherAssignmentListCreateView(APIView):
                 assessment_id,
                 request.user,
                 serializer.validated_data["student_id"],
+                available_from=serializer.validated_data.get("available_from"),
+                due_at=serializer.validated_data.get("due_at"),
             )
         except DjangoValidationError as exc:
             return _assignment_error_response(exc)
@@ -708,6 +717,8 @@ def _submission_error_response(exc):
     if code == SUBMISSION_CONFLICT_CODE:
         # A real state conflict, not a malformed request.
         return Response(payload, status=status.HTTP_409_CONFLICT)
+    if code in SCHEDULING_FAILURE_CODES:
+        return Response(payload, status=status.HTTP_403_FORBIDDEN)
     return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -747,9 +758,19 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
     def get(self, request, assignment_id):
         # Readable after submitting too: this view carries no answer key, so
         # reviewing what was asked reveals nothing about the score.
-        assignment = self.get_assignment(assignment_id, nested=True)
+        assignment = self.get_assignment(assignment_id)
+        if not Submission.objects.filter(assignment=assignment).exists():
+            try:
+                enforce_assignment_availability(assignment)
+            except DjangoValidationError as exc:
+                return _submission_error_response(exc)
+        assessment = (
+            Assessment.objects.prefetch_related("questions__choices")
+            .filter(pk=assignment.assessment_id)
+            .get()
+        )
         return Response(
-            StudentAssessmentDetailSerializer(assignment.assessment).data
+            StudentAssessmentDetailSerializer(assessment).data
         )
 
 

@@ -7,6 +7,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.db.models import Sum
+from django.utils import timezone
 
 
 class Assessment(models.Model):
@@ -224,6 +225,8 @@ class StudentAssessmentAssignment(models.Model):
         on_delete=models.PROTECT,
         related_name="assessment_assignments",
     )
+    available_from = models.DateTimeField(null=True, blank=True)
+    due_at = models.DateTimeField(null=True, blank=True)
     assigned_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -232,6 +235,14 @@ class StudentAssessmentAssignment(models.Model):
             models.UniqueConstraint(
                 fields=("assessment", "student"),
                 name="studentassessmentassignment_assessment_student_uniq",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(available_from__isnull=True)
+                    | Q(due_at__isnull=True)
+                    | Q(available_from__lt=models.F("due_at"))
+                ),
+                name="studentassignment_schedule_order",
             ),
         ]
 
@@ -259,6 +270,25 @@ class StudentAssessmentAssignment(models.Model):
                 errors.setdefault("student", []).append(
                     "Select an active student."
                 )
+
+        if self.available_from and timezone.is_naive(self.available_from):
+            errors.setdefault("available_from", []).append(
+                "Use a timezone-aware opening datetime."
+            )
+        if self.due_at and timezone.is_naive(self.due_at):
+            errors.setdefault("due_at", []).append(
+                "Use a timezone-aware deadline datetime."
+            )
+        if (
+            self.available_from
+            and self.due_at
+            and timezone.is_aware(self.available_from)
+            and timezone.is_aware(self.due_at)
+            and self.available_from >= self.due_at
+        ):
+            errors.setdefault("due_at", []).append(
+                "The deadline must be after the opening time."
+            )
 
         if errors:
             raise ValidationError(errors)

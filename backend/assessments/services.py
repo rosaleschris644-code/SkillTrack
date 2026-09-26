@@ -402,18 +402,48 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
     ``answers`` is an iterable of ``{"question_id": int, "choice_id": int}``
     mappings; turning request JSON into that shape is the API layer's job.
 
-    The caller must not pre-fetch the assignment: this reloads and locks the
-    row itself so the ownership check and the submission write cannot be
-    separated by a concurrent submit of the same assignment.
+    The caller must not pre-fetch the assignment. A narrow, non-locking lookup
+    discovers its assessment, then locks Assessment -> Assignment, matching
+    close/unassign ordering so lifecycle changes and submissions serialize
+    without a reverse-order deadlock.
     """
     with transaction.atomic():
-        assignment = (
-            StudentAssessmentAssignment.objects.select_for_update()
-            .filter(pk=assignment_id, student=student)
+        discovered = (
+            StudentAssessmentAssignment.objects.filter(
+                pk=assignment_id,
+                student=student,
+            )
+            .values("assessment_id")
             .first()
         )
         # A missing assignment and someone else's assignment are reported
         # identically, so submitting cannot be used to probe for either.
+        if discovered is None:
+            raise Http404
+
+        assessment = (
+            Assessment.objects.select_for_update()
+            .prefetch_related("questions__choices")
+            .filter(
+                pk=discovered["assessment_id"],
+                status=Assessment.Status.PUBLISHED,
+            )
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .filter(
+                pk=assignment_id,
+                student=student,
+                assessment_id=assessment.pk,
+            )
+            .first()
+        )
+        # Either row may disappear between discovery and locking. Preserve the
+        # same safe not-found response in that race.
         if assignment is None:
             raise Http404
 
@@ -423,19 +453,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
                 code="submission.already_submitted",
             )
 
-        # StudentAssessmentAssignment.clean() enforces this when the
-        # assignment is created; re-check because the assessment may have
-        # left PUBLISHED since then.
-        assessment = (
-            Assessment.objects.prefetch_related("questions__choices")
-            .filter(
-                pk=assignment.assessment_id,
-                status=Assessment.Status.PUBLISHED,
-            )
-            .first()
-        )
-        if assessment is None:
-            raise Http404
+        enforce_assignment_availability(assignment)
 
         questions = {
             question.pk: question for question in assessment.questions.all()
@@ -503,12 +521,19 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             total_points += question.points
             scored.append((question, choice, points_awarded))
 
+        # Re-check immediately before persistence so time spent validating and
+        # scoring cannot carry an otherwise valid request past its deadline.
+        enforce_assignment_availability(assignment)
         submission = Submission.objects.create(
             assignment=assignment,
             status=Submission.Status.SCORED,
             earned_points=earned_points,
             total_points=total_points,
         )
+        # ``submitted_at`` is the authoritative persisted server timestamp.
+        # Raising here rolls the insert back if the deadline elapsed in the
+        # narrow gap after the pre-persistence check.
+        enforce_assignment_availability(assignment, at=submission.submitted_at)
         StudentAnswer.objects.bulk_create(
             StudentAnswer(
                 submission=submission,
@@ -541,6 +566,27 @@ STUDENT_INELIGIBLE_CODE = "student.ineligible"
 STUDENT_INELIGIBLE_MESSAGE = "Select an active student."
 ASSIGNMENT_INVALID_CODE = "assignment.invalid"
 ASSIGNMENT_INVALID_MESSAGE = "The assignment request could not be completed."
+ASSIGNMENT_NOT_OPEN_CODE = "assignment.not_open"
+ASSIGNMENT_NOT_OPEN_MESSAGE = "This assessment is not available yet."
+ASSIGNMENT_DEADLINE_PASSED_CODE = "assignment.deadline_passed"
+ASSIGNMENT_DEADLINE_PASSED_MESSAGE = (
+    "The deadline for this assessment has passed."
+)
+
+
+def enforce_assignment_availability(assignment, *, at=None) -> None:
+    """Reject an assignment outside its inclusive-open/exclusive-close window."""
+    current_time = at or timezone.now()
+    if assignment.available_from and current_time < assignment.available_from:
+        raise ValidationError(
+            ASSIGNMENT_NOT_OPEN_MESSAGE,
+            code=ASSIGNMENT_NOT_OPEN_CODE,
+        )
+    if assignment.due_at and current_time >= assignment.due_at:
+        raise ValidationError(
+            ASSIGNMENT_DEADLINE_PASSED_MESSAGE,
+            code=ASSIGNMENT_DEADLINE_PASSED_CODE,
+        )
 
 
 def _owned_assessment(assessment_id, actor, *, for_update=False):
@@ -625,7 +671,14 @@ def _assignment_validation_error(exc):
     )
 
 
-def assign_student(assessment_id, actor, student_id) -> StudentAssessmentAssignment:
+def assign_student(
+    assessment_id,
+    actor,
+    student_id,
+    *,
+    available_from=None,
+    due_at=None,
+) -> StudentAssessmentAssignment:
     """Assign one active, eligible student to one of the actor's own assessments.
 
     The caller must not pre-fetch the assessment or student: both rows are
@@ -674,6 +727,8 @@ def assign_student(assessment_id, actor, student_id) -> StudentAssessmentAssignm
         assignment = StudentAssessmentAssignment(
             assessment=assessment,
             student=student,
+            available_from=available_from,
+            due_at=due_at,
         )
         try:
             assignment.full_clean()

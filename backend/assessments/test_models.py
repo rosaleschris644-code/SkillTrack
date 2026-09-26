@@ -77,7 +77,14 @@ class StudentAssessmentAssignmentModelTests(TestCase):
                 field.name
                 for field in StudentAssessmentAssignment._meta.fields
             ],
-            ["id", "assessment", "student", "assigned_at"],
+            [
+                "id",
+                "assessment",
+                "student",
+                "available_from",
+                "due_at",
+                "assigned_at",
+            ],
         )
 
     def test_published_assessment_and_active_student_are_valid(self):
