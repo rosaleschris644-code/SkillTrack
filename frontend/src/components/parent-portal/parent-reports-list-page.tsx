@@ -191,9 +191,7 @@ export function ParentReportsListPage() {
                     {result.assessment_title}
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {result.student.first_name} {result.student.last_name}{" "}
-                    · {result.earned_points}/{result.total_points} (
-                    {result.percentage}%)
+                    {result.student.first_name} {result.student.last_name}
                   </p>
                 </div>
                 <div

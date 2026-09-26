@@ -84,15 +84,26 @@ describe("parseReportableSubmission", () => {
     assessment_title: "Fractions Quiz",
     student: VALID_STUDENT,
     submitted_at: "2026-01-01T00:00:00Z",
-    earned_points: 8,
-    total_points: 10,
-    percentage: 80,
     request_id: null,
     request_status: null,
   };
 
-  it("parses a result with no existing request", () => {
+  it("parses a corrected result with no protected score fields", () => {
     expect(parseReportableSubmission(valid)).toEqual(valid);
+  });
+
+  it("accepts a legacy scored response but strips every protected score field", () => {
+    const parsed = parseReportableSubmission({
+      ...valid,
+      earned_points: 8,
+      total_points: 10,
+      percentage: 80,
+    });
+
+    expect(parsed).toEqual(valid);
+    expect(parsed).not.toHaveProperty("earned_points");
+    expect(parsed).not.toHaveProperty("total_points");
+    expect(parsed).not.toHaveProperty("percentage");
   });
 
   it("parses a result with an attached request status", () => {

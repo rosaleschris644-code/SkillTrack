@@ -25,4 +25,54 @@ describe("GET /api/parent/reportable-results", () => {
       }),
     );
   });
+
+  it("uses the safe parser so legacy upstream scores do not reach the browser", async () => {
+    mockRequestBackend.mockImplementationOnce(async (request) => {
+      const parsed = request.parseSuccess?.([
+        {
+          id: 17,
+          assignment_id: 30,
+          assessment_id: 5,
+          assessment_title: "Fractions Quiz",
+          student: {
+            id: 2,
+            username: "student.user",
+            first_name: "Sam",
+            last_name: "Student",
+          },
+          submitted_at: "2026-01-01T00:00:00Z",
+          earned_points: 8,
+          total_points: 10,
+          percentage: 80,
+          request_id: null,
+          request_status: null,
+        },
+      ]);
+      return Response.json(parsed);
+    });
+
+    const response = await GET();
+    const body = await response.json();
+
+    expect(body).toEqual([
+      {
+        id: 17,
+        assignment_id: 30,
+        assessment_id: 5,
+        assessment_title: "Fractions Quiz",
+        student: {
+          id: 2,
+          username: "student.user",
+          first_name: "Sam",
+          last_name: "Student",
+        },
+        submitted_at: "2026-01-01T00:00:00Z",
+        request_id: null,
+        request_status: null,
+      },
+    ]);
+    expect(JSON.stringify(body)).not.toContain("earned_points");
+    expect(JSON.stringify(body)).not.toContain("total_points");
+    expect(JSON.stringify(body)).not.toContain("percentage");
+  });
 });

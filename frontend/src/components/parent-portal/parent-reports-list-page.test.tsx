@@ -45,6 +45,20 @@ const RESULT_PENDING = {
   request_status: "PENDING" as const,
 };
 
+const RESULT_REJECTED = {
+  ...RESULT_NO_REQUEST,
+  id: 19,
+  request_id: 42,
+  request_status: "REJECTED" as const,
+};
+
+const RESULT_APPROVED = {
+  ...RESULT_NO_REQUEST,
+  id: 20,
+  request_id: 43,
+  request_status: "APPROVED" as const,
+};
+
 beforeEach(() => {
   mockLoadLinkedStudents.mockReset();
   mockLoadReportableResults.mockReset();
@@ -143,6 +157,9 @@ describe("ParentReportsListPage", () => {
         name: "Request report for Fractions Quiz",
       }),
     ).toBeInTheDocument();
+    expect(row).toHaveTextContent("Sam Student");
+    expect(row).not.toHaveTextContent("8/10");
+    expect(row).not.toHaveTextContent("80%");
   });
 
   it("renders a Pending link instead of a request action when a request already exists", async () => {
@@ -167,7 +184,40 @@ describe("ParentReportsListPage", () => {
     expect(
       screen.queryByRole("button", { name: /request report/i }),
     ).not.toBeInTheDocument();
+    expect(row).not.toHaveTextContent("8/10");
+    expect(row).not.toHaveTextContent("80%");
   });
+
+  it.each([
+    ["Rejected", RESULT_REJECTED, "/workspace/reports/42"],
+    ["Approved", RESULT_APPROVED, "/workspace/reports/43"],
+  ])(
+    "renders the %s request link without protected scores",
+    async (label, result, href) => {
+      mockLoadLinkedStudents.mockResolvedValue({
+        ok: true,
+        status: 200,
+        data: [STUDENT],
+      });
+      mockLoadReportableResults.mockResolvedValue({
+        ok: true,
+        status: 200,
+        data: [result],
+      });
+
+      render(<ParentReportsListPage />);
+
+      const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
+      expect(
+        within(row).getByRole("link", {
+          name: `View ${label} report request for Fractions Quiz`,
+        }),
+      ).toHaveAttribute("href", href);
+      expect(row).toHaveTextContent("Sam Student");
+      expect(row).not.toHaveTextContent("8/10");
+      expect(row).not.toHaveTextContent("80%");
+    },
+  );
 
   it("requests a report and reloads the list on success", async () => {
     mockLoadLinkedStudents.mockResolvedValue({

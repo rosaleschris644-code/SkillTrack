@@ -95,9 +95,6 @@ export interface ReportableSubmission {
   assessment_title: string;
   student: UserIdentity;
   submitted_at: string;
-  earned_points: number;
-  total_points: number;
-  percentage: number;
   request_id: number | null;
   request_status: ParentReportRequestStatus | null;
 }
@@ -115,9 +112,6 @@ export function parseReportableSubmission(
     assessment_title,
     student,
     submitted_at,
-    earned_points,
-    total_points,
-    percentage,
     request_id,
     request_status,
   } = value;
@@ -129,10 +123,7 @@ export function parseReportableSubmission(
     !isIntegerAtLeast(assessment_id, 1) ||
     !isNonEmptyString(assessment_title) ||
     !parsedStudent ||
-    !isNonEmptyString(submitted_at) ||
-    !isIntegerAtLeast(earned_points, 0) ||
-    !isIntegerAtLeast(total_points, 0) ||
-    !isIntegerAtLeast(percentage, 0)
+    !isNonEmptyString(submitted_at)
   ) {
     return null;
   }
@@ -150,9 +141,6 @@ export function parseReportableSubmission(
     assessment_title,
     student: parsedStudent,
     submitted_at,
-    earned_points,
-    total_points,
-    percentage,
     request_id,
     request_status,
   };
