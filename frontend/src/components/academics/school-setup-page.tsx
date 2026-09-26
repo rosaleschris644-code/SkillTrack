@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CalendarRange } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
 import {
@@ -12,7 +12,6 @@ import { SchoolYearsPage } from "@/components/academics/school-years-page";
 import { StudentEnrollmentsSection } from "@/components/academics/student-enrollments-section";
 import { TeachingClassesSection } from "@/components/academics/teaching-classes-section";
 import { TeacherClassAssignmentsSection } from "@/components/academics/teacher-class-assignments-section";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 
 export function SchoolSetupPage() {
@@ -23,29 +22,22 @@ export function SchoolSetupPage() {
         className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-sky-900 outline-none transition hover:bg-white focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-200 dark:hover:bg-sky-500/10"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
-        Back to workspace
+        Back to dashboard
       </Link>
 
-      <section className="mt-2 overflow-hidden rounded-[2rem] border border-white/90 bg-card px-6 py-7 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-9 dark:border-border dark:shadow-none">
+      <section className="mt-2 rounded-2xl border border-sky-100 bg-card px-5 py-5 shadow-[0_16px_36px_-30px_rgba(8,47,73,0.4)] sm:px-6 sm:py-6 dark:border-border dark:shadow-none">
         <div className="max-w-3xl">
-          <Badge
-            variant="outline"
-            className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
-          >
-            <CalendarRange aria-hidden="true" className="size-3" />
-            School structure
-          </Badge>
-          <h1 className="mt-4 text-3xl font-semibold tracking-[-0.035em] text-foreground sm:text-4xl">
+          <h1 className="text-2xl font-semibold tracking-[-0.025em] text-foreground sm:text-3xl">
             School Setup
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
-            Manage School Years, Sections, Classes, teacher assignments, and
-            Student enrollment records that organize your school.
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
+            Manage school years, sections, classes, teacher assignments, and
+            student enrollment.
           </p>
         </div>
       </section>
 
-      <Tabs defaultValue="school-years" className="mt-6 gap-4">
+      <Tabs defaultValue="school-years" className="mt-4 gap-4">
         <TabsList
           aria-label="School Setup sections"
           className={CURRICULUM_TABS_LIST_SURFACE}

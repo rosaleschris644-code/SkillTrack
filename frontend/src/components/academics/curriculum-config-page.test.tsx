@@ -26,13 +26,31 @@ describe("CurriculumConfigPage structure", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders read-only explanatory text with no school-specific claim", () => {
+  it("renders a concise introduction with no school-specific claim", () => {
     render(<CurriculumConfigPage />);
     expect(
       screen.getByText(
-        /Nothing here is tied to a specific school or official curriculum preset/i,
+        /Records are administrator-defined rather than tied to a school or preset curriculum/i,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("uses a compact introduction and links back to the dashboard", () => {
+    render(<CurriculumConfigPage />);
+
+    const heading = screen.getByRole("heading", {
+      name: "Curriculum Configuration",
+    });
+    expect(heading).toHaveClass("text-2xl", "sm:text-3xl");
+    expect(heading.closest("section")).toHaveClass(
+      "px-5",
+      "py-5",
+      "sm:px-6",
+      "sm:py-6",
+    );
+    expect(
+      screen.getByRole("link", { name: "Back to dashboard" }),
+    ).toHaveAttribute("href", "/workspace");
   });
 
   it("renders five accessible tabs for the five resource sections", () => {

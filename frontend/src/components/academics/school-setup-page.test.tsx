@@ -36,6 +36,25 @@ describe("SchoolSetupPage", () => {
     expect(screen.getByText("School Years panel content")).toBeVisible();
   });
 
+  it("uses a compact introduction and links back to the dashboard", () => {
+    render(<SchoolSetupPage />);
+
+    const heading = screen.getByRole("heading", { name: "School Setup" });
+    expect(heading).toHaveClass("text-2xl", "sm:text-3xl");
+    expect(heading.closest("section")).toHaveClass(
+      "px-5",
+      "py-5",
+      "sm:px-6",
+      "sm:py-6",
+    );
+    expect(
+      screen.getByText(/Manage school years, sections, classes/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Back to dashboard" }),
+    ).toHaveAttribute("href", "/workspace");
+  });
+
   it("shows all five School Setup tabs", async () => {
     const user = userEvent.setup();
     render(<SchoolSetupPage />);
