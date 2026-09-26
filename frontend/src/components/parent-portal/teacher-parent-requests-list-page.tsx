@@ -168,9 +168,10 @@ export function TeacherParentRequestsListPage() {
     <AssessmentPageShell
       eyebrow="Parent requests"
       title="Parent report requests"
-      description="Review and approve or reject parent requests for read-only access to a learner's submitted result."
+      description="Review parent requests for read-only access to submitted learner results."
       backHref="/workspace"
-      backLabel="Back to workspace"
+      backLabel="Back to dashboard"
+      compactHeader
     >
       {content}
     </AssessmentPageShell>

@@ -8,9 +8,10 @@ export function StudentAssignmentListPage() {
     <AssessmentPageShell
       eyebrow="Assigned assessments"
       title="Your assigned assessments"
-      description="Complete the assessments your teachers have assigned to you, and review the ones you have already submitted."
+      description="Complete assigned assessments and review submitted results."
       backHref="/workspace"
-      backLabel="Back to workspace"
+      backLabel="Back to dashboard"
+      compactHeader
     >
       <StudentAssignmentList />
     </AssessmentPageShell>

@@ -66,6 +66,26 @@ beforeEach(() => {
 });
 
 describe("ParentReportsListPage", () => {
+  it("uses a compact page introduction and links back to the dashboard", () => {
+    mockLoadLinkedStudents.mockReturnValue(new Promise(() => {}));
+    mockLoadReportableResults.mockReturnValue(new Promise(() => {}));
+
+    render(<ParentReportsListPage />);
+
+    const heading = screen.getByRole("heading", { name: "Learner reports" });
+    expect(heading.closest("section")).toHaveClass("border-b", "py-5");
+    expect(
+      screen.getByText(
+        "Request teacher-approved reports for submitted learner results and track each request.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Back to dashboard" }),
+    ).toHaveAttribute("href", "/workspace");
+    expect(screen.queryByText("Reports")).not.toBeInTheDocument();
+    expect(screen.getByText("Loading your reports.")).toBeInTheDocument();
+  });
+
   it("shows a loading state before data resolves", () => {
     mockLoadLinkedStudents.mockReturnValue(new Promise(() => {}));
     mockLoadReportableResults.mockReturnValue(new Promise(() => {}));

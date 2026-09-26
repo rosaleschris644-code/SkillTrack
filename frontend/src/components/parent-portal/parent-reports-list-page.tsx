@@ -234,9 +234,10 @@ export function ParentReportsListPage() {
     <AssessmentPageShell
       eyebrow="Reports"
       title="Learner reports"
-      description="Request a teacher-approved report for a verified linked learner's submitted result, and review the status of your requests."
+      description="Request teacher-approved reports for submitted learner results and track each request."
       backHref="/workspace"
-      backLabel="Back to workspace"
+      backLabel="Back to dashboard"
+      compactHeader
     >
       {requestError ? (
         <p
