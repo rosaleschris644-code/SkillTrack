@@ -665,6 +665,17 @@ describe("WorkspaceShell mobile navigation", () => {
       screen.getByRole("navigation", { name: "Dashboard navigation" }),
     ).toHaveClass("hidden", "lg:block");
   });
+
+  it("uses the application sans-serif font for portal-rendered navigation content", async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, {
+      user: MOCK_USERS.TEACHER,
+    });
+
+    await user.click(screen.getByRole("button", { name: /open navigation menu/i }));
+
+    expect(await screen.findByRole("menu")).toHaveClass("font-sans");
+  });
 });
 
 describe("WorkspaceShell theme toggle", () => {
