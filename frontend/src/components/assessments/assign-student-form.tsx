@@ -4,8 +4,40 @@ import { LoaderCircle, UserPlus } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { StudentPickerRecord } from "@/lib/accounts/types";
+import type { AssignStudentInput } from "@/lib/assessments/types";
+
+const LOCAL_DATE_TIME_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+export function parseLocalDateTime(value: string): Date | null {
+  const match = LOCAL_DATE_TIME_PATTERN.exec(value);
+  if (!match) return null;
+
+  const [, year, month, day, hour, minute, second = "0"] = match;
+  const parsed = new Date(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second),
+  );
+  if (
+    Number.isNaN(parsed.valueOf()) ||
+    parsed.getFullYear() !== Number(year) ||
+    parsed.getMonth() !== Number(month) - 1 ||
+    parsed.getDate() !== Number(day) ||
+    parsed.getHours() !== Number(hour) ||
+    parsed.getMinutes() !== Number(minute) ||
+    parsed.getSeconds() !== Number(second)
+  ) {
+    return null;
+  }
+  return parsed;
+}
 
 function studentOptionLabel(student: StudentPickerRecord): string {
   const fullName = [student.first_name.trim(), student.last_name.trim()]
@@ -22,7 +54,7 @@ interface AssignStudentFormProps {
   disabledReason: string | null;
   controlsDisabled: boolean;
   isSubmitting: boolean;
-  onAssign: (studentId: number) => void;
+  onAssign: (input: AssignStudentInput) => void;
 }
 
 export function AssignStudentForm({
@@ -36,7 +68,18 @@ export function AssignStudentForm({
   onAssign,
 }: AssignStudentFormProps) {
   const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [availableFrom, setAvailableFrom] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [availableFromError, setAvailableFromError] = useState<string | null>(
+    null,
+  );
+  const [dueAtError, setDueAtError] = useState<string | null>(null);
   const selectId = useId();
+  const availableFromId = useId();
+  const dueAtId = useId();
+  const timezoneHelpId = useId();
+  const availableFromErrorId = useId();
+  const dueAtErrorId = useId();
 
   if (assignmentDisabled) {
     return (
@@ -79,16 +122,52 @@ export function AssignStudentForm({
         </p>
       ) : (
         <form
-          className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+          className="mt-4 grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            const parsed = Number(selectedStudentId);
-            if (Number.isInteger(parsed) && parsed >= 1) {
-              onAssign(parsed);
+            const studentId = Number(selectedStudentId);
+            const parsedAvailableFrom = availableFrom
+              ? parseLocalDateTime(availableFrom)
+              : null;
+            const parsedDueAt = dueAt ? parseLocalDateTime(dueAt) : null;
+
+            const nextAvailableFromError =
+              availableFrom && !parsedAvailableFrom
+                ? "Enter a valid opening date and time."
+                : null;
+            let nextDueAtError =
+              dueAt && !parsedDueAt
+                ? "Enter a valid deadline date and time."
+                : null;
+            if (
+              parsedAvailableFrom &&
+              parsedDueAt &&
+              parsedAvailableFrom.valueOf() >= parsedDueAt.valueOf()
+            ) {
+              nextDueAtError = "Deadline must be later than the opening time.";
             }
+            setAvailableFromError(nextAvailableFromError);
+            setDueAtError(nextDueAtError);
+
+            if (
+              !Number.isInteger(studentId) ||
+              studentId < 1 ||
+              nextAvailableFromError ||
+              nextDueAtError
+            ) {
+              return;
+            }
+
+            onAssign({
+              student_id: studentId,
+              ...(parsedAvailableFrom
+                ? { available_from: parsedAvailableFrom.toISOString() }
+                : {}),
+              ...(parsedDueAt ? { due_at: parsedDueAt.toISOString() } : {}),
+            });
           }}
         >
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0">
             <Label htmlFor={selectId}>Student</Label>
             <select
               id={selectId}
@@ -108,11 +187,75 @@ export function AssignStudentForm({
               ))}
             </select>
           </div>
+          <div>
+            <p id={timezoneHelpId} className="text-sm text-muted-foreground">
+              Schedule times use your current local timezone.
+            </p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <Label htmlFor={availableFromId}>Opens at (optional)</Label>
+                <Input
+                  id={availableFromId}
+                  type="datetime-local"
+                  step={60}
+                  disabled={controlsDisabled}
+                  value={availableFrom}
+                  aria-invalid={availableFromError ? true : undefined}
+                  aria-describedby={`${timezoneHelpId}${
+                    availableFromError ? ` ${availableFromErrorId}` : ""
+                  }`}
+                  onChange={(event) => {
+                    setAvailableFrom(event.target.value);
+                    setAvailableFromError(null);
+                    setDueAtError(null);
+                  }}
+                  className="mt-2 h-11 rounded-xl"
+                />
+                {availableFromError ? (
+                  <p
+                    id={availableFromErrorId}
+                    role="alert"
+                    className="mt-2 text-sm text-red-700 dark:text-red-300"
+                  >
+                    {availableFromError}
+                  </p>
+                ) : null}
+              </div>
+              <div className="min-w-0">
+                <Label htmlFor={dueAtId}>Deadline (optional)</Label>
+                <Input
+                  id={dueAtId}
+                  type="datetime-local"
+                  step={60}
+                  disabled={controlsDisabled}
+                  value={dueAt}
+                  aria-invalid={dueAtError ? true : undefined}
+                  aria-describedby={`${timezoneHelpId}${
+                    dueAtError ? ` ${dueAtErrorId}` : ""
+                  }`}
+                  onChange={(event) => {
+                    setDueAt(event.target.value);
+                    setDueAtError(null);
+                  }}
+                  className="mt-2 h-11 rounded-xl"
+                />
+                {dueAtError ? (
+                  <p
+                    id={dueAtErrorId}
+                    role="alert"
+                    className="mt-2 text-sm text-red-700 dark:text-red-300"
+                  >
+                    {dueAtError}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </div>
           <Button
             type="submit"
             size="lg"
             disabled={controlsDisabled || !selectedStudentId}
-            className="h-11 shrink-0 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            className="h-11 w-full rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30 sm:w-fit dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
           >
             {isSubmitting ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />

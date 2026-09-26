@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { TeacherAssignmentListItem } from "@/lib/assessments/types";
 
-function formatAssignedAt(value: string): string {
+function formatLocalDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return "Date unavailable";
   return new Intl.DateTimeFormat("en", {
@@ -109,8 +109,34 @@ export function TeacherAssignmentList({
                     </h3>
                     <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                       <CalendarClock aria-hidden="true" className="size-4" />
-                      Assigned {formatAssignedAt(assignment.assigned_at)}
+                      Assigned {formatLocalDateTime(assignment.assigned_at)}
                     </p>
+                    {assignment.available_from || assignment.due_at ? (
+                      <dl className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
+                        {assignment.available_from ? (
+                          <div className="min-w-0">
+                            <dt className="font-medium text-foreground">Opens</dt>
+                            <dd className="mt-0.5 break-words">
+                              <time dateTime={assignment.available_from}>
+                                {formatLocalDateTime(assignment.available_from)}
+                              </time>
+                            </dd>
+                          </div>
+                        ) : null}
+                        {assignment.due_at ? (
+                          <div className="min-w-0">
+                            <dt className="font-medium text-foreground">
+                              Deadline
+                            </dt>
+                            <dd className="mt-0.5 break-words">
+                              <time dateTime={assignment.due_at}>
+                                {formatLocalDateTime(assignment.due_at)}
+                              </time>
+                            </dd>
+                          </div>
+                        ) : null}
+                      </dl>
+                    ) : null}
                   </div>
                   <div className="w-full shrink-0 sm:w-auto">
                     {assignment.is_submitted ? (

@@ -1,10 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadStudentPicker: vi.fn(),
   loadAssignableAssessments: vi.fn(),
   loadTeacherAssignments: vi.fn(),
+  assignStudentToAssessment: vi.fn(),
 }));
 
 vi.mock("@/lib/accounts/client", () => ({
@@ -18,6 +20,8 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
       mocks.loadAssignableAssessments(...args),
     loadTeacherAssignments: (...args: unknown[]) =>
       mocks.loadTeacherAssignments(...args),
+    assignStudentToAssessment: (...args: unknown[]) =>
+      mocks.assignStudentToAssessment(...args),
   };
 });
 
@@ -29,6 +33,8 @@ const assignment = {
   student_username: "student-one",
   student_first_name: "Student",
   student_last_name: "One",
+  available_from: null,
+  due_at: null,
   assigned_at: "2026-09-21T00:00:00Z",
   is_submitted: false,
 };
@@ -41,6 +47,11 @@ beforeEach(() => {
     data: [assignment],
   });
   mocks.loadStudentPicker.mockResolvedValue({ ok: true, status: 200, data: [] });
+  mocks.assignStudentToAssessment.mockResolvedValue({
+    ok: true,
+    status: 201,
+    data: assignment,
+  });
 });
 
 describe("AssessmentAssignmentDetailPage lifecycle controls", () => {
@@ -82,5 +93,110 @@ describe("AssessmentAssignmentDetailPage lifecycle controls", () => {
     expect(
       screen.getByText(/preserved while assignment management is read-only/i),
     ).toBeInTheDocument();
+  });
+
+  it("preserves student and schedule values after a failed assignment", async () => {
+    const user = userEvent.setup();
+    mocks.loadAssignableAssessments.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [
+        {
+          id: 7,
+          title: "Published quiz",
+          subject: "Science",
+          assigned_student_count: 1,
+        },
+      ],
+    });
+    mocks.loadStudentPicker.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [
+        {
+          id: 32,
+          username: "student-two",
+          first_name: "Student",
+          last_name: "Two",
+        },
+      ],
+    });
+    mocks.assignStudentToAssessment.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      error: null,
+    });
+
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />);
+
+    const studentSelect = await screen.findByLabelText("Student");
+    const opensAt = screen.getByLabelText("Opens at (optional)");
+    const deadline = screen.getByLabelText("Deadline (optional)");
+    await user.selectOptions(studentSelect, "32");
+    fireEvent.change(opensAt, { target: { value: "2026-10-02T09:15" } });
+    fireEvent.change(deadline, { target: { value: "2026-10-03T16:30" } });
+    await user.click(screen.getByRole("button", { name: "Assign student" }));
+
+    expect(
+      await screen.findByText(
+        "SkillTrack is temporarily unavailable. Please try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(studentSelect).toHaveValue("32");
+    expect(opensAt).toHaveValue("2026-10-02T09:15");
+    expect(deadline).toHaveValue("2026-10-03T16:30");
+  });
+
+  it("resets student and schedule values only after confirmed success", async () => {
+    const user = userEvent.setup();
+    mocks.loadAssignableAssessments.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [
+        {
+          id: 7,
+          title: "Published quiz",
+          subject: "Science",
+          assigned_student_count: 1,
+        },
+      ],
+    });
+    mocks.loadStudentPicker.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [
+        {
+          id: 32,
+          username: "student-two",
+          first_name: "Student",
+          last_name: "Two",
+        },
+      ],
+    });
+
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />);
+
+    await user.selectOptions(await screen.findByLabelText("Student"), "32");
+    fireEvent.change(screen.getByLabelText("Opens at (optional)"), {
+      target: { value: "2026-10-02T09:15" },
+    });
+    fireEvent.change(screen.getByLabelText("Deadline (optional)"), {
+      target: { value: "2026-10-03T16:30" },
+    });
+    await user.click(screen.getByRole("button", { name: "Assign student" }));
+
+    expect(await screen.findByText("Student assigned.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Student")).toHaveValue("");
+    expect(screen.getByLabelText("Opens at (optional)")).toHaveValue("");
+    expect(screen.getByLabelText("Deadline (optional)")).toHaveValue("");
+    expect(mocks.assignStudentToAssessment).toHaveBeenCalledWith(
+      7,
+      {
+        student_id: 32,
+        available_from: new Date(2026, 9, 2, 9, 15).toISOString(),
+        due_at: new Date(2026, 9, 3, 16, 30).toISOString(),
+      },
+      expect.any(AbortSignal),
+    );
   });
 });

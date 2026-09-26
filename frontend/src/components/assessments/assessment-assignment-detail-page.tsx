@@ -19,6 +19,7 @@ import {
 } from "@/lib/assessments/client";
 import type {
   AssignableAssessmentListItem,
+  AssignStudentInput,
   AssignmentApiError,
   TeacherAssignmentListItem,
 } from "@/lib/assessments/types";
@@ -270,7 +271,7 @@ export function AssessmentAssignmentDetailPage({
     }
   }
 
-  async function handleAssign(studentId: number) {
+  async function handleAssign(input: AssignStudentInput) {
     if (!assessmentId || mutationPending) return;
 
     setPendingAssign(true);
@@ -281,7 +282,7 @@ export function AssessmentAssignmentDetailPage({
     try {
       const result = await assignStudentToAssessment(
         assessmentId,
-        { student_id: studentId },
+        input,
         controller.signal,
       );
       if (!mountedRef.current) return;
@@ -553,7 +554,7 @@ export function AssessmentAssignmentDetailPage({
           disabledReason={disabledReason}
           controlsDisabled={mutationPending}
           isSubmitting={pendingAssign}
-          onAssign={(studentId) => void handleAssign(studentId)}
+          onAssign={(input) => void handleAssign(input)}
         />
       </div>
     );
