@@ -475,7 +475,6 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 align="start"
                 sideOffset={8}
                 className="w-[min(22rem,calc(100vw-2rem))] p-2"
-                style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
               >
                 <DropdownMenuGroup>
                   <DropdownMenuLabel className="px-2 py-1.5">

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -666,17 +669,16 @@ describe("WorkspaceShell mobile navigation", () => {
     ).toHaveClass("hidden", "lg:block");
   });
 
-  it("uses the WorkspaceShell Geist font for portal-rendered navigation content", async () => {
-    const user = userEvent.setup();
-    renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, {
-      user: MOCK_USERS.TEACHER,
-    });
+  it("maps the global sans token to Geist for portal-rendered content", () => {
+    const globalsCss = readFileSync(
+      resolve(process.cwd(), "src/app/globals.css"),
+      "utf8",
+    );
 
-    await user.click(screen.getByRole("button", { name: /open navigation menu/i }));
-
-    expect(await screen.findByRole("menu")).toHaveStyle({
-      fontFamily: "var(--font-geist-sans), sans-serif",
-    });
+    expect(globalsCss).toMatch(
+      /--font-sans:\s*var\(--font-geist-sans\);/,
+    );
+    expect(globalsCss).not.toMatch(/--font-sans:\s*var\(--font-sans\);/);
   });
 });
 
