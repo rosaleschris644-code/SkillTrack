@@ -4,6 +4,7 @@ from .views import ParentLinkedStudentListView
 from .views import ParentReportableResultListView
 from .views import ParentReportRequestDetailView
 from .views import ParentReportRequestListCreateView
+from .views import ParentReportRequestPdfView
 from .views import TeacherParentReportRequestApproveView
 from .views import TeacherParentReportRequestDetailView
 from .views import TeacherParentReportRequestListView
@@ -43,6 +44,11 @@ urlpatterns = [
         "requests/<int:request_id>/",
         ParentReportRequestDetailView.as_view(),
         name="request-detail",
+    ),
+    path(
+        "requests/<int:request_id>/pdf/",
+        ParentReportRequestPdfView.as_view(),
+        name="request-pdf",
     ),
     path(
         "teacher/requests/",

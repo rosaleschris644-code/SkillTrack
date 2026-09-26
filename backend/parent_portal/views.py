@@ -1,4 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.http import Http404
+from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -13,6 +15,8 @@ from assessments.serializers import SubmissionResultSerializer
 from assessments.services import compute_skill_breakdown
 
 from .models import ParentReportRequest
+from .report_pdf import ParentReportPdfRenderError
+from .report_pdf import render_parent_report_pdf
 from .serializers import ParentReportableSubmissionSerializer
 from .serializers import ParentReportRequestCreateSerializer
 from .serializers import ParentReportRequestSerializer
@@ -221,6 +225,33 @@ class ParentReportRequestDetailView(ParentAPIView):
             else None
         )
         return Response(payload)
+
+
+class ParentReportRequestPdfView(ParentAPIView):
+    def get(self, request, request_id):
+        report_request = get_parent_report_request(request.user, request_id)
+        if report_request.status != ParentReportRequest.Status.APPROVED:
+            # Missing, unauthorized, pending, and rejected requests deliberately
+            # share one non-enumerable response contract.
+            raise Http404
+
+        try:
+            pdf_bytes = render_parent_report_pdf(
+                _approved_report_payload(report_request)
+            )
+        except ParentReportPdfRenderError:
+            return Response(
+                {"detail": "Report PDF is temporarily unavailable."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = (
+            'attachment; filename="skilltrack-report.pdf"'
+        )
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 class TeacherParentReportAPIView(APIView):

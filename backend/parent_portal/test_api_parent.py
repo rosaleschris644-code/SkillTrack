@@ -1,3 +1,6 @@
+import re
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
@@ -9,12 +12,15 @@ from assessments.models import Assessment
 from assessments.models import Choice
 from assessments.models import Question
 from assessments.models import QuestionSkill
+from assessments.models import ResultRecommendation
 from assessments.models import StudentAssessmentAssignment
 from assessments.models import StudentAnswer
 from assessments.models import Submission
 
 from .models import ParentReportRequest
 from .models import ParentStudentLink
+from .report_pdf import ParentReportPdfRenderError
+from .report_pdf import render_parent_report_pdf
 
 
 class ParentPortalAPITestsMixin:
@@ -425,3 +431,268 @@ class ParentReportRequestAPITests(ParentPortalAPITestsMixin, APITestCase):
         self.assertEqual(len(report["skill_breakdown"]), 1)
         self.assertEqual(report["skill_breakdown"][0]["skill_name"], "Addition")
         self.assertIsNone(report["recommendation"])
+
+
+class ParentReportPdfAPITests(ParentPortalAPITestsMixin, APITestCase):
+    def pdf_url(self, request_id):
+        return reverse(
+            "parent_portal:request-pdf", kwargs={"request_id": request_id},
+        )
+
+    def detail_url(self, request_id):
+        return reverse(
+            "parent_portal:request-detail", kwargs={"request_id": request_id},
+        )
+
+    def make_report_request(self, *, status_value=ParentReportRequest.Status.APPROVED):
+        self.link(verified=True)
+        assessment = self.make_assessment(title="Secure PDF assessment")
+        _, submission = self.submit(assessment, self.student)
+        reviewed = status_value != ParentReportRequest.Status.PENDING
+        report_request = ParentReportRequest.objects.create(
+            parent=self.parent,
+            submission=submission,
+            status=status_value,
+            reviewed_by=self.teacher if reviewed else None,
+            reviewed_at=timezone.now() if reviewed else None,
+        )
+        return assessment, submission, report_request
+
+    def test_approved_parent_downloads_pdf_with_security_headers(self):
+        _, _, report_request = self.make_report_request()
+        self.authenticate()
+
+        response = self.client.get(self.pdf_url(report_request.id))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.content.startswith(b"%PDF-"))
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(
+            response["Content-Disposition"],
+            'attachment; filename="skilltrack-report.pdf"',
+        )
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+
+    def test_pdf_uses_the_same_authorized_payload_as_browser_detail(self):
+        _, _, report_request = self.make_report_request()
+        self.authenticate()
+        browser_report = self.client.get(
+            self.detail_url(report_request.id),
+        ).data["report"]
+
+        with patch(
+            "parent_portal.views.render_parent_report_pdf",
+            return_value=b"%PDF-1.4\n%%EOF",
+        ) as render_pdf:
+            response = self.client.get(self.pdf_url(report_request.id))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        render_pdf.assert_called_once_with(browser_report)
+
+    def test_pdf_payload_includes_only_an_approved_recommendation(self):
+        _, submission, report_request = self.make_report_request()
+        recommendation_content = {
+            "summary": "Keep practising this topic.",
+            "strengths": ["Careful work"],
+            "focus_areas": ["Accuracy"],
+            "recommended_actions": ["Review one example each day"],
+        }
+        ResultRecommendation.objects.create(
+            submission=submission,
+            status=ResultRecommendation.Status.APPROVED,
+            source=ResultRecommendation.Source.RULE_BASED,
+            generated_content=recommendation_content,
+            final_content=recommendation_content,
+            reviewed_by=self.teacher,
+            reviewed_at=timezone.now(),
+        )
+        self.authenticate()
+
+        with patch(
+            "parent_portal.views.render_parent_report_pdf",
+            return_value=b"%PDF-1.4\n%%EOF",
+        ) as render_pdf:
+            self.client.get(self.pdf_url(report_request.id))
+
+        report = render_pdf.call_args.args[0]
+        self.assertEqual(report["recommendation"]["content"], recommendation_content)
+        self.assertEqual(
+            set(report["recommendation"]), {"content", "is_teacher_revised"},
+        )
+
+    def test_pdf_payload_omits_a_nonapproved_recommendation(self):
+        _, submission, report_request = self.make_report_request()
+        recommendation_content = {
+            "summary": "Not yet approved.",
+            "strengths": [],
+            "focus_areas": [],
+            "recommended_actions": ["Wait for review"],
+        }
+        ResultRecommendation.objects.create(
+            submission=submission,
+            status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
+            source=ResultRecommendation.Source.RULE_BASED,
+            generated_content=recommendation_content,
+        )
+        self.authenticate()
+
+        with patch(
+            "parent_portal.views.render_parent_report_pdf",
+            return_value=b"%PDF-1.4\n%%EOF",
+        ) as render_pdf:
+            self.client.get(self.pdf_url(report_request.id))
+
+        self.assertIsNone(render_pdf.call_args.args[0]["recommendation"])
+
+    def test_pending_and_rejected_requests_are_safe_404s(self):
+        for request_status in (
+            ParentReportRequest.Status.PENDING,
+            ParentReportRequest.Status.REJECTED,
+        ):
+            with self.subTest(status=request_status):
+                ParentStudentLink.objects.all().delete()
+                _, _, report_request = self.make_report_request(
+                    status_value=request_status,
+                )
+                self.authenticate()
+                response = self.client.get(self.pdf_url(report_request.id))
+                self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_wrong_parent_role_anonymous_and_invalid_ids_are_denied(self):
+        _, _, report_request = self.make_report_request()
+
+        self.authenticate(self.other_parent)
+        self.assertEqual(
+            self.client.get(self.pdf_url(report_request.id)).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        self.authenticate(self.teacher)
+        self.assertEqual(
+            self.client.get(self.pdf_url(report_request.id)).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.client.force_authenticate(user=None)
+        self.assertEqual(
+            self.client.get(self.pdf_url(report_request.id)).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+        self.authenticate()
+        self.assertEqual(
+            self.client.get(self.pdf_url(0)).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get("/api/parent/requests/not-an-id/pdf/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_unverified_or_revoked_link_denies_an_existing_approved_pdf(self):
+        _, _, report_request = self.make_report_request()
+        link = ParentStudentLink.objects.get(
+            parent=self.parent, student=self.student,
+        )
+        self.authenticate()
+        self.assertEqual(
+            self.client.get(self.pdf_url(report_request.id)).status_code,
+            status.HTTP_200_OK,
+        )
+
+        link.is_verified = False
+        link.save(update_fields=("is_verified", "updated_at"))
+        response = self.client.get(self.pdf_url(report_request.id))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_archived_submitted_result_remains_downloadable(self):
+        assessment, _, report_request = self.make_report_request()
+        assessment.status = Assessment.Status.ARCHIVED
+        assessment.save(update_fields=("status", "updated_at"))
+        self.authenticate()
+
+        response = self.client.get(self.pdf_url(report_request.id))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.content.startswith(b"%PDF-"))
+
+    def test_renderer_escapes_markup_and_flows_long_content_across_pages(self):
+        report = {
+            "learner": {
+                "id": 1,
+                "username": "learner<script>",
+                "first_name": "A&B",
+                "last_name": "<Learner>",
+            },
+            "assessment_title": "Angles < Geometry & Measurement",
+            "submitted_at": "2026-09-26T09:00:00Z",
+            "earned_points": 75,
+            "total_points": 100,
+            "percentage": 75,
+            "skill_breakdown": [
+                {
+                    "skill_id": index + 1,
+                    "skill_name": f'Skill <{index}> & {"x" * 180}',
+                    "earned": 1,
+                    "possible": 2,
+                    "percentage": 50,
+                    "level": "Developing & improving",
+                }
+                for index in range(90)
+            ],
+            "recommendation": {
+                "content": {
+                    "summary": "Use <examples> & review.",
+                    "strengths": ["Checks <work>"],
+                    "focus_areas": ["Accuracy & fluency"],
+                    "recommended_actions": ["Practise 10 <minutes>"],
+                },
+                "is_teacher_revised": True,
+            },
+        }
+
+        pdf_bytes = render_parent_report_pdf(report)
+
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+        self.assertGreater(
+            len(re.findall(rb"/Type\s*/Page\b", pdf_bytes)),
+            1,
+        )
+
+    def test_renderer_rejects_an_oversized_report(self):
+        report = {
+            "learner": {
+                "id": 1,
+                "username": "learner",
+                "first_name": "Long",
+                "last_name": "Report",
+            },
+            "assessment_title": "x" * 100_001,
+            "submitted_at": "2026-09-26T09:00:00Z",
+            "earned_points": 1,
+            "total_points": 1,
+            "percentage": 100,
+            "skill_breakdown": [],
+            "recommendation": None,
+        }
+
+        with self.assertRaises(ParentReportPdfRenderError):
+            render_parent_report_pdf(report)
+
+    def test_renderer_failure_returns_only_a_generic_503(self):
+        _, _, report_request = self.make_report_request()
+        self.authenticate()
+
+        with patch(
+            "parent_portal.views.render_parent_report_pdf",
+            side_effect=ParentReportPdfRenderError,
+        ):
+            response = self.client.get(self.pdf_url(report_request.id))
+
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(
+            response.data,
+            {"detail": "Report PDF is temporarily unavailable."},
+        )
