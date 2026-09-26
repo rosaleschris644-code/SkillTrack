@@ -666,7 +666,7 @@ describe("WorkspaceShell mobile navigation", () => {
     ).toHaveClass("hidden", "lg:block");
   });
 
-  it("uses the application sans-serif font for portal-rendered navigation content", async () => {
+  it("uses the WorkspaceShell Geist font for portal-rendered navigation content", async () => {
     const user = userEvent.setup();
     renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, {
       user: MOCK_USERS.TEACHER,
@@ -674,7 +674,9 @@ describe("WorkspaceShell mobile navigation", () => {
 
     await user.click(screen.getByRole("button", { name: /open navigation menu/i }));
 
-    expect(await screen.findByRole("menu")).toHaveClass("font-sans");
+    expect(await screen.findByRole("menu")).toHaveStyle({
+      fontFamily: "var(--font-geist-sans), sans-serif",
+    });
   });
 });
 
