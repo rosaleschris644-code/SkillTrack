@@ -81,7 +81,7 @@ describe("requestParentReportPdfBackend", () => {
     expect(init?.cache).toBe("no-store");
     expect(init?.redirect).toBe("manual");
     const headers = new Headers(init?.headers);
-    expect(headers.get("accept")).toBe("application/pdf");
+    expect(headers.get("accept")).toBe("*/*");
     expect(headers.get("authorization")).toBe(
       "Bearer server-access-token",
     );

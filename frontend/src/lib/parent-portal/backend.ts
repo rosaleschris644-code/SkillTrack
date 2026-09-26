@@ -192,7 +192,8 @@ async function fetchParentReportPdf(
     const response = await fetch(url, {
       method: "GET",
       headers: {
-        Accept: "application/pdf",
+        // The current DRF view returns a PDF HttpResponse outside its renderer set.
+        Accept: "*/*",
         Authorization: `Bearer ${accessToken}`,
       },
       cache: "no-store",
