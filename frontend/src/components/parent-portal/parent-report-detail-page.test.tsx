@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 const mockLoadDetail = vi.fn();
+const mockDownloadPdf = vi.fn();
+const mockCreateObjectURL = vi.fn();
+const mockRevokeObjectURL = vi.fn();
 
 vi.mock("@/lib/parent-portal/client", () => ({
+  downloadParentReportPdf: (...args: unknown[]) => mockDownloadPdf(...args),
   loadParentReportRequestDetail: (...args: unknown[]) =>
     mockLoadDetail(...args),
 }));
@@ -27,8 +32,56 @@ const BASE_DETAIL = {
   reviewed_at: null,
 };
 
+function approvedDetail() {
+  return {
+    ...BASE_DETAIL,
+    status: "APPROVED",
+    reviewed_at: "2026-01-03T00:00:00Z",
+    report: {
+      learner: STUDENT,
+      assessment_title: "Fractions Quiz",
+      submitted_at: "2026-01-01T00:00:00Z",
+      earned_points: 8,
+      total_points: 10,
+      percentage: 80,
+      skill_breakdown: [
+        {
+          skill_id: 1,
+          skill_name: "Fractions",
+          earned: 8,
+          possible: 10,
+          percentage: 80,
+          level: "Developing",
+        },
+      ],
+      recommendation: {
+        content: {
+          summary: "Solid performance overall.",
+          strengths: ["Addition"],
+          focus_areas: ["Subtraction"],
+          recommended_actions: ["Practice subtraction word problems."],
+        },
+        is_teacher_revised: true,
+      },
+    },
+  };
+}
+
 beforeEach(() => {
+  vi.restoreAllMocks();
   mockLoadDetail.mockReset();
+  mockDownloadPdf.mockReset();
+  mockCreateObjectURL.mockReset();
+  mockCreateObjectURL.mockReturnValue("blob:skilltrack-report");
+  mockRevokeObjectURL.mockReset();
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    value: mockCreateObjectURL,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    configurable: true,
+    value: mockRevokeObjectURL,
+  });
 });
 
 describe("ParentReportDetailPage", () => {
@@ -42,6 +95,9 @@ describe("ParentReportDetailPage", () => {
     render(<ParentReportDetailPage requestId="41" />);
 
     expect(await screen.findByText("Pending")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Download PDF" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText(/skill breakdown/i)).not.toBeInTheDocument();
     expect(screen.queryByText("8")).not.toBeInTheDocument();
   });
@@ -61,6 +117,9 @@ describe("ParentReportDetailPage", () => {
     render(<ParentReportDetailPage requestId="41" />);
 
     expect(await screen.findByText("Rejected")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Download PDF" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText(/skill breakdown/i)).not.toBeInTheDocument();
   });
 
@@ -68,38 +127,7 @@ describe("ParentReportDetailPage", () => {
     mockLoadDetail.mockResolvedValue({
       ok: true,
       status: 200,
-      data: {
-        ...BASE_DETAIL,
-        status: "APPROVED",
-        reviewed_at: "2026-01-03T00:00:00Z",
-        report: {
-          learner: STUDENT,
-          assessment_title: "Fractions Quiz",
-          submitted_at: "2026-01-01T00:00:00Z",
-          earned_points: 8,
-          total_points: 10,
-          percentage: 80,
-          skill_breakdown: [
-            {
-              skill_id: 1,
-              skill_name: "Fractions",
-              earned: 8,
-              possible: 10,
-              percentage: 80,
-              level: "Developing",
-            },
-          ],
-          recommendation: {
-            content: {
-              summary: "Solid performance overall.",
-              strengths: ["Addition"],
-              focus_areas: ["Subtraction"],
-              recommended_actions: ["Practice subtraction word problems."],
-            },
-            is_teacher_revised: true,
-          },
-        },
-      },
+      data: approvedDetail(),
     });
 
     render(<ParentReportDetailPage requestId="41" />);
@@ -113,6 +141,13 @@ describe("ParentReportDetailPage", () => {
       screen.getByText("Solid performance overall."),
     ).toBeInTheDocument();
     expect(screen.getByText("Teacher revised")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Download PDF" }),
+    ).toBeEnabled();
+    const backLinks = screen.getAllByRole("link", { name: "Back to reports" });
+    expect(backLinks).toHaveLength(2);
+    expect(backLinks.every((link) => link.getAttribute("href") === "/workspace/reports"))
+      .toBe(true);
   });
 
   it("renders no recommendation section when none is approved", async () => {
@@ -154,5 +189,123 @@ describe("ParentReportDetailPage", () => {
         "This report request is unavailable or does not belong to you.",
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Download PDF" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not show a download action while detail is loading or invalid", () => {
+    mockLoadDetail.mockReturnValue(new Promise(() => undefined));
+    const { rerender } = render(<ParentReportDetailPage requestId="41" />);
+
+    expect(screen.getByText("Loading report request.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Download PDF" }),
+    ).not.toBeInTheDocument();
+
+    rerender(<ParentReportDetailPage requestId="invalid" />);
+    expect(screen.getByText("Report request unavailable")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Download PDF" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("downloads the approved PDF once and releases the object URL", async () => {
+    const user = userEvent.setup();
+    const pdf = new Blob(["%PDF-1.7"], { type: "application/pdf" });
+    mockLoadDetail.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: approvedDetail(),
+    });
+    mockDownloadPdf.mockResolvedValue({ ok: true, status: 200, data: pdf });
+    let clickedHref = "";
+    let clickedFilename = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function (this: HTMLAnchorElement) {
+        clickedHref = this.href;
+        clickedFilename = this.download;
+      },
+    );
+
+    render(<ParentReportDetailPage requestId="41" />);
+    await user.click(
+      await screen.findByRole("button", { name: "Download PDF" }),
+    );
+
+    expect(mockDownloadPdf).toHaveBeenCalledTimes(1);
+    expect(mockDownloadPdf).toHaveBeenCalledWith(41, expect.any(AbortSignal));
+    expect(mockCreateObjectURL).toHaveBeenCalledWith(pdf);
+    expect(clickedHref).toBe("blob:skilltrack-report");
+    expect(clickedFilename).toBe("skilltrack-report.pdf");
+    expect(mockRevokeObjectURL).toHaveBeenCalledWith(
+      "blob:skilltrack-report",
+    );
+  });
+
+  it("prevents duplicate clicks and announces the pending download", async () => {
+    const user = userEvent.setup();
+    type SuccessResult = { ok: true; status: number; data: Blob };
+    let resolveDownload: (result: SuccessResult) => void = () => undefined;
+    const pendingDownload = new Promise<SuccessResult>((resolve) => {
+      resolveDownload = resolve;
+    });
+    mockLoadDetail.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: approvedDetail(),
+    });
+    mockDownloadPdf.mockReturnValue(pendingDownload);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      () => undefined,
+    );
+
+    render(<ParentReportDetailPage requestId="41" />);
+    const button = await screen.findByRole("button", { name: "Download PDF" });
+    await user.click(button);
+
+    expect(
+      screen.getByRole("button", { name: "Preparing PDF..." }),
+    ).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Preparing PDF...");
+    await user.click(
+      screen.getByRole("button", { name: "Preparing PDF..." }),
+    );
+    expect(mockDownloadPdf).toHaveBeenCalledTimes(1);
+
+    resolveDownload({
+      ok: true,
+      status: 200,
+      data: new Blob(["%PDF-1.7"], { type: "application/pdf" }),
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Download PDF" }),
+      ).toBeEnabled(),
+    );
+  });
+
+  it.each([
+    [401, "Your session has expired. Sign in again."],
+    [403, "Reports are available only to parents."],
+    [404, "This report is unavailable or your access has changed."],
+    [503, "SkillTrack is temporarily unavailable. Please try again."],
+    [502, "We could not download this report. Please try again."],
+  ])("shows a safe inline error for HTTP %i", async (status, message) => {
+    const user = userEvent.setup();
+    mockLoadDetail.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: approvedDetail(),
+    });
+    mockDownloadPdf.mockResolvedValue({ ok: false, status });
+
+    render(<ParentReportDetailPage requestId="41" />);
+    await user.click(
+      await screen.findByRole("button", { name: "Download PDF" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(mockCreateObjectURL).not.toHaveBeenCalled();
   });
 });

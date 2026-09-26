@@ -1,13 +1,22 @@
 "use client";
 
-import { Award, CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
+import {
+  Award,
+  CircleAlert,
+  Download,
+  LoaderCircle,
+  RotateCw,
+} from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { loadParentReportRequestDetail } from "@/lib/parent-portal/client";
+import {
+  downloadParentReportPdf,
+  loadParentReportRequestDetail,
+} from "@/lib/parent-portal/client";
 import { parsePositiveResourceId } from "@/lib/resource-id";
 import type { ParentReportRequestDetail } from "@/lib/parent-portal/types";
 
@@ -21,6 +30,18 @@ function describeError(status: number): string {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
   return "We could not load this report request. Please try again.";
+}
+
+function describeDownloadError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "Reports are available only to parents.";
+  if (status === 404) {
+    return "This report is unavailable or your access has changed.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not download this report. Please try again.";
 }
 
 function formatDate(value: string): string {
@@ -37,6 +58,11 @@ type Phase =
   | { kind: "error"; message: string }
   | { kind: "loaded"; detail: ParentReportRequestDetail };
 
+type DownloadState =
+  | { requestId: number | null; kind: "idle" }
+  | { requestId: number; kind: "pending" }
+  | { requestId: number; kind: "error"; message: string };
+
 interface ParentReportDetailPageProps {
   requestId: string;
 }
@@ -47,6 +73,11 @@ export function ParentReportDetailPage({
   const requestId = parsePositiveResourceId(rawRequestId);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const [downloadState, setDownloadState] = useState<DownloadState>({
+    requestId: null,
+    kind: "idle",
+  });
+  const downloadControllerRef = useRef<AbortController | null>(null);
   const effectiveKey = `${requestId}::${reloadKey}`;
 
   // Render-time reset (React's documented pattern for adjusting state from a
@@ -80,6 +111,71 @@ export function ParentReportDetailPage({
 
     return () => controller.abort();
   }, [requestId, reloadKey]);
+
+  useEffect(() => {
+    return () => {
+      downloadControllerRef.current?.abort();
+      downloadControllerRef.current = null;
+    };
+  }, [requestId]);
+
+  const currentDownloadState =
+    downloadState.requestId === requestId
+      ? downloadState
+      : ({ requestId: null, kind: "idle" } as const);
+
+  async function handleDownloadPdf() {
+    if (!requestId || downloadControllerRef.current) return;
+
+    const controller = new AbortController();
+    downloadControllerRef.current = controller;
+    setDownloadState({ requestId, kind: "pending" });
+
+    try {
+      const result = await downloadParentReportPdf(requestId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!result.ok) {
+        setDownloadState({
+          requestId,
+          kind: "error",
+          message: describeDownloadError(result.status),
+        });
+        return;
+      }
+
+      const objectUrl = URL.createObjectURL(result.data);
+      const downloadLink = document.createElement("a");
+      try {
+        downloadLink.href = objectUrl;
+        downloadLink.download = "skilltrack-report.pdf";
+        downloadLink.hidden = true;
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+      } finally {
+        downloadLink.remove();
+        URL.revokeObjectURL(objectUrl);
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setDownloadState({
+          requestId,
+          kind: "error",
+          message: describeDownloadError(0),
+        });
+      }
+    } finally {
+      if (downloadControllerRef.current === controller) {
+        downloadControllerRef.current = null;
+        if (!controller.signal.aborted) {
+          setDownloadState((current) =>
+            current.requestId === requestId && current.kind === "pending"
+              ? { requestId, kind: "idle" }
+              : current,
+          );
+        }
+      }
+    }
+  }
 
   let content: React.ReactNode;
   if (!requestId) {
@@ -177,6 +273,45 @@ export function ParentReportDetailPage({
           <p className="mt-1 text-sm text-muted-foreground">
             Submitted {formatDate(report.submitted_at)}
           </p>
+
+          <div className="mt-5 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+            <Button
+              type="button"
+              size="lg"
+              disabled={currentDownloadState.kind === "pending"}
+              aria-busy={currentDownloadState.kind === "pending"}
+              aria-describedby={
+                currentDownloadState.kind === "error"
+                  ? "report-pdf-download-error"
+                  : undefined
+              }
+              onClick={() => void handleDownloadPdf()}
+              className="h-11 w-full rounded-xl bg-sky-800 px-4 text-white hover:bg-sky-900 focus-visible:ring-sky-500/40 disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto dark:bg-sky-700 dark:hover:bg-sky-600"
+            >
+              {currentDownloadState.kind === "pending" ? (
+                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+              ) : (
+                <Download aria-hidden="true" className="size-4" />
+              )}
+              {currentDownloadState.kind === "pending"
+                ? "Preparing PDF..."
+                : "Download PDF"}
+            </Button>
+            {currentDownloadState.kind === "pending" ? (
+              <span role="status" aria-live="polite" className="sr-only">
+                Preparing PDF...
+              </span>
+            ) : null}
+            {currentDownloadState.kind === "error" ? (
+              <p
+                id="report-pdf-download-error"
+                role="alert"
+                className="text-sm leading-6 text-red-700 dark:text-red-300"
+              >
+                {currentDownloadState.message}
+              </p>
+            ) : null}
+          </div>
 
           <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-border pt-6">
             <div>

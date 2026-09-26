@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approveParentReportRequest,
   createParentReportRequest,
+  downloadParentReportPdf,
   loadLinkedStudents,
   loadParentReportRequestDetail,
   loadReportableResults,
@@ -132,6 +133,50 @@ describe("loadParentReportRequestDetail", () => {
 
     const [url] = mockFetch.mock.calls[0];
     expect(url).toBe("/api/parent/requests/1");
+  });
+});
+
+describe("downloadParentReportPdf", () => {
+  it("requests the same-origin PDF endpoint without caching", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response("%PDF-1.7", {
+        status: 200,
+        headers: { "Content-Type": "application/pdf" },
+      }),
+    );
+    const controller = new AbortController();
+
+    const result = await downloadParentReportPdf(41, controller.signal);
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toBe("/api/parent/requests/41/pdf");
+    expect(options).toEqual({
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(await result.data.text()).toBe("%PDF-1.7");
+    }
+  });
+
+  it("returns only the safe failure status without reading the response body", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(404, {
+        token: "must-not-reach-the-component",
+        detail: "private upstream detail",
+      }),
+    );
+
+    const result = await downloadParentReportPdf(
+      41,
+      new AbortController().signal,
+    );
+
+    expect(result).toEqual({ ok: false, status: 404 });
   });
 });
 

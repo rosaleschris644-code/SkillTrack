@@ -20,6 +20,10 @@ export type ParentPortalResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; error: ParentPortalApiError | null };
 
+export type ParentReportPdfResult =
+  | { ok: true; status: number; data: Blob }
+  | { ok: false; status: number };
+
 async function request<T>(
   path: string,
   parser: SuccessParser<T>,
@@ -118,6 +122,22 @@ export function loadParentReportRequestDetail(
     parseParentReportRequestDetail,
     { signal },
   );
+}
+
+export async function downloadParentReportPdf(
+  requestId: number,
+  signal: AbortSignal,
+): Promise<ParentReportPdfResult> {
+  const response = await fetch(`/api/parent/requests/${requestId}/pdf`, {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    return { ok: false, status: response.status };
+  }
+  return { ok: true, status: response.status, data: await response.blob() };
 }
 
 export function loadTeacherParentReportRequests(
