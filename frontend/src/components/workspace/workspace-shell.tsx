@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BookOpenCheck,
   CalendarRange,
+  ChevronDown,
   CircleDashed,
   ClipboardCheck,
   ClipboardList,
@@ -13,6 +14,7 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
+  Menu,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -37,6 +39,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { SafeUser } from "@/lib/auth/types";
 
 function getDisplayName(user: SafeUser): string {
@@ -292,6 +302,66 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const parentRequestsAreCurrent = pathname.startsWith(
     "/workspace/parent-requests",
   );
+  const mobileNavigationItems = [
+    {
+      href: "/workspace",
+      label: "Dashboard",
+      icon: LayoutDashboard,
+      isCurrent: workspaceIsCurrent,
+      isVisible: true,
+    },
+    {
+      href: "/workspace/assessments",
+      label: "Assessments",
+      icon: ClipboardList,
+      isCurrent: assessmentsAreCurrent,
+      isVisible: canAuthorAssessments,
+    },
+    {
+      href: "/workspace/parent-requests",
+      label: "Parent requests",
+      icon: Inbox,
+      isCurrent: parentRequestsAreCurrent,
+      isVisible: canViewParentRequests,
+    },
+    {
+      href: "/workspace/assigned",
+      label: "Assigned assessments",
+      icon: ClipboardCheck,
+      isCurrent: assignedAreCurrent,
+      isVisible: canViewAssignedAssessments,
+    },
+    {
+      href: "/workspace/reports",
+      label: "Reports",
+      icon: FileText,
+      isCurrent: reportsAreCurrent,
+      isVisible: canViewReports,
+    },
+    {
+      href: "/workspace/users",
+      label: "Users",
+      icon: Users,
+      isCurrent: usersAreCurrent,
+      isVisible: canManageUsers,
+    },
+    {
+      href: "/workspace/school-setup",
+      label: "School Setup",
+      icon: CalendarRange,
+      isCurrent: schoolSetupIsCurrent,
+      isVisible: canManageSchoolSetup,
+    },
+    {
+      href: "/workspace/curriculum",
+      label: "Curriculum",
+      icon: GraduationCap,
+      isCurrent: curriculumIsCurrent,
+      isVisible: canManageCurriculum,
+    },
+  ].filter((item) => item.isVisible);
+  const currentMobileNavigationLabel =
+    mobileNavigationItems.find((item) => item.isCurrent)?.label ?? "Dashboard";
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -320,15 +390,15 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
       <header className="border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur dark:border-border dark:bg-card/80">
         <div
           data-workspace-header-inner
-          className="flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8"
+          className="flex min-h-14 w-full items-center justify-between gap-2 px-4 py-2 sm:min-h-16 sm:gap-3 sm:px-6 sm:py-3 lg:px-8"
         >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-sky-900 text-white shadow-sm dark:bg-sky-500/90 dark:text-sky-950">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-900 text-white shadow-sm sm:size-10 sm:rounded-2xl dark:bg-sky-500/90 dark:text-sky-950">
               <BookOpenCheck aria-hidden="true" className="size-5" />
             </span>
             <div className="min-w-0">
               <p className="font-semibold tracking-tight">SkillTrack</p>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="hidden truncate text-xs text-muted-foreground sm:block">
                 {config.roleLabel} dashboard
               </p>
             </div>
@@ -344,9 +414,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               </p>
             </div>
             <Avatar
-              size="lg"
               aria-label={`Initials for ${displayName}`}
-              className="bg-sky-100 text-sky-900 after:border-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
+              className="bg-sky-100 text-sky-900 after:border-sky-200 sm:size-10 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
             >
               <AvatarFallback
                 data-user-initials={initials}
@@ -382,8 +451,65 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         data-workspace-columns
         className="grid w-full flex-1 lg:grid-cols-[15rem_minmax(0,1fr)]"
       >
-        <aside className="border-b border-sky-100 bg-white/70 px-4 py-3 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7 dark:border-border dark:bg-card/40">
-          <nav aria-label="Dashboard navigation">
+        <aside className="border-b border-sky-100 bg-white/70 px-4 py-2 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7 dark:border-border dark:bg-card/40">
+          <nav aria-label="Mobile dashboard navigation" className="lg:hidden">
+            <DropdownMenu key={pathname}>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    data-mobile-navigation-trigger
+                    type="button"
+                    variant="outline"
+                    className="h-11 w-full justify-start rounded-xl bg-background px-3"
+                    aria-label={`Open navigation menu. Current page: ${currentMobileNavigationLabel}`}
+                  />
+                }
+              >
+                <Menu aria-hidden="true" className="size-4" />
+                <span className="min-w-0 flex-1 truncate text-left">
+                  {currentMobileNavigationLabel}
+                </span>
+                <ChevronDown aria-hidden="true" className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                sideOffset={8}
+                className="w-[min(22rem,calc(100vw-2rem))] p-2"
+              >
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="px-2 py-1.5">
+                    {config.roleLabel} navigation
+                  </DropdownMenuLabel>
+                  {mobileNavigationItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <DropdownMenuItem
+                        key={item.href}
+                        render={
+                          <Link
+                            href={item.href}
+                            aria-current={item.isCurrent ? "page" : undefined}
+                          />
+                        }
+                        className="min-h-11 cursor-pointer gap-3 rounded-lg px-3 py-2.5"
+                      >
+                        <Icon aria-hidden="true" className="size-4" />
+                        <span className="min-w-0 flex-1 break-words">
+                          {item.label}
+                        </span>
+                        {item.isCurrent ? (
+                          <span className="text-xs font-medium text-sky-700 dark:text-sky-300">
+                            Current
+                          </span>
+                        ) : null}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </nav>
+          <nav aria-label="Dashboard navigation" className="hidden lg:block">
             <p className="hidden px-3 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase lg:block">
               {config.eyebrow}
             </p>

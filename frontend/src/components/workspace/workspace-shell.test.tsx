@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
 
 const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
@@ -546,6 +547,124 @@ describe("WorkspaceShell desktop geometry", () => {
       expect(columns).not.toHaveClass("mx-auto", "max-w-[90rem]");
     },
   );
+});
+
+describe("WorkspaceShell mobile navigation", () => {
+  it.each([
+    [
+      "ADMIN",
+      "/workspace/school-setup",
+      "School Setup",
+      ["Dashboard", "Users", "School Setup", "Curriculum"],
+    ],
+    [
+      "TEACHER",
+      "/workspace/parent-requests",
+      "Parent requests",
+      ["Dashboard", "Assessments", "Parent requests"],
+    ],
+    [
+      "STUDENT",
+      "/workspace/assigned",
+      "Assigned assessments",
+      ["Dashboard", "Assigned assessments"],
+    ],
+    [
+      "PARENT",
+      "/workspace/reports",
+      "Reports",
+      ["Dashboard", "Reports"],
+    ],
+  ] as const)(
+    "shows only the permitted %s destinations and identifies the current page",
+    async (role, pathname, currentLabel, expectedLabels) => {
+      navigationMocks.pathname = pathname;
+      const user = userEvent.setup();
+      renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, {
+        user: MOCK_USERS[role],
+      });
+
+      const trigger = screen.getByRole("button", {
+        name: `Open navigation menu. Current page: ${currentLabel}`,
+      });
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+      await user.click(trigger);
+
+      const menu = await screen.findByRole("menu");
+      const menuItems = within(menu).getAllByRole("menuitem");
+      expect(menuItems).toHaveLength(expectedLabels.length);
+      for (const label of expectedLabels) {
+        expect(
+          within(menu).getByRole("menuitem", {
+            name: new RegExp(`^${label}(?:\\s*Current)?$`, "i"),
+          }),
+        ).toBeInTheDocument();
+      }
+      expect(
+        within(menu).getByRole("menuitem", {
+          name: new RegExp(`^${currentLabel}\\s*Current$`, "i"),
+        }),
+      ).toHaveAttribute("aria-current", "page");
+    },
+  );
+
+  it("closes on Escape and restores focus to the navigation trigger", async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, {
+      user: MOCK_USERS.TEACHER,
+    });
+    const trigger = screen.getByRole("button", {
+      name: /open navigation menu/i,
+    });
+
+    await user.click(trigger);
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  it("resets an open menu when the current route changes", async () => {
+    const user = userEvent.setup();
+    const view = renderWithAuth(
+      <WorkspaceShell><div>content</div></WorkspaceShell>,
+      { user: MOCK_USERS.TEACHER },
+    );
+
+    await user.click(screen.getByRole("button", { name: /open navigation menu/i }));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+
+    navigationMocks.pathname = "/workspace/assessments";
+    view.rerender(<WorkspaceShell><div>content</div></WorkspaceShell>);
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Open navigation menu. Current page: Assessments",
+      }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps compact mobile header controls and the desktop navigation", () => {
+    const { container } = renderWithAuth(
+      <WorkspaceShell><div>content</div></WorkspaceShell>,
+      { user: MOCK_USERS.PARENT },
+    );
+
+    expect(container.querySelector("[data-workspace-header-inner]")).toHaveClass(
+      "min-h-14",
+      "sm:min-h-16",
+    );
+    expect(screen.getByLabelText("Initials for Pat Parent")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /theme/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Dashboard navigation" }),
+    ).toHaveClass("hidden", "lg:block");
+  });
 });
 
 describe("WorkspaceShell theme toggle", () => {
