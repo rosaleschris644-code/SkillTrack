@@ -2,6 +2,7 @@ import {
   parseAiQuestionDraftApiError,
   parseAssessmentArchiveApiError,
   parseAssessmentArchiveResult,
+  parseAssignmentSchedulingApiError,
   parseAssessmentDetail,
   parseAssessmentLifecycleApiError,
   parseAssessmentLifecycleResult,
@@ -16,6 +17,7 @@ import {
   parseStudentAssessmentDetail,
   parseStudentAssignmentList,
   parseStudentDeliveryApiError,
+  parseStudentSubmitPassthroughError,
   parseStudentRecommendation,
   parseSubmissionResult,
   parseAiQuestionDraftGenerateResult,
@@ -627,11 +629,15 @@ export function loadTeacherDashboardSummary(
 export function loadAssignedAssessmentDetail(
   assignmentId: number,
   signal: AbortSignal,
-): Promise<AuthoringClientResult<StudentAssessmentDetail, never>> {
-  return requestAssessment(
+): Promise<StudentDeliveryResult<StudentAssessmentDetail>> {
+  return requestStudentDelivery(
     `/api/assessments/assigned/${assignmentId}`,
     parseStudentAssessmentDetail,
-    { signal, errorFields: NO_FIELDS },
+    {
+      signal,
+      parseError: (value, status) =>
+        status === 403 ? parseAssignmentSchedulingApiError(value) : null,
+    },
   );
 }
 
@@ -651,6 +657,10 @@ async function requestStudentDelivery<T>(
     method?: "GET" | "POST";
     body?: object;
     signal: AbortSignal;
+    parseError?: (
+      value: unknown,
+      status: number,
+    ) => StudentDeliveryApiError | null;
   },
 ): Promise<StudentDeliveryResult<T>> {
   const method = options.method ?? "GET";
@@ -682,7 +692,9 @@ async function requestStudentDelivery<T>(
     return {
       ok: false,
       status: response.status,
-      error: parseStudentDeliveryApiError(value),
+      error: options.parseError
+        ? options.parseError(value, response.status)
+        : parseStudentDeliveryApiError(value),
     };
   }
 
@@ -711,7 +723,15 @@ export function submitAssignedAssessment(
   return requestStudentDelivery(
     `/api/assessments/assigned/${assignmentId}/submit`,
     parseSubmissionResult,
-    { method: "POST", body: { answers }, signal },
+    {
+      method: "POST",
+      body: { answers },
+      signal,
+      parseError: (value, status) =>
+        status === 403 || status === 409
+          ? parseStudentSubmitPassthroughError(value, status)
+          : parseStudentDeliveryApiError(value),
+    },
   );
 }
 

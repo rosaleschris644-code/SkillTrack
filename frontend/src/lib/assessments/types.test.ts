@@ -9,6 +9,9 @@ import {
   parseManagedAssessmentList,
   parseStudentAssessmentDetail,
   parseStudentAssignmentListItem,
+  parseAssignmentSchedulingApiError,
+  parseStudentSubmitPassthroughError,
+  parseTeacherAssignmentListItem,
 } from "@/lib/assessments/types";
 
 const baseAssessment = {
@@ -141,6 +144,8 @@ describe("assessment lifecycle parsers", () => {
         assessment_id: 8,
         assessment_title: "Quiz",
         assessment_status: "CLOSED",
+        available_from: null,
+        due_at: null,
         assigned_at: "2026-09-21T00:00:00Z",
         is_submitted: false,
       })?.assessment_status,
@@ -150,6 +155,8 @@ describe("assessment lifecycle parsers", () => {
         id: 3,
         assessment_id: 8,
         assessment_title: "Quiz",
+        available_from: null,
+        due_at: null,
         assigned_at: "2026-09-21T00:00:00Z",
         is_submitted: false,
       }),
@@ -167,5 +174,133 @@ describe("assessment lifecycle parsers", () => {
         questions: [],
       })?.status,
     ).toBe("CLOSED");
+  });
+});
+
+describe("assignment scheduling parsers", () => {
+  const studentAssignment = {
+    id: 3,
+    assessment_id: 8,
+    assessment_title: "Quiz",
+    assessment_status: "PUBLISHED",
+    available_from: null,
+    due_at: null,
+    assigned_at: "2026-09-21T00:00:00Z",
+    is_submitted: false,
+  };
+  const teacherAssignment = {
+    id: 3,
+    student_id: 12,
+    student_username: "learner",
+    student_first_name: "Learn",
+    student_last_name: "Er",
+    available_from: null,
+    due_at: null,
+    assigned_at: "2026-09-21T00:00:00Z",
+    is_submitted: false,
+  };
+
+  it("accepts unscheduled and valid nullable scheduling metadata", () => {
+    expect(parseStudentAssignmentListItem(studentAssignment)).toEqual(
+      studentAssignment,
+    );
+    expect(parseTeacherAssignmentListItem(teacherAssignment)).toEqual(
+      teacherAssignment,
+    );
+
+    const scheduled = {
+      available_from: "2026-09-26T09:00:00+08:00",
+      due_at: "2026-09-27T09:00:00Z",
+    };
+    expect(
+      parseStudentAssignmentListItem({ ...studentAssignment, ...scheduled }),
+    ).toEqual({ ...studentAssignment, ...scheduled });
+    expect(
+      parseTeacherAssignmentListItem({ ...teacherAssignment, ...scheduled }),
+    ).toEqual({ ...teacherAssignment, ...scheduled });
+  });
+
+  it.each([
+    ["missing field", undefined],
+    ["naive datetime", "2026-09-26T09:00:00"],
+    ["impossible date", "2026-02-30T09:00:00Z"],
+    ["wrong type", 17],
+  ])("rejects malformed scheduling metadata: %s", (_label, availableFrom) => {
+    expect(
+      parseStudentAssignmentListItem({
+        ...studentAssignment,
+        available_from: availableFrom,
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherAssignmentListItem({
+        ...teacherAssignment,
+        due_at: availableFrom,
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects scheduling metadata whose opening is not before its deadline", () => {
+    for (const availableFrom of [
+      "2026-09-27T09:00:00Z",
+      "2026-09-28T09:00:00Z",
+    ]) {
+      expect(
+        parseStudentAssignmentListItem({
+          ...studentAssignment,
+          available_from: availableFrom,
+          due_at: "2026-09-27T09:00:00Z",
+        }),
+      ).toBeNull();
+      expect(
+        parseTeacherAssignmentListItem({
+          ...teacherAssignment,
+          available_from: availableFrom,
+          due_at: "2026-09-27T09:00:00Z",
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it("accepts only the two exact scheduling errors", () => {
+    const notOpen = {
+      code: "assignment.not_open",
+      detail: "This assessment is not available yet.",
+    };
+    const expired = {
+      code: "assignment.deadline_passed",
+      detail: "The deadline for this assessment has passed.",
+    };
+    expect(parseAssignmentSchedulingApiError(notOpen)).toEqual(notOpen);
+    expect(parseAssignmentSchedulingApiError(expired)).toEqual(expired);
+    expect(
+      parseAssignmentSchedulingApiError({ ...notOpen, detail: "private" }),
+    ).toBeNull();
+    expect(
+      parseAssignmentSchedulingApiError({ ...notOpen, token: "unsafe" }),
+    ).toBeNull();
+    expect(
+      parseAssignmentSchedulingApiError({
+        code: "permission.denied",
+        detail: "private",
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps scheduling and duplicate-submit passthrough status-specific", () => {
+    const notOpen = {
+      code: "assignment.not_open",
+      detail: "This assessment is not available yet.",
+    };
+    const duplicate = {
+      code: "submission.already_submitted",
+      detail: "This assessment has already been submitted.",
+    };
+    expect(parseStudentSubmitPassthroughError(notOpen, 403)).toEqual(notOpen);
+    expect(parseStudentSubmitPassthroughError(duplicate, 409)).toEqual(
+      duplicate,
+    );
+    expect(parseStudentSubmitPassthroughError(duplicate, 403)).toBeNull();
+    expect(parseStudentSubmitPassthroughError(notOpen, 409)).toBeNull();
   });
 });

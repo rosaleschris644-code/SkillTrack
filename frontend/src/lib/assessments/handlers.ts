@@ -11,12 +11,17 @@ export async function handleAssessmentGet<T>(
   path: string,
   parser: SuccessParser<T>,
   passthroughErrorStatuses?: ReadonlySet<number>,
+  parsePassthroughError?: (
+    value: unknown,
+    status: number,
+  ) => unknown | null,
 ): Promise<Response> {
   return requestAssessmentBackend({
     path,
     method: "GET",
     parseSuccess: parser,
     passthroughErrorStatuses,
+    parsePassthroughError,
   });
 }
 
@@ -26,6 +31,10 @@ export async function handleAssessmentMutation<T>(
   method: "POST" | "PUT" | "PATCH",
   parser: SuccessParser<T>,
   passthroughErrorStatuses?: ReadonlySet<number>,
+  parsePassthroughError?: (
+    value: unknown,
+    status: number,
+  ) => unknown | null,
 ): Promise<Response> {
   const originError = validateMutationOrigin(request);
   if (originError) {
@@ -43,6 +52,7 @@ export async function handleAssessmentMutation<T>(
     body: parsedBody.body,
     parseSuccess: parser,
     passthroughErrorStatuses,
+    parsePassthroughError,
   });
 }
 

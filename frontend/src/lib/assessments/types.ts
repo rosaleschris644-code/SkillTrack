@@ -207,6 +207,8 @@ export interface StudentAssignmentListItem {
   assessment_id: number;
   assessment_title: string;
   assessment_status: AssessmentStatus;
+  available_from: string | null;
+  due_at: string | null;
   assigned_at: string;
   is_submitted: boolean;
 }
@@ -323,6 +325,8 @@ export interface TeacherAssignmentListItem {
   student_username: string;
   student_first_name: string;
   student_last_name: string;
+  available_from: string | null;
+  due_at: string | null;
   assigned_at: string;
   is_submitted: boolean;
 }
@@ -408,6 +412,17 @@ export interface RecommendationApiError {
 
 export interface AssignStudentInput {
   student_id: number;
+  available_from?: string | null;
+  due_at?: string | null;
+}
+
+export type AssignmentSchedulingErrorCode =
+  | "assignment.not_open"
+  | "assignment.deadline_passed";
+
+export interface AssignmentSchedulingApiError {
+  code: AssignmentSchedulingErrorCode;
+  detail: string;
 }
 
 export type SuccessParser<T> = (value: unknown) => T | null;
@@ -432,6 +447,82 @@ function isString(value: unknown): value is string {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
+}
+
+function isValidIsoDateTime(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 40) {
+    return false;
+  }
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|([+-])(\d{2}):(\d{2}))$/.exec(
+      value,
+    );
+  if (!match) {
+    return false;
+  }
+  const [
+    ,
+    yearText,
+    monthText,
+    dayText,
+    hourText,
+    minuteText,
+    secondText,
+    ,
+    offsetHourText,
+    offsetMinuteText,
+  ] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  return (
+    year >= 1 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= daysInMonth[month - 1] &&
+    Number(hourText) <= 23 &&
+    Number(minuteText) <= 59 &&
+    Number(secondText) <= 59 &&
+    (offsetHourText === undefined ||
+      (Number(offsetHourText) <= 23 && Number(offsetMinuteText) <= 59)) &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
+function parseNullableIsoDateTime(
+  value: unknown,
+): string | null | false {
+  if (value === null) {
+    return null;
+  }
+  return isValidIsoDateTime(value) ? value : false;
+}
+
+function hasValidScheduleOrder(
+  availableFrom: string | null,
+  dueAt: string | null,
+): boolean {
+  return (
+    availableFrom === null ||
+    dueAt === null ||
+    Date.parse(availableFrom) < Date.parse(dueAt)
+  );
 }
 
 function isAssessmentStatus(value: unknown): value is AssessmentStatus {
@@ -768,15 +859,22 @@ export function parseTeacherAssignmentListItem(
     student_username,
     student_first_name,
     student_last_name,
+    available_from,
+    due_at,
     assigned_at,
     is_submitted,
   } = value;
+  const parsedAvailableFrom = parseNullableIsoDateTime(available_from);
+  const parsedDueAt = parseNullableIsoDateTime(due_at);
   if (
     !isIntegerAtLeast(id, 1) ||
     !isIntegerAtLeast(student_id, 1) ||
     !isString(student_username) ||
     !isString(student_first_name) ||
     !isString(student_last_name) ||
+    parsedAvailableFrom === false ||
+    parsedDueAt === false ||
+    !hasValidScheduleOrder(parsedAvailableFrom, parsedDueAt) ||
     !isNonEmptyString(assigned_at) ||
     typeof is_submitted !== "boolean"
   ) {
@@ -789,6 +887,8 @@ export function parseTeacherAssignmentListItem(
     student_username,
     student_first_name,
     student_last_name,
+    available_from: parsedAvailableFrom,
+    due_at: parsedDueAt,
     assigned_at,
     is_submitted,
   };
@@ -1114,6 +1214,55 @@ export function parseAssignmentApiError(
   return { code, detail };
 }
 
+const ASSIGNMENT_SCHEDULING_ERROR_DETAILS = {
+  "assignment.not_open": "This assessment is not available yet.",
+  "assignment.deadline_passed":
+    "The deadline for this assessment has passed.",
+} as const satisfies Record<AssignmentSchedulingErrorCode, string>;
+
+export function parseAssignmentSchedulingApiError(
+  value: unknown,
+): AssignmentSchedulingApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return null;
+  }
+  const { code, detail } = value;
+  if (
+    !isString(code) ||
+    !isString(detail) ||
+    !(code in ASSIGNMENT_SCHEDULING_ERROR_DETAILS) ||
+    detail !==
+      ASSIGNMENT_SCHEDULING_ERROR_DETAILS[
+        code as AssignmentSchedulingErrorCode
+      ]
+  ) {
+    return null;
+  }
+  return { code: code as AssignmentSchedulingErrorCode, detail };
+}
+
+export function parseStudentSubmitPassthroughError(
+  value: unknown,
+  status: number,
+): StudentDeliveryApiError | null {
+  if (status === 403) {
+    return parseAssignmentSchedulingApiError(value);
+  }
+  if (
+    status === 409 &&
+    isRecord(value) &&
+    Object.keys(value).length === 2 &&
+    value.code === "submission.already_submitted" &&
+    value.detail === "This assessment has already been submitted."
+  ) {
+    return {
+      code: value.code,
+      detail: value.detail,
+    };
+  }
+  return null;
+}
+
 export function parseAssessmentDetail(
   value: unknown,
 ): AssessmentDetail | null {
@@ -1188,14 +1337,21 @@ export function parseStudentAssignmentListItem(
     assessment_id,
     assessment_title,
     assessment_status,
+    available_from,
+    due_at,
     assigned_at,
     is_submitted,
   } = value;
+  const parsedAvailableFrom = parseNullableIsoDateTime(available_from);
+  const parsedDueAt = parseNullableIsoDateTime(due_at);
   if (
     !isIntegerAtLeast(id, 1) ||
     !isIntegerAtLeast(assessment_id, 1) ||
     !isString(assessment_title) ||
     !isAssessmentStatus(assessment_status) ||
+    parsedAvailableFrom === false ||
+    parsedDueAt === false ||
+    !hasValidScheduleOrder(parsedAvailableFrom, parsedDueAt) ||
     !isNonEmptyString(assigned_at) ||
     typeof is_submitted !== "boolean"
   ) {
@@ -1207,6 +1363,8 @@ export function parseStudentAssignmentListItem(
     assessment_id,
     assessment_title,
     assessment_status,
+    available_from: parsedAvailableFrom,
+    due_at: parsedDueAt,
     assigned_at,
     is_submitted,
   };

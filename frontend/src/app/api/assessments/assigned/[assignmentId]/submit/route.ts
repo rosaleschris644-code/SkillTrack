@@ -1,5 +1,8 @@
 import { handleAssessmentMutation } from "@/lib/assessments/handlers";
-import { parseSubmissionResult } from "@/lib/assessments/types";
+import {
+  parseStudentSubmitPassthroughError,
+  parseSubmissionResult,
+} from "@/lib/assessments/types";
 import { parsePositiveResourceId } from "@/lib/assessments/validation";
 import { apiError } from "@/lib/auth/responses";
 
@@ -10,7 +13,7 @@ interface SubmitRouteContext {
 // Resubmitting an already-scored assignment is a real conflict, not a
 // malformed request, so its sanitized `{code, detail}` body passes through
 // instead of collapsing to a generic 502.
-const PASSTHROUGH_STATUSES = new Set([409]);
+const PASSTHROUGH_STATUSES = new Set([403, 409]);
 
 export async function POST(request: Request, context: SubmitRouteContext) {
   const { assignmentId } = await context.params;
@@ -25,5 +28,6 @@ export async function POST(request: Request, context: SubmitRouteContext) {
     "POST",
     parseSubmissionResult,
     PASSTHROUGH_STATUSES,
+    parseStudentSubmitPassthroughError,
   );
 }

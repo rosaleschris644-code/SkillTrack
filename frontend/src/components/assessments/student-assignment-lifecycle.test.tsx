@@ -21,6 +21,8 @@ const assignment = (
   assessment_id: id + 100,
   assessment_title: `Assessment ${id}`,
   assessment_status,
+  available_from: null,
+  due_at: null,
   assigned_at: "2026-09-21T00:00:00Z",
   is_submitted,
 });
