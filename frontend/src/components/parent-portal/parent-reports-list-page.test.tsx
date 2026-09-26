@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockLoadLinkedStudents = vi.fn();
@@ -133,9 +133,15 @@ describe("ParentReportsListPage", () => {
 
     render(<ParentReportsListPage />);
 
-    expect(await screen.findByText("Fractions Quiz")).toBeInTheDocument();
+    const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
+    expect(row.querySelector("article")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /request report/i }),
+      within(row).getByRole("group", { name: "Actions for Fractions Quiz" }),
+    ).toBeInTheDocument();
+    expect(
+      within(row).getByRole("button", {
+        name: "Request report for Fractions Quiz",
+      }),
     ).toBeInTheDocument();
   });
 
@@ -153,7 +159,10 @@ describe("ParentReportsListPage", () => {
 
     render(<ParentReportsListPage />);
 
-    const link = await screen.findByRole("link", { name: /pending/i });
+    const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
+    const link = within(row).getByRole("link", {
+      name: "View Pending report request for Fractions Quiz",
+    });
     expect(link).toHaveAttribute("href", "/workspace/reports/41");
     expect(
       screen.queryByRole("button", { name: /request report/i }),

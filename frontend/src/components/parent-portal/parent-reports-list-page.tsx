@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   createParentReportRequest,
   loadLinkedStudents,
@@ -183,13 +182,12 @@ export function ParentReportsListPage() {
     );
   } else {
     content = (
-      <ul className="space-y-3">
+      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
         {phase.results.map((result) => (
           <li key={result.id}>
-            <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40">
-              <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+            <article className="flex min-w-0 flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:py-5">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-foreground">
+                  <p className="break-words font-semibold text-foreground">
                     {result.assessment_title}
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
@@ -198,13 +196,19 @@ export function ParentReportsListPage() {
                     {result.percentage}%)
                   </p>
                 </div>
-                {result.request_status === null ? (
+                <div
+                  role="group"
+                  aria-label={`Actions for ${result.assessment_title}`}
+                  className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                >
+                  {result.request_status === null ? (
                   <Button
                     type="button"
                     size="sm"
                     disabled={pendingSubmissionId === result.id}
                     onClick={() => void handleRequest(result.id)}
-                    className="h-10 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+                    aria-label={`Request report for ${result.assessment_title}`}
+                    className="min-h-10 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
                   >
                     <FileText aria-hidden="true" className="size-3.5" />
                     {pendingSubmissionId === result.id
@@ -214,13 +218,14 @@ export function ParentReportsListPage() {
                 ) : (
                   <Link
                     href={`/workspace/reports/${result.request_id}`}
-                    className={`inline-flex min-h-9 shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${STATUS_STYLES[result.request_status]}`}
+                    aria-label={`View ${STATUS_LABEL[result.request_status]} report request for ${result.assessment_title}`}
+                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-xs font-semibold ${STATUS_STYLES[result.request_status]}`}
                   >
                     {STATUS_LABEL[result.request_status]}
                   </Link>
-                )}
-              </CardContent>
-            </Card>
+                  )}
+                </div>
+            </article>
           </li>
         ))}
       </ul>
