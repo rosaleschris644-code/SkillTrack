@@ -135,17 +135,9 @@ function CapabilityCard({ tool }: { tool: WorkspaceTool }) {
       className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-32px_rgba(8,47,73,0.45)] ring-0 dark:border-sky-900/40 dark:shadow-none"
     >
       <CardHeader className="gap-4 px-5 pt-5 pb-3">
-        <div className="flex items-center justify-between gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-sky-100 text-sky-800 ring-1 ring-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:ring-sky-800/60">
-            <Icon aria-hidden="true" className="size-5" />
-          </span>
-          <Badge
-            variant="outline"
-            className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
-          >
-            Available
-          </Badge>
-        </div>
+        <span className="flex size-10 items-center justify-center rounded-xl bg-sky-100 text-sky-800 ring-1 ring-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:ring-sky-800/60">
+          <Icon aria-hidden="true" className="size-5" />
+        </span>
         <CardTitle className="text-base font-semibold text-foreground">
           <h3>{tool.title}</h3>
         </CardTitle>
@@ -170,10 +162,17 @@ function ToolsSection({ role }: { role: SafeUser["role"] }) {
   const tools = WORKSPACE_TOOLS[role];
 
   return (
-    <section aria-labelledby="workspace-tools-heading" className="mt-8">
+    <section
+      data-dashboard-capabilities
+      aria-labelledby="workspace-tools-heading"
+      className="mt-7 sm:mt-8"
+    >
+      <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
+        Available now
+      </p>
       <h2
         id="workspace-tools-heading"
-        className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+        className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
       >
         {TOOLS_SECTION_HEADING[role]}
       </h2>
@@ -198,15 +197,19 @@ function PlannedModules({
   modules: RoleWorkspaceConfig["plannedModules"];
 }) {
   return (
-    <section aria-labelledby="planned-modules-heading" className="mt-8">
+    <section
+      data-planned-modules
+      aria-labelledby="planned-modules-heading"
+      className="mt-10 border-t border-sky-100 pt-7 dark:border-sky-900/40"
+    >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
+          <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
             Looking ahead
           </p>
           <h2
             id="planned-modules-heading"
-            className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+            className="mt-1 text-lg font-semibold tracking-tight text-foreground"
           >
             Planned modules
           </h2>
@@ -216,37 +219,32 @@ function PlannedModules({
         </p>
       </div>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-3">
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {modules.map((module) => (
-          <Card
+          <li
             key={module.name}
             data-planned-module
-            className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-32px_rgba(8,47,73,0.45)] ring-0 dark:border-sky-900/40 dark:shadow-none"
+            className="flex min-w-0 gap-3 rounded-xl border border-dashed border-border/80 bg-muted/25 px-4 py-4"
           >
-            <CardHeader className="gap-4 px-5 pt-5 pb-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-sky-50 text-sky-800 ring-1 ring-sky-100 dark:bg-sky-950/40 dark:text-sky-300 dark:ring-sky-900/50">
-                  <CircleDashed aria-hidden="true" className="size-5" />
-                </span>
-                <Badge
-                  variant="outline"
-                  className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
-                >
+            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-background text-muted-foreground ring-1 ring-border">
+              <CircleDashed aria-hidden="true" className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h3 className="break-words text-sm font-semibold text-foreground">
+                  {module.name}
+                </h3>
+                <span className="text-xs font-medium text-muted-foreground">
                   Planned
-                </Badge>
+                </span>
               </div>
-              <CardTitle className="text-base font-semibold text-foreground">
-                <h3>{module.name}</h3>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-5 pb-5">
-              <CardDescription className="leading-6">
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
                 {module.description}
-              </CardDescription>
-            </CardContent>
-          </Card>
+              </p>
+            </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }
@@ -517,19 +515,15 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
           <div className="mx-auto max-w-6xl">
             {children === undefined ? (
               <>
-            <section className="relative overflow-hidden rounded-[2rem] border border-white/90 bg-card px-6 py-8 shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-8 sm:py-10 lg:px-10 dark:border-border dark:shadow-none">
-              <div
-                aria-hidden="true"
-                className="absolute -top-24 right-0 size-72 rounded-full bg-cyan-100/70 blur-3xl dark:bg-cyan-500/10"
-              />
-              <div className="relative max-w-3xl">
+            <section className="border-b border-sky-100 pb-7 sm:pb-8 dark:border-sky-900/40">
+              <div className="max-w-3xl">
                 <Badge
                   variant="outline"
                   className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
                 >
                   {config.eyebrow}
                 </Badge>
-                <h1 className="mt-5 text-3xl font-semibold tracking-[-0.035em] text-balance sm:text-4xl lg:text-5xl">
+                <h1 className="mt-4 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-4xl">
                   {config.heading}
                 </h1>
                 <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">

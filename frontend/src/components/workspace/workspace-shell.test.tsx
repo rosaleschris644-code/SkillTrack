@@ -410,6 +410,42 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
     expect(screen.getByRole("heading", { name: "Assigned assessments" })).toBeInTheDocument();
     expect(screen.getByText("Live summary")).toBeInTheDocument();
   });
+
+  it.each([
+    ["ADMIN", "Administration tools"],
+    ["TEACHER", "Teaching tools"],
+    ["STUDENT", "Learning tools"],
+    ["PARENT", "Family tools"],
+  ] as const)(
+    "gives %s implemented capabilities priority over a non-interactive planned list",
+    (role, toolsHeading) => {
+      const { container } = renderWithAuth(<WorkspaceShell />, {
+        user: MOCK_USERS[role],
+      });
+
+      const capabilities = screen.getByRole("region", {
+        name: toolsHeading,
+      });
+      const planned = screen.getByRole("region", {
+        name: "Planned modules",
+      });
+      const plannedItems = Array.from(
+        container.querySelectorAll("[data-planned-module]"),
+      );
+
+      expect(capabilities).toHaveTextContent("Available now");
+      expect(
+        capabilities.compareDocumentPosition(planned) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(plannedItems.length).toBeGreaterThan(0);
+      for (const item of plannedItems) {
+        expect(item.tagName).toBe("LI");
+        expect(item).toHaveTextContent("Planned");
+        expect(item.querySelector("a, button")).toBeNull();
+      }
+    },
+  );
 });
 
 describe("WorkspaceShell School Setup navigation", () => {
