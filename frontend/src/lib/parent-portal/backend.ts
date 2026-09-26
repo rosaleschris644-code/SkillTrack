@@ -1,6 +1,7 @@
 import "server-only";
 
 import { requestDjango, type DjangoResponse } from "@/lib/auth/backend";
+import { getDjangoApiBaseUrl } from "@/lib/auth/config";
 import {
   clearAuthCookies,
   readAuthCookies,
@@ -36,6 +37,12 @@ type RefreshResult =
 
 const FORBIDDEN_ERROR_KEYS = /(password|token|cookie|authorization|secret)/i;
 const SAFE_ERROR_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
+const MAX_PARENT_REPORT_PDF_BYTES = 5 * 1024 * 1024;
+
+type PdfBackendResponse =
+  | { kind: "success"; bytes: Uint8Array<ArrayBuffer> }
+  | { kind: "response"; status: number }
+  | { kind: "configuration" | "network" | "invalid" };
 
 function sanitizeErrorJson(value: unknown, depth = 0): unknown | undefined {
   if (depth > 5) {
@@ -120,6 +127,197 @@ function refreshFailureResponse(result: RefreshResult): Response {
     );
   }
   return clearAuthCookies(apiError("Authentication required.", 401));
+}
+
+async function readBoundedPdfBody(
+  response: Response,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const contentLength = response.headers.get("content-length");
+  if (contentLength !== null) {
+    if (!/^\d+$/.test(contentLength)) {
+      return null;
+    }
+    const declaredLength = Number(contentLength);
+    if (
+      !Number.isSafeInteger(declaredLength) ||
+      declaredLength <= 0 ||
+      declaredLength > MAX_PARENT_REPORT_PDF_BYTES
+    ) {
+      return null;
+    }
+  }
+
+  if (!response.body) {
+    return null;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalLength = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalLength += value.byteLength;
+    if (totalLength > MAX_PARENT_REPORT_PDF_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  if (totalLength === 0) {
+    return null;
+  }
+
+  const bytes = new Uint8Array(new ArrayBuffer(totalLength));
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function fetchParentReportPdf(
+  path: string,
+  accessToken: string,
+): Promise<PdfBackendResponse> {
+  let url: URL;
+  try {
+    url = new URL(path, `${getDjangoApiBaseUrl()}/`);
+  } catch {
+    return { kind: "configuration" };
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/pdf",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      cache: "no-store",
+      redirect: "manual",
+    });
+
+    if (!response.ok) {
+      return { kind: "response", status: response.status };
+    }
+    if (response.status !== 200) {
+      return { kind: "invalid" };
+    }
+
+    const contentType = response.headers
+      .get("content-type")
+      ?.split(";", 1)[0]
+      .trim()
+      .toLowerCase();
+    if (contentType !== "application/pdf") {
+      return { kind: "invalid" };
+    }
+
+    const bytes = await readBoundedPdfBody(response);
+    if (
+      !bytes ||
+      bytes.byteLength < 5 ||
+      bytes[0] !== 0x25 ||
+      bytes[1] !== 0x50 ||
+      bytes[2] !== 0x44 ||
+      bytes[3] !== 0x46 ||
+      bytes[4] !== 0x2d
+    ) {
+      return { kind: "invalid" };
+    }
+    return { kind: "success", bytes };
+  } catch {
+    return { kind: "network" };
+  }
+}
+
+function pdfFailureResponse(result: PdfBackendResponse): Response {
+  if (result.kind === "response") {
+    if (result.status === 403) return apiError("Forbidden.", 403);
+    if (result.status === 404) return apiError("Not found.", 404);
+    if (result.status >= 500) {
+      return apiError(
+        "SkillTrack is temporarily unavailable. Please try again.",
+        503,
+      );
+    }
+  }
+  if (result.kind === "configuration" || result.kind === "network") {
+    return apiError(
+      "SkillTrack is temporarily unavailable. Please try again.",
+      503,
+    );
+  }
+  return apiError("SkillTrack returned an invalid response.", 502);
+}
+
+function successfulPdfResponse(bytes: Uint8Array<ArrayBuffer>): Response {
+  return new Response(bytes.buffer, {
+    status: 200,
+    headers: {
+      "Cache-Control": "private, no-store",
+      "Content-Disposition": 'attachment; filename="skilltrack-report.pdf"',
+      "Content-Type": "application/pdf",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+export async function requestParentReportPdfBackend(
+  path: string,
+): Promise<Response> {
+  const { access, refresh } = await readAuthCookies();
+  let accessToken = access;
+  let refreshAttempted = false;
+  let refreshedTokens: Extract<RefreshResult, { kind: "success" }> | null =
+    null;
+  const finalize = (response: Response) =>
+    refreshedTokens
+      ? replaceRefreshedCookies(
+          response,
+          refreshedTokens.access,
+          refreshedTokens.refresh,
+        )
+      : response;
+
+  if (!accessToken) {
+    if (!refresh) {
+      return apiError("Authentication required.", 401);
+    }
+    refreshAttempted = true;
+    const refreshResult = await refreshParentPortalSession(refresh);
+    if (refreshResult.kind !== "success") {
+      return refreshFailureResponse(refreshResult);
+    }
+    refreshedTokens = refreshResult;
+    accessToken = refreshResult.access;
+  }
+
+  let backendResponse = await fetchParentReportPdf(path, accessToken);
+  if (
+    backendResponse.kind === "response" &&
+    backendResponse.status === 401 &&
+    !refreshAttempted &&
+    refresh
+  ) {
+    refreshAttempted = true;
+    const refreshResult = await refreshParentPortalSession(refresh);
+    if (refreshResult.kind !== "success") {
+      return refreshFailureResponse(refreshResult);
+    }
+    refreshedTokens = refreshResult;
+    backendResponse = await fetchParentReportPdf(path, refreshResult.access);
+  }
+
+  if (backendResponse.kind === "response" && backendResponse.status === 401) {
+    return clearAuthCookies(apiError("Authentication required.", 401));
+  }
+  if (backendResponse.kind !== "success") {
+    return finalize(pdfFailureResponse(backendResponse));
+  }
+  return finalize(successfulPdfResponse(backendResponse.bytes));
 }
 
 function safeBackendFailure<T>(
