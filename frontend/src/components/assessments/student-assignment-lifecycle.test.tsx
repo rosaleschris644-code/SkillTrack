@@ -48,7 +48,17 @@ describe("StudentAssignmentList lifecycle actions", () => {
     });
     render(<StudentAssignmentList />);
 
-    const publishedCard = recordContaining(await screen.findByText("Assessment 1"));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Assigned assessment list",
+        level: 2,
+      }),
+    ).toHaveClass("sr-only");
+    expect(screen.queryByText("Your assigned assessments")).not.toBeInTheDocument();
+    expect(screen.getByText("Assigned to you")).toBeInTheDocument();
+    expect(screen.getByText("3 assessments")).toBeInTheDocument();
+
+    const publishedCard = recordContaining(screen.getByText("Assessment 1"));
     expect(publishedCard.querySelector("article")).toBeInTheDocument();
     expect(
       within(publishedCard).getByRole("group", {

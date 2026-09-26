@@ -226,17 +226,17 @@ export function StudentAssignmentList() {
 
   return (
     <section aria-labelledby="assigned-assessments-heading">
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div>
           <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">Assigned to you</p>
           <h2
             id="assigned-assessments-heading"
-            className="mt-1 text-xl font-semibold text-foreground"
+            className="sr-only"
           >
-            Your assigned assessments
+            Assigned assessment list
           </h2>
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="shrink-0 text-sm text-muted-foreground">
           {visibleItems.length} {visibleItems.length === 1 ? "assessment" : "assessments"}
         </p>
       </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import { ClipboardCheck, ClipboardList, Hourglass, RotateCw } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -9,19 +8,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadAssignedAssessments } from "@/lib/assessments/client";
 import type { StudentAssignmentListItem } from "@/lib/assessments/types";
-
-function ViewAssignedAssessmentsAction() {
-  return (
-    <Link
-      id="student-dashboard-summary-view-assigned"
-      href="/workspace/assigned"
-      className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-    >
-      <ClipboardList aria-hidden="true" className="size-4" />
-      View assigned assessments
-    </Link>
-  );
-}
 
 function summaryError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -158,7 +144,6 @@ export function StudentDashboardSummaryPanel() {
           When a teacher assigns you an assessment, it will appear here ready
           to complete.
         </p>
-        <ViewAssignedAssessmentsAction />
       </section>
     );
   }
@@ -188,7 +173,6 @@ export function StudentDashboardSummaryPanel() {
           value={submittedCount}
         />
       </div>
-      <ViewAssignedAssessmentsAction />
     </section>
   );
 }

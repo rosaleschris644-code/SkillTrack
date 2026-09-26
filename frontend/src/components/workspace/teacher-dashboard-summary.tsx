@@ -202,7 +202,6 @@ export function TeacherDashboardSummaryPanel() {
           value={summary.recommendations_pending}
         />
       </div>
-      <OpenAssessmentsAction />
     </section>
   );
 }
