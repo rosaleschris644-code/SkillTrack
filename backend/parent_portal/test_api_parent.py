@@ -140,8 +140,13 @@ class ParentLinkedStudentListAPITests(ParentPortalAPITestsMixin, APITestCase):
 
 
 class ParentReportableResultListAPITests(ParentPortalAPITestsMixin, APITestCase):
+    protected_result_fields = {"earned_points", "total_points", "percentage"}
+
     def url(self):
         return reverse("parent_portal:reportable-result-list")
+
+    def assert_no_protected_result_fields(self, row):
+        self.assertTrue(self.protected_result_fields.isdisjoint(row))
 
     def test_anonymous_request_returns_401(self):
         response = self.client.get(self.url())
@@ -168,11 +173,61 @@ class ParentReportableResultListAPITests(ParentPortalAPITestsMixin, APITestCase)
         row = response.data[0]
         self.assertEqual(row["assignment_id"], submission.assignment_id)
         self.assertEqual(row["student"]["id"], self.student.id)
-        self.assertEqual(row["earned_points"], 1)
-        self.assertEqual(row["total_points"], 1)
-        self.assertEqual(row["percentage"], 100)
+        self.assert_no_protected_result_fields(row)
         self.assertIsNone(row["request_id"])
         self.assertIsNone(row["request_status"])
+
+    def test_scores_are_omitted_for_every_request_state(self):
+        self.link(verified=True)
+        rows_by_submission = {}
+        for request_status in (None, "PENDING", "REJECTED", "APPROVED"):
+            assessment = self.make_assessment(
+                title=f"Result state {request_status or 'NONE'}",
+            )
+            _, submission = self.submit(assessment, self.student)
+            rows_by_submission[submission.id] = request_status
+            if request_status is not None:
+                reviewed_fields = (
+                    {}
+                    if request_status == "PENDING"
+                    else {
+                        "reviewed_by": self.teacher,
+                        "reviewed_at": timezone.now(),
+                    }
+                )
+                ParentReportRequest.objects.create(
+                    parent=self.parent,
+                    submission=submission,
+                    status=request_status,
+                    **reviewed_fields,
+                )
+
+        self.authenticate()
+        response = self.client.get(self.url())
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 4)
+        for row in response.data:
+            self.assert_no_protected_result_fields(row)
+            self.assertEqual(
+                row["request_status"], rows_by_submission[row["id"]],
+            )
+
+    def test_archived_submitted_result_remains_listed_without_scores(self):
+        self.link(verified=True)
+        assessment = self.make_assessment(title="Archived result")
+        _, submission = self.submit(assessment, self.student)
+        assessment.status = Assessment.Status.ARCHIVED
+        assessment.save(update_fields=("status", "updated_at"))
+
+        self.authenticate()
+        response = self.client.get(self.url())
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["id"], submission.id)
+        self.assertEqual(response.data[0]["assessment_title"], "Archived result")
+        self.assert_no_protected_result_fields(response.data[0])
 
     def test_unverified_link_yields_no_results(self):
         self.link(verified=False)

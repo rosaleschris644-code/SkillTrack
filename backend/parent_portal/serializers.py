@@ -1,8 +1,6 @@
 from rest_framework import serializers
 
 from assessments.models import Submission
-from assessments.services import _percentage_for
-
 from .models import ParentReportRequest
 from .models import ParentStudentLink
 
@@ -57,9 +55,9 @@ class AdminParentStudentLinkVerificationSerializer(_ExactFieldsSerializer):
 class ParentReportableSubmissionSerializer(serializers.ModelSerializer):
     """One submitted result a Parent may request, plus any existing request.
 
-    Score/percentage are safe pre-approval metadata per the product spec —
-    only the detailed skill breakdown and recommendation stay gated behind
-    an APPROVED request.
+    This list intentionally contains identity and request-status metadata only.
+    Protected result data is available solely through an APPROVED request
+    detail.
     """
 
     assignment_id = serializers.IntegerField(read_only=True)
@@ -70,7 +68,6 @@ class ParentReportableSubmissionSerializer(serializers.ModelSerializer):
         source="assignment.assessment.title", read_only=True,
     )
     student = serializers.SerializerMethodField()
-    percentage = serializers.SerializerMethodField()
     request_id = serializers.SerializerMethodField()
     request_status = serializers.SerializerMethodField()
 
@@ -83,9 +80,6 @@ class ParentReportableSubmissionSerializer(serializers.ModelSerializer):
             "assessment_title",
             "student",
             "submitted_at",
-            "earned_points",
-            "total_points",
-            "percentage",
             "request_id",
             "request_status",
         )
@@ -93,9 +87,6 @@ class ParentReportableSubmissionSerializer(serializers.ModelSerializer):
 
     def get_student(self, obj):
         return UserIdentitySerializer(obj.assignment.student).data
-
-    def get_percentage(self, obj):
-        return _percentage_for(obj.earned_points, obj.total_points)
 
     def _existing_request(self, obj):
         return self.context.get("requests_by_submission", {}).get(obj.id)
