@@ -14,7 +14,12 @@ from academics.models import GradeLevel
 from academics.models import Subject
 
 from .models import Assessment
+from .models import Choice
+from .models import Question
 from .models import StudentAssessmentAssignment
+from .models import StudentAssessmentDraft
+from .models import StudentAssessmentDraftAnswer
+from .models import Submission
 
 
 class StudentAssessmentAssignmentModelTests(TestCase):
@@ -261,6 +266,180 @@ class StudentAssessmentAssignmentModelTests(TestCase):
         with self.assertRaises(ProtectedError):
             with transaction.atomic():
                 self.student.delete()
+
+
+class StudentAssessmentDraftModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.teacher = user_model.objects.create_user(
+            username="draft-model-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.student = user_model.objects.create_user(
+            username="draft-model-student",
+            password="test-password",
+            role=user_model.Role.STUDENT,
+        )
+        cls.assessment = Assessment.objects.create(
+            created_by=cls.teacher,
+            title="Draft persistence check",
+            subject="Science",
+            status=Assessment.Status.PUBLISHED,
+        )
+        cls.assignment = StudentAssessmentAssignment.objects.create(
+            assessment=cls.assessment,
+            student=cls.student,
+        )
+        cls.first_question = cls.make_question(position=1)
+        cls.second_question = cls.make_question(position=2)
+
+    @classmethod
+    def make_question(cls, *, position):
+        question = Question.objects.create(
+            assessment=cls.assessment,
+            prompt=f"Draft question {position}?",
+            position=position,
+            points=1,
+        )
+        question.correct_choice = Choice.objects.create(
+            question=question,
+            text="Selected choice",
+            position=1,
+            is_correct=True,
+        )
+        question.other_choice = Choice.objects.create(
+            question=question,
+            text="Other choice",
+            position=2,
+            is_correct=False,
+        )
+        return question
+
+    def make_draft(self):
+        return StudentAssessmentDraft.objects.create(
+            assignment=self.assignment,
+        )
+
+    def add_answer(self, draft, question=None, choice=None):
+        question = question or self.first_question
+        return StudentAssessmentDraftAnswer.objects.create(
+            draft=draft,
+            question=question,
+            selected_choice=choice or question.correct_choice,
+        )
+
+    def test_draft_creation_has_only_persistence_metadata(self):
+        before = timezone.now()
+
+        draft = self.make_draft()
+
+        self.assertEqual(draft.assignment, self.assignment)
+        self.assertEqual(draft.revision, 0)
+        self.assertGreaterEqual(draft.created_at, before)
+        self.assertGreaterEqual(draft.updated_at, draft.created_at)
+        self.assertEqual(
+            [field.name for field in StudentAssessmentDraft._meta.fields],
+            ["id", "assignment", "revision", "created_at", "updated_at"],
+        )
+        self.assertFalse(Submission.objects.exists())
+
+    def test_one_draft_per_assignment_is_enforced_by_the_database(self):
+        self.make_draft()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.make_draft()
+
+    def test_one_draft_can_hold_multiple_question_answers(self):
+        draft = self.make_draft()
+
+        first = self.add_answer(draft, self.first_question)
+        second = self.add_answer(draft, self.second_question)
+
+        self.assertEqual(list(draft.answers.all()), [first, second])
+        self.assertEqual(
+            [field.name for field in StudentAssessmentDraftAnswer._meta.fields],
+            ["id", "draft", "question", "selected_choice"],
+        )
+
+    def test_duplicate_draft_question_is_rejected_by_the_database(self):
+        draft = self.make_draft()
+        self.add_answer(draft)
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.add_answer(
+                    draft,
+                    choice=self.first_question.other_choice,
+                )
+
+    def test_revision_must_be_nonnegative(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                StudentAssessmentDraft.objects.create(
+                    assignment=self.assignment,
+                    revision=-1,
+                )
+
+    def test_updated_at_changes_without_changing_created_at(self):
+        draft = self.make_draft()
+        created_at = draft.created_at
+        original_updated_at = draft.updated_at
+        earlier = original_updated_at - timedelta(days=1)
+        StudentAssessmentDraft.objects.filter(pk=draft.pk).update(
+            updated_at=earlier,
+        )
+
+        draft.refresh_from_db()
+        draft.revision = 1
+        draft.save()
+        draft.refresh_from_db()
+
+        self.assertEqual(draft.created_at, created_at)
+        self.assertGreater(draft.updated_at, earlier)
+        self.assertEqual(draft.revision, 1)
+
+    def test_deleting_assignment_cascades_draft_and_answers(self):
+        draft = self.make_draft()
+        answer = self.add_answer(draft)
+
+        self.assignment.delete()
+
+        self.assertFalse(
+            StudentAssessmentDraft.objects.filter(pk=draft.pk).exists()
+        )
+        self.assertFalse(
+            StudentAssessmentDraftAnswer.objects.filter(pk=answer.pk).exists()
+        )
+        self.assertTrue(Question.objects.filter(pk=self.first_question.pk).exists())
+        self.assertTrue(Choice.objects.filter(pk=answer.selected_choice_id).exists())
+
+    def test_deleting_draft_cascades_answers_but_preserves_assignment(self):
+        draft = self.make_draft()
+        answer = self.add_answer(draft)
+
+        draft.delete()
+
+        self.assertFalse(
+            StudentAssessmentDraftAnswer.objects.filter(pk=answer.pk).exists()
+        )
+        self.assertTrue(
+            StudentAssessmentAssignment.objects.filter(
+                pk=self.assignment.pk,
+            ).exists()
+        )
+
+    def test_referenced_question_and_choice_are_protected(self):
+        draft = self.make_draft()
+        answer = self.add_answer(draft)
+
+        for protected_object in (self.first_question, answer.selected_choice):
+            with self.subTest(protected_object=protected_object):
+                with self.assertRaises(ProtectedError):
+                    with transaction.atomic():
+                        protected_object.delete()
 
 
 class AssessmentCurriculumSubjectModelTests(TestCase):

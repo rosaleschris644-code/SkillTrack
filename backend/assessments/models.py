@@ -297,6 +297,53 @@ class StudentAssessmentAssignment(models.Model):
         return f"{self.student} — {self.assessment}"
 
 
+class StudentAssessmentDraft(models.Model):
+    assignment = models.OneToOneField(
+        StudentAssessmentAssignment,
+        on_delete=models.CASCADE,
+        related_name="draft",
+    )
+    revision = models.PositiveBigIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Draft for {self.assignment}"
+
+
+class StudentAssessmentDraftAnswer(models.Model):
+    draft = models.ForeignKey(
+        StudentAssessmentDraft,
+        on_delete=models.CASCADE,
+        related_name="answers",
+    )
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.PROTECT,
+        related_name="student_draft_answers",
+    )
+    # Foreign keys cannot ensure the question belongs to the assignment's
+    # assessment or that this choice belongs to the question. The draft write
+    # service must validate both relationships transactionally.
+    selected_choice = models.ForeignKey(
+        Choice,
+        on_delete=models.PROTECT,
+        related_name="student_draft_answers",
+    )
+
+    class Meta:
+        ordering = ("question__position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("draft", "question"),
+                name="studentdraftanswer_draft_question_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Draft answer for {self.question}"
+
+
 class Submission(models.Model):
     class Status(models.TextChoices):
         NOT_STARTED = "NOT_STARTED", "Not started"

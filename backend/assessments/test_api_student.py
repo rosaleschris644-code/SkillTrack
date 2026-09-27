@@ -12,6 +12,8 @@ from .models import Choice
 from .models import Question
 from .models import QuestionSkill
 from .models import StudentAssessmentAssignment
+from .models import StudentAssessmentDraft
+from .models import StudentAssessmentDraftAnswer
 from .models import Submission
 
 
@@ -220,6 +222,23 @@ class StudentAssignedListAPITests(StudentDeliveryAPITestCase):
             assessment.title,
         )
 
+    def test_draft_does_not_make_assignment_appear_submitted(self):
+        assessment, assignment = self.make_assigned_assessment()
+        question = assessment.questions.first()
+        draft = StudentAssessmentDraft.objects.create(assignment=assignment)
+        StudentAssessmentDraftAnswer.objects.create(
+            draft=draft,
+            question=question,
+            selected_choice=question.choices.first(),
+        )
+        self.authenticate()
+
+        response = self.client.get(self.list_url())
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data[0]["is_submitted"])
+        self.assertFalse(Submission.objects.exists())
+
     def test_list_reports_submitted_after_submitting(self):
         assessment, assignment = self.make_assigned_assessment()
         self.authenticate()
@@ -427,6 +446,36 @@ class StudentResultAPITests(StudentDeliveryAPITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(response.data["code"], "submission.not_found")
 
+    def test_draft_answers_are_not_treated_as_a_final_result(self):
+        assessment, assignment = self.make_assigned_assessment()
+        question = assessment.questions.first()
+        draft = StudentAssessmentDraft.objects.create(
+            assignment=assignment,
+            revision=2,
+        )
+        StudentAssessmentDraftAnswer.objects.create(
+            draft=draft,
+            question=question,
+            selected_choice=question.choices.first(),
+        )
+        self.authenticate()
+
+        response = self.client.get(self.result_url(assignment))
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            response.data,
+            {
+                "code": "submission.not_found",
+                "detail": "This assessment has not been submitted yet.",
+            },
+        )
+        body = json.dumps(response.data)
+        for draft_field in ("draft", "revision", "selected_choice"):
+            with self.subTest(draft_field=draft_field):
+                self.assertNotIn(draft_field, body)
+        self.assertFalse(Submission.objects.exists())
+
     def test_result_after_submitting_matches_the_submit_response(self):
         assessment, assignment = self.make_assigned_assessment()
         first, second = assessment.questions.all()
@@ -448,6 +497,36 @@ class StudentResultAPITests(StudentDeliveryAPITestCase):
         self.assertEqual(response.data["earned_points"], 3)
         self.assertEqual(response.data["percentage"], 75)
         self.assertEqual(response.data, submitted.data)
+
+    def test_draft_does_not_change_the_final_result_contract(self):
+        assessment, assignment = self.make_assigned_assessment()
+        first, second = assessment.questions.all()
+        draft = StudentAssessmentDraft.objects.create(assignment=assignment)
+        StudentAssessmentDraftAnswer.objects.create(
+            draft=draft,
+            question=first,
+            selected_choice=first.choices.get(is_correct=False),
+        )
+        self.authenticate()
+
+        submitted = self.client.post(
+            self.submit_url(assignment),
+            {
+                "answers": [
+                    self.answer(first, correct=True),
+                    self.answer(second, correct=False),
+                ]
+            },
+            format="json",
+        )
+        self.assertEqual(submitted.status_code, status.HTTP_200_OK)
+        response = self.client.get(self.result_url(assignment))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, submitted.data)
+        self.assertNotIn("draft", response.data)
+        self.assertNotIn("revision", response.data)
+        self.assertNotIn("selected_choice", response.data)
 
     def test_result_for_another_students_assignment_returns_404(self):
         assessment = self.make_assessment()
