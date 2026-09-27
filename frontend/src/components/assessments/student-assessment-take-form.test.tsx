@@ -168,4 +168,252 @@ describe("StudentAssessmentTakeForm", () => {
       "SkillTrack is temporarily unavailable. Please try again.",
     );
   });
+
+  it.each([
+    {
+      code: "assignment.deadline_passed",
+      message: "The deadline has passed. Your answers were not submitted.",
+    },
+    {
+      code: "assignment.not_open",
+      message:
+        "This assessment is not available yet. Your answers were not submitted.",
+    },
+  ])(
+    "preserves answers and blocks repeat submission after $code",
+    async ({ code, message }) => {
+      const onSubmitted = vi.fn();
+      mocks.submitAssignedAssessment.mockResolvedValue({
+        ok: false,
+        status: 403,
+        error: { code, detail: "A trusted detail that is not displayed." },
+      });
+      render(
+        <StudentAssessmentTakeForm
+          assignmentId={4}
+          assessment={assessment}
+          onSubmitted={onSubmitted}
+        />,
+      );
+
+      const copper = screen.getByRole("radio", { name: "Copper" });
+      const mercury = screen.getByRole("radio", { name: "Mercury" });
+      fireEvent.click(copper);
+      fireEvent.click(mercury);
+      fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(alert).toHaveTextContent(
+        "Your selected answers remain on this page, but they have not been saved or submitted.",
+      );
+      expect(alert).not.toHaveTextContent(
+        "A trusted detail that is not displayed.",
+      );
+      expect(copper).toBeChecked();
+      expect(mercury).toBeChecked();
+      expect(onSubmitted).not.toHaveBeenCalled();
+
+      const blockedSubmit = screen.getByRole("button", {
+        name: "Submission unavailable",
+      });
+      expect(blockedSubmit).toBeDisabled();
+      fireEvent.click(blockedSubmit);
+      expect(mocks.submitAssignedAssessment).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("keeps unrelated 403 failures generic and retryable", async () => {
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 403,
+      error: {
+        code: "permission.denied",
+        detail: "Private authorization detail.",
+      },
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Assigned assessments are available only to students.",
+    );
+    expect(alert).not.toHaveTextContent("Private authorization detail.");
+    expect(
+      screen.getByRole("button", { name: "Submit assessment" }),
+    ).toBeEnabled();
+  });
+
+  it("does not trust a scheduling code returned with the wrong status", async () => {
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: {
+        code: "assignment.deadline_passed",
+        detail: "The deadline for this assessment has passed.",
+      },
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not submit your answers. Please try again.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Submit assessment" }),
+    ).toBeEnabled();
+  });
+
+  it("preserves the existing duplicate-submission result recovery", async () => {
+    const onSubmitted = vi.fn();
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: {
+        code: "submission.already_submitted",
+        detail: "This assessment has already been submitted.",
+      },
+    });
+    mocks.loadAssignedAssessmentResult.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: submittedResult,
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={onSubmitted}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith(submittedResult));
+    expect(mocks.loadAssignedAssessmentResult).toHaveBeenCalledWith(
+      4,
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("keeps backend missing-question validation mapped to visible positions", async () => {
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 400,
+      error: {
+        code: "answers.missing_questions",
+        detail: "Private validation detail.",
+        question_ids: [12],
+      },
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Question 2 still needs an answer");
+    expect(alert).not.toHaveTextContent("Private validation detail.");
+  });
+
+  it.each([
+    "answers.unknown_questions",
+    "answers.choice_question_mismatch",
+  ])("keeps %s failures safe and tied to visible questions", async (code) => {
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 400,
+      error: {
+        code,
+        detail: "Private validation detail.",
+        question_ids: [12],
+      },
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "This assessment changed, or your answer to question 2 is no longer valid. Reopen the assessment and try again.",
+    );
+    expect(alert).not.toHaveTextContent("Private validation detail.");
+  });
+
+  it("keeps incomplete answers local and prevents an invalid request", () => {
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+
+    expect(screen.getByText("1 of 2 answered")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Submit assessment" }),
+    ).toBeDisabled();
+    expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
+  });
+
+  it("uses a safe message for network failures", async () => {
+    mocks.submitAssignedAssessment.mockRejectedValue(
+      new TypeError("private network detail"),
+    );
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "We could not submit your answers. Please try again.",
+    );
+    expect(alert).not.toHaveTextContent("private network detail");
+  });
 });

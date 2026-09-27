@@ -66,6 +66,15 @@ function invalidatedAnswersMessage(positions: number[]): string {
 const REOPEN_ASSESSMENT_MESSAGE =
   "This assessment may have changed. Reopen it and try again.";
 
+type SchedulingDenial = "deadline-passed" | "not-open";
+
+const SCHEDULING_DENIAL_MESSAGES: Record<SchedulingDenial, string> = {
+  "deadline-passed":
+    "The deadline has passed. Your answers were not submitted.",
+  "not-open":
+    "This assessment is not available yet. Your answers were not submitted.",
+};
+
 interface StudentAssessmentTakeFormProps {
   assignmentId: number;
   assessment: StudentAssessmentDetail;
@@ -82,15 +91,20 @@ export function StudentAssessmentTakeForm({
     number[] | null
   >(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [schedulingDenial, setSchedulingDenial] =
+    useState<SchedulingDenial | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const pendingRef = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if ((incompleteQuestions || failure) && errorRef.current) {
+    if (
+      (incompleteQuestions || failure || schedulingDenial) &&
+      errorRef.current
+    ) {
       errorRef.current.focus();
     }
-  }, [incompleteQuestions, failure]);
+  }, [incompleteQuestions, failure, schedulingDenial]);
 
   const answeredCount = Object.keys(answers).length;
   const totalQuestions = assessment.questions.length;
@@ -117,6 +131,16 @@ export function StudentAssessmentTakeForm({
     status: number,
     signal: AbortSignal,
   ) {
+    if (status === 403 && error?.code === "assignment.deadline_passed") {
+      setSchedulingDenial("deadline-passed");
+      return;
+    }
+
+    if (status === 403 && error?.code === "assignment.not_open") {
+      setSchedulingDenial("not-open");
+      return;
+    }
+
     if (error?.code === "submission.already_submitted") {
       const existing = await loadAssignedAssessmentResult(
         assignmentId,
@@ -177,7 +201,7 @@ export function StudentAssessmentTakeForm({
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (pendingRef.current) {
+    if (pendingRef.current || schedulingDenial !== null) {
       return;
     }
 
@@ -333,10 +357,33 @@ export function StudentAssessmentTakeForm({
         </div>
       ) : null}
 
+      {schedulingDenial ? (
+        <div
+          ref={errorRef}
+          role="alert"
+          tabIndex={-1}
+          className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+        >
+          <div className="flex items-start gap-3">
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <h2 className="font-semibold">Submission rejected</h2>
+              <p className="mt-1 text-sm leading-6">
+                {SCHEDULING_DENIAL_MESSAGES[schedulingDenial]}
+              </p>
+              <p className="mt-1 text-sm leading-6">
+                Your selected answers remain on this page, but they have not
+                been saved or submitted.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <Button
         type="submit"
         size="lg"
-        disabled={!isComplete || isSubmitting}
+        disabled={!isComplete || isSubmitting || schedulingDenial !== null}
         className="mt-6 h-11 w-full rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white hover:bg-sky-800 sm:w-auto dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
       >
         {isSubmitting ? (
@@ -344,6 +391,8 @@ export function StudentAssessmentTakeForm({
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
             Submitting
           </>
+        ) : schedulingDenial ? (
+          "Submission unavailable"
         ) : (
           "Submit assessment"
         )}
