@@ -16,6 +16,7 @@ import {
 } from "@/lib/assessments/client";
 import type {
   StudentAssessmentDetail,
+  StudentDeliveryApiError,
   SubmissionResult,
 } from "@/lib/assessments/types";
 
@@ -35,9 +36,24 @@ function deliveryError(status: number): string {
   return "We could not load this assessment. Please try again.";
 }
 
+type SchedulingDenial = "not-open" | "deadline-passed";
+
+function schedulingDenial(
+  status: number,
+  error: StudentDeliveryApiError | null,
+): SchedulingDenial | null {
+  if (status !== 403) return null;
+  if (error?.code === "assignment.not_open") return "not-open";
+  if (error?.code === "assignment.deadline_passed") {
+    return "deadline-passed";
+  }
+  return null;
+}
+
 type Phase =
   | { kind: "loading" }
   | { kind: "error"; message: string }
+  | { kind: "scheduling-denied"; reason: SchedulingDenial }
   | { kind: "take"; assessment: StudentAssessmentDetail }
   | {
       kind: "closed" | "unavailable-lifecycle";
@@ -93,10 +109,18 @@ export function StudentAssignmentDetailPage({
               });
             }
           } else {
-            setPhase({
-              kind: "error",
-              message: deliveryError(detailOutcome.status),
-            });
+            const denial = schedulingDenial(
+              detailOutcome.status,
+              detailOutcome.error,
+            );
+            setPhase(
+              denial
+                ? { kind: "scheduling-denied", reason: denial }
+                : {
+                    kind: "error",
+                    message: deliveryError(detailOutcome.status),
+                  },
+            );
           }
           return;
         }
@@ -159,7 +183,19 @@ export function StudentAssignmentDetailPage({
         Loading assessment.
       </div>
     );
-  } else if (phase.kind === "error") {
+  } else if (phase.kind === "error" || phase.kind === "scheduling-denied") {
+    const heading =
+      phase.kind === "scheduling-denied"
+        ? phase.reason === "not-open"
+          ? "Not available yet"
+          : "Deadline passed"
+        : "Assessment unavailable";
+    const message =
+      phase.kind === "scheduling-denied"
+        ? phase.reason === "not-open"
+          ? "This assessment is not available yet. Try again after it opens."
+          : "The deadline for this assessment has passed. You can no longer submit answers."
+        : phase.message;
     content = (
       <section
         data-assignment-unavailable
@@ -169,8 +205,8 @@ export function StudentAssignmentDetailPage({
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <div>
-            <h2 className="font-semibold">Assessment unavailable</h2>
-            <p className="mt-1 text-sm leading-6">{phase.message}</p>
+            <h2 className="font-semibold">{heading}</h2>
+            <p className="mt-1 text-sm leading-6">{message}</p>
           </div>
         </div>
         <div className="mt-5 flex flex-wrap gap-3">
