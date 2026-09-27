@@ -1,5 +1,7 @@
 from dataclasses import asdict
 from dataclasses import dataclass
+from datetime import datetime
+from itertools import islice
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
@@ -23,6 +25,8 @@ from .models import QuestionSkill
 from .models import ResultRecommendation
 from .models import StudentAnswer
 from .models import StudentAssessmentAssignment
+from .models import StudentAssessmentDraft
+from .models import StudentAssessmentDraftAnswer
 from .models import Submission
 
 
@@ -586,6 +590,333 @@ def enforce_assignment_availability(assignment, *, at=None) -> None:
         raise ValidationError(
             ASSIGNMENT_DEADLINE_PASSED_MESSAGE,
             code=ASSIGNMENT_DEADLINE_PASSED_CODE,
+        )
+
+
+MAX_DRAFT_ANSWERS = 200
+MAX_DATABASE_ID = (1 << 63) - 1
+DRAFT_VERSION_CONFLICT_CODE = "draft.version_conflict"
+DRAFT_VERSION_CONFLICT_MESSAGE = (
+    "This draft has changed. Reload it before saving again."
+)
+DRAFT_INVALID_REVISION_CODE = "draft.invalid_revision"
+DRAFT_INVALID_REVISION_MESSAGE = "Use a valid draft revision."
+DRAFT_TOO_MANY_ANSWERS_CODE = "draft.too_many_answers"
+DRAFT_TOO_MANY_ANSWERS_MESSAGE = (
+    f"A draft may contain at most {MAX_DRAFT_ANSWERS} answers."
+)
+DRAFT_MALFORMED_ANSWER_CODE = "draft.malformed_answer"
+DRAFT_MALFORMED_ANSWER_MESSAGE = (
+    "Each draft answer must name a question and its selected choice."
+)
+DRAFT_DUPLICATE_QUESTIONS_CODE = "draft.duplicate_questions"
+DRAFT_DUPLICATE_QUESTIONS_MESSAGE = (
+    "Each question may appear only once in a draft."
+)
+DRAFT_UNKNOWN_QUESTIONS_CODE = "draft.unknown_questions"
+DRAFT_UNKNOWN_QUESTIONS_MESSAGE = (
+    "Some draft answers do not belong to this assessment."
+)
+DRAFT_CHOICE_QUESTION_MISMATCH_CODE = "draft.choice_question_mismatch"
+DRAFT_CHOICE_QUESTION_MISMATCH_MESSAGE = (
+    "Each draft answer must select a choice from its own question."
+)
+
+
+@dataclass(frozen=True)
+class StudentAssessmentDraftSelection:
+    question_id: int
+    choice_id: int
+
+    def as_dict(self):
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class StudentAssessmentDraftSnapshot:
+    revision: int
+    updated_at: datetime | None
+    answers: tuple[StudentAssessmentDraftSelection, ...]
+
+    def as_dict(self):
+        return {
+            "revision": self.revision,
+            "updated_at": self.updated_at,
+            "answers": [answer.as_dict() for answer in self.answers],
+        }
+
+
+def _empty_student_draft_snapshot():
+    return StudentAssessmentDraftSnapshot(
+        revision=0,
+        updated_at=None,
+        answers=(),
+    )
+
+
+def _parse_draft_resource_id(value):
+    if (
+        isinstance(value, bool)
+        or isinstance(value, float)
+        or not isinstance(value, (int, str))
+    ):
+        raise ValueError
+    parsed = int(value)
+    if parsed <= 0 or parsed > MAX_DATABASE_ID:
+        raise ValueError
+    return parsed
+
+
+def _read_draft_answer_entry(entry):
+    try:
+        return (
+            _parse_draft_resource_id(entry["question_id"]),
+            _parse_draft_resource_id(entry["choice_id"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValidationError(
+            DRAFT_MALFORMED_ANSWER_MESSAGE,
+            code=DRAFT_MALFORMED_ANSWER_CODE,
+        ) from exc
+
+
+def _normalise_draft_answer_entries(answers):
+    try:
+        bounded_answers = list(islice(iter(answers), MAX_DRAFT_ANSWERS + 1))
+    except TypeError as exc:
+        raise ValidationError(
+            DRAFT_MALFORMED_ANSWER_MESSAGE,
+            code=DRAFT_MALFORMED_ANSWER_CODE,
+        ) from exc
+
+    if len(bounded_answers) > MAX_DRAFT_ANSWERS:
+        raise ValidationError(
+            DRAFT_TOO_MANY_ANSWERS_MESSAGE,
+            code=DRAFT_TOO_MANY_ANSWERS_CODE,
+        )
+
+    submitted = [_read_draft_answer_entry(entry) for entry in bounded_answers]
+    seen = set()
+    duplicated = set()
+    for question_id, _choice_id in submitted:
+        if question_id in seen:
+            duplicated.add(question_id)
+        seen.add(question_id)
+    if duplicated:
+        raise ValidationError(
+            DRAFT_DUPLICATE_QUESTIONS_MESSAGE,
+            code=DRAFT_DUPLICATE_QUESTIONS_CODE,
+            params={"question_ids": sorted(duplicated)},
+        )
+    return submitted
+
+
+def _validate_draft_revision(revision):
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+        raise ValidationError(
+            DRAFT_INVALID_REVISION_MESSAGE,
+            code=DRAFT_INVALID_REVISION_CODE,
+        )
+
+
+def _lock_student_draft_context(assignment_id, student):
+    """Lock Assessment -> Assignment -> Draft for one student's assignment."""
+    discovered = (
+        StudentAssessmentAssignment.objects.filter(
+            pk=assignment_id,
+            student=student,
+        )
+        .values("assessment_id")
+        .first()
+    )
+    if discovered is None:
+        raise Http404
+
+    assessment = (
+        Assessment.objects.select_for_update()
+        .filter(
+            pk=discovered["assessment_id"],
+            status=Assessment.Status.PUBLISHED,
+        )
+        .first()
+    )
+    if assessment is None:
+        raise Http404
+
+    assignment = (
+        StudentAssessmentAssignment.objects.select_for_update()
+        .filter(
+            pk=assignment_id,
+            student=student,
+            assessment=assessment,
+        )
+        .first()
+    )
+    if assignment is None:
+        raise Http404
+
+    if Submission.objects.filter(assignment=assignment).exists():
+        raise ValidationError(
+            "This assessment has already been submitted.",
+            code="submission.already_submitted",
+        )
+    enforce_assignment_availability(assignment)
+
+    draft = (
+        StudentAssessmentDraft.objects.select_for_update()
+        .filter(assignment=assignment)
+        .first()
+    )
+    return assessment, assignment, draft
+
+
+def _locked_draft_snapshot(draft):
+    if draft is None:
+        return _empty_student_draft_snapshot()
+    answers = tuple(
+        StudentAssessmentDraftSelection(
+            question_id=question_id,
+            choice_id=choice_id,
+        )
+        for question_id, choice_id in (
+            StudentAssessmentDraftAnswer.objects.select_for_update()
+            .filter(draft=draft)
+            .order_by("question_id", "id")
+            .values_list("question_id", "selected_choice_id")
+        )
+    )
+    return StudentAssessmentDraftSnapshot(
+        revision=draft.revision,
+        updated_at=draft.updated_at,
+        answers=answers,
+    )
+
+
+def load_student_assessment_draft(
+    assignment_id,
+    student,
+) -> StudentAssessmentDraftSnapshot:
+    """Load a coherent draft snapshot for the owning student."""
+    with transaction.atomic():
+        _assessment, _assignment, draft = _lock_student_draft_context(
+            assignment_id,
+            student,
+        )
+        return _locked_draft_snapshot(draft)
+
+
+def save_student_assessment_draft(
+    assignment_id,
+    student,
+    *,
+    revision,
+    answers,
+) -> StudentAssessmentDraftSnapshot:
+    """Atomically replace one student's complete draft-answer snapshot."""
+    _validate_draft_revision(revision)
+    submitted = _normalise_draft_answer_entries(answers)
+
+    with transaction.atomic():
+        assessment, assignment, draft = _lock_student_draft_context(
+            assignment_id,
+            student,
+        )
+
+        question_ids = {question_id for question_id, _choice_id in submitted}
+        questions = {
+            question.pk: question
+            for question in Question.objects.filter(
+                assessment=assessment,
+                pk__in=question_ids,
+            )
+        }
+        unknown = sorted(question_ids - questions.keys())
+        if unknown:
+            raise ValidationError(
+                DRAFT_UNKNOWN_QUESTIONS_MESSAGE,
+                code=DRAFT_UNKNOWN_QUESTIONS_CODE,
+                params={"question_ids": unknown},
+            )
+
+        choice_ids = {choice_id for _question_id, choice_id in submitted}
+        choice_questions = dict(
+            Choice.objects.filter(pk__in=choice_ids).values_list(
+                "pk",
+                "question_id",
+            )
+        )
+        mismatched = sorted(
+            question_id
+            for question_id, choice_id in submitted
+            if choice_questions.get(choice_id) != question_id
+        )
+        if mismatched:
+            raise ValidationError(
+                DRAFT_CHOICE_QUESTION_MISMATCH_MESSAGE,
+                code=DRAFT_CHOICE_QUESTION_MISMATCH_CODE,
+                params={"question_ids": mismatched},
+            )
+
+        requested_answers = tuple(
+            StudentAssessmentDraftSelection(
+                question_id=question_id,
+                choice_id=choice_id,
+            )
+            for question_id, choice_id in sorted(submitted)
+        )
+        current = _locked_draft_snapshot(draft)
+
+        if requested_answers == current.answers:
+            if revision not in {current.revision, max(0, current.revision - 1)}:
+                raise ValidationError(
+                    DRAFT_VERSION_CONFLICT_MESSAGE,
+                    code=DRAFT_VERSION_CONFLICT_CODE,
+                )
+            enforce_assignment_availability(assignment)
+            return current
+
+        if revision != current.revision:
+            raise ValidationError(
+                DRAFT_VERSION_CONFLICT_MESSAGE,
+                code=DRAFT_VERSION_CONFLICT_CODE,
+            )
+
+        # Re-check immediately before persistence so validation cannot carry a
+        # write past the strict deadline. The Assessment and Assignment locks
+        # also serialize this check against the established submit path.
+        if Submission.objects.filter(assignment=assignment).exists():
+            raise ValidationError(
+                "This assessment has already been submitted.",
+                code="submission.already_submitted",
+            )
+        enforce_assignment_availability(assignment)
+
+        if draft is None:
+            draft = StudentAssessmentDraft.objects.create(
+                assignment=assignment,
+                revision=1,
+            )
+        else:
+            StudentAssessmentDraftAnswer.objects.filter(draft=draft).delete()
+            draft.revision += 1
+            draft.save(update_fields=("revision", "updated_at"))
+
+        StudentAssessmentDraftAnswer.objects.bulk_create(
+            StudentAssessmentDraftAnswer(
+                draft=draft,
+                question_id=answer.question_id,
+                selected_choice_id=answer.choice_id,
+            )
+            for answer in requested_answers
+        )
+        # Match final submission's rollback safeguard: database work may cross
+        # a strict deadline after the pre-write check. Raising here keeps the
+        # replacement, revision change, and any new draft inside the rollback.
+        enforce_assignment_availability(assignment)
+        return StudentAssessmentDraftSnapshot(
+            revision=draft.revision,
+            updated_at=draft.updated_at,
+            answers=requested_answers,
         )
 
 
