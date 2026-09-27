@@ -273,20 +273,26 @@ export function StudentAssessmentTakeForm({
         {assessment.questions.map((question) => (
           <fieldset
             key={question.id}
-            className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
+            className="min-w-0 rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
           >
-            <legend className="px-1 text-foreground">
-              <span className="block text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Question {question.position}
-              </span>
-              <span className="mt-2 block text-base font-semibold">
-                {question.prompt}
-              </span>
-              <span className="mt-1 block text-sm font-normal text-muted-foreground">
-                ({question.points} {question.points === 1 ? "point" : "points"})
-              </span>
+            <legend className="sr-only">
+              Question {question.position}
             </legend>
-            <div className="mt-4 space-y-2">
+            <div className="space-y-2 text-foreground">
+              <p
+                aria-hidden="true"
+                className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+              >
+                Question {question.position}
+              </p>
+              <h2 className="break-words text-base leading-7 font-semibold">
+                {question.prompt}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                ({question.points} {question.points === 1 ? "point" : "points"})
+              </p>
+            </div>
+            <div className="mt-5 space-y-2">
               {question.choices.map((choice) => {
                 const isSelected = answers[question.id] === choice.id;
                 return (
@@ -312,7 +318,7 @@ export function StudentAssessmentTakeForm({
                       }
                       className="size-4 shrink-0 accent-sky-700"
                     />
-                    <span>{choice.text}</span>
+                    <span className="min-w-0 break-words">{choice.text}</span>
                   </label>
                 );
               })}

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -77,11 +83,59 @@ describe("StudentAssessmentTakeForm", () => {
 
     expect(screen.getByText("2 questions")).toBeInTheDocument();
     expect(screen.getByText("Duration: 20 minutes")).toBeInTheDocument();
-    expect(screen.getByText("Question 1")).toBeInTheDocument();
+    expect(
+      screen.getByText("Question 1", { selector: "p" }),
+    ).toBeInTheDocument();
     expect(screen.getByText(assessment.questions[0].prompt)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Copper" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Mercury" })).toBeInTheDocument();
     expect(screen.getByText(/Once submitted, your answers cannot be changed/i)).toBeInTheDocument();
+  });
+
+  it("groups each visible question header and its choices inside one semantic card", () => {
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    const firstQuestion = screen.getByRole("group", { name: "Question 1" });
+    const secondQuestion = screen.getByRole("group", { name: "Question 2" });
+
+    expect(firstQuestion.tagName).toBe("FIELDSET");
+    expect(secondQuestion.tagName).toBe("FIELDSET");
+    expect(firstQuestion.querySelector("legend")).toHaveClass("sr-only");
+    expect(secondQuestion.querySelector("legend")).toHaveClass("sr-only");
+
+    expect(
+      within(firstQuestion).getByText("Question 1", { selector: "p" }),
+    ).toBeInTheDocument();
+    expect(
+      within(firstQuestion).getByRole("heading", {
+        level: 2,
+        name: "Which material conducts electricity?",
+      }),
+    ).toBeInTheDocument();
+    expect(within(firstQuestion).getByText("(1 point)")).toBeInTheDocument();
+    expect(
+      within(firstQuestion).getByRole("radio", { name: "Copper" }),
+    ).toHaveAttribute("name", "question-11");
+
+    expect(
+      within(secondQuestion).getByText("Question 2", { selector: "p" }),
+    ).toBeInTheDocument();
+    expect(
+      within(secondQuestion).getByRole("heading", {
+        level: 2,
+        name: "Which planet is closest to the Sun?",
+      }),
+    ).toBeInTheDocument();
+    expect(within(secondQuestion).getByText("(2 points)")).toBeInTheDocument();
+    expect(
+      within(secondQuestion).getByRole("radio", { name: "Mercury" }),
+    ).toHaveAttribute("name", "question-12");
   });
 
   it("preserves answer selection and submits the existing payload once", async () => {
