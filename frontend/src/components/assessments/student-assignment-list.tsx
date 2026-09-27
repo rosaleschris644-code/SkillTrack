@@ -21,7 +21,7 @@ function listError(status: number): string {
   return "We could not load your assigned assessments. Please try again.";
 }
 
-function formatAssignedAt(value: string): string {
+function formatLocalDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return "Date unavailable";
   return new Intl.DateTimeFormat("en", {
@@ -30,27 +30,88 @@ function formatAssignedAt(value: string): string {
   }).format(date);
 }
 
+type ScheduleAvailability =
+  | "unscheduled"
+  | "upcoming"
+  | "available"
+  | "deadline-passed";
+
+function scheduleAvailability(
+  assignment: StudentAssignmentListItem,
+  now: number,
+): ScheduleAvailability {
+  if (!assignment.available_from && !assignment.due_at) return "unscheduled";
+
+  if (
+    assignment.available_from &&
+    now < Date.parse(assignment.available_from)
+  ) {
+    return "upcoming";
+  }
+  if (assignment.due_at && now >= Date.parse(assignment.due_at)) {
+    return "deadline-passed";
+  }
+  return "available";
+}
+
 function AssignmentStatusBadge({
   isSubmitted,
   assessmentStatus,
+  availability,
 }: {
   isSubmitted: boolean;
   assessmentStatus: StudentAssignmentListItem["assessment_status"];
+  availability: ScheduleAvailability;
 }) {
   const isClosed = assessmentStatus === "CLOSED";
   const isArchived = assessmentStatus === "ARCHIVED";
-  const label = isSubmitted ? "Submitted" : isArchived ? "Archived" : isClosed ? "Closed" : "Not submitted";
+  let label = "Not submitted";
+  let dataStatus = "NOT_SUBMITTED";
+  let className = "border-border bg-muted font-semibold text-muted-foreground";
+
+  if (isSubmitted) {
+    label = "Submitted";
+    dataStatus = "SUBMITTED";
+    className =
+      "border-emerald-200 bg-emerald-50 font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200";
+  } else if (isArchived) {
+    label = "Archived";
+    dataStatus = "ARCHIVED";
+    className =
+      "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200";
+  } else if (isClosed) {
+    label = "Closed";
+    dataStatus = "CLOSED";
+    className =
+      "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200";
+  } else if (assessmentStatus === "PUBLISHED" && availability === "upcoming") {
+    label = "Upcoming";
+    dataStatus = "UPCOMING";
+    className =
+      "border-amber-200 bg-amber-50 font-semibold text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200";
+  } else if (
+    assessmentStatus === "PUBLISHED" &&
+    availability === "deadline-passed"
+  ) {
+    label = "Deadline passed";
+    dataStatus = "DEADLINE_PASSED";
+    className =
+      "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200";
+  } else if (
+    assessmentStatus === "PUBLISHED" &&
+    availability === "available"
+  ) {
+    label = "Available";
+    dataStatus = "AVAILABLE";
+    className =
+      "border-sky-200 bg-sky-50 font-semibold text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-200";
+  }
+
   return (
     <Badge
-      data-assignment-status={isSubmitted ? "SUBMITTED" : isArchived ? "ARCHIVED" : isClosed ? "CLOSED" : "NOT_SUBMITTED"}
+      data-assignment-status={dataStatus}
       variant="outline"
-      className={
-        isSubmitted
-          ? "border-emerald-200 bg-emerald-50 font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
-          : isClosed || isArchived
-            ? "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200"
-          : "border-border bg-muted font-semibold text-muted-foreground"
-      }
+      className={className}
     >
       {label}
     </Badge>
@@ -77,11 +138,16 @@ function StudentAssignmentListSkeleton() {
 
 function StudentAssignmentRecord({
   assignment,
+  now,
 }: {
   assignment: StudentAssignmentListItem;
+  now: number;
 }) {
+  const availability = scheduleAvailability(assignment, now);
   const canStart =
-    !assignment.is_submitted && assignment.assessment_status === "PUBLISHED";
+    !assignment.is_submitted &&
+    assignment.assessment_status === "PUBLISHED" &&
+    (availability === "unscheduled" || availability === "available");
   return (
     <article className="flex flex-col gap-3 py-4 sm:py-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
@@ -89,6 +155,7 @@ function StudentAssignmentRecord({
           <AssignmentStatusBadge
             isSubmitted={assignment.is_submitted}
             assessmentStatus={assignment.assessment_status}
+            availability={availability}
           />
           <h2 className="mt-1 break-words text-base font-semibold text-foreground sm:text-lg">
             {assignment.assessment_title}
@@ -122,14 +189,52 @@ function StudentAssignmentRecord({
           This assessment is closed and can no longer be started or submitted.
         </p>
       ) : null}
+      {!assignment.is_submitted &&
+      assignment.assessment_status === "PUBLISHED" &&
+      availability === "upcoming" ? (
+        <p className="text-sm leading-6 text-muted-foreground">
+          Not available yet. You can view the details before it opens.
+        </p>
+      ) : null}
+      {!assignment.is_submitted &&
+      assignment.assessment_status === "PUBLISHED" &&
+      availability === "deadline-passed" ? (
+        <p className="text-sm leading-6 text-muted-foreground">
+          The deadline has passed. You can still view the assessment details.
+        </p>
+      ) : null}
       {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
         <p className="mt-4 text-sm leading-6 text-muted-foreground">
           Archived historical record
         </p>
       ) : null}
+      {assignment.available_from || assignment.due_at ? (
+        <dl className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
+          {assignment.available_from ? (
+            <div className="min-w-0">
+              <dt className="font-medium text-foreground">Opens</dt>
+              <dd className="mt-0.5 break-words">
+                <time dateTime={assignment.available_from}>
+                  {formatLocalDateTime(assignment.available_from)}
+                </time>
+              </dd>
+            </div>
+          ) : null}
+          {assignment.due_at ? (
+            <div className="min-w-0">
+              <dt className="font-medium text-foreground">Deadline</dt>
+              <dd className="mt-0.5 break-words">
+                <time dateTime={assignment.due_at}>
+                  {formatLocalDateTime(assignment.due_at)}
+                </time>
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
       <p className="flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
         <CalendarClock aria-hidden="true" className="size-4" />
-        Assigned {formatAssignedAt(assignment.assigned_at)}
+        Assigned {formatLocalDateTime(assignment.assigned_at)}
       </p>
     </article>
   );
@@ -137,6 +242,7 @@ function StudentAssignmentRecord({
 
 export function StudentAssignmentList() {
   const [items, setItems] = useState<StudentAssignmentListItem[] | null>(null);
+  const [referenceTime, setReferenceTime] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
@@ -153,6 +259,7 @@ export function StudentAssignmentList() {
         }
         if (result.ok) {
           setItems(result.data);
+          setReferenceTime(Date.now());
           setError(null);
         } else {
           setError(listError(result.status));
@@ -189,6 +296,7 @@ export function StudentAssignmentList() {
           size="lg"
           onClick={() => {
             setItems(null);
+            setReferenceTime(null);
             setError(null);
             setRequestVersion((value) => value + 1);
           }}
@@ -201,7 +309,9 @@ export function StudentAssignmentList() {
     );
   }
 
-  if (items === null) return <StudentAssignmentListSkeleton />;
+  if (items === null || referenceTime === null) {
+    return <StudentAssignmentListSkeleton />;
+  }
 
   const visibleItems = items.filter(
     (assignment) => assignment.is_submitted || assignment.assessment_status !== "ARCHIVED",
@@ -243,7 +353,10 @@ export function StudentAssignmentList() {
       <ul className="mt-4 divide-y divide-sky-100 dark:divide-sky-900/40">
         {visibleItems.map((assignment) => (
           <li key={assignment.id}>
-            <StudentAssignmentRecord assignment={assignment} />
+            <StudentAssignmentRecord
+              assignment={assignment}
+              now={referenceTime}
+            />
           </li>
         ))}
       </ul>
