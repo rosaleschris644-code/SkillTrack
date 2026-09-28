@@ -17,6 +17,8 @@ import {
   parseStudentAssessmentDetail,
   parseStudentAssignmentList,
   parseStudentDeliveryApiError,
+  parseStudentDraftApiError,
+  parseStudentDraftSnapshot,
   parseStudentSubmitPassthroughError,
   parseStudentRecommendation,
   parseSubmissionResult,
@@ -63,6 +65,8 @@ import {
   type StudentAssessmentDetail,
   type StudentAssignmentListItem,
   type StudentDeliveryApiError,
+  type StudentDraftSnapshot,
+  type StudentDraftWriteInput,
   type StudentRecommendation,
   type SubmissionAnswerInput,
   type SubmissionResult,
@@ -654,7 +658,7 @@ async function requestStudentDelivery<T>(
   path: string,
   parser: SuccessParser<T>,
   options: {
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "PUT";
     body?: object;
     signal: AbortSignal;
     parseError?: (
@@ -702,6 +706,37 @@ async function requestStudentDelivery<T>(
   return data
     ? { ok: true, status: response.status, data }
     : { ok: false, status: 502, error: null };
+}
+
+export function loadStudentAssessmentDraft(
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<StudentDeliveryResult<StudentDraftSnapshot>> {
+  return requestStudentDelivery(
+    `/api/assessments/assigned/${assignmentId}/draft`,
+    parseStudentDraftSnapshot,
+    {
+      signal,
+      parseError: parseStudentDraftApiError,
+    },
+  );
+}
+
+export function saveStudentAssessmentDraft(
+  assignmentId: number,
+  draft: StudentDraftWriteInput,
+  signal: AbortSignal,
+): Promise<StudentDeliveryResult<StudentDraftSnapshot>> {
+  return requestStudentDelivery(
+    `/api/assessments/assigned/${assignmentId}/draft`,
+    parseStudentDraftSnapshot,
+    {
+      method: "PUT",
+      body: draft,
+      signal,
+      parseError: parseStudentDraftApiError,
+    },
+  );
 }
 
 export function loadAssignedAssessmentResult(

@@ -1,18 +1,43 @@
 "use client";
 
 import { CircleAlert, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   loadAssignedAssessmentResult,
+  loadStudentAssessmentDraft,
+  saveStudentAssessmentDraft,
   submitAssignedAssessment,
 } from "@/lib/assessments/client";
 import type {
   StudentAssessmentDetail,
   StudentDeliveryApiError,
+  StudentDraftAnswer,
   SubmissionResult,
 } from "@/lib/assessments/types";
+
+const AUTOSAVE_DELAY_MS = 750;
+
+type DraftStatus =
+  | "loading"
+  | "saving"
+  | "saved"
+  | "not-saved"
+  | "conflict";
+
+type DraftRetry = "load" | "save" | "conflict" | null;
+type ResultRecoveryStatus = "idle" | "loading" | "failed";
 
 function submitError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -94,8 +119,374 @@ export function StudentAssessmentTakeForm({
   const [schedulingDenial, setSchedulingDenial] =
     useState<SchedulingDenial | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<DraftStatus>("loading");
+  const [draftRetry, setDraftRetry] = useState<DraftRetry>(null);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftLoadVersion, setDraftLoadVersion] = useState(0);
+  const [draftSaveVersion, setDraftSaveVersion] = useState(0);
+  const [resultRecoveryStatus, setResultRecoveryStatus] =
+    useState<ResultRecoveryStatus>("idle");
+  const [conflictConfirmationOpen, setConflictConfirmationOpen] =
+    useState(false);
   const pendingRef = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  const answersRef = useRef<Record<number, number>>({});
+  const dirtyQuestionIdsRef = useRef(new Set<number>());
+  const revisionRef = useRef(0);
+  const localVersionRef = useRef(0);
+  const savedVersionRef = useRef(0);
+  const draftLoadGenerationRef = useRef(0);
+  const draftLoadModeRef = useRef<"merge" | "replace">("merge");
+  const draftReplaceVersionRef = useRef<number | null>(null);
+  const draftSaveControllerRef = useRef<AbortController | null>(null);
+  const draftSavePromiseRef = useRef<Promise<void> | null>(null);
+  const draftSaveInFlightRef = useRef(false);
+  const draftSaveQueuedRef = useRef(false);
+  const draftStoppedRef = useRef(false);
+  const draftSchedulingDenialRef = useRef<SchedulingDenial | null>(null);
+  const submissionResolvedRef = useRef(false);
+  const resultRecoveryPendingRef = useRef(false);
+  const resultRecoveryControllerRef = useRef<AbortController | null>(null);
+  const autosavePausedRef = useRef(false);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const onSubmittedRef = useRef(onSubmitted);
+
+  useEffect(() => {
+    onSubmittedRef.current = onSubmitted;
+  }, [onSubmitted]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      draftSaveControllerRef.current?.abort();
+      resultRecoveryControllerRef.current?.abort();
+    };
+  }, []);
+
+  const recoverSubmittedResult = useCallback(
+    async (signal: AbortSignal) => {
+      if (resultRecoveryPendingRef.current) {
+        return;
+      }
+      resultRecoveryPendingRef.current = true;
+      setResultRecoveryStatus("loading");
+      try {
+        const existing = await loadAssignedAssessmentResult(
+          assignmentId,
+          signal,
+        );
+        if (signal.aborted || !mountedRef.current) {
+          return;
+        }
+        if (existing.ok) {
+          onSubmittedRef.current(existing.data);
+          return;
+        }
+        setResultRecoveryStatus("failed");
+      } catch (reason: unknown) {
+        if (
+          signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError") ||
+          !mountedRef.current
+        ) {
+          return;
+        }
+        setResultRecoveryStatus("failed");
+      } finally {
+        resultRecoveryPendingRef.current = false;
+      }
+    },
+    [assignmentId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const generation = draftLoadGenerationRef.current + 1;
+    draftLoadGenerationRef.current = generation;
+    const mode = draftLoadModeRef.current;
+
+    void loadStudentAssessmentDraft(assignmentId, controller.signal)
+      .then(async (result) => {
+        if (
+          controller.signal.aborted ||
+          !mountedRef.current ||
+          draftLoadGenerationRef.current !== generation
+        ) {
+          return;
+        }
+
+        if (!result.ok) {
+          draftStoppedRef.current =
+            (result.status === 403 &&
+              (result.error?.code === "assignment.not_open" ||
+                result.error?.code === "assignment.deadline_passed")) ||
+            (result.status === 409 &&
+              result.error?.code === "submission.already_submitted");
+          if (
+            result.status === 403 &&
+            result.error?.code === "assignment.not_open"
+          ) {
+            draftSchedulingDenialRef.current = "not-open";
+          } else if (
+            result.status === 403 &&
+            result.error?.code === "assignment.deadline_passed"
+          ) {
+            draftSchedulingDenialRef.current = "deadline-passed";
+          }
+          setDraftStatus("not-saved");
+          setDraftRetry(draftStoppedRef.current ? null : "load");
+          if (
+            result.status === 409 &&
+            result.error?.code === "submission.already_submitted"
+          ) {
+            submissionResolvedRef.current = true;
+            await recoverSubmittedResult(controller.signal);
+          } else if (mode === "replace" && !draftStoppedRef.current) {
+            draftLoadModeRef.current = "merge";
+            draftReplaceVersionRef.current = null;
+            draftStoppedRef.current = true;
+            setDraftStatus("conflict");
+            setDraftRetry("conflict");
+          }
+          return;
+        }
+
+        const knownChoices = new Map(
+          assessment.questions.map((question) => [
+            question.id,
+            new Set(question.choices.map((choice) => choice.id)),
+          ]),
+        );
+        const recovered = Object.fromEntries(
+          result.data.answers
+            .filter((answer) =>
+              knownChoices.get(answer.question_id)?.has(answer.choice_id),
+            )
+            .map((answer) => [answer.question_id, answer.choice_id]),
+        );
+
+        if (
+          mode === "replace" &&
+          draftReplaceVersionRef.current !== localVersionRef.current
+        ) {
+          draftLoadModeRef.current = "merge";
+          draftReplaceVersionRef.current = null;
+          draftStoppedRef.current = true;
+          setDraftStatus("conflict");
+          setDraftRetry("conflict");
+          setDraftReady(false);
+          return;
+        }
+
+        revisionRef.current = result.data.revision;
+        setLastSavedAt(result.data.updated_at);
+
+        if (mode === "replace") {
+          dirtyQuestionIdsRef.current.clear();
+          answersRef.current = recovered;
+          setAnswers(recovered);
+          localVersionRef.current += 1;
+          savedVersionRef.current = localVersionRef.current;
+        } else {
+          setAnswers((current) => {
+            const merged = { ...current };
+            for (const [questionIdText, choiceId] of Object.entries(recovered)) {
+              const questionId = Number(questionIdText);
+              if (!dirtyQuestionIdsRef.current.has(questionId)) {
+                merged[questionId] = choiceId;
+              }
+            }
+            answersRef.current = merged;
+            return merged;
+          });
+        }
+
+        draftStoppedRef.current = false;
+        draftSchedulingDenialRef.current = null;
+        draftLoadModeRef.current = "merge";
+        draftReplaceVersionRef.current = null;
+        setDraftReady(true);
+        setDraftRetry(null);
+        if (localVersionRef.current > savedVersionRef.current) {
+          setDraftStatus("saving");
+          setDraftSaveVersion((value) => value + 1);
+        } else {
+          setDraftStatus("saved");
+        }
+      })
+      .catch((reason: unknown) => {
+        if (
+          controller.signal.aborted ||
+          (reason instanceof DOMException && reason.name === "AbortError") ||
+          !mountedRef.current ||
+          draftLoadGenerationRef.current !== generation
+        ) {
+          return;
+        }
+        if (mode === "replace") {
+          draftLoadModeRef.current = "merge";
+          draftReplaceVersionRef.current = null;
+          draftStoppedRef.current = true;
+          setDraftStatus("conflict");
+          setDraftRetry("conflict");
+          return;
+        }
+        setDraftStatus("not-saved");
+        setDraftRetry("load");
+      });
+
+    return () => controller.abort();
+  }, [
+    assignmentId,
+    assessment.questions,
+    draftLoadVersion,
+    recoverSubmittedResult,
+  ]);
+
+  useEffect(() => {
+    if (
+      !draftReady ||
+      draftStoppedRef.current ||
+      autosavePausedRef.current ||
+      isSubmitting ||
+      localVersionRef.current <= savedVersionRef.current
+    ) {
+      return;
+    }
+
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      if (draftSaveInFlightRef.current) {
+        draftSaveQueuedRef.current = true;
+        return;
+      }
+
+      const savedLocalVersion = localVersionRef.current;
+      const snapshot: StudentDraftAnswer[] = assessment.questions.flatMap(
+        (question) => {
+          const choiceId = answersRef.current[question.id];
+          return choiceId === undefined
+            ? []
+            : [{ question_id: question.id, choice_id: choiceId }];
+        },
+      );
+      const controller = new AbortController();
+      draftSaveControllerRef.current = controller;
+      draftSaveInFlightRef.current = true;
+      setDraftStatus("saving");
+      setDraftRetry(null);
+
+      const savePromise = (async () => {
+        try {
+          const result = await saveStudentAssessmentDraft(
+            assignmentId,
+            { revision: revisionRef.current, answers: snapshot },
+            controller.signal,
+          );
+          if (controller.signal.aborted || !mountedRef.current) {
+            return;
+          }
+          if (result.ok) {
+            revisionRef.current = result.data.revision;
+            savedVersionRef.current = savedLocalVersion;
+            setLastSavedAt(result.data.updated_at);
+            if (localVersionRef.current === savedLocalVersion) {
+              setDraftStatus("saved");
+            } else {
+              setDraftStatus("saving");
+              draftSaveQueuedRef.current = true;
+            }
+            return;
+          }
+
+          if (
+            result.status === 409 &&
+            result.error?.code === "draft.version_conflict"
+          ) {
+            draftStoppedRef.current = true;
+            setDraftReady(false);
+            setDraftStatus("conflict");
+            setDraftRetry("conflict");
+            return;
+          }
+          if (
+            result.status === 403 &&
+            (result.error?.code === "assignment.not_open" ||
+              result.error?.code === "assignment.deadline_passed")
+          ) {
+            draftStoppedRef.current = true;
+            draftSchedulingDenialRef.current =
+              result.error?.code === "assignment.not_open"
+                ? "not-open"
+                : "deadline-passed";
+            setDraftStatus("not-saved");
+            setDraftRetry(null);
+            return;
+          }
+          if (
+            result.status === 409 &&
+            result.error?.code === "submission.already_submitted"
+          ) {
+            draftStoppedRef.current = true;
+            submissionResolvedRef.current = true;
+            setDraftStatus("not-saved");
+            setDraftRetry(null);
+            await recoverSubmittedResult(controller.signal);
+            return;
+          }
+          setDraftStatus("not-saved");
+          setDraftRetry("save");
+        } catch (reason: unknown) {
+          if (
+            controller.signal.aborted ||
+            (reason instanceof DOMException && reason.name === "AbortError") ||
+            !mountedRef.current
+          ) {
+            return;
+          }
+          setDraftStatus("not-saved");
+          setDraftRetry("save");
+        } finally {
+          draftSaveInFlightRef.current = false;
+          draftSaveControllerRef.current = null;
+          draftSavePromiseRef.current = null;
+          if (
+            draftSaveQueuedRef.current &&
+            !draftStoppedRef.current &&
+            !autosavePausedRef.current &&
+            mountedRef.current
+          ) {
+            draftSaveQueuedRef.current = false;
+            setDraftSaveVersion((value) => value + 1);
+          }
+        }
+      })();
+      draftSavePromiseRef.current = savePromise;
+    }, AUTOSAVE_DELAY_MS);
+
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [
+    assignmentId,
+    assessment.questions,
+    draftReady,
+    draftSaveVersion,
+    isSubmitting,
+    recoverSubmittedResult,
+  ]);
 
   useEffect(() => {
     if (
@@ -115,7 +506,18 @@ export function StudentAssessmentTakeForm({
     questionPosition: number,
     choiceId: number,
   ) {
-    setAnswers((prev) => ({ ...prev, [questionId]: choiceId }));
+    dirtyQuestionIdsRef.current.add(questionId);
+    localVersionRef.current += 1;
+    setAnswers((prev) => {
+      const next = { ...prev, [questionId]: choiceId };
+      answersRef.current = next;
+      return next;
+    });
+    if (!draftStoppedRef.current) {
+      setDraftStatus("saving");
+      setDraftRetry(null);
+      setDraftSaveVersion((value) => value + 1);
+    }
     setFailure(null);
     setIncompleteQuestions((current) => {
       if (!current) {
@@ -216,9 +618,27 @@ export function StudentAssessmentTakeForm({
     setFailure(null);
 
     pendingRef.current = true;
+    autosavePausedRef.current = true;
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     setIsSubmitting(true);
     const controller = new AbortController();
+    let keepAutosavePaused = false;
     try {
+      if (draftSavePromiseRef.current) {
+        await draftSavePromiseRef.current;
+      }
+      if (submissionResolvedRef.current) {
+        keepAutosavePaused = true;
+        return;
+      }
+      if (draftSchedulingDenialRef.current) {
+        keepAutosavePaused = true;
+        setSchedulingDenial(draftSchedulingDenialRef.current);
+        return;
+      }
       const result = await submitAssignedAssessment(
         assignmentId,
         Object.entries(answers).map(([questionId, choiceId]) => ({
@@ -228,9 +648,16 @@ export function StudentAssessmentTakeForm({
         controller.signal,
       );
       if (result.ok) {
+        keepAutosavePaused = true;
         onSubmitted(result.data);
         return;
       }
+      keepAutosavePaused =
+        (result.status === 403 &&
+          (result.error?.code === "assignment.deadline_passed" ||
+            result.error?.code === "assignment.not_open")) ||
+        (result.status === 409 &&
+          result.error?.code === "submission.already_submitted");
       await handleSubmitFailure(result.error, result.status, controller.signal);
     } catch (reason: unknown) {
       if (reason instanceof DOMException && reason.name === "AbortError") {
@@ -238,9 +665,55 @@ export function StudentAssessmentTakeForm({
       }
       setFailure(submitError(0));
     } finally {
+      if (!keepAutosavePaused) {
+        autosavePausedRef.current = false;
+        if (localVersionRef.current > savedVersionRef.current) {
+          setDraftSaveVersion((value) => value + 1);
+        }
+      }
       pendingRef.current = false;
       setIsSubmitting(false);
     }
+  }
+
+  function retryDraft() {
+    if (draftRetry === "conflict") {
+      setConflictConfirmationOpen(true);
+      return;
+    }
+    if (draftRetry === "load") {
+      draftLoadModeRef.current = "merge";
+      draftStoppedRef.current = false;
+      setDraftStatus("loading");
+      setDraftRetry(null);
+      setDraftReady(false);
+      setDraftLoadVersion((value) => value + 1);
+      return;
+    }
+    if (draftRetry === "save") {
+      setDraftStatus("saving");
+      setDraftRetry(null);
+      setDraftSaveVersion((value) => value + 1);
+    }
+  }
+
+  function confirmConflictReplacement() {
+    draftLoadModeRef.current = "replace";
+    draftReplaceVersionRef.current = localVersionRef.current;
+    setConflictConfirmationOpen(false);
+    setDraftStatus("loading");
+    setDraftRetry(null);
+    setDraftReady(false);
+    setDraftLoadVersion((value) => value + 1);
+  }
+
+  function retrySubmittedResult() {
+    if (resultRecoveryPendingRef.current) {
+      return;
+    }
+    const controller = new AbortController();
+    resultRecoveryControllerRef.current = controller;
+    void recoverSubmittedResult(controller.signal);
   }
 
   return (
@@ -268,6 +741,61 @@ export function StudentAssessmentTakeForm({
       >
         {answeredCount} of {totalQuestions} answered
       </div>
+
+      <div
+        role={draftStatus === "not-saved" || draftStatus === "conflict" ? "alert" : "status"}
+        aria-live="polite"
+        data-draft-status={draftStatus}
+        data-saved-at={lastSavedAt ?? undefined}
+        className="mb-6 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-200"
+      >
+        <span>
+          {draftStatus === "loading"
+            ? "Loading saved answers..."
+            : draftStatus === "saving"
+              ? "Saving..."
+              : draftStatus === "saved"
+                ? "Saved"
+                : draftStatus === "conflict"
+                  ? "Draft changed elsewhere"
+                  : "Not saved"}
+        </span>
+        {draftRetry ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={retryDraft}
+            disabled={isSubmitting}
+          >
+            {draftRetry === "conflict" ? "Reload saved draft" : "Retry"}
+          </Button>
+        ) : null}
+      </div>
+
+      {resultRecoveryStatus === "loading" ? (
+        <p role="status" aria-live="polite" className="mb-6 text-sm text-muted-foreground">
+          Loading submitted result...
+        </p>
+      ) : resultRecoveryStatus === "failed" ? (
+        <div
+          role="alert"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <span>
+            Your assessment was already submitted, but we could not load its
+            result. Your answers on this page have not changed.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={retrySubmittedResult}
+          >
+            Retry result
+          </Button>
+        </div>
+      ) : null}
 
       <div className="space-y-6">
         {assessment.questions.map((question) => (
@@ -378,8 +906,8 @@ export function StudentAssessmentTakeForm({
                 {SCHEDULING_DENIAL_MESSAGES[schedulingDenial]}
               </p>
               <p className="mt-1 text-sm leading-6">
-                Your selected answers remain on this page, but they have not
-                been saved or submitted.
+                Your selected answers remain on this page, but they were not
+                submitted.
               </p>
             </div>
           </div>
@@ -406,6 +934,38 @@ export function StudentAssessmentTakeForm({
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
         Once submitted, your answers cannot be changed.
       </p>
+
+      <Dialog
+        open={conflictConfirmationOpen}
+        onOpenChange={(open) => setConflictConfirmationOpen(open)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Replace your answers?</DialogTitle>
+            <DialogDescription>
+              Reloading the saved draft will replace your current answers and
+              discard unsaved selections made on this page.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <p className="text-sm leading-6 text-muted-foreground">
+              Cancel to keep your current answers unchanged.
+            </p>
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" />}>
+              Cancel
+            </DialogClose>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={confirmConflictReplacement}
+            >
+              Replace my answers
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </form>
   );
 }

@@ -9,12 +9,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadAssignedAssessmentResult: vi.fn(),
+  loadStudentAssessmentDraft: vi.fn(),
+  saveStudentAssessmentDraft: vi.fn(),
   submitAssignedAssessment: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", () => ({
   loadAssignedAssessmentResult: (...args: unknown[]) =>
     mocks.loadAssignedAssessmentResult(...args),
+  loadStudentAssessmentDraft: (...args: unknown[]) =>
+    mocks.loadStudentAssessmentDraft(...args),
+  saveStudentAssessmentDraft: (...args: unknown[]) =>
+    mocks.saveStudentAssessmentDraft(...args),
   submitAssignedAssessment: (...args: unknown[]) =>
     mocks.submitAssignedAssessment(...args),
 }));
@@ -69,6 +75,23 @@ const submittedResult: SubmissionResult = {
 
 beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset());
+  mocks.loadStudentAssessmentDraft.mockResolvedValue({
+    ok: true,
+    status: 200,
+    data: { revision: 0, updated_at: null, answers: [] },
+  });
+  mocks.saveStudentAssessmentDraft.mockImplementation(
+    (_assignmentId: number, draft: { revision: number; answers: unknown[] }) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        data: {
+          revision: draft.revision + 1,
+          updated_at: "2026-09-28T09:00:00Z",
+          answers: draft.answers,
+        },
+      }),
+  );
 });
 
 describe("StudentAssessmentTakeForm", () => {
@@ -259,7 +282,7 @@ describe("StudentAssessmentTakeForm", () => {
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent(message);
       expect(alert).toHaveTextContent(
-        "Your selected answers remain on this page, but they have not been saved or submitted.",
+        "Your selected answers remain on this page, but they were not submitted.",
       );
       expect(alert).not.toHaveTextContent(
         "A trusted detail that is not displayed.",
