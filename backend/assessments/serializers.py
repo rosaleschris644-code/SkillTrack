@@ -16,6 +16,7 @@ from .models import StudentAssessmentAssignment
 from .models import Submission
 # Imported rather than reimplemented: the breakdown and the overall score
 # must round the same way, so there is only ever one rounding rule.
+from .services import MAX_DRAFT_ANSWERS
 from .services import _percentage_for
 
 
@@ -680,6 +681,43 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
 class StudentAnswerInputSerializer(serializers.Serializer):
     question_id = serializers.IntegerField(min_value=1)
     choice_id = serializers.IntegerField(min_value=1)
+
+
+class StudentDraftAnswerInputSerializer(serializers.Serializer):
+    # Preserve the JSON value type so the draft service, rather than DRF's
+    # coercive IntegerField, remains authoritative for strict identifier
+    # validation (including rejecting booleans and floating-point values).
+    question_id = serializers.JSONField()
+    choice_id = serializers.JSONField()
+
+
+class StudentDraftAnswersListField(serializers.ListField):
+    def to_internal_value(self, data):
+        # DRF's max-length validator normally runs after every child. Reject
+        # oversized JSON arrays first so their nested entries are never parsed.
+        if isinstance(data, list) and len(data) > MAX_DRAFT_ANSWERS:
+            self.fail("max_length", max_length=MAX_DRAFT_ANSWERS)
+        return super().to_internal_value(data)
+
+
+class StudentDraftWriteSerializer(serializers.Serializer):
+    revision = serializers.JSONField()
+    answers = StudentDraftAnswersListField(
+        child=StudentDraftAnswerInputSerializer(),
+        allow_empty=True,
+        max_length=MAX_DRAFT_ANSWERS,
+    )
+
+
+class StudentDraftAnswerSnapshotSerializer(serializers.Serializer):
+    question_id = serializers.IntegerField(read_only=True)
+    choice_id = serializers.IntegerField(read_only=True)
+
+
+class StudentDraftSnapshotSerializer(serializers.Serializer):
+    revision = serializers.IntegerField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    answers = StudentDraftAnswerSnapshotSerializer(many=True, read_only=True)
 
 
 class SubmissionInputSerializer(serializers.Serializer):

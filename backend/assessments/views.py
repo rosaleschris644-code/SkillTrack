@@ -47,6 +47,8 @@ from .serializers import AssignStudentInputSerializer
 from .serializers import RecommendationActionSerializer
 from .serializers import StudentAssessmentDetailSerializer
 from .serializers import StudentAssignmentListItemSerializer
+from .serializers import StudentDraftSnapshotSerializer
+from .serializers import StudentDraftWriteSerializer
 from .serializers import StudentRecommendationSerializer
 from .serializers import SubmissionInputSerializer
 from .serializers import SubmissionResultSerializer
@@ -76,8 +78,24 @@ from .services import ASSIGNMENT_HAS_SUBMISSION_CODE
 from .services import ASSIGNMENT_HAS_SUBMISSION_MESSAGE
 from .services import ASSIGNMENT_INVALID_CODE
 from .services import ASSIGNMENT_INVALID_MESSAGE
-from .services import ASSIGNMENT_NOT_OPEN_CODE
 from .services import ASSIGNMENT_DEADLINE_PASSED_CODE
+from .services import ASSIGNMENT_DEADLINE_PASSED_MESSAGE
+from .services import ASSIGNMENT_NOT_OPEN_CODE
+from .services import ASSIGNMENT_NOT_OPEN_MESSAGE
+from .services import DRAFT_CHOICE_QUESTION_MISMATCH_CODE
+from .services import DRAFT_CHOICE_QUESTION_MISMATCH_MESSAGE
+from .services import DRAFT_DUPLICATE_QUESTIONS_CODE
+from .services import DRAFT_DUPLICATE_QUESTIONS_MESSAGE
+from .services import DRAFT_INVALID_REVISION_CODE
+from .services import DRAFT_INVALID_REVISION_MESSAGE
+from .services import DRAFT_MALFORMED_ANSWER_CODE
+from .services import DRAFT_MALFORMED_ANSWER_MESSAGE
+from .services import DRAFT_TOO_MANY_ANSWERS_CODE
+from .services import DRAFT_TOO_MANY_ANSWERS_MESSAGE
+from .services import DRAFT_UNKNOWN_QUESTIONS_CODE
+from .services import DRAFT_UNKNOWN_QUESTIONS_MESSAGE
+from .services import DRAFT_VERSION_CONFLICT_CODE
+from .services import DRAFT_VERSION_CONFLICT_MESSAGE
 from .services import STUDENT_INELIGIBLE_CODE
 from .services import STUDENT_INELIGIBLE_MESSAGE
 from .services import RECOMMENDATION_ALREADY_EXISTS_CODE
@@ -100,8 +118,10 @@ from .services import get_teacher_result
 from .services import list_assignable_assessments
 from .services import list_teacher_assignments
 from .services import list_teacher_results
+from .services import load_student_assessment_draft
 from .services import publish_assessment
 from .services import reject_recommendation
+from .services import save_student_assessment_draft
 from .services import submit_assessment_answers
 from .services import unassign_student
 from .services import validate_assessment_structure
@@ -114,6 +134,27 @@ NOT_SUBMITTED_CODE = "submission.not_found"
 SCHEDULING_FAILURE_CODES = {
     ASSIGNMENT_NOT_OPEN_CODE,
     ASSIGNMENT_DEADLINE_PASSED_CODE,
+}
+DRAFT_INVALID_CODE = "draft.invalid"
+DRAFT_INVALID_MESSAGE = "The draft request could not be completed."
+DRAFT_ERROR_DETAILS = {
+    DRAFT_VERSION_CONFLICT_CODE: DRAFT_VERSION_CONFLICT_MESSAGE,
+    DRAFT_INVALID_REVISION_CODE: DRAFT_INVALID_REVISION_MESSAGE,
+    DRAFT_TOO_MANY_ANSWERS_CODE: DRAFT_TOO_MANY_ANSWERS_MESSAGE,
+    DRAFT_MALFORMED_ANSWER_CODE: DRAFT_MALFORMED_ANSWER_MESSAGE,
+    DRAFT_DUPLICATE_QUESTIONS_CODE: DRAFT_DUPLICATE_QUESTIONS_MESSAGE,
+    DRAFT_UNKNOWN_QUESTIONS_CODE: DRAFT_UNKNOWN_QUESTIONS_MESSAGE,
+    DRAFT_CHOICE_QUESTION_MISMATCH_CODE: (
+        DRAFT_CHOICE_QUESTION_MISMATCH_MESSAGE
+    ),
+    ASSIGNMENT_NOT_OPEN_CODE: ASSIGNMENT_NOT_OPEN_MESSAGE,
+    ASSIGNMENT_DEADLINE_PASSED_CODE: ASSIGNMENT_DEADLINE_PASSED_MESSAGE,
+    SUBMISSION_CONFLICT_CODE: "This assessment has already been submitted.",
+}
+DRAFT_QUESTION_ERROR_CODES = {
+    DRAFT_DUPLICATE_QUESTIONS_CODE,
+    DRAFT_UNKNOWN_QUESTIONS_CODE,
+    DRAFT_CHOICE_QUESTION_MISMATCH_CODE,
 }
 
 # Fixed, safe detail text per assignment error code. The exception's own
@@ -722,6 +763,69 @@ def _submission_error_response(exc):
     return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
+def _draft_error_response(exc):
+    """Map only approved draft-service errors to fixed public responses."""
+    code = getattr(exc, "code", None)
+    detail = DRAFT_ERROR_DETAILS.get(code)
+    if detail is None:
+        code = DRAFT_INVALID_CODE
+        detail = DRAFT_INVALID_MESSAGE
+
+    payload = {"code": code, "detail": detail}
+    params = getattr(exc, "params", None) or {}
+    question_ids = params.get("question_ids")
+    if (
+        code in DRAFT_QUESTION_ERROR_CODES
+        and isinstance(question_ids, (list, tuple))
+        and all(
+            isinstance(value, int) and not isinstance(value, bool) and value > 0
+            for value in question_ids
+        )
+    ):
+        payload["question_ids"] = question_ids
+
+    if code in {DRAFT_VERSION_CONFLICT_CODE, SUBMISSION_CONFLICT_CODE}:
+        return Response(payload, status=status.HTTP_409_CONFLICT)
+    if code in SCHEDULING_FAILURE_CODES:
+        return Response(payload, status=status.HTTP_403_FORBIDDEN)
+    return Response(payload, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _contains_error_code(errors, expected_code):
+    if isinstance(errors, dict):
+        return any(
+            _contains_error_code(value, expected_code)
+            for value in errors.values()
+        )
+    if isinstance(errors, (list, tuple)):
+        return any(
+            _contains_error_code(value, expected_code)
+            for value in errors
+        )
+    return getattr(errors, "code", None) == expected_code
+
+
+def _draft_request_error_response(errors):
+    """Map serializer failures to the fixed public draft error contract."""
+    answers_errors = errors.get("answers")
+    if _contains_error_code(answers_errors, "max_length"):
+        code = DRAFT_TOO_MANY_ANSWERS_CODE
+    elif "revision" in errors:
+        code = DRAFT_INVALID_REVISION_CODE
+    elif "answers" in errors:
+        code = DRAFT_MALFORMED_ANSWER_CODE
+    else:
+        code = DRAFT_INVALID_CODE
+
+    return Response(
+        {
+            "code": code,
+            "detail": DRAFT_ERROR_DETAILS.get(code, DRAFT_INVALID_MESSAGE),
+        },
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 class StudentDeliveryAPIView(APIView):
     permission_classes = (IsAuthenticated, IsStudentRole)
 
@@ -772,6 +876,33 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
         return Response(
             StudentAssessmentDetailSerializer(assessment).data
         )
+
+
+class StudentDraftView(StudentDeliveryAPIView):
+    def get(self, request, assignment_id):
+        try:
+            snapshot = load_student_assessment_draft(
+                assignment_id,
+                request.user,
+            )
+        except DjangoValidationError as exc:
+            return _draft_error_response(exc)
+        return Response(StudentDraftSnapshotSerializer(snapshot).data)
+
+    def put(self, request, assignment_id):
+        serializer = StudentDraftWriteSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _draft_request_error_response(serializer.errors)
+        try:
+            snapshot = save_student_assessment_draft(
+                assignment_id,
+                request.user,
+                revision=serializer.validated_data["revision"],
+                answers=serializer.validated_data["answers"],
+            )
+        except DjangoValidationError as exc:
+            return _draft_error_response(exc)
+        return Response(StudentDraftSnapshotSerializer(snapshot).data)
 
 
 class StudentSubmitAssignmentView(StudentDeliveryAPIView):

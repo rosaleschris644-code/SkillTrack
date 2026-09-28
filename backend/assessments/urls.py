@@ -18,6 +18,7 @@ from .views import RecommendationDetailView
 from .views import RecommendationGenerateView
 from .views import StudentAssignedAssessmentListView
 from .views import StudentAssignmentDetailView
+from .views import StudentDraftView
 from .views import StudentRecommendationView
 from .views import StudentResultView
 from .views import StudentSubmitAssignmentView
@@ -138,6 +139,11 @@ urlpatterns = [
         "assigned/<int:assignment_id>/",
         StudentAssignmentDetailView.as_view(),
         name="assigned-detail",
+    ),
+    path(
+        "assigned/<int:assignment_id>/draft/",
+        StudentDraftView.as_view(),
+        name="assigned-draft",
     ),
     path(
         "assigned/<int:assignment_id>/submit/",
