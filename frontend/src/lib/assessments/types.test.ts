@@ -9,10 +9,112 @@ import {
   parseManagedAssessmentList,
   parseStudentAssessmentDetail,
   parseStudentAssignmentListItem,
+  parseStudentDraftApiError,
+  parseStudentDraftSnapshot,
+  parseStudentDraftWriteInput,
   parseAssignmentSchedulingApiError,
   parseStudentSubmitPassthroughError,
   parseTeacherAssignmentListItem,
 } from "@/lib/assessments/types";
+
+describe("student draft wire parsers", () => {
+  const answer = { question_id: 11, choice_id: 23 };
+  const snapshot = {
+    revision: 2,
+    updated_at: "2026-09-28T08:30:00.123456Z",
+    answers: [answer],
+  };
+
+  it("accepts empty, partial, and saved canonical snapshots", () => {
+    expect(
+      parseStudentDraftSnapshot({
+        revision: 0,
+        updated_at: null,
+        answers: [],
+      }),
+    ).toEqual({ revision: 0, updated_at: null, answers: [] });
+    expect(parseStudentDraftSnapshot(snapshot)).toEqual(snapshot);
+    expect(parseStudentDraftWriteInput({ revision: 0, answers: [answer] })).toEqual(
+      { revision: 0, answers: [answer] },
+    );
+  });
+
+  it("rejects malformed snapshots and non-allowlisted response fields", () => {
+    for (const value of [
+      { ...snapshot, revision: -1 },
+      { ...snapshot, revision: 1.5 },
+      { ...snapshot, updated_at: "not-a-date" },
+      { ...snapshot, answers: [{ question_id: true, choice_id: 23 }] },
+      { ...snapshot, answers: [{ question_id: 11, choice_id: 0 }] },
+      { ...snapshot, score: 100 },
+      {
+        ...snapshot,
+        answers: [{ ...answer, is_correct: true }],
+      },
+    ]) {
+      expect(parseStudentDraftSnapshot(value)).toBeNull();
+    }
+  });
+
+  it("strictly validates PUT identifiers, revision, shape, and size", () => {
+    for (const value of [
+      {},
+      { revision: 0 },
+      { answers: [] },
+      { revision: true, answers: [] },
+      { revision: 0, answers: "invalid" },
+      { revision: 0, answers: [{ question_id: 1.5, choice_id: 2 }] },
+      { revision: 0, answers: [{ question_id: 1, choice_id: false }] },
+      { revision: 0, answers: [answer], extra: true },
+      { revision: 0, answers: Array.from({ length: 201 }, () => answer) },
+    ]) {
+      expect(parseStudentDraftWriteInput(value)).toBeNull();
+    }
+    expect(
+      parseStudentDraftWriteInput({
+        revision: 0,
+        answers: Array.from({ length: 200 }, (_, index) => ({
+          question_id: index + 1,
+          choice_id: index + 201,
+        })),
+      })?.answers,
+    ).toHaveLength(200);
+  });
+
+  it("accepts only fixed draft errors at their approved statuses", () => {
+    const malformed = {
+      code: "draft.malformed_answer",
+      detail: "Each draft answer must name a question and its selected choice.",
+    };
+    const conflict = {
+      code: "draft.version_conflict",
+      detail: "This draft has changed. Reload it before saving again.",
+    };
+    const scheduled = {
+      code: "assignment.not_open",
+      detail: "This assessment is not available yet.",
+    };
+    const relationship = {
+      code: "draft.unknown_questions",
+      detail: "Some draft answers do not belong to this assessment.",
+      question_ids: [11],
+    };
+
+    expect(parseStudentDraftApiError(malformed, 400)).toEqual(malformed);
+    expect(parseStudentDraftApiError(conflict, 409)).toEqual(conflict);
+    expect(parseStudentDraftApiError(scheduled, 403)).toEqual(scheduled);
+    expect(parseStudentDraftApiError(relationship, 400)).toEqual(relationship);
+    expect(parseStudentDraftApiError(conflict, 400)).toBeNull();
+    expect(parseStudentDraftApiError({ ...malformed, detail: "private" }, 400)).toBeNull();
+    expect(parseStudentDraftApiError({ ...scheduled, token: "unsafe" }, 403)).toBeNull();
+    expect(
+      parseStudentDraftApiError(
+        { ...malformed, question_ids: [11] },
+        400,
+      ),
+    ).toBeNull();
+  });
+});
 
 const baseAssessment = {
   id: 1,

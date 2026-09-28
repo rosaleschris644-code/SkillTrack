@@ -298,6 +298,28 @@ export interface StudentDeliveryApiError {
   question_ids?: number[];
 }
 
+export interface StudentDraftAnswer {
+  question_id: number;
+  choice_id: number;
+}
+
+export interface StudentDraftSnapshot {
+  revision: number;
+  updated_at: string | null;
+  answers: StudentDraftAnswer[];
+}
+
+export interface StudentDraftWriteInput {
+  revision: number;
+  answers: StudentDraftAnswer[];
+}
+
+export interface StudentDraftApiError {
+  code: string;
+  detail: string;
+  question_ids?: number[];
+}
+
 export interface AssessmentValidationError {
   code: string;
   message: string;
@@ -1261,6 +1283,175 @@ export function parseStudentSubmitPassthroughError(
     };
   }
   return null;
+}
+
+const STUDENT_DRAFT_KEYS = ["revision", "updated_at", "answers"] as const;
+const STUDENT_DRAFT_ANSWER_KEYS = ["question_id", "choice_id"] as const;
+const STUDENT_DRAFT_WRITE_KEYS = ["revision", "answers"] as const;
+const MAX_STUDENT_DRAFT_ANSWERS = 200;
+
+function hasExactKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+): boolean {
+  const actualKeys = Object.keys(value);
+  return (
+    actualKeys.length === keys.length && keys.every((key) => key in value)
+  );
+}
+
+function isSafeIntegerAtLeast(value: unknown, minimum: number): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= minimum
+  );
+}
+
+function parseStudentDraftAnswer(value: unknown): StudentDraftAnswer | null {
+  if (!isRecord(value) || !hasExactKeys(value, STUDENT_DRAFT_ANSWER_KEYS)) {
+    return null;
+  }
+  const { question_id, choice_id } = value;
+  if (
+    !isSafeIntegerAtLeast(question_id, 1) ||
+    !isSafeIntegerAtLeast(choice_id, 1)
+  ) {
+    return null;
+  }
+  return { question_id, choice_id };
+}
+
+function parseStudentDraftAnswers(value: unknown): StudentDraftAnswer[] | null {
+  if (!Array.isArray(value) || value.length > MAX_STUDENT_DRAFT_ANSWERS) {
+    return null;
+  }
+  const answers: StudentDraftAnswer[] = [];
+  for (const answer of value) {
+    const parsed = parseStudentDraftAnswer(answer);
+    if (!parsed) {
+      return null;
+    }
+    answers.push(parsed);
+  }
+  return answers;
+}
+
+export function parseStudentDraftSnapshot(
+  value: unknown,
+): StudentDraftSnapshot | null {
+  if (!isRecord(value) || !hasExactKeys(value, STUDENT_DRAFT_KEYS)) {
+    return null;
+  }
+  const answers = parseStudentDraftAnswers(value.answers);
+  const { revision, updated_at } = value;
+  if (
+    !isSafeIntegerAtLeast(revision, 0) ||
+    (updated_at !== null && !isValidIsoDateTime(updated_at)) ||
+    !answers
+  ) {
+    return null;
+  }
+  return { revision, updated_at, answers };
+}
+
+export function parseStudentDraftWriteInput(
+  value: unknown,
+): StudentDraftWriteInput | null {
+  if (!isRecord(value) || !hasExactKeys(value, STUDENT_DRAFT_WRITE_KEYS)) {
+    return null;
+  }
+  const answers = parseStudentDraftAnswers(value.answers);
+  if (!isSafeIntegerAtLeast(value.revision, 0) || !answers) {
+    return null;
+  }
+  return { revision: value.revision, answers };
+}
+
+const STUDENT_DRAFT_ERROR_DETAILS = {
+  "draft.invalid": "The draft request could not be completed.",
+  "draft.invalid_revision": "Use a valid draft revision.",
+  "draft.too_many_answers": "A draft may contain at most 200 answers.",
+  "draft.malformed_answer":
+    "Each draft answer must name a question and its selected choice.",
+  "draft.duplicate_questions":
+    "Each question may appear only once in a draft.",
+  "draft.unknown_questions":
+    "Some draft answers do not belong to this assessment.",
+  "draft.choice_question_mismatch":
+    "Each draft answer must select a choice from its own question.",
+  "draft.version_conflict":
+    "This draft has changed. Reload it before saving again.",
+  "submission.already_submitted":
+    "This assessment has already been submitted.",
+  "assignment.not_open": "This assessment is not available yet.",
+  "assignment.deadline_passed":
+    "The deadline for this assessment has passed.",
+} as const;
+
+const STUDENT_DRAFT_ERROR_STATUSES: Record<
+  keyof typeof STUDENT_DRAFT_ERROR_DETAILS,
+  number
+> = {
+  "draft.invalid": 400,
+  "draft.invalid_revision": 400,
+  "draft.too_many_answers": 400,
+  "draft.malformed_answer": 400,
+  "draft.duplicate_questions": 400,
+  "draft.unknown_questions": 400,
+  "draft.choice_question_mismatch": 400,
+  "draft.version_conflict": 409,
+  "submission.already_submitted": 409,
+  "assignment.not_open": 403,
+  "assignment.deadline_passed": 403,
+};
+
+const DRAFT_QUESTION_ERROR_CODES = new Set([
+  "draft.duplicate_questions",
+  "draft.unknown_questions",
+  "draft.choice_question_mismatch",
+]);
+
+export function parseStudentDraftApiError(
+  value: unknown,
+  status: number,
+): StudentDraftApiError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const { code, detail, question_ids } = value;
+  if (
+    typeof code !== "string" ||
+    !(code in STUDENT_DRAFT_ERROR_DETAILS)
+  ) {
+    return null;
+  }
+  const approvedCode = code as keyof typeof STUDENT_DRAFT_ERROR_DETAILS;
+  const approvedDetail = STUDENT_DRAFT_ERROR_DETAILS[approvedCode];
+  if (
+    STUDENT_DRAFT_ERROR_STATUSES[approvedCode] !== status ||
+    detail !== approvedDetail
+  ) {
+    return null;
+  }
+
+  const allowsQuestionIds = DRAFT_QUESTION_ERROR_CODES.has(code);
+  const expectedKeys = question_ids === undefined ? 2 : 3;
+  if (Object.keys(value).length !== expectedKeys) {
+    return null;
+  }
+  if (question_ids === undefined) {
+    return { code: approvedCode, detail: approvedDetail };
+  }
+  if (
+    !allowsQuestionIds ||
+    !Array.isArray(question_ids) ||
+    question_ids.length > MAX_STUDENT_DRAFT_ANSWERS ||
+    question_ids.some((id) => !isSafeIntegerAtLeast(id, 1))
+  ) {
+    return null;
+  }
+  return { code: approvedCode, detail: approvedDetail, question_ids };
 }
 
 export function parseAssessmentDetail(
