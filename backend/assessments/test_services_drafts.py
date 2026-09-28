@@ -16,6 +16,7 @@ from django.utils import timezone
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import StudentAnswer
 from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentDraft
 from .models import StudentAssessmentDraftAnswer
@@ -522,6 +523,102 @@ class StudentAssessmentDraftServiceTests(TestCase):
 
         self.assertFalse(StudentAssessmentDraft.objects.exists())
 
+    def test_successful_submission_deletes_draft_and_preserves_official_result(
+        self,
+    ):
+        self.save(answers=[self.answer(self.first_question, correct=False)])
+
+        submission = submit_assessment_answers(
+            self.assignment.pk,
+            self.student,
+            [
+                self.answer(self.first_question),
+                self.answer(self.second_question, correct=False),
+            ],
+        )
+
+        self.assertFalse(StudentAssessmentDraft.objects.exists())
+        self.assertFalse(StudentAssessmentDraftAnswer.objects.exists())
+        self.assertEqual(submission.earned_points, 1)
+        self.assertEqual(submission.total_points, 2)
+        self.assertEqual(submission.answers.count(), 2)
+        self.assertEqual(
+            submission.answers.get(
+                question=self.first_question,
+            ).selected_choice_id,
+            self.first_question.choices.get(is_correct=True).pk,
+        )
+
+    def test_invalid_submission_preserves_draft_snapshot(self):
+        saved = self.save(answers=[self.answer(self.first_question)])
+
+        self.assert_validation_code(
+            "answers.missing_questions",
+            lambda: submit_assessment_answers(
+                self.assignment.pk,
+                self.student,
+                [self.answer(self.first_question)],
+            ),
+        )
+
+        draft = StudentAssessmentDraft.objects.get(assignment=self.assignment)
+        self.assertEqual(draft.revision, saved.revision)
+        self.assertEqual(draft.answers.count(), 1)
+        self.assertFalse(Submission.objects.exists())
+
+    def test_scheduling_rejection_preserves_draft_snapshot(self):
+        saved = self.save(answers=[self.answer(self.first_question)])
+        StudentAssessmentAssignment.objects.filter(pk=self.assignment.pk).update(
+            due_at=timezone.now() - timedelta(minutes=1),
+        )
+        self.assignment.refresh_from_db()
+
+        self.assert_validation_code(
+            "assignment.deadline_passed",
+            lambda: submit_assessment_answers(
+                self.assignment.pk,
+                self.student,
+                [
+                    self.answer(self.first_question),
+                    self.answer(self.second_question),
+                ],
+            ),
+        )
+
+        draft = StudentAssessmentDraft.objects.get(assignment=self.assignment)
+        self.assertEqual(draft.revision, saved.revision)
+        self.assertEqual(draft.answers.count(), 1)
+        self.assertFalse(Submission.objects.exists())
+
+    def test_cleanup_failure_rolls_back_submission_and_preserves_draft(self):
+        saved = self.save(answers=[self.answer(self.first_question)])
+        original_delete = StudentAssessmentDraft.delete
+
+        def delete_then_fail(draft, *args, **kwargs):
+            original_delete(draft, *args, **kwargs)
+            raise RuntimeError("simulated cleanup failure")
+
+        with patch.object(
+            StudentAssessmentDraft,
+            "delete",
+            delete_then_fail,
+        ):
+            with self.assertRaises(RuntimeError):
+                submit_assessment_answers(
+                    self.assignment.pk,
+                    self.student,
+                    [
+                        self.answer(self.first_question),
+                        self.answer(self.second_question),
+                    ],
+                )
+
+        draft = StudentAssessmentDraft.objects.get(assignment=self.assignment)
+        self.assertEqual(draft.revision, saved.revision)
+        self.assertEqual(draft.answers.count(), 1)
+        self.assertFalse(Submission.objects.exists())
+        self.assertFalse(StudentAnswer.objects.exists())
+
     def test_snapshot_exposes_only_revision_timestamp_and_selected_ids(self):
         snapshot = self.save(answers=[self.answer(self.first_question)])
 
@@ -723,7 +820,10 @@ class StudentAssessmentDraftServiceConcurrencyTests(TransactionTestCase):
             Submission.objects.filter(assignment=self.assignment).count(),
             1,
         )
-        self.assertEqual(
-            StudentAssessmentDraft.objects.filter(assignment=self.assignment).exists(),
-            save_outcome == "saved-first",
+        self.assertFalse(
+            StudentAssessmentDraft.objects.filter(
+                assignment=self.assignment,
+            ).exists(),
         )
+        self.assertFalse(StudentAssessmentDraftAnswer.objects.exists())
+        self.assertEqual(StudentAnswer.objects.count(), 1)

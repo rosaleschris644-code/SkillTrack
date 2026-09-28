@@ -457,6 +457,15 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
                 code="submission.already_submitted",
             )
 
+        # Keep the same Assessment -> Assignment -> Draft order used by draft
+        # saves. Holding the optional draft lock through final persistence
+        # serializes autosave with submission without reversing lock order.
+        draft = (
+            StudentAssessmentDraft.objects.select_for_update()
+            .filter(assignment=assignment)
+            .first()
+        )
+
         enforce_assignment_availability(assignment)
 
         questions = {
@@ -548,6 +557,10 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             )
             for question, choice, points_awarded in scored
         )
+        if draft is not None:
+            # Cascading draft-answer cleanup is part of this atomic submission.
+            # A cleanup/database error therefore preserves the complete draft.
+            draft.delete()
         return submission
 
 

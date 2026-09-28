@@ -527,6 +527,10 @@ class StudentResultAPITests(StudentDeliveryAPITestCase):
         self.assertNotIn("draft", response.data)
         self.assertNotIn("revision", response.data)
         self.assertNotIn("selected_choice", response.data)
+        self.assertFalse(
+            StudentAssessmentDraft.objects.filter(assignment=assignment).exists(),
+        )
+        self.assertFalse(StudentAssessmentDraftAnswer.objects.exists())
 
     def test_result_for_another_students_assignment_returns_404(self):
         assessment = self.make_assessment()
