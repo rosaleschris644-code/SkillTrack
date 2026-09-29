@@ -24,6 +24,7 @@ import type {
   StudentAssessmentDetail,
   StudentDeliveryApiError,
   StudentDraftAnswer,
+  SubmissionAnswerInput,
   SubmissionResult,
 } from "@/lib/assessments/types";
 
@@ -506,6 +507,9 @@ export function StudentAssessmentTakeForm({
     questionPosition: number,
     choiceId: number,
   ) {
+    if (pendingRef.current) {
+      return;
+    }
     dirtyQuestionIdsRef.current.add(questionId);
     localVersionRef.current += 1;
     setAnswers((prev) => {
@@ -607,9 +611,19 @@ export function StudentAssessmentTakeForm({
       return;
     }
 
-    const unanswered = assessment.questions
-      .filter((question) => answers[question.id] === undefined)
-      .map((question) => question.position);
+    const submissionAnswers: SubmissionAnswerInput[] = [];
+    const unanswered: number[] = [];
+    for (const question of assessment.questions) {
+      const choiceId = answersRef.current[question.id];
+      if (choiceId === undefined) {
+        unanswered.push(question.position);
+      } else {
+        submissionAnswers.push({
+          question_id: question.id,
+          choice_id: choiceId,
+        });
+      }
+    }
     if (unanswered.length > 0) {
       setIncompleteQuestions(unanswered);
       return;
@@ -641,10 +655,7 @@ export function StudentAssessmentTakeForm({
       }
       const result = await submitAssignedAssessment(
         assignmentId,
-        Object.entries(answers).map(([questionId, choiceId]) => ({
-          question_id: Number(questionId),
-          choice_id: choiceId,
-        })),
+        submissionAnswers,
         controller.signal,
       );
       if (result.ok) {
@@ -837,6 +848,7 @@ export function StudentAssessmentTakeForm({
                       name={`question-${question.id}`}
                       value={choice.id}
                       checked={isSelected}
+                      disabled={isSubmitting}
                       onChange={() =>
                         handleAnswerChange(
                           question.id,

@@ -542,7 +542,7 @@ describe("student assessment draft recovery and autosave", () => {
     expect(mocks.saveStudentAssessmentDraft).toHaveBeenCalledTimes(1);
   });
 
-  it("waits for an in-flight autosave before manual submission", async () => {
+  it("freezes the submitted answers while waiting for an in-flight autosave", async () => {
     const save = deferred<{
       ok: true;
       status: number;
@@ -559,7 +559,22 @@ describe("student assessment draft recovery and autosave", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
     fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
     await advanceAutosave();
-    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+    const submitButton = screen.getByRole("button", {
+      name: "Submit assessment",
+    });
+    fireEvent.click(submitButton);
+    expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
+
+    const copper = screen.getByRole("radio", { name: "Copper" });
+    const wood = screen.getByRole("radio", { name: "Wood" });
+    const mercury = screen.getByRole("radio", { name: "Mercury" });
+    expect(copper).toBeDisabled();
+    expect(wood).toBeDisabled();
+    expect(mercury).toBeDisabled();
+    fireEvent.click(wood);
+    fireEvent.click(submitButton);
+    expect(copper).toBeChecked();
+    expect(wood).not.toBeChecked();
     expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
 
     save.resolve({
@@ -577,6 +592,51 @@ describe("student assessment draft recovery and autosave", () => {
     await settleEffects();
 
     expect(mocks.submitAssignedAssessment).toHaveBeenCalledTimes(1);
+    expect(mocks.submitAssignedAssessment).toHaveBeenCalledWith(
+      4,
+      [
+        { question_id: 11, choice_id: 101 },
+        { question_id: 12, choice_id: 103 },
+      ],
+      expect.any(AbortSignal),
+    );
+    expect(onSubmitted).toHaveBeenCalledWith(submittedResult);
+  });
+
+  it("restores answer editing after a recoverable submission failure", async () => {
+    mocks.submitAssignedAssessment
+      .mockResolvedValueOnce({ ok: false, status: 503, error: null })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        data: submittedResult,
+      });
+    const onSubmitted = renderForm();
+    await settleEffects();
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+    await settleEffects();
+
+    const wood = screen.getByRole("radio", { name: "Wood" });
+    expect(wood).not.toBeDisabled();
+    fireEvent.click(wood);
+    expect(wood).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+    await settleEffects();
+
+    expect(mocks.submitAssignedAssessment).toHaveBeenCalledTimes(2);
+    expect(mocks.submitAssignedAssessment).toHaveBeenNthCalledWith(
+      2,
+      4,
+      [
+        { question_id: 11, choice_id: 102 },
+        { question_id: 12, choice_id: 103 },
+      ],
+      expect.any(AbortSignal),
+    );
     expect(onSubmitted).toHaveBeenCalledWith(submittedResult);
   });
 });
