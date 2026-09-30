@@ -594,6 +594,23 @@ TIMED_ASSESSMENT_REQUIRED_CODE = "assignment.not_timed"
 TIMED_ASSESSMENT_REQUIRED_MESSAGE = (
     "This assessment does not require a timed start."
 )
+TIMING_STATUS_UNTIMED = "UNTIMED"
+TIMING_STATUS_NOT_STARTED = "NOT_STARTED"
+TIMING_STATUS_ACTIVE = "ACTIVE"
+TIMING_STATUS_EXPIRED = "EXPIRED"
+TIMING_STATUS_SUBMITTED = "SUBMITTED"
+
+
+@dataclass(frozen=True)
+class StudentAssessmentTimingSnapshot:
+    status: str
+    availability_code: str | None
+    available_from: datetime | None
+    due_at: datetime | None
+    started_at: datetime | None
+    expires_at: datetime | None
+    effective_cutoff: datetime | None
+    server_now: datetime
 
 
 def enforce_assignment_availability(assignment, *, at=None) -> None:
@@ -622,6 +639,79 @@ def calculate_effective_assignment_cutoff(*, due_at=None, expires_at=None):
     """Return the earliest configured assignment cutoff, if one exists."""
     cutoffs = [value for value in (due_at, expires_at) if value is not None]
     return min(cutoffs) if cutoffs else None
+
+
+def build_student_assessment_timing_snapshot(
+    assignment,
+    *,
+    at=None,
+    is_submitted=False,
+):
+    """Describe one assignment's timing using an authoritative server time."""
+    server_now = at or timezone.now()
+    effective_cutoff = calculate_effective_assignment_cutoff(
+        due_at=assignment.due_at,
+        expires_at=assignment.expires_at,
+    )
+
+    availability_code = None
+    if not is_submitted:
+        if assignment.available_from and server_now < assignment.available_from:
+            availability_code = ASSIGNMENT_NOT_OPEN_CODE
+        elif assignment.due_at and server_now >= assignment.due_at:
+            availability_code = ASSIGNMENT_DEADLINE_PASSED_CODE
+
+    if is_submitted:
+        timing_status = TIMING_STATUS_SUBMITTED
+    elif assignment.assessment.duration_minutes is None:
+        timing_status = TIMING_STATUS_UNTIMED
+    elif assignment.started_at is None:
+        if effective_cutoff and server_now >= effective_cutoff:
+            timing_status = TIMING_STATUS_EXPIRED
+        else:
+            timing_status = TIMING_STATUS_NOT_STARTED
+    elif effective_cutoff and server_now >= effective_cutoff:
+        timing_status = TIMING_STATUS_EXPIRED
+    else:
+        timing_status = TIMING_STATUS_ACTIVE
+
+    return StudentAssessmentTimingSnapshot(
+        status=timing_status,
+        availability_code=availability_code,
+        available_from=assignment.available_from,
+        due_at=assignment.due_at,
+        started_at=assignment.started_at,
+        expires_at=assignment.expires_at,
+        effective_cutoff=effective_cutoff,
+        server_now=server_now,
+    )
+
+
+def get_student_assessment_timing_status(assignment_id, student):
+    """Return authoritative timing status for one owned student assignment."""
+    user_model = get_user_model()
+    if getattr(student, "role", None) != user_model.Role.STUDENT:
+        raise PermissionDenied
+
+    assignment = (
+        StudentAssessmentAssignment.objects.select_related("assessment")
+        .filter(pk=assignment_id, student=student)
+        .first()
+    )
+    if assignment is None:
+        raise Http404
+
+    is_submitted = Submission.objects.filter(assignment=assignment).exists()
+    if (
+        not is_submitted
+        and assignment.assessment.status != Assessment.Status.PUBLISHED
+    ):
+        raise Http404
+
+    return build_student_assessment_timing_snapshot(
+        assignment,
+        is_submitted=is_submitted,
+    )
 
 
 def start_timed_assessment_assignment(assignment_id, student):

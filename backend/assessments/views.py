@@ -10,6 +10,7 @@ from django.db.models import OuterRef
 from django.db.models import Sum
 from django.db.models import Value
 from django.db.models.functions import Coalesce
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework import status
@@ -46,6 +47,7 @@ from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
 from .serializers import RecommendationActionSerializer
 from .serializers import StudentAssessmentDetailSerializer
+from .serializers import StudentAssessmentTimingSerializer
 from .serializers import StudentAssignmentListItemSerializer
 from .serializers import StudentDraftSnapshotSerializer
 from .serializers import StudentDraftWriteSerializer
@@ -82,6 +84,8 @@ from .services import ASSIGNMENT_DEADLINE_PASSED_CODE
 from .services import ASSIGNMENT_DEADLINE_PASSED_MESSAGE
 from .services import ASSIGNMENT_NOT_OPEN_CODE
 from .services import ASSIGNMENT_NOT_OPEN_MESSAGE
+from .services import TIMED_ASSESSMENT_REQUIRED_CODE
+from .services import TIMED_ASSESSMENT_REQUIRED_MESSAGE
 from .services import DRAFT_CHOICE_QUESTION_MISMATCH_CODE
 from .services import DRAFT_CHOICE_QUESTION_MISMATCH_MESSAGE
 from .services import DRAFT_DUPLICATE_QUESTIONS_CODE
@@ -106,11 +110,13 @@ from .services import approve_ai_question_draft
 from .services import approve_recommendation
 from .services import archive_assessment
 from .services import assign_student
+from .services import build_student_assessment_timing_snapshot
 from .services import compute_skill_breakdown
 from .services import close_assessment
 from .services import enforce_assignment_availability
 from .services import generate_recommendation
 from .services import get_recommendation
+from .services import get_student_assessment_timing_status
 from .services import get_student_recommendation
 from .services import get_teacher_dashboard_summary
 from .services import skill_is_compatible_with_assessment
@@ -123,6 +129,7 @@ from .services import publish_assessment
 from .services import reject_recommendation
 from .services import save_student_assessment_draft
 from .services import submit_assessment_answers
+from .services import start_timed_assessment_assignment
 from .services import unassign_student
 from .services import validate_assessment_structure
 
@@ -137,6 +144,8 @@ SCHEDULING_FAILURE_CODES = {
 }
 DRAFT_INVALID_CODE = "draft.invalid"
 DRAFT_INVALID_MESSAGE = "The draft request could not be completed."
+TIMING_ASSIGNMENT_NOT_FOUND_CODE = "assignment.not_found"
+TIMING_ASSIGNMENT_NOT_FOUND_MESSAGE = "This assignment is unavailable."
 DRAFT_ERROR_DETAILS = {
     DRAFT_VERSION_CONFLICT_CODE: DRAFT_VERSION_CONFLICT_MESSAGE,
     DRAFT_INVALID_REVISION_CODE: DRAFT_INVALID_REVISION_MESSAGE,
@@ -826,6 +835,41 @@ def _draft_request_error_response(errors):
     )
 
 
+def _timing_not_found_response():
+    return Response(
+        {
+            "code": TIMING_ASSIGNMENT_NOT_FOUND_CODE,
+            "detail": TIMING_ASSIGNMENT_NOT_FOUND_MESSAGE,
+        },
+        status=status.HTTP_404_NOT_FOUND,
+    )
+
+
+def _timing_error_response(exc):
+    """Map only approved timed-start service errors to public responses."""
+    code = getattr(exc, "code", None)
+    details = {
+        TIMED_ASSESSMENT_REQUIRED_CODE: TIMED_ASSESSMENT_REQUIRED_MESSAGE,
+        ASSIGNMENT_NOT_OPEN_CODE: ASSIGNMENT_NOT_OPEN_MESSAGE,
+        ASSIGNMENT_DEADLINE_PASSED_CODE: ASSIGNMENT_DEADLINE_PASSED_MESSAGE,
+        SUBMISSION_CONFLICT_CODE: "This assessment has already been submitted.",
+    }
+    detail = details.get(code)
+    if detail is None:
+        code = ASSIGNMENT_INVALID_CODE
+        detail = ASSIGNMENT_INVALID_MESSAGE
+
+    response_status = status.HTTP_400_BAD_REQUEST
+    if code in SCHEDULING_FAILURE_CODES:
+        response_status = status.HTTP_403_FORBIDDEN
+    elif code == SUBMISSION_CONFLICT_CODE:
+        response_status = status.HTTP_409_CONFLICT
+    return Response(
+        {"code": code, "detail": detail},
+        status=response_status,
+    )
+
+
 class StudentDeliveryAPIView(APIView):
     permission_classes = (IsAuthenticated, IsStudentRole)
 
@@ -838,6 +882,48 @@ class StudentDeliveryAPIView(APIView):
                 "assessment__questions__choices",
             )
         return get_object_or_404(queryset, pk=assignment_id)
+
+
+class StudentAssignmentTimingView(StudentDeliveryAPIView):
+    def get(self, request, assignment_id):
+        try:
+            snapshot = get_student_assessment_timing_status(
+                assignment_id,
+                request.user,
+            )
+        except Http404:
+            return _timing_not_found_response()
+        return Response(StudentAssessmentTimingSerializer(snapshot).data)
+
+
+class StudentStartTimedAssessmentView(StudentDeliveryAPIView):
+    def post(self, request, assignment_id):
+        if not isinstance(request.data, dict) or request.data:
+            return Response(
+                {
+                    "code": ASSIGNMENT_INVALID_CODE,
+                    "detail": ASSIGNMENT_INVALID_MESSAGE,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            assignment = start_timed_assessment_assignment(
+                assignment_id,
+                request.user,
+            )
+        except Http404:
+            return _timing_not_found_response()
+        except DjangoValidationError as exc:
+            return _timing_error_response(exc)
+
+        snapshot = build_student_assessment_timing_snapshot(
+            assignment,
+            is_submitted=Submission.objects.filter(
+                assignment=assignment,
+            ).exists(),
+        )
+        return Response(StudentAssessmentTimingSerializer(snapshot).data)
 
 
 class StudentAssignedAssessmentListView(StudentDeliveryAPIView):

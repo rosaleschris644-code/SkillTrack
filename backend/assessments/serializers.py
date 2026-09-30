@@ -434,6 +434,23 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class StudentAssessmentTimingSerializer(serializers.Serializer):
+    status = serializers.CharField(read_only=True)
+    availability_code = serializers.CharField(
+        allow_null=True,
+        read_only=True,
+    )
+    available_from = serializers.DateTimeField(allow_null=True, read_only=True)
+    due_at = serializers.DateTimeField(allow_null=True, read_only=True)
+    started_at = serializers.DateTimeField(allow_null=True, read_only=True)
+    expires_at = serializers.DateTimeField(allow_null=True, read_only=True)
+    effective_cutoff = serializers.DateTimeField(
+        allow_null=True,
+        read_only=True,
+    )
+    server_now = serializers.DateTimeField(read_only=True)
+
+
 class AssignableAssessmentSerializer(serializers.ModelSerializer):
     # Annotated by the view: Count("student_assignments") over the actor's
     # own published assessments, so this stays a single query.
