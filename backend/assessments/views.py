@@ -84,6 +84,10 @@ from .services import ASSIGNMENT_DEADLINE_PASSED_CODE
 from .services import ASSIGNMENT_DEADLINE_PASSED_MESSAGE
 from .services import ASSIGNMENT_NOT_OPEN_CODE
 from .services import ASSIGNMENT_NOT_OPEN_MESSAGE
+from .services import ASSIGNMENT_NOT_STARTED_CODE
+from .services import ASSIGNMENT_NOT_STARTED_MESSAGE
+from .services import ASSIGNMENT_EXPIRED_CODE
+from .services import ASSIGNMENT_EXPIRED_MESSAGE
 from .services import TIMED_ASSESSMENT_REQUIRED_CODE
 from .services import TIMED_ASSESSMENT_REQUIRED_MESSAGE
 from .services import DRAFT_CHOICE_QUESTION_MISMATCH_CODE
@@ -113,7 +117,7 @@ from .services import assign_student
 from .services import build_student_assessment_timing_snapshot
 from .services import compute_skill_breakdown
 from .services import close_assessment
-from .services import enforce_assignment_availability
+from .services import enforce_assignment_access
 from .services import generate_recommendation
 from .services import get_recommendation
 from .services import get_student_assessment_timing_status
@@ -141,6 +145,8 @@ NOT_SUBMITTED_CODE = "submission.not_found"
 SCHEDULING_FAILURE_CODES = {
     ASSIGNMENT_NOT_OPEN_CODE,
     ASSIGNMENT_DEADLINE_PASSED_CODE,
+    ASSIGNMENT_NOT_STARTED_CODE,
+    ASSIGNMENT_EXPIRED_CODE,
 }
 DRAFT_INVALID_CODE = "draft.invalid"
 DRAFT_INVALID_MESSAGE = "The draft request could not be completed."
@@ -158,6 +164,8 @@ DRAFT_ERROR_DETAILS = {
     ),
     ASSIGNMENT_NOT_OPEN_CODE: ASSIGNMENT_NOT_OPEN_MESSAGE,
     ASSIGNMENT_DEADLINE_PASSED_CODE: ASSIGNMENT_DEADLINE_PASSED_MESSAGE,
+    ASSIGNMENT_NOT_STARTED_CODE: ASSIGNMENT_NOT_STARTED_MESSAGE,
+    ASSIGNMENT_EXPIRED_CODE: ASSIGNMENT_EXPIRED_MESSAGE,
     SUBMISSION_CONFLICT_CODE: "This assessment has already been submitted.",
 }
 DRAFT_QUESTION_ERROR_CODES = {
@@ -951,7 +959,7 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
         assignment = self.get_assignment(assignment_id)
         if not Submission.objects.filter(assignment=assignment).exists():
             try:
-                enforce_assignment_availability(assignment)
+                enforce_assignment_access(assignment)
             except DjangoValidationError as exc:
                 return _submission_error_response(exc)
         assessment = (

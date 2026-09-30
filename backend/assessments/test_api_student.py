@@ -61,7 +61,7 @@ class StudentDeliveryAPITestCase(APITestCase):
             "instructions": "Choose one answer per question.",
             "subject": "Mathematics",
             "status": Assessment.Status.PUBLISHED,
-            "duration_minutes": 20,
+            "duration_minutes": None,
         }
         values.update(overrides)
         return Assessment.objects.create(**values)

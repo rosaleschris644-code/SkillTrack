@@ -467,7 +467,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             .first()
         )
 
-        enforce_assignment_availability(assignment)
+        enforce_assignment_access(assignment)
 
         questions = {
             question.pk: question for question in assessment.questions.all()
@@ -537,7 +537,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
 
         # Re-check immediately before persistence so time spent validating and
         # scoring cannot carry an otherwise valid request past its deadline.
-        enforce_assignment_availability(assignment)
+        enforce_assignment_access(assignment)
         submission = Submission.objects.create(
             assignment=assignment,
             status=Submission.Status.SCORED,
@@ -547,7 +547,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         # ``submitted_at`` is the authoritative persisted server timestamp.
         # Raising here rolls the insert back if the deadline elapsed in the
         # narrow gap after the pre-persistence check.
-        enforce_assignment_availability(assignment, at=submission.submitted_at)
+        enforce_assignment_access(assignment, at=submission.submitted_at)
         StudentAnswer.objects.bulk_create(
             StudentAnswer(
                 submission=submission,
@@ -562,6 +562,10 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             # Cascading draft-answer cleanup is part of this atomic submission.
             # A cleanup/database error therefore preserves the complete draft.
             draft.delete()
+        # Sample authoritative server time once more after every persistence
+        # step. Raising here rolls back the submission, its answers, and draft
+        # cleanup if the effective cutoff was crossed during those writes.
+        enforce_assignment_access(assignment)
         return submission
 
 
@@ -590,6 +594,10 @@ ASSIGNMENT_DEADLINE_PASSED_CODE = "assignment.deadline_passed"
 ASSIGNMENT_DEADLINE_PASSED_MESSAGE = (
     "The deadline for this assessment has passed."
 )
+ASSIGNMENT_NOT_STARTED_CODE = "assignment.not_started"
+ASSIGNMENT_NOT_STARTED_MESSAGE = "Start this assessment before answering."
+ASSIGNMENT_EXPIRED_CODE = "assignment.expired"
+ASSIGNMENT_EXPIRED_MESSAGE = "The time limit for this assessment has expired."
 TIMED_ASSESSMENT_REQUIRED_CODE = "assignment.not_timed"
 TIMED_ASSESSMENT_REQUIRED_MESSAGE = (
     "This assessment does not require a timed start."
@@ -639,6 +647,30 @@ def calculate_effective_assignment_cutoff(*, due_at=None, expires_at=None):
     """Return the earliest configured assignment cutoff, if one exists."""
     cutoffs = [value for value in (due_at, expires_at) if value is not None]
     return min(cutoffs) if cutoffs else None
+
+
+def enforce_assignment_access(assignment, *, at=None) -> None:
+    """Enforce scheduling plus the server-authoritative timed attempt window."""
+    current_time = at or timezone.now()
+    enforce_assignment_availability(assignment, at=current_time)
+
+    if assignment.assessment.duration_minutes is None:
+        return
+    if assignment.started_at is None or assignment.expires_at is None:
+        raise ValidationError(
+            ASSIGNMENT_NOT_STARTED_MESSAGE,
+            code=ASSIGNMENT_NOT_STARTED_CODE,
+        )
+
+    effective_cutoff = calculate_effective_assignment_cutoff(
+        due_at=assignment.due_at,
+        expires_at=assignment.expires_at,
+    )
+    if effective_cutoff and current_time >= effective_cutoff:
+        raise ValidationError(
+            ASSIGNMENT_EXPIRED_MESSAGE,
+            code=ASSIGNMENT_EXPIRED_CODE,
+        )
 
 
 def build_student_assessment_timing_snapshot(
@@ -949,7 +981,7 @@ def _lock_student_draft_context(assignment_id, student):
             "This assessment has already been submitted.",
             code="submission.already_submitted",
         )
-    enforce_assignment_availability(assignment)
+    enforce_assignment_access(assignment)
 
     draft = (
         StudentAssessmentDraft.objects.select_for_update()
@@ -1061,7 +1093,7 @@ def save_student_assessment_draft(
                     DRAFT_VERSION_CONFLICT_MESSAGE,
                     code=DRAFT_VERSION_CONFLICT_CODE,
                 )
-            enforce_assignment_availability(assignment)
+            enforce_assignment_access(assignment)
             return current
 
         if revision != current.revision:
@@ -1078,7 +1110,7 @@ def save_student_assessment_draft(
                 "This assessment has already been submitted.",
                 code="submission.already_submitted",
             )
-        enforce_assignment_availability(assignment)
+        enforce_assignment_access(assignment)
 
         if draft is None:
             draft = StudentAssessmentDraft.objects.create(
@@ -1101,7 +1133,7 @@ def save_student_assessment_draft(
         # Match final submission's rollback safeguard: database work may cross
         # a strict deadline after the pre-write check. Raising here keeps the
         # replacement, revision change, and any new draft inside the rollback.
-        enforce_assignment_availability(assignment)
+        enforce_assignment_access(assignment)
         return StudentAssessmentDraftSnapshot(
             revision=draft.revision,
             updated_at=draft.updated_at,

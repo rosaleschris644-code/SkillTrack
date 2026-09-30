@@ -21,7 +21,7 @@ from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentDraft
 from .models import StudentAssessmentDraftAnswer
 from .models import Submission
-from .services import enforce_assignment_availability
+from .services import enforce_assignment_access
 from .services import load_student_assessment_draft
 from .services import save_student_assessment_draft
 from .services import submit_assessment_answers
@@ -449,13 +449,13 @@ class StudentAssessmentDraftServiceTests(TestCase):
         check_times = iter((before_deadline, before_deadline, deadline))
 
         def enforce_at_test_time(assignment):
-            enforce_assignment_availability(
+            enforce_assignment_access(
                 assignment,
                 at=next(check_times),
             )
 
         with patch(
-            "assessments.services.enforce_assignment_availability",
+            "assessments.services.enforce_assignment_access",
             side_effect=enforce_at_test_time,
         ):
             self.assert_validation_code(
