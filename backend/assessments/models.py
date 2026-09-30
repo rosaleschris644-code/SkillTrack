@@ -227,6 +227,8 @@ class StudentAssessmentAssignment(models.Model):
     )
     available_from = models.DateTimeField(null=True, blank=True)
     due_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
     assigned_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -243,6 +245,17 @@ class StudentAssessmentAssignment(models.Model):
                     | Q(available_from__lt=models.F("due_at"))
                 ),
                 name="studentassignment_schedule_order",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(started_at__isnull=True, expires_at__isnull=True)
+                    | Q(
+                        started_at__isnull=False,
+                        expires_at__isnull=False,
+                        started_at__lt=models.F("expires_at"),
+                    )
+                ),
+                name="studentassignment_timing_pair",
             ),
         ]
 
@@ -288,6 +301,30 @@ class StudentAssessmentAssignment(models.Model):
         ):
             errors.setdefault("due_at", []).append(
                 "The deadline must be after the opening time."
+            )
+
+        if self.started_at and timezone.is_naive(self.started_at):
+            errors.setdefault("started_at", []).append(
+                "Use a timezone-aware start datetime."
+            )
+        if self.expires_at and timezone.is_naive(self.expires_at):
+            errors.setdefault("expires_at", []).append(
+                "Use a timezone-aware expiry datetime."
+            )
+        if bool(self.started_at) != bool(self.expires_at):
+            missing_field = "expires_at" if self.started_at else "started_at"
+            errors.setdefault(missing_field, []).append(
+                "Start and expiry times must be provided together."
+            )
+        elif (
+            self.started_at
+            and self.expires_at
+            and timezone.is_aware(self.started_at)
+            and timezone.is_aware(self.expires_at)
+            and self.started_at >= self.expires_at
+        ):
+            errors.setdefault("expires_at", []).append(
+                "The expiry time must be after the start time."
             )
 
         if errors:

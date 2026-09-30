@@ -1,6 +1,7 @@
 from dataclasses import asdict
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import timedelta
 from itertools import islice
 
 from django.contrib.auth import get_user_model
@@ -589,6 +590,10 @@ ASSIGNMENT_DEADLINE_PASSED_CODE = "assignment.deadline_passed"
 ASSIGNMENT_DEADLINE_PASSED_MESSAGE = (
     "The deadline for this assessment has passed."
 )
+TIMED_ASSESSMENT_REQUIRED_CODE = "assignment.not_timed"
+TIMED_ASSESSMENT_REQUIRED_MESSAGE = (
+    "This assessment does not require a timed start."
+)
 
 
 def enforce_assignment_availability(assignment, *, at=None) -> None:
@@ -604,6 +609,87 @@ def enforce_assignment_availability(assignment, *, at=None) -> None:
             ASSIGNMENT_DEADLINE_PASSED_MESSAGE,
             code=ASSIGNMENT_DEADLINE_PASSED_CODE,
         )
+
+
+def calculate_duration_expiry(started_at, duration_minutes):
+    """Return the duration-derived expiry for one authoritative start time."""
+    if duration_minutes is None:
+        return None
+    return started_at + timedelta(minutes=duration_minutes)
+
+
+def calculate_effective_assignment_cutoff(*, due_at=None, expires_at=None):
+    """Return the earliest configured assignment cutoff, if one exists."""
+    cutoffs = [value for value in (due_at, expires_at) if value is not None]
+    return min(cutoffs) if cutoffs else None
+
+
+def start_timed_assessment_assignment(assignment_id, student):
+    """Atomically record one server-authoritative start for a timed assignment."""
+    user_model = get_user_model()
+    if getattr(student, "role", None) != user_model.Role.STUDENT:
+        raise PermissionDenied
+
+    with transaction.atomic():
+        discovered = (
+            StudentAssessmentAssignment.objects.filter(
+                pk=assignment_id,
+                student=student,
+            )
+            .values("assessment_id")
+            .first()
+        )
+        if discovered is None:
+            raise Http404
+
+        assessment = (
+            Assessment.objects.select_for_update()
+            .filter(
+                pk=discovered["assessment_id"],
+                status=Assessment.Status.PUBLISHED,
+            )
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .filter(
+                pk=assignment_id,
+                student=student,
+                assessment=assessment,
+            )
+            .first()
+        )
+        if assignment is None:
+            raise Http404
+
+        if Submission.objects.filter(assignment=assignment).exists():
+            raise ValidationError(
+                "This assessment has already been submitted.",
+                code="submission.already_submitted",
+            )
+
+        if assessment.duration_minutes is None:
+            raise ValidationError(
+                TIMED_ASSESSMENT_REQUIRED_MESSAGE,
+                code=TIMED_ASSESSMENT_REQUIRED_CODE,
+            )
+
+        authoritative_start = timezone.now()
+        enforce_assignment_availability(assignment, at=authoritative_start)
+
+        if assignment.started_at is not None:
+            return assignment
+
+        assignment.started_at = authoritative_start
+        assignment.expires_at = calculate_duration_expiry(
+            authoritative_start,
+            assessment.duration_minutes,
+        )
+        assignment.save(update_fields=("started_at", "expires_at"))
+        return assignment
 
 
 MAX_DRAFT_ANSWERS = 200
