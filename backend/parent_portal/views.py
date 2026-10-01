@@ -10,6 +10,7 @@ from accounts.permissions import IsParentRole
 from accounts.permissions import IsAdminRole
 from accounts.permissions import IsTeacherOrAdmin
 from assessments.models import ResultRecommendation
+from assessments.services import assessment_results_are_visible
 from assessments.serializers import StudentRecommendationSerializer
 from assessments.serializers import SubmissionResultSerializer
 from assessments.services import compute_skill_breakdown
@@ -142,6 +143,8 @@ def _report_request_error_response(exc):
 
 def _approved_report_payload(report_request):
     submission = report_request.submission
+    if not assessment_results_are_visible(submission.assignment.assessment):
+        raise Http404
     result_data = SubmissionResultSerializer(
         submission,
         context={"skill_breakdown": compute_skill_breakdown(submission)},

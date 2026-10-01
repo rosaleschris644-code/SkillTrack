@@ -88,6 +88,8 @@ class StudentAssessmentAssignmentModelTests(TestCase):
                 "student",
                 "available_from",
                 "due_at",
+                "started_at",
+                "expires_at",
                 "assigned_at",
             ],
         )

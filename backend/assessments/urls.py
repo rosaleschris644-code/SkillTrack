@@ -8,6 +8,7 @@ from .views import AssessmentCloseView
 from .views import AssessmentListCreateView
 from .views import ManagedAssessmentListView
 from .views import AssessmentPublishView
+from .views import AssessmentResultReleaseView
 from .views import AssessmentValidationView
 from .views import AssignableAssessmentListView
 from .views import ChoiceDetailView
@@ -68,6 +69,11 @@ urlpatterns = [
         "<int:assessment_id>/archive/",
         AssessmentArchiveView.as_view(),
         name="archive",
+    ),
+    path(
+        "<int:assessment_id>/release-results/",
+        AssessmentResultReleaseView.as_view(),
+        name="release-results",
     ),
     path(
         "<int:assessment_id>/ai-question-drafts/generate/",

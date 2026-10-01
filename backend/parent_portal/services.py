@@ -6,6 +6,8 @@ from django.http import Http404
 from django.utils import timezone
 
 from assessments.models import Submission
+from assessments.services import assessment_results_are_visible
+from assessments.services import result_visibility_q
 
 from .models import ParentReportRequest
 from .models import ParentStudentLink
@@ -115,7 +117,10 @@ def list_parent_reportable_submissions(parent):
 
     return Submission.objects.select_related(
         "assignment", "assignment__assessment", "assignment__student",
-    ).filter(assignment__student_id__in=linked_student_ids)
+    ).filter(
+        result_visibility_q("assignment__assessment__"),
+        assignment__student_id__in=linked_student_ids,
+    )
 
 
 def list_parent_report_requests(parent):
@@ -124,6 +129,7 @@ def list_parent_report_requests(parent):
         "submission__assignment__assessment",
         "submission__assignment__student",
     ).filter(
+        result_visibility_q("submission__assignment__assessment__"),
         parent=parent,
         submission__assignment__student__student_parent_links__parent=parent,
         submission__assignment__student__student_parent_links__is_verified=True,
@@ -139,10 +145,14 @@ def create_report_request(parent, submission_id) -> ParentReportRequest:
     link exists, matching the same unauthorized-access contract the
     recommendation/result services already use.
     """
-    submission = Submission.objects.select_related("assignment").filter(
+    submission = Submission.objects.select_related(
+        "assignment__assessment",
+    ).filter(
         pk=submission_id,
     ).first()
     if submission is None:
+        raise Http404
+    if not assessment_results_are_visible(submission.assignment.assessment):
         raise Http404
 
     is_verified_link = ParentStudentLink.objects.filter(
@@ -177,6 +187,7 @@ def get_parent_report_request(parent, request_id) -> ParentReportRequest:
         "submission__assignment__assessment",
         "submission__assignment__student",
     ).filter(
+        result_visibility_q("submission__assignment__assessment__"),
         pk=request_id,
         parent=parent,
         submission__assignment__student__student_parent_links__parent=parent,

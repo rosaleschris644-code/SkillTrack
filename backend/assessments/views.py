@@ -4,10 +4,12 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import Count
+from django.db.models import DateTimeField
 from django.db.models import Exists
 from django.db.models import IntegerField
 from django.db.models import OuterRef
 from django.db.models import Sum
+from django.db.models import Subquery
 from django.db.models import Value
 from django.db.models.functions import Coalesce
 from django.http import Http404
@@ -38,6 +40,7 @@ from .serializers import AiQuestionDraftGenerateResponseSerializer
 from .serializers import AssessmentDetailSerializer
 from .serializers import AssessmentListSerializer
 from .serializers import AssessmentLifecycleSerializer
+from .serializers import AssessmentResultReleaseSerializer
 from .serializers import AssessmentWriteSerializer
 from .serializers import ChoiceReadSerializer
 from .serializers import ChoiceWriteSerializer
@@ -59,6 +62,7 @@ from .serializers import TeacherDashboardSummarySerializer
 from .serializers import TeacherRecommendationSerializer
 from .serializers import TeacherResultDetailSerializer
 from .serializers import TeacherResultListItemSerializer
+from .serializers import WithheldSubmissionReceiptSerializer
 from .recommendation_content import RecommendationContentError
 from .recommendation_content import validate_recommendation_content
 from .services import AI_DRAFT_CONFLICT_CODE
@@ -74,6 +78,8 @@ from .services import ASSESSMENT_INVALID_TRANSITION_MESSAGE
 from .services import ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE
 from .services import ASSESSMENT_ARCHIVED_CODE
 from .services import ASSESSMENT_ARCHIVED_MESSAGE
+from .services import ASSESSMENT_RESULTS_UNRELEASED_CODE
+from .services import ASSESSMENT_RESULTS_UNRELEASED_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
 from .services import ASSIGNMENT_ALREADY_EXISTS_MESSAGE
 from .services import ASSIGNMENT_HAS_SUBMISSION_CODE
@@ -110,8 +116,13 @@ from .services import RECOMMENDATION_ALREADY_EXISTS_CODE
 from .services import RECOMMENDATION_ALREADY_EXISTS_MESSAGE
 from .services import RECOMMENDATION_INVALID_TRANSITION_CODE
 from .services import RECOMMENDATION_INVALID_TRANSITION_MESSAGE
+from .services import RESULT_NOT_RELEASED_CODE
+from .services import RESULT_NOT_RELEASED_MESSAGE
+from .services import RESULT_RELEASE_INVALID_TRANSITION_CODE
+from .services import RESULT_RELEASE_INVALID_TRANSITION_MESSAGE
 from .services import approve_ai_question_draft
 from .services import approve_recommendation
+from .services import assessment_results_are_visible
 from .services import archive_assessment
 from .services import assign_student
 from .services import build_student_assessment_timing_snapshot
@@ -131,6 +142,7 @@ from .services import list_teacher_results
 from .services import load_student_assessment_draft
 from .services import publish_assessment
 from .services import reject_recommendation
+from .services import release_assessment_results
 from .services import save_student_assessment_draft
 from .services import submit_assessment_answers
 from .services import start_timed_assessment_assignment
@@ -388,16 +400,47 @@ class AssessmentArchiveView(APIView):
             assessment = archive_assessment(assessment_id, request.user)
         except DjangoValidationError as exc:
             code = getattr(exc, "code", None)
-            if code != ASSESSMENT_INVALID_TRANSITION_CODE:
+            if code == ASSESSMENT_RESULTS_UNRELEASED_CODE:
+                detail = ASSESSMENT_RESULTS_UNRELEASED_MESSAGE
+            else:
                 code = ASSESSMENT_INVALID_TRANSITION_CODE
+                detail = ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE
             return Response(
                 {
                     "code": code,
-                    "detail": ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE,
+                    "detail": detail,
                 },
                 status=status.HTTP_409_CONFLICT,
             )
         return Response(AssessmentLifecycleSerializer(assessment).data)
+
+
+class AssessmentResultReleaseView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def post(self, request, assessment_id):
+        if not isinstance(request.data, dict) or request.data:
+            return Response(
+                {
+                    "code": "assessment.result_release_invalid_request",
+                    "detail": "This request must be an empty JSON object.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            assessment = release_assessment_results(
+                assessment_id,
+                request.user,
+            )
+        except DjangoValidationError:
+            return Response(
+                {
+                    "code": RESULT_RELEASE_INVALID_TRANSITION_CODE,
+                    "detail": RESULT_RELEASE_INVALID_TRANSITION_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(AssessmentResultReleaseSerializer(assessment).data)
 
 
 def _assignment_error_response(exc):
@@ -938,12 +981,19 @@ class StudentAssignedAssessmentListView(StudentDeliveryAPIView):
     def get(self, request):
         # Keeps StudentAssessmentAssignment's own ordering (newest first),
         # which is what a student wants at the top of the list.
+        submitted_at = Submission.objects.filter(
+            assignment=OuterRef("pk"),
+        ).values("submitted_at")[:1]
         assignments = (
             StudentAssessmentAssignment.objects.filter(student=request.user)
             .select_related("assessment")
             .annotate(
                 is_submitted=Exists(
                     Submission.objects.filter(assignment=OuterRef("pk")),
+                ),
+                submitted_at=Subquery(
+                    submitted_at,
+                    output_field=DateTimeField(),
                 ),
             )
         )
@@ -1011,6 +1061,10 @@ class StudentSubmitAssignmentView(StudentDeliveryAPIView):
             )
         except DjangoValidationError as exc:
             return _submission_error_response(exc)
+        if not assessment_results_are_visible(
+            submission.assignment.assessment,
+        ):
+            return Response(WithheldSubmissionReceiptSerializer(submission).data)
         # 200, not 201: the useful payload is the score, not the new row.
         return _result_response(submission)
 
@@ -1033,6 +1087,16 @@ class StudentResultView(StudentDeliveryAPIView):
                     "detail": "This assessment has not been submitted yet.",
                 },
                 status=status.HTTP_404_NOT_FOUND,
+            )
+        if not assessment_results_are_visible(
+            submission.assignment.assessment,
+        ):
+            return Response(
+                {
+                    "code": RESULT_NOT_RELEASED_CODE,
+                    "detail": RESULT_NOT_RELEASED_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
             )
         return _result_response(submission)
 

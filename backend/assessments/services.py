@@ -13,6 +13,7 @@ from django.db.models import Count
 from django.db.models import Exists
 from django.db.models import Max
 from django.db.models import OuterRef
+from django.db.models import Q
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
 from django.utils import timezone
@@ -69,6 +70,41 @@ ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE = (
 )
 ASSESSMENT_ARCHIVED_CODE = "assessment.archived"
 ASSESSMENT_ARCHIVED_MESSAGE = "Archived assessments are read-only."
+RESULT_RELEASE_INVALID_TRANSITION_CODE = (
+    "assessment.result_release_invalid_transition"
+)
+RESULT_RELEASE_INVALID_TRANSITION_MESSAGE = (
+    "Results can be released only for a closed assessment configured for "
+    "manual release."
+)
+ASSESSMENT_RESULTS_UNRELEASED_CODE = "assessment.results_unreleased"
+ASSESSMENT_RESULTS_UNRELEASED_MESSAGE = (
+    "Release results before archiving this assessment."
+)
+RESULT_NOT_RELEASED_CODE = "result.not_released"
+RESULT_NOT_RELEASED_MESSAGE = (
+    "Your result has been submitted and is awaiting teacher release."
+)
+
+
+def result_visibility_q(assessment_path=""):
+    """Return the authoritative ORM condition for result visibility."""
+    return Q(
+        **{
+            f"{assessment_path}result_release_mode": (
+                Assessment.ResultReleaseMode.IMMEDIATE
+            )
+        }
+    ) | Q(**{f"{assessment_path}results_released_at__isnull": False})
+
+
+def assessment_results_are_visible(assessment) -> bool:
+    """Whether Student and Parent result-bearing reads may expose results."""
+    return (
+        assessment.result_release_mode
+        == Assessment.ResultReleaseMode.IMMEDIATE
+        or assessment.results_released_at is not None
+    )
 
 
 def _identity_fields(question, choice=None):
@@ -368,8 +404,67 @@ def archive_assessment(assessment_id, actor) -> Assessment:
                 code=ASSESSMENT_INVALID_TRANSITION_CODE,
             )
 
+        if (
+            assessment.result_release_mode
+            == Assessment.ResultReleaseMode.MANUAL
+            and assessment.results_released_at is None
+            and Submission.objects.filter(
+                assignment__assessment=assessment,
+            ).exists()
+        ):
+            raise ValidationError(
+                ASSESSMENT_RESULTS_UNRELEASED_MESSAGE,
+                code=ASSESSMENT_RESULTS_UNRELEASED_CODE,
+            )
+
         assessment.status = Assessment.Status.ARCHIVED
         assessment.save(update_fields=["status", "updated_at"])
+        return assessment
+
+
+def release_assessment_results(assessment_id, actor) -> Assessment:
+    """Irreversibly release one owned MANUAL assessment's results.
+
+    The Assessment row is the sole release-state owner. Returning an already
+    released row without saving makes retries safe and preserves both the
+    original release timestamp and ``updated_at``, including after Archive.
+    """
+    user_model = get_user_model()
+    allowed_roles = {
+        user_model.Role.ADMIN,
+        user_model.Role.TEACHER,
+    }
+    if getattr(actor, "role", None) not in allowed_roles:
+        raise PermissionDenied
+
+    with transaction.atomic():
+        assessment = (
+            Assessment.objects.select_for_update()
+            .filter(pk=assessment_id, created_by=actor)
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        if (
+            assessment.result_release_mode
+            == Assessment.ResultReleaseMode.MANUAL
+            and assessment.results_released_at is not None
+        ):
+            return assessment
+
+        if (
+            assessment.result_release_mode
+            != Assessment.ResultReleaseMode.MANUAL
+            or assessment.status != Assessment.Status.CLOSED
+        ):
+            raise ValidationError(
+                RESULT_RELEASE_INVALID_TRANSITION_MESSAGE,
+                code=RESULT_RELEASE_INVALID_TRANSITION_CODE,
+            )
+
+        assessment.results_released_at = timezone.now()
+        assessment.save(update_fields=["results_released_at", "updated_at"])
         return assessment
 
 
@@ -1649,11 +1744,16 @@ def get_student_recommendation(assignment_id, student) -> ResultRecommendation:
     recommendation, and a PENDING/REJECTED recommendation are all reported
     identically, so a student can never learn which of those is true.
     """
-    assignment = StudentAssessmentAssignment.objects.filter(
+    assignment = StudentAssessmentAssignment.objects.select_related(
+        "assessment",
+    ).filter(
         pk=assignment_id,
         student=student,
     ).first()
     if assignment is None:
+        raise Http404
+
+    if not assessment_results_are_visible(assignment.assessment):
         raise Http404
 
     submission = Submission.objects.filter(assignment=assignment).first()

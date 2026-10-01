@@ -19,6 +19,10 @@ class Assessment(models.Model):
         CLOSED = "CLOSED", "Closed"
         ARCHIVED = "ARCHIVED", "Archived"
 
+    class ResultReleaseMode(models.TextChoices):
+        IMMEDIATE = "IMMEDIATE", "Immediate"
+        MANUAL = "MANUAL", "Manual"
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -46,6 +50,12 @@ class Assessment(models.Model):
         blank=True,
         validators=[MinValueValidator(1), MaxValueValidator(600)],
     )
+    result_release_mode = models.CharField(
+        max_length=16,
+        choices=ResultReleaseMode.choices,
+        default=ResultReleaseMode.IMMEDIATE,
+    )
+    results_released_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -72,10 +82,46 @@ class Assessment(models.Model):
                 ),
                 name="assessment_duration_range",
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        result_release_mode="IMMEDIATE",
+                        results_released_at__isnull=True,
+                    )
+                    | Q(
+                        result_release_mode="MANUAL",
+                        results_released_at__isnull=True,
+                    )
+                    | Q(
+                        result_release_mode="MANUAL",
+                        results_released_at__isnull=False,
+                        status__in=("CLOSED", "ARCHIVED"),
+                    )
+                ),
+                name="assessment_result_release_state",
+            ),
         ]
 
     def clean(self):
         super().clean()
+        release_errors = {}
+        if (
+            self.result_release_mode == self.ResultReleaseMode.IMMEDIATE
+            and self.results_released_at is not None
+        ):
+            release_errors["results_released_at"] = (
+                "Immediate results cannot have a manual release timestamp."
+            )
+        elif self.results_released_at is not None and self.status not in {
+            self.Status.CLOSED,
+            self.Status.ARCHIVED,
+        }:
+            release_errors["results_released_at"] = (
+                "Results may be released only after the assessment is closed."
+            )
+        if release_errors:
+            raise ValidationError(release_errors)
+
         if not self.created_by_id:
             return
 

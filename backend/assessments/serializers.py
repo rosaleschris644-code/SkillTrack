@@ -18,6 +18,7 @@ from .models import Submission
 # must round the same way, so there is only ever one rounding rule.
 from .services import MAX_DRAFT_ANSWERS
 from .services import _percentage_for
+from .services import assessment_results_are_visible
 
 
 class ChoiceReadSerializer(serializers.ModelSerializer):
@@ -199,6 +200,8 @@ class AssessmentListSerializer(serializers.ModelSerializer):
             "grade_level",
             "status",
             "duration_minutes",
+            "result_release_mode",
+            "results_released_at",
             "question_count",
             "total_points",
             "created_at",
@@ -211,6 +214,18 @@ class AssessmentLifecycleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Assessment
         fields = ("id", "status")
+        read_only_fields = fields
+
+
+class AssessmentResultReleaseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Assessment
+        fields = (
+            "id",
+            "status",
+            "result_release_mode",
+            "results_released_at",
+        )
         read_only_fields = fields
 
 
@@ -239,6 +254,8 @@ class AssessmentDetailSerializer(serializers.ModelSerializer):
             "curriculum_subject",
             "status",
             "duration_minutes",
+            "result_release_mode",
+            "results_released_at",
             "total_points",
             "created_at",
             "updated_at",
@@ -259,6 +276,7 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
     )
     status = serializers.CharField(read_only=True)
     total_points = serializers.IntegerField(read_only=True)
+    results_released_at = serializers.DateTimeField(read_only=True)
     curriculum_subject = serializers.PrimaryKeyRelatedField(
         queryset=CurriculumSubject.objects.all(),
         required=False,
@@ -277,6 +295,8 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
             "grade_level",
             "status",
             "duration_minutes",
+            "result_release_mode",
+            "results_released_at",
             "curriculum_subject",
             "total_points",
             "created_at",
@@ -350,6 +370,7 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
             "id",
             "created_by",
             "status",
+            "results_released_at",
             "total_points",
             "created_at",
             "updated_at",
@@ -418,6 +439,8 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
     # Annotated by the view, matching AssessmentListSerializer's approach to
     # computed list fields rather than querying once per row.
     is_submitted = serializers.BooleanField(read_only=True)
+    submitted_at = serializers.DateTimeField(allow_null=True, read_only=True)
+    result_available = serializers.SerializerMethodField()
 
     class Meta:
         model = StudentAssessmentAssignment
@@ -430,8 +453,16 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
             "due_at",
             "assigned_at",
             "is_submitted",
+            "submitted_at",
+            "result_available",
         )
         read_only_fields = fields
+
+    def get_result_available(self, obj):
+        return bool(
+            obj.is_submitted
+            and assessment_results_are_visible(obj.assessment)
+        )
 
 
 class StudentAssessmentTimingSerializer(serializers.Serializer):
@@ -589,6 +620,18 @@ class SubmissionResultSerializer(serializers.ModelSerializer):
             self.context["skill_breakdown"],
             many=True,
         ).data
+
+
+class WithheldSubmissionReceiptSerializer(serializers.ModelSerializer):
+    result_available = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Submission
+        fields = ("assignment_id", "submitted_at", "result_available")
+        read_only_fields = fields
+
+    def get_result_available(self, obj):
+        return False
 
 
 class TeacherResultListItemSerializer(serializers.ModelSerializer):

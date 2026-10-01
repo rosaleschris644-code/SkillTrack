@@ -622,7 +622,7 @@ class SubmissionServiceTestCase(TestCase):
             "created_by": self.teacher,
             "title": "Submission assessment",
             "subject": "Mathematics",
-            "duration_minutes": 30,
+            "duration_minutes": None,
             "status": Assessment.Status.PUBLISHED,
         }
         values.update(overrides)
