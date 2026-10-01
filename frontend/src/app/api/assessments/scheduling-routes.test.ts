@@ -12,7 +12,7 @@ import {
   handleAssessmentMutation,
 } from "@/lib/assessments/handlers";
 import {
-  parseAssignmentSchedulingApiError,
+  parseAssignmentTimerGateApiError,
   parseStudentAssessmentDetail,
   parseStudentSubmitPassthroughError,
   parseSubmissionResult,
@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 describe("student scheduling BFF routes", () => {
-  it("wires detail through the exact scheduling 403 parser", async () => {
+  it("wires detail through the exact timer-gate 403 parser", async () => {
     const sentinel = new Response(null, { status: 200 });
     mockGet.mockResolvedValueOnce(sentinel);
     const request = new Request("http://localhost/api/assessments/assigned/4");
@@ -41,7 +41,7 @@ describe("student scheduling BFF routes", () => {
       "/api/assessments/assigned/4/",
       parseStudentAssessmentDetail,
       new Set([403]),
-      parseAssignmentSchedulingApiError,
+      parseAssignmentTimerGateApiError,
     );
   });
 
