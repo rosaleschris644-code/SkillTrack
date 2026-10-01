@@ -2,7 +2,7 @@
 
 import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { StudentAssessmentResult } from "@/components/assessments/student-assessment-result";
@@ -12,10 +12,15 @@ import { Button } from "@/components/ui/button";
 import {
   loadAssignedAssessmentDetail,
   loadAssignedAssessmentResult,
+  loadAssignedAssessments,
+  loadStudentAssessmentTiming,
   parseAssessmentRouteId,
+  startStudentAssessment,
 } from "@/lib/assessments/client";
 import type {
+  AssignmentTimerGateErrorCode,
   StudentAssessmentDetail,
+  StudentAssessmentTiming,
   StudentDeliveryApiError,
   SubmissionResult,
 } from "@/lib/assessments/types";
@@ -24,294 +29,320 @@ const NOT_SUBMITTED_CODE = "submission.not_found";
 
 function deliveryError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
-  if (status === 403) {
-    return "Assigned assessments are available only to students.";
-  }
-  if (status === 404) {
-    return "This assessment is unavailable or was not assigned to you.";
-  }
-  if (status === 503) {
-    return "SkillTrack is temporarily unavailable. Please try again.";
-  }
+  if (status === 403) return "Assigned assessments are available only to students.";
+  if (status === 404) return "This assessment is unavailable or was not assigned to you.";
+  if (status === 503) return "SkillTrack is temporarily unavailable. Please try again.";
   return "We could not load this assessment. Please try again.";
 }
 
 type SchedulingDenial = "not-open" | "deadline-passed";
 
-function schedulingDenial(
-  status: number,
-  error: StudentDeliveryApiError | null,
-): SchedulingDenial | null {
+function schedulingDenial(status: number, error: StudentDeliveryApiError | null): SchedulingDenial | null {
   if (status !== 403) return null;
   if (error?.code === "assignment.not_open") return "not-open";
-  if (error?.code === "assignment.deadline_passed") {
-    return "deadline-passed";
-  }
+  if (error?.code === "assignment.deadline_passed") return "deadline-passed";
   return null;
+}
+
+function formatLocalDateTime(value: string): string {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+
+function formatRemaining(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours > 0
+    ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
+    : `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function AssessmentCountdown({
+  timing,
+  onExpired,
+}: {
+  timing: StudentAssessmentTiming;
+  onExpired: () => void;
+}) {
+  const remainingAtSnapshot = Math.max(0, Date.parse(timing.effective_cutoff as string) - Date.parse(timing.server_now));
+  const [remaining, setRemaining] = useState(remainingAtSnapshot);
+  const expiredRef = useRef(false);
+
+  useEffect(() => {
+    expiredRef.current = false;
+    const initial = Math.max(0, Date.parse(timing.effective_cutoff as string) - Date.parse(timing.server_now));
+    const monotonicSnapshot = performance.now();
+    const update = () => {
+      const nextRemaining = Math.max(0, initial - (performance.now() - monotonicSnapshot));
+      setRemaining(nextRemaining);
+      if (nextRemaining === 0 && !expiredRef.current) {
+        expiredRef.current = true;
+        onExpired();
+      }
+    };
+    update();
+    const interval = window.setInterval(update, 1_000);
+    return () => window.clearInterval(interval);
+  }, [onExpired, timing.effective_cutoff, timing.server_now]);
+
+  const underOneMinute = remaining > 0 && remaining < 60_000;
+  return (
+    <aside aria-label="Assessment timer" className="mb-5 flex min-h-11 items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
+      <span className="font-semibold">Time remaining</span>
+      <time dateTime={`PT${Math.ceil(remaining / 1000)}S`} aria-live="off" className={`min-w-16 text-right font-mono font-semibold tabular-nums ${underOneMinute ? "text-amber-800 dark:text-amber-200" : ""}`}>
+        {formatRemaining(remaining)}
+      </time>
+    </aside>
+  );
 }
 
 type Phase =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "scheduling-denied"; reason: SchedulingDenial }
-  | { kind: "take"; assessment: StudentAssessmentDetail }
-  | {
-      kind: "closed" | "unavailable-lifecycle";
-      assessment: StudentAssessmentDetail;
-    }
+  | { kind: "expired"; title: string }
+  | { kind: "pre-start"; timing: StudentAssessmentTiming; title: string }
+  | { kind: "take"; assessment: StudentAssessmentDetail; timing: StudentAssessmentTiming | null }
+  | { kind: "closed" | "unavailable-lifecycle"; assessment: StudentAssessmentDetail }
   | { kind: "result"; result: SubmissionResult };
 
-interface StudentAssignmentDetailPageProps {
-  assignmentId: string;
-}
+interface StudentAssignmentDetailPageProps { assignmentId: string; }
 
-export function StudentAssignmentDetailPage({
-  assignmentId: rawAssignmentId,
-}: StudentAssignmentDetailPageProps) {
+export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: StudentAssignmentDetailPageProps) {
   const assignmentId = parseAssessmentRouteId(rawAssignmentId);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [requestVersion, setRequestVersion] = useState(0);
+  const [startPending, setStartPending] = useState(false);
   const generationRef = useRef(0);
+  const mountedRef = useRef(true);
+  const startControllerRef = useRef<AbortController | null>(null);
+  const focusTimingControllerRef = useRef<AbortController | null>(null);
+  const focusTimingGenerationRef = useRef(0);
+
+  const reload = useCallback(() => {
+    focusTimingGenerationRef.current += 1;
+    focusTimingControllerRef.current?.abort();
+    focusTimingControllerRef.current = null;
+    setPhase({ kind: "loading" });
+    setRequestVersion((value) => value + 1);
+  }, []);
 
   useEffect(() => {
-    if (!assignmentId) {
-      return;
-    }
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      startControllerRef.current?.abort();
+      focusTimingControllerRef.current?.abort();
+    };
+  }, []);
 
+  useEffect(() => {
+    if (!assignmentId) return;
     const controller = new AbortController();
     const generation = generationRef.current + 1;
     generationRef.current = generation;
+    const isCurrent = () => !controller.signal.aborted && generationRef.current === generation;
 
-    void Promise.all([
-      loadAssignedAssessmentResult(assignmentId, controller.signal),
-      loadAssignedAssessmentDetail(assignmentId, controller.signal),
-    ])
-      .then(([resultOutcome, detailOutcome]) => {
-        if (controller.signal.aborted || generationRef.current !== generation) {
-          return;
-        }
+    const setDetailPhase = (detailOutcome: Awaited<ReturnType<typeof loadAssignedAssessmentDetail>>, timing: StudentAssessmentTiming | null) => {
+      if (!isCurrent()) return;
+      if (!detailOutcome.ok) {
+        const denial = schedulingDenial(detailOutcome.status, detailOutcome.error);
+        if (denial) setPhase({ kind: "scheduling-denied", reason: denial });
+        else if (detailOutcome.status === 403 && detailOutcome.error?.code === "assignment.expired") setPhase({ kind: "expired", title: "Timed assessment" });
+        else if (detailOutcome.status === 403 && detailOutcome.error?.code === "assignment.not_started") reload();
+        else setPhase({ kind: "error", message: deliveryError(detailOutcome.status) });
+        return;
+      }
+      if (detailOutcome.data.status === "PUBLISHED") setPhase({ kind: "take", assessment: detailOutcome.data, timing });
+      else if (detailOutcome.data.status === "CLOSED") setPhase({ kind: "closed", assessment: detailOutcome.data });
+      else setPhase({ kind: "unavailable-lifecycle", assessment: detailOutcome.data });
+    };
 
-        if (resultOutcome.ok) {
-          setPhase({ kind: "result", result: resultOutcome.data });
-          return;
-        }
-
-        if (resultOutcome.error?.code === NOT_SUBMITTED_CODE) {
-          if (detailOutcome.ok) {
-            if (detailOutcome.data.status === "PUBLISHED") {
-              setPhase({ kind: "take", assessment: detailOutcome.data });
-            } else if (detailOutcome.data.status === "CLOSED") {
-              setPhase({ kind: "closed", assessment: detailOutcome.data });
-            } else {
-              setPhase({
-                kind: "unavailable-lifecycle",
-                assessment: detailOutcome.data,
-              });
-            }
-          } else {
-            const denial = schedulingDenial(
-              detailOutcome.status,
-              detailOutcome.error,
-            );
-            setPhase(
-              denial
-                ? { kind: "scheduling-denied", reason: denial }
-                : {
-                    kind: "error",
-                    message: deliveryError(detailOutcome.status),
-                  },
-            );
-          }
-          return;
-        }
-
-        setPhase({
-          kind: "error",
-          message: deliveryError(resultOutcome.status),
-        });
-      })
-      .catch((reason: unknown) => {
-        if (
-          controller.signal.aborted ||
-          (reason instanceof DOMException && reason.name === "AbortError") ||
-          generationRef.current !== generation
-        ) {
-          return;
-        }
-        setPhase({ kind: "error", message: deliveryError(0) });
-      });
-
+    void (async () => {
+      const [resultOutcome, timingOutcome, listOutcome] = await Promise.all([
+        loadAssignedAssessmentResult(assignmentId, controller.signal),
+        loadStudentAssessmentTiming(assignmentId, controller.signal),
+        loadAssignedAssessments(controller.signal),
+      ]);
+      if (!isCurrent()) return;
+      if (resultOutcome.ok) {
+        setPhase({ kind: "result", result: resultOutcome.data });
+        return;
+      }
+      if (resultOutcome.error?.code !== NOT_SUBMITTED_CODE) {
+        setPhase({ kind: "error", message: deliveryError(resultOutcome.status) });
+        return;
+      }
+      const title = listOutcome.ok ? listOutcome.data.find((item) => item.id === assignmentId)?.assessment_title ?? "Timed assessment" : "Timed assessment";
+      if (timingOutcome.ok) {
+        const timing = timingOutcome.data;
+        if (timing.availability_code === "assignment.not_open") { setPhase({ kind: "scheduling-denied", reason: "not-open" }); return; }
+        if (timing.availability_code === "assignment.deadline_passed") { setPhase({ kind: "scheduling-denied", reason: "deadline-passed" }); return; }
+        if (timing.status === "NOT_STARTED") { setPhase({ kind: "pre-start", timing, title }); return; }
+        if (timing.status === "EXPIRED") { setPhase({ kind: "expired", title }); return; }
+        if (timing.status === "SUBMITTED") { reload(); return; }
+        const detailOutcome = await loadAssignedAssessmentDetail(assignmentId, controller.signal);
+        setDetailPhase(detailOutcome, timing.status === "ACTIVE" ? timing : null);
+        return;
+      }
+      // The timing API intentionally hides unsubmitted closed/archived records.
+      if (timingOutcome.status === 404) {
+        const detailOutcome = await loadAssignedAssessmentDetail(assignmentId, controller.signal);
+        setDetailPhase(detailOutcome, null);
+        return;
+      }
+      setPhase({ kind: "error", message: deliveryError(timingOutcome.status) });
+    })().catch((reason: unknown) => {
+      if (!isCurrent() || (reason instanceof DOMException && reason.name === "AbortError")) return;
+      setPhase({ kind: "error", message: deliveryError(0) });
+    });
     return () => controller.abort();
   }, [assignmentId, requestVersion]);
 
-  let content: React.ReactNode;
-  if (!assignmentId) {
-    content = (
-      <section
-        data-assignment-unavailable
-        role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-      >
-        <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="font-semibold">Assessment unavailable</h2>
-            <p className="mt-1 text-sm leading-6">
-              This assessment is unavailable or was not assigned to you.
-            </p>
-          </div>
-        </div>
-        <Link
-          href="/workspace/assigned"
-          className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
-        >
-          Back to assigned assessments
-        </Link>
-      </section>
-    );
-  } else if (phase.kind === "loading") {
-    content = (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
-      >
-        <LoaderCircle
-          aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
-        />
-        Loading assessment.
-      </div>
-    );
-  } else if (phase.kind === "error" || phase.kind === "scheduling-denied") {
-    const heading =
-      phase.kind === "scheduling-denied"
-        ? phase.reason === "not-open"
-          ? "Not available yet"
-          : "Deadline passed"
-        : "Assessment unavailable";
-    const message =
-      phase.kind === "scheduling-denied"
-        ? phase.reason === "not-open"
-          ? "This assessment is not available yet. Try again after it opens."
-          : "The deadline for this assessment has passed. You can no longer submit answers."
-        : phase.message;
-    content = (
-      <section
-        data-assignment-unavailable
-        role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-      >
-        <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="font-semibold">{heading}</h2>
-            <p className="mt-1 text-sm leading-6">{message}</p>
-          </div>
-        </div>
-        <div className="mt-5 flex flex-wrap gap-3">
-          {assignmentId ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              onClick={() => {
-                setPhase({ kind: "loading" });
-                setRequestVersion((value) => value + 1);
-              }}
-              className="h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
-            >
-              <RotateCw aria-hidden="true" className="size-4" />
-              Try again
-            </Button>
-          ) : null}
-          <Link
-            href="/workspace/assigned"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
-          >
-            Back to assigned assessments
-          </Link>
-        </div>
-      </section>
-    );
-  } else if (phase.kind === "result") {
-    content = (
-      <>
-        <StudentAssessmentResult result={phase.result} />
-        <StudentRecommendationPanel assignmentId={assignmentId as number} />
-      </>
-    );
-  } else if (phase.kind === "take") {
-    content = (
-      <StudentAssessmentTakeForm
-        assignmentId={assignmentId as number}
-        assessment={phase.assessment}
-        onSubmitted={(result) => setPhase({ kind: "result", result })}
-      />
-    );
-  } else {
-    const isClosed = phase.kind === "closed";
-    const isArchived = phase.assessment.status === "ARCHIVED";
-    content = (
-      <section
-        data-assignment-lifecycle={phase.assessment.status}
-        role="status"
-        className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100"
-      >
-        <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="font-semibold">
-              {isArchived ? "Assessment archived" : isClosed ? "Assessment closed" : "Assessment not available to take"}
-            </h2>
-            <p className="mt-1 text-sm leading-6">
-              {isArchived
-                ? "This assessment is archived and can no longer be started or submitted."
-                : isClosed
-                ? "This assessment is closed and can no longer be started or submitted."
-                : "This assessment is not currently available to start or submit."}
-            </p>
-          </div>
-        </div>
-        <Link
-          href="/workspace/assigned"
-          className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 outline-none transition hover:bg-slate-100 dark:border-slate-700 dark:bg-card dark:text-slate-200 dark:hover:bg-slate-900"
-        >
-          Back to assigned assessments
-        </Link>
-      </section>
-    );
+  const revalidateActiveTiming = useCallback(() => {
+    if (!assignmentId) return;
+    focusTimingControllerRef.current?.abort();
+    const controller = new AbortController();
+    focusTimingControllerRef.current = controller;
+    const generation = focusTimingGenerationRef.current + 1;
+    focusTimingGenerationRef.current = generation;
+
+    void (async () => {
+      try {
+        const outcome = await loadStudentAssessmentTiming(assignmentId, controller.signal);
+        if (
+          controller.signal.aborted ||
+          !mountedRef.current ||
+          focusTimingGenerationRef.current !== generation
+        ) {
+          return;
+        }
+        if (!outcome.ok) {
+          reload();
+          return;
+        }
+        if (outcome.data.status === "SUBMITTED") {
+          reload();
+          return;
+        }
+        setPhase((current) => {
+          if (current.kind !== "take") return current;
+          if (outcome.data.status === "ACTIVE") {
+            return { ...current, timing: outcome.data };
+          }
+          if (outcome.data.status === "EXPIRED") {
+            return { kind: "expired", title: current.assessment.title };
+          }
+          if (outcome.data.status === "NOT_STARTED") {
+            return {
+              kind: "pre-start",
+              timing: outcome.data,
+              title: current.assessment.title,
+            };
+          }
+          return { ...current, timing: null };
+        });
+      } catch (reason: unknown) {
+        if (
+          !controller.signal.aborted &&
+          mountedRef.current &&
+          focusTimingGenerationRef.current === generation
+        ) {
+          reload();
+        }
+      } finally {
+        if (focusTimingControllerRef.current === controller) {
+          focusTimingControllerRef.current = null;
+        }
+      }
+    })();
+  }, [assignmentId, reload]);
+
+  useEffect(() => {
+    const onFocus = phase.kind === "pre-start" && !startPending
+      ? reload
+      : phase.kind === "take" && phase.timing
+        ? revalidateActiveTiming
+        : null;
+    if (!onFocus) return;
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [phase.kind, phase.kind === "take" ? phase.timing : null, reload, revalidateActiveTiming, startPending]);
+
+  async function handleStart() {
+    if (!assignmentId || startPending || phase.kind !== "pre-start") return;
+    const title = phase.title;
+    setStartPending(true);
+    const controller = new AbortController();
+    startControllerRef.current = controller;
+    try {
+      const outcome = await startStudentAssessment(assignmentId, controller.signal);
+      if (controller.signal.aborted || !mountedRef.current || startControllerRef.current !== controller) return;
+      if (!outcome.ok) {
+        if (outcome.status === 403 && outcome.error?.code === "assignment.not_open") setPhase({ kind: "scheduling-denied", reason: "not-open" });
+        else if (outcome.status === 403 && outcome.error?.code === "assignment.deadline_passed") setPhase({ kind: "scheduling-denied", reason: "deadline-passed" });
+        else if (outcome.status === 409 && outcome.error?.code === "submission.already_submitted") reload();
+        else setPhase({ kind: "error", message: deliveryError(outcome.status) });
+        return;
+      }
+      if (outcome.data.status === "EXPIRED") { setPhase({ kind: "expired", title }); return; }
+      if (outcome.data.status === "SUBMITTED" || outcome.data.status !== "ACTIVE") { reload(); return; }
+      const detailOutcome = await loadAssignedAssessmentDetail(assignmentId, controller.signal);
+      if (controller.signal.aborted || !mountedRef.current || startControllerRef.current !== controller) return;
+      if (detailOutcome.ok && detailOutcome.data.status === "PUBLISHED") setPhase({ kind: "take", assessment: detailOutcome.data, timing: outcome.data });
+      else reload();
+    } catch (reason: unknown) {
+      if (
+        !controller.signal.aborted &&
+        mountedRef.current &&
+        !(reason instanceof DOMException && reason.name === "AbortError")
+      ) {
+        setPhase({ kind: "error", message: deliveryError(0) });
+      }
+    } finally {
+      if (startControllerRef.current === controller) {
+        startControllerRef.current = null;
+        if (mountedRef.current) setStartPending(false);
+      }
+    }
   }
 
-  const title =
-    phase.kind === "take" ||
-    phase.kind === "closed" ||
-    phase.kind === "unavailable-lifecycle"
-      ? phase.assessment.title
-      : phase.kind === "result"
-        ? phase.result.assessment_title
-        : "Assigned assessment";
+  const handleCountdownExpired = useCallback(() => {
+    setPhase((current) => current.kind === "take"
+      ? { kind: "expired", title: current.assessment.title }
+      : current);
+  }, []);
 
-  return (
-    <AssessmentPageShell
-      eyebrow="Assigned assessment"
-      title={title}
-      description={
-        phase.kind === "take"
-          ? phase.assessment.instructions ||
-            "Choose one answer per question, then submit."
-          : phase.kind === "closed"
-            ? "This assigned assessment is closed and no longer accepts submissions."
-            : phase.kind === "unavailable-lifecycle"
-              ? phase.assessment.status === "ARCHIVED"
-                ? "This assigned assessment is archived and no longer available to take."
-                : "This assigned assessment is not currently available to take."
-          : "Complete the assessment your teacher assigned to you."
-      }
-      backHref="/workspace/assigned"
-      backLabel="Back to assigned assessments"
-    >
-      {content}
-    </AssessmentPageShell>
-  );
+  function handleTimerGate(code: AssignmentTimerGateErrorCode) {
+    if (code === "assignment.expired") {
+      setPhase({ kind: "expired", title: phase.kind === "take" ? phase.assessment.title : "Timed assessment" });
+    } else if (code === "assignment.not_started") reload();
+    else setPhase({ kind: "scheduling-denied", reason: code === "assignment.not_open" ? "not-open" : "deadline-passed" });
+  }
+
+  let content: React.ReactNode;
+  if (!assignmentId) content = <UnavailableState message="This assessment is unavailable or was not assigned to you." />;
+  else if (phase.kind === "loading") content = <LoadingState />;
+  else if (phase.kind === "error") content = <UnavailableState message={phase.message} retry={reload} />;
+  else if (phase.kind === "scheduling-denied") content = <UnavailableState heading={phase.reason === "not-open" ? "Not available yet" : "Deadline passed"} message={phase.reason === "not-open" ? "This assessment is not available yet. Try again after it opens." : "The deadline for this assessment has passed. You can no longer submit answers."} retry={reload} />;
+  else if (phase.kind === "expired") content = <UnavailableState heading="Time expired" message="The time limit for this assessment has expired. You can no longer submit answers." retry={reload} />;
+  else if (phase.kind === "result") content = <><StudentAssessmentResult result={phase.result} /><StudentRecommendationPanel assignmentId={assignmentId} /></>;
+  else if (phase.kind === "pre-start") content = <section data-assessment-pre-start className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"><h2 className="text-lg font-semibold text-foreground">Ready to start?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">This is a timed assessment. The timer begins after you start.</p><dl className="mt-5 space-y-2 text-sm text-muted-foreground">{phase.timing.available_from ? <div><dt className="inline font-semibold text-foreground">Opens: </dt><dd className="inline"><time dateTime={phase.timing.available_from}>{formatLocalDateTime(phase.timing.available_from)}</time></dd></div> : null}{phase.timing.due_at ? <div><dt className="inline font-semibold text-foreground">Due: </dt><dd className="inline"><time dateTime={phase.timing.due_at}>{formatLocalDateTime(phase.timing.due_at)}</time></dd></div> : null}</dl><Button type="button" size="lg" onClick={() => void handleStart()} disabled={startPending} className="mt-6 min-h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400">{startPending ? <><LoaderCircle aria-hidden="true" className="size-4 animate-spin" />Starting assessment</> : "Start assessment"}</Button></section>;
+  else if (phase.kind === "take") content = <>{phase.timing ? <AssessmentCountdown timing={phase.timing} onExpired={handleCountdownExpired} /> : null}<StudentAssessmentTakeForm assignmentId={assignmentId} assessment={phase.assessment} onSubmitted={(result) => setPhase({ kind: "result", result })} onTimerGate={handleTimerGate} /></>;
+  else {
+    const isClosed = phase.kind === "closed";
+    const isArchived = phase.assessment.status === "ARCHIVED";
+    content = <section data-assignment-lifecycle={phase.assessment.status} role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100"><div className="flex items-start gap-3"><CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><div><h2 className="font-semibold">{isArchived ? "Assessment archived" : isClosed ? "Assessment closed" : "Assessment not available to take"}</h2><p className="mt-1 text-sm leading-6">{isArchived ? "This assessment is archived and can no longer be started or submitted." : isClosed ? "This assessment is closed and can no longer be started or submitted." : "This assessment is not currently available to start or submit."}</p></div></div><BackToAssignments /></section>;
+  }
+
+  const title = phase.kind === "take" || phase.kind === "closed" || phase.kind === "unavailable-lifecycle" ? phase.assessment.title : phase.kind === "pre-start" || phase.kind === "expired" ? phase.title : phase.kind === "result" ? phase.result.assessment_title : "Assigned assessment";
+  const description = phase.kind === "take" ? phase.assessment.instructions || "Choose one answer per question, then submit." : phase.kind === "pre-start" ? "Start when you are ready. Your teacher set the time limit." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
+  return <AssessmentPageShell eyebrow="Assigned assessment" title={title} description={description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">{content}</AssessmentPageShell>;
 }
+
+function LoadingState() { return <div role="status" aria-live="polite" className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"><LoaderCircle aria-hidden="true" className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300" />Loading assessment.</div>; }
+
+function BackToAssignments() { return <Link href="/workspace/assigned" className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-900 outline-none transition hover:bg-slate-100 dark:border-slate-700 dark:bg-card dark:text-slate-200 dark:hover:bg-slate-900">Back to assigned assessments</Link>; }
+
+function UnavailableState({ heading = "Assessment unavailable", message, retry }: { heading?: string; message: string; retry?: () => void }) { return <section data-assignment-unavailable role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"><div className="flex items-start gap-3"><CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><div><h2 className="font-semibold">{heading}</h2><p className="mt-1 text-sm leading-6">{message}</p></div></div><div className="mt-5 flex flex-wrap gap-3">{retry ? <Button type="button" variant="outline" size="lg" onClick={retry} className="h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"><RotateCw aria-hidden="true" className="size-4" />Try again</Button> : null}<Link href="/workspace/assigned" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40">Back to assigned assessments</Link></div></section>; }

@@ -331,6 +331,39 @@ describe("StudentAssessmentTakeForm", () => {
     ).toBeEnabled();
   });
 
+  it.each([
+    [
+      "assignment.not_started",
+      "Start this assessment before answering.",
+    ],
+    [
+      "assignment.expired",
+      "The time limit for this assessment has expired.",
+    ],
+  ])("stops editable delivery and notifies its owner for %s", async (code, detail) => {
+    const onTimerGate = vi.fn();
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 403,
+      error: { code, detail },
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+        onTimerGate={onTimerGate}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    await waitFor(() => expect(onTimerGate).toHaveBeenCalledWith(code));
+    expect(screen.getByRole("button", { name: "Submission unavailable" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Copper" })).toBeDisabled();
+  });
+
   it("does not trust a scheduling code returned with the wrong status", async () => {
     mocks.submitAssignedAssessment.mockResolvedValue({
       ok: false,

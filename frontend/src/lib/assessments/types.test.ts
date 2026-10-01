@@ -13,6 +13,9 @@ import {
   parseStudentDraftSnapshot,
   parseStudentDraftWriteInput,
   parseAssignmentSchedulingApiError,
+  parseAssignmentTimerGateApiError,
+  parseStudentAssessmentStartApiError,
+  parseStudentAssessmentTiming,
   parseStudentSubmitPassthroughError,
   parseTeacherAssignmentListItem,
 } from "@/lib/assessments/types";
@@ -404,5 +407,56 @@ describe("assignment scheduling parsers", () => {
     );
     expect(parseStudentSubmitPassthroughError(duplicate, 403)).toBeNull();
     expect(parseStudentSubmitPassthroughError(notOpen, 409)).toBeNull();
+  });
+
+  it("accepts only complete, timezone-aware timing snapshots", () => {
+    const active = {
+      status: "ACTIVE",
+      availability_code: null,
+      available_from: null,
+      due_at: "2026-10-01T09:00:00Z",
+      started_at: "2026-10-01T08:00:00Z",
+      expires_at: "2026-10-01T08:20:00Z",
+      effective_cutoff: "2026-10-01T08:20:00Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    expect(parseStudentAssessmentTiming(active)).toEqual(active);
+    expect(parseStudentAssessmentTiming({ ...active, status: "PAUSED" })).toBeNull();
+    expect(parseStudentAssessmentTiming({ ...active, server_now: "2026-10-01T08:00:00" })).toBeNull();
+    expect(parseStudentAssessmentTiming({ ...active, private: true })).toBeNull();
+  });
+
+  it("accepts an untimed assignment deadline without treating it as a timed attempt", () => {
+    const untimedWithDeadline = {
+      status: "UNTIMED",
+      availability_code: null,
+      available_from: null,
+      due_at: "2026-10-01T09:00:00Z",
+      started_at: null,
+      expires_at: null,
+      effective_cutoff: "2026-10-01T09:00:00Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    expect(parseStudentAssessmentTiming(untimedWithDeadline)).toEqual(untimedWithDeadline);
+  });
+
+  it("allows only fixed timer gate and Start errors at their exact status", () => {
+    const notStarted = {
+      code: "assignment.not_started",
+      detail: "Start this assessment before answering.",
+    };
+    const expired = {
+      code: "assignment.expired",
+      detail: "The time limit for this assessment has expired.",
+    };
+    const notTimed = {
+      code: "assignment.not_timed",
+      detail: "This assessment does not require a timed start.",
+    };
+    expect(parseAssignmentTimerGateApiError(notStarted)).toEqual(notStarted);
+    expect(parseStudentSubmitPassthroughError(expired, 403)).toEqual(expired);
+    expect(parseStudentAssessmentStartApiError(notTimed, 400)).toEqual(notTimed);
+    expect(parseStudentAssessmentStartApiError(notTimed, 403)).toBeNull();
+    expect(parseAssignmentTimerGateApiError({ ...expired, detail: "private" })).toBeNull();
   });
 });

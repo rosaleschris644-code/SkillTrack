@@ -1,9 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadDetail: vi.fn(),
   loadResult: vi.fn(),
+  loadTiming: vi.fn(),
+  loadAssignments: vi.fn(),
+  startAssessment: vi.fn(),
+  submitAssessment: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", async (importOriginal) => {
@@ -12,10 +16,14 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
     ...actual,
     loadAssignedAssessmentDetail: (...args: unknown[]) => mocks.loadDetail(...args),
     loadAssignedAssessmentResult: (...args: unknown[]) => mocks.loadResult(...args),
+    loadStudentAssessmentTiming: (...args: unknown[]) => mocks.loadTiming(...args),
+    loadAssignedAssessments: (...args: unknown[]) => mocks.loadAssignments(...args),
+    startStudentAssessment: (...args: unknown[]) => mocks.startAssessment(...args),
+    submitAssignedAssessment: (...args: unknown[]) => mocks.submitAssessment(...args),
   };
 });
 vi.mock("@/components/assessments/student-assessment-take-form", () => ({
-  StudentAssessmentTakeForm: () => <div>Take form rendered</div>,
+  StudentAssessmentTakeForm: () => <div>Take form rendered<label>Local answer<input /></label></div>,
 }));
 vi.mock("@/components/assessments/student-assessment-result", () => ({
   StudentAssessmentResult: () => <div>Result rendered</div>,
@@ -60,12 +68,314 @@ const scoredResult = {
 };
 
 beforeEach(() => {
-  mocks.loadDetail.mockReset();
-  mocks.loadResult.mockReset();
+  Object.values(mocks).forEach((mock) => mock.mockReset());
   mocks.loadResult.mockResolvedValue(notSubmittedResult);
+  mocks.loadTiming.mockResolvedValue({
+    ok: true,
+    status: 200,
+    data: {
+      status: "UNTIMED",
+      availability_code: null,
+      available_from: null,
+      due_at: null,
+      started_at: null,
+      expires_at: null,
+      effective_cutoff: null,
+      server_now: "2026-10-01T08:00:00Z",
+    },
+  });
+  mocks.loadAssignments.mockResolvedValue({ ok: true, status: 200, data: [] });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("StudentAssignmentDetailPage lifecycle gate", () => {
+  it("keeps timed questions behind an explicit Start action and uses its authoritative result", async () => {
+    const notStarted = {
+      status: "NOT_STARTED" as const,
+      availability_code: null,
+      available_from: null,
+      due_at: "2026-10-01T09:00:00Z",
+      started_at: null,
+      expires_at: null,
+      effective_cutoff: "2026-10-01T09:00:00Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    const active = {
+      ...notStarted,
+      status: "ACTIVE" as const,
+      started_at: "2026-10-01T08:00:00Z",
+      expires_at: "2026-10-01T08:20:00Z",
+      effective_cutoff: "2026-10-01T08:20:00Z",
+    };
+    mocks.loadTiming.mockResolvedValueOnce({ ok: true, status: 200, data: notStarted });
+    mocks.loadAssignments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [{ id: 4, assessment_title: "Lifecycle quiz" }],
+    });
+    mocks.startAssessment.mockResolvedValueOnce({ ok: true, status: 200, data: active });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByRole("heading", { name: "Ready to start?" })).toBeInTheDocument();
+    expect(screen.getByText("Lifecycle quiz")).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    const start = screen.getByRole("button", { name: "Start assessment" });
+    fireEvent.click(start);
+    fireEvent.click(start);
+
+    expect(mocks.startAssessment).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
+    expect(screen.getByLabelText("Assessment timer")).toHaveTextContent("Time remaining");
+    expect(mocks.loadDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reload a pre-start assessment while Start is pending", async () => {
+    const notStarted = {
+      status: "NOT_STARTED" as const,
+      availability_code: null,
+      available_from: null,
+      due_at: "2026-10-01T09:00:00Z",
+      started_at: null,
+      expires_at: null,
+      effective_cutoff: "2026-10-01T09:00:00Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    const active = {
+      ...notStarted,
+      status: "ACTIVE" as const,
+      started_at: "2026-10-01T08:00:00Z",
+      expires_at: "2026-10-01T08:20:00Z",
+      effective_cutoff: "2026-10-01T08:20:00Z",
+    };
+    let resolveStart: (value: { ok: true; status: number; data: typeof active }) => void;
+    const pendingStart = new Promise<{ ok: true; status: number; data: typeof active }>((resolve) => {
+      resolveStart = resolve;
+    });
+    mocks.loadTiming.mockResolvedValueOnce({ ok: true, status: 200, data: notStarted });
+    mocks.loadAssignments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [{ id: 4, assessment_title: "Lifecycle quiz" }],
+    });
+    mocks.startAssessment.mockReturnValueOnce(pendingStart);
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start assessment" }));
+    expect(screen.getByRole("button", { name: "Starting assessment" })).toBeDisabled();
+
+    act(() => window.dispatchEvent(new Event("focus")));
+
+    expect(mocks.loadTiming).toHaveBeenCalledTimes(1);
+    expect(mocks.loadDetail).not.toHaveBeenCalled();
+
+    await act(async () => resolveStart!({ ok: true, status: 200, data: active }));
+
+    expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
+    expect(mocks.loadTiming).toHaveBeenCalledTimes(1);
+    expect(mocks.loadDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not render answerable content for an authoritative expired timing state", async () => {
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "EXPIRED",
+        availability_code: null,
+        available_from: null,
+        due_at: null,
+        started_at: "2026-10-01T07:00:00Z",
+        expires_at: "2026-10-01T08:00:00Z",
+        effective_cutoff: "2026-10-01T08:00:00Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByRole("heading", { name: "Time expired" })).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(mocks.loadDetail).not.toHaveBeenCalled();
+  });
+
+  it("uses the authoritative snapshot and transitions to a non-answerable state exactly at zero", async () => {
+    let monotonicNow = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => monotonicNow);
+    let intervalCallback: (() => void) | null = null;
+    const intervalHandle = setTimeout(() => undefined, 60_000);
+    vi.spyOn(window, "setInterval").mockImplementation((handler) => {
+      if (typeof handler !== "function") throw new Error("The countdown must use a callback.");
+      intervalCallback = () => handler();
+      return intervalHandle;
+    });
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "ACTIVE",
+        availability_code: null,
+        available_from: null,
+        due_at: null,
+        started_at: "2026-10-01T08:00:00Z",
+        expires_at: "2026-10-01T08:00:02Z",
+        effective_cutoff: "2026-10-01T08:00:02Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Take form rendered")).toBeInTheDocument();
+    expect(screen.getByLabelText("Assessment timer")).toHaveTextContent("00:02");
+
+    monotonicNow = 1_000;
+    act(() => intervalCallback?.());
+    expect(screen.getByLabelText("Assessment timer")).toHaveTextContent("00:01");
+
+    monotonicNow = 2_000;
+    act(() => intervalCallback?.());
+
+    expect(await screen.findByRole("heading", { name: "Time expired" })).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("keeps active local answers and resynchronizes the countdown from an authoritative focus snapshot", async () => {
+    const initial = {
+      status: "ACTIVE" as const,
+      availability_code: null,
+      available_from: null,
+      due_at: null,
+      started_at: "2026-10-01T08:00:00Z",
+      expires_at: "2026-10-01T08:00:30Z",
+      effective_cutoff: "2026-10-01T08:00:30Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    mocks.loadTiming
+      .mockResolvedValueOnce({ ok: true, status: 200, data: initial })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: {
+          ...initial,
+          expires_at: "2026-10-01T08:00:45Z",
+          effective_cutoff: "2026-10-01T08:00:45Z",
+        },
+      });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    const answer = await screen.findByRole("textbox", { name: "Local answer" });
+    fireEvent.change(answer, { target: { value: "selected locally" } });
+    expect(screen.getByLabelText("Assessment timer")).toHaveTextContent("00:30");
+
+    act(() => window.dispatchEvent(new Event("focus")));
+
+    await waitFor(() => {
+      expect(mocks.loadTiming).toHaveBeenCalledTimes(2);
+      expect(screen.getByLabelText("Assessment timer")).toHaveTextContent("00:45");
+    });
+    expect(screen.getByRole("textbox", { name: "Local answer" })).toHaveValue("selected locally");
+    expect(mocks.loadDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves an active tab to the expired state when focus revalidation says it expired", async () => {
+    const active = {
+      status: "ACTIVE" as const,
+      availability_code: null,
+      available_from: null,
+      due_at: null,
+      started_at: "2026-10-01T08:00:00Z",
+      expires_at: "2026-10-01T08:00:30Z",
+      effective_cutoff: "2026-10-01T08:00:30Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    mocks.loadTiming
+      .mockResolvedValueOnce({ ok: true, status: 200, data: active })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: { ...active, status: "EXPIRED" as const },
+      });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
+    act(() => window.dispatchEvent(new Event("focus")));
+
+    expect(await screen.findByRole("heading", { name: "Time expired" })).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+  });
+
+  it("reconciles an active tab to the submitted result after focus revalidation", async () => {
+    const active = {
+      status: "ACTIVE" as const,
+      availability_code: null,
+      available_from: null,
+      due_at: null,
+      started_at: "2026-10-01T08:00:00Z",
+      expires_at: "2026-10-01T08:00:30Z",
+      effective_cutoff: "2026-10-01T08:00:30Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    mocks.loadResult
+      .mockResolvedValueOnce(notSubmittedResult)
+      .mockResolvedValueOnce({ ok: true, status: 200, data: scoredResult });
+    mocks.loadTiming
+      .mockResolvedValueOnce({ ok: true, status: 200, data: active })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { ...active, status: "SUBMITTED" as const } });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
+    act(() => window.dispatchEvent(new Event("focus")));
+
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
+    expect(screen.getByText("Recommendation rendered")).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+  });
+
+  it("keeps an untimed assignment with a deadline in the normal assessment flow", async () => {
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "UNTIMED",
+        availability_code: null,
+        available_from: null,
+        due_at: "2026-10-01T09:00:00Z",
+        started_at: null,
+        expires_at: null,
+        effective_cutoff: "2026-10-01T09:00:00Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start assessment" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Assessment timer")).not.toBeInTheDocument();
+  });
+
   it("renders the take form only while the assessment is published", async () => {
     mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
     render(<StudentAssignmentDetailPage assignmentId="4" />);
@@ -73,6 +383,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
   });
 
   it("shows a stable closed state without take form or retry", async () => {
+    mocks.loadTiming.mockResolvedValueOnce({ ok: false, status: 404, error: null });
     mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("CLOSED") });
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
@@ -133,6 +444,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
   );
 
   it("shows a safe archived state for an unsubmitted direct detail URL", async () => {
+    mocks.loadTiming.mockResolvedValueOnce({ ok: false, status: 404, error: null });
     mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("ARCHIVED") });
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
@@ -158,10 +470,19 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
   ])(
     "shows the safe scheduling state for %s",
     async (code, heading, message) => {
-      mocks.loadDetail.mockResolvedValueOnce({
-        ok: false,
-        status: 403,
-        error: { code, detail: "Safe transport detail is not rendered." },
+      mocks.loadTiming.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: {
+          status: code === "assignment.not_open" ? "NOT_STARTED" : "EXPIRED",
+          availability_code: code,
+          available_from: null,
+          due_at: null,
+          started_at: null,
+          expires_at: null,
+          effective_cutoff: null,
+          server_now: "2026-10-01T08:00:00Z",
+        },
       });
 
       render(<StudentAssignmentDetailPage assignmentId="4" />);
@@ -179,14 +500,11 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
       expect(
         screen.getByRole("button", { name: "Try again" }),
       ).toBeInTheDocument();
-      expect(
-        screen.queryByText("Safe transport detail is not rendered."),
-      ).not.toBeInTheDocument();
     },
   );
 
   it("keeps an unrelated 403 on the generic authorization path", async () => {
-    mocks.loadDetail.mockResolvedValueOnce({
+    mocks.loadTiming.mockResolvedValueOnce({
       ok: false,
       status: 403,
       error: { code: "permission.denied", detail: "Private backend policy." },
@@ -205,9 +523,9 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
   });
 
   it("does not treat a scheduling code on the wrong HTTP status as scheduling denial", async () => {
-    mocks.loadDetail.mockResolvedValueOnce({
+    mocks.loadTiming.mockResolvedValueOnce({
       ok: false,
-      status: 404,
+      status: 400,
       error: {
         code: "assignment.not_open",
         detail: "This assessment is not available yet.",
@@ -220,7 +538,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
       await screen.findByRole("heading", { name: "Assessment unavailable" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("This assessment is unavailable or was not assigned to you."),
+      screen.getByText("We could not load this assessment. Please try again."),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "Not available yet" }),
@@ -235,7 +553,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     ],
     [502, "We could not load this assessment. Please try again."],
   ])("preserves safe detail failure handling for HTTP %s", async (status, message) => {
-    mocks.loadDetail.mockResolvedValueOnce({ ok: false, status, error: null });
+    mocks.loadTiming.mockResolvedValueOnce({ ok: false, status, error: null });
 
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
@@ -244,7 +562,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
   });
 
   it("preserves generic network failure handling", async () => {
-    mocks.loadDetail.mockRejectedValueOnce(new Error("Private network detail"));
+    mocks.loadTiming.mockRejectedValueOnce(new Error("Private network detail"));
 
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
@@ -255,7 +573,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
   });
 
   it("preserves loading feedback while parallel requests are pending", () => {
-    mocks.loadDetail.mockReturnValueOnce(new Promise(() => undefined));
+    mocks.loadTiming.mockReturnValueOnce(new Promise(() => undefined));
     mocks.loadResult.mockReturnValueOnce(new Promise(() => undefined));
 
     render(<StudentAssignmentDetailPage assignmentId="4" />);
@@ -264,20 +582,40 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
   });
 
   it("can retry successfully after the assignment opens", async () => {
-    mocks.loadDetail
+    mocks.loadTiming
       .mockResolvedValueOnce({
-        ok: false,
-        status: 403,
-        error: {
-          code: "assignment.not_open",
-          detail: "This assessment is not available yet.",
+        ok: true,
+        status: 200,
+        data: {
+          status: "NOT_STARTED",
+          availability_code: "assignment.not_open",
+          available_from: null,
+          due_at: null,
+          started_at: null,
+          expires_at: null,
+          effective_cutoff: null,
+          server_now: "2026-10-01T08:00:00Z",
         },
       })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        data: detail("PUBLISHED"),
+        data: {
+          status: "UNTIMED",
+          availability_code: null,
+          available_from: null,
+          due_at: null,
+          started_at: null,
+          expires_at: null,
+          effective_cutoff: null,
+          server_now: "2026-10-01T08:00:00Z",
+        },
       });
+    mocks.loadDetail.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: detail("PUBLISHED"),
+    });
 
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
@@ -288,7 +626,8 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading assessment.");
     expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
-    expect(mocks.loadDetail).toHaveBeenCalledTimes(2);
+    expect(mocks.loadTiming).toHaveBeenCalledTimes(2);
+    expect(mocks.loadDetail).toHaveBeenCalledTimes(1);
     expect(mocks.loadResult).toHaveBeenCalledTimes(2);
   });
 });

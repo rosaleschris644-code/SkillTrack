@@ -21,6 +21,7 @@ vi.mock("@/lib/assessments/client", () => ({
 
 import { StudentAssessmentTakeForm } from "@/components/assessments/student-assessment-take-form";
 import type {
+  AssignmentTimerGateErrorCode,
   StudentAssessmentDetail,
   StudentDraftSnapshot,
   StudentDraftWriteInput,
@@ -80,12 +81,16 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function renderForm(onSubmitted = vi.fn()) {
+function renderForm(
+  onSubmitted = vi.fn(),
+  onTimerGate?: (code: AssignmentTimerGateErrorCode) => void,
+) {
   render(
     <StudentAssessmentTakeForm
       assignmentId={4}
       assessment={assessment}
       onSubmitted={onSubmitted}
+      onTimerGate={onTimerGate}
     />,
   );
   return onSubmitted;
@@ -415,6 +420,7 @@ describe("student assessment draft recovery and autosave", () => {
   });
 
   it("stops autosave after a server-authoritative deadline denial", async () => {
+    const onTimerGate = vi.fn();
     mocks.saveStudentAssessmentDraft.mockResolvedValueOnce({
       ok: false,
       status: 403,
@@ -423,12 +429,24 @@ describe("student assessment draft recovery and autosave", () => {
         detail: "The deadline for this assessment has passed.",
       },
     });
-    renderForm();
+    renderForm(undefined, onTimerGate);
     await settleEffects();
     fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
     await advanceAutosave();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Not saved");
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent("Submission rejected");
+    expect(alerts[0]).toHaveTextContent(
+      "The deadline has passed. Your answers were not submitted.",
+    );
+    expect(screen.getByText("Not saved")).toBeVisible();
+    expect(screen.getByText("Not saved").closest("[data-draft-status]")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(onTimerGate).toHaveBeenCalledTimes(1);
+    expect(onTimerGate).toHaveBeenCalledWith("assignment.deadline_passed");
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
     await advanceAutosave();

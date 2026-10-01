@@ -17,6 +17,8 @@ vi.mock("@/lib/auth/cookies", () => ({
 import { requestAssessmentBackend } from "@/lib/assessments/backend";
 import {
   parseAssignmentSchedulingApiError,
+  parseStudentAssessmentStartApiError,
+  parseStudentAssessmentTiming,
   parseStudentAssessmentDetail,
   parseStudentSubmitPassthroughError,
   parseSubmissionResult,
@@ -31,6 +33,100 @@ beforeEach(() => {
 });
 
 describe("scheduling error BFF boundary", () => {
+  const timing = {
+    status: "ACTIVE",
+    availability_code: null,
+    available_from: null,
+    due_at: "2026-10-01T09:00:00Z",
+    started_at: "2026-10-01T08:00:00Z",
+    expires_at: "2026-10-01T08:20:00Z",
+    effective_cutoff: "2026-10-01T08:20:00Z",
+    server_now: "2026-10-01T08:00:00Z",
+  };
+
+  it("accepts only strict timer Start success and known error contracts", async () => {
+    mocks.requestDjango
+      .mockResolvedValueOnce({ ok: true, status: 200, data: timing })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        data: {
+          code: "assignment.not_timed",
+          detail: "This assessment does not require a timed start.",
+        },
+      });
+    const start = () => requestAssessmentBackend({
+      path: "/api/assessments/assigned/4/start/",
+      method: "POST",
+      body: {},
+      parseSuccess: parseStudentAssessmentTiming,
+      passthroughErrorStatuses: new Set([400, 403, 409]),
+      parsePassthroughError: parseStudentAssessmentStartApiError,
+    });
+
+    const success = await start();
+    expect(success.status).toBe(200);
+    await expect(success.json()).resolves.toEqual(timing);
+    const knownError = await start();
+    expect(knownError.status).toBe(400);
+    await expect(knownError.json()).resolves.toEqual({
+      code: "assignment.not_timed",
+      detail: "This assessment does not require a timed start.",
+    });
+  });
+
+  it("accepts a valid untimed snapshot with an assignment deadline", async () => {
+    const untimedWithDeadline = {
+      status: "UNTIMED",
+      availability_code: null,
+      available_from: null,
+      due_at: "2026-10-01T09:00:00Z",
+      started_at: null,
+      expires_at: null,
+      effective_cutoff: "2026-10-01T09:00:00Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    mocks.requestDjango.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: untimedWithDeadline,
+    });
+
+    const response = await requestAssessmentBackend({
+      path: "/api/assessments/assigned/4/timing/",
+      method: "GET",
+      parseSuccess: parseStudentAssessmentTiming,
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(untimedWithDeadline);
+  });
+
+  it("collapses malformed timer success and domain errors to safe failures", async () => {
+    mocks.requestDjango
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { status: "ACTIVE" } })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        data: { code: "assignment.not_timed", detail: "private" },
+      });
+    const start = () => requestAssessmentBackend({
+      path: "/api/assessments/assigned/4/start/",
+      method: "POST",
+      body: {},
+      parseSuccess: parseStudentAssessmentTiming,
+      passthroughErrorStatuses: new Set([400, 403, 409]),
+      parsePassthroughError: parseStudentAssessmentStartApiError,
+    });
+
+    for (const response of [await start(), await start()]) {
+      expect(response.status).toBe(502);
+      await expect(response.json()).resolves.toEqual({
+        detail: "SkillTrack returned an invalid response.",
+      });
+    }
+  });
+
   const detailRequest = () =>
     requestAssessmentBackend({
       path: "/api/assessments/assigned/4/",

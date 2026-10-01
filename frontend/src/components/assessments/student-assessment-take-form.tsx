@@ -21,6 +21,7 @@ import {
   submitAssignedAssessment,
 } from "@/lib/assessments/client";
 import type {
+  AssignmentTimerGateErrorCode,
   StudentAssessmentDetail,
   StudentDeliveryApiError,
   StudentDraftAnswer,
@@ -92,25 +93,34 @@ function invalidatedAnswersMessage(positions: number[]): string {
 const REOPEN_ASSESSMENT_MESSAGE =
   "This assessment may have changed. Reopen it and try again.";
 
-type SchedulingDenial = "deadline-passed" | "not-open";
+type SchedulingDenial =
+  | "deadline-passed"
+  | "not-open"
+  | "not-started"
+  | "expired";
 
 const SCHEDULING_DENIAL_MESSAGES: Record<SchedulingDenial, string> = {
   "deadline-passed":
     "The deadline has passed. Your answers were not submitted.",
   "not-open":
     "This assessment is not available yet. Your answers were not submitted.",
+  "not-started":
+    "This assessment has not started. Your answers were not submitted.",
+  expired: "The time limit has expired. Your answers were not submitted.",
 };
 
 interface StudentAssessmentTakeFormProps {
   assignmentId: number;
   assessment: StudentAssessmentDetail;
   onSubmitted: (result: SubmissionResult) => void;
+  onTimerGate?: (code: AssignmentTimerGateErrorCode) => void;
 }
 
 export function StudentAssessmentTakeForm({
   assignmentId,
   assessment,
   onSubmitted,
+  onTimerGate,
 }: StudentAssessmentTakeFormProps) {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [incompleteQuestions, setIncompleteQuestions] = useState<
@@ -153,10 +163,32 @@ export function StudentAssessmentTakeForm({
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const onSubmittedRef = useRef(onSubmitted);
+  const onTimerGateRef = useRef(onTimerGate);
 
   useEffect(() => {
     onSubmittedRef.current = onSubmitted;
   }, [onSubmitted]);
+
+  useEffect(() => {
+    onTimerGateRef.current = onTimerGate;
+  }, [onTimerGate]);
+
+  const stopForTimerGate = useCallback((code: AssignmentTimerGateErrorCode) => {
+    draftStoppedRef.current = true;
+    autosavePausedRef.current = true;
+    draftSchedulingDenialRef.current =
+      code === "assignment.not_open"
+        ? "not-open"
+        : code === "assignment.deadline_passed"
+          ? "deadline-passed"
+          : code === "assignment.not_started"
+            ? "not-started"
+            : "expired";
+    setSchedulingDenial(draftSchedulingDenialRef.current);
+    setDraftStatus("not-saved");
+    setDraftRetry(null);
+    onTimerGateRef.current?.(code);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -226,7 +258,9 @@ export function StudentAssessmentTakeForm({
           draftStoppedRef.current =
             (result.status === 403 &&
               (result.error?.code === "assignment.not_open" ||
-                result.error?.code === "assignment.deadline_passed")) ||
+                result.error?.code === "assignment.deadline_passed" ||
+                result.error?.code === "assignment.not_started" ||
+                result.error?.code === "assignment.expired")) ||
             (result.status === 409 &&
               result.error?.code === "submission.already_submitted");
           if (
@@ -239,6 +273,20 @@ export function StudentAssessmentTakeForm({
             result.error?.code === "assignment.deadline_passed"
           ) {
             draftSchedulingDenialRef.current = "deadline-passed";
+          } else if (
+            result.status === 403 &&
+            result.error?.code === "assignment.not_started"
+          ) {
+            draftSchedulingDenialRef.current = "not-started";
+          } else if (
+            result.status === 403 &&
+            result.error?.code === "assignment.expired"
+          ) {
+            draftSchedulingDenialRef.current = "expired";
+          }
+          if (result.status === 403 && result.error &&
+            (result.error.code === "assignment.not_open" || result.error.code === "assignment.deadline_passed" || result.error.code === "assignment.not_started" || result.error.code === "assignment.expired")) {
+            onTimerGateRef.current?.(result.error.code);
           }
           setDraftStatus("not-saved");
           setDraftRetry(draftStoppedRef.current ? null : "load");
@@ -348,6 +396,7 @@ export function StudentAssessmentTakeForm({
     assessment.questions,
     draftLoadVersion,
     recoverSubmittedResult,
+    stopForTimerGate,
   ]);
 
   useEffect(() => {
@@ -422,15 +471,11 @@ export function StudentAssessmentTakeForm({
           if (
             result.status === 403 &&
             (result.error?.code === "assignment.not_open" ||
-              result.error?.code === "assignment.deadline_passed")
+              result.error?.code === "assignment.deadline_passed" ||
+              result.error?.code === "assignment.not_started" ||
+              result.error?.code === "assignment.expired")
           ) {
-            draftStoppedRef.current = true;
-            draftSchedulingDenialRef.current =
-              result.error?.code === "assignment.not_open"
-                ? "not-open"
-                : "deadline-passed";
-            setDraftStatus("not-saved");
-            setDraftRetry(null);
+            stopForTimerGate(result.error.code);
             return;
           }
           if (
@@ -487,6 +532,7 @@ export function StudentAssessmentTakeForm({
     draftSaveVersion,
     isSubmitting,
     recoverSubmittedResult,
+    stopForTimerGate,
   ]);
 
   useEffect(() => {
@@ -507,7 +553,7 @@ export function StudentAssessmentTakeForm({
     questionPosition: number,
     choiceId: number,
   ) {
-    if (pendingRef.current) {
+    if (pendingRef.current || schedulingDenial !== null) {
       return;
     }
     dirtyQuestionIdsRef.current.add(questionId);
@@ -537,13 +583,26 @@ export function StudentAssessmentTakeForm({
     status: number,
     signal: AbortSignal,
   ) {
-    if (status === 403 && error?.code === "assignment.deadline_passed") {
-      setSchedulingDenial("deadline-passed");
-      return;
-    }
-
-    if (status === 403 && error?.code === "assignment.not_open") {
-      setSchedulingDenial("not-open");
+    if (
+      status === 403 &&
+      (error?.code === "assignment.deadline_passed" ||
+        error?.code === "assignment.not_open" ||
+        error?.code === "assignment.not_started" ||
+        error?.code === "assignment.expired")
+    ) {
+      const denial =
+        error.code === "assignment.not_open"
+          ? "not-open"
+          : error.code === "assignment.deadline_passed"
+            ? "deadline-passed"
+            : error.code === "assignment.not_started"
+              ? "not-started"
+              : "expired";
+      draftStoppedRef.current = true;
+      autosavePausedRef.current = true;
+      draftSchedulingDenialRef.current = denial;
+      setSchedulingDenial(denial);
+      onTimerGateRef.current?.(error.code);
       return;
     }
 
@@ -666,7 +725,9 @@ export function StudentAssessmentTakeForm({
       keepAutosavePaused =
         (result.status === 403 &&
           (result.error?.code === "assignment.deadline_passed" ||
-            result.error?.code === "assignment.not_open")) ||
+            result.error?.code === "assignment.not_open" ||
+            result.error?.code === "assignment.not_started" ||
+            result.error?.code === "assignment.expired")) ||
         (result.status === 409 &&
           result.error?.code === "submission.already_submitted");
       await handleSubmitFailure(result.error, result.status, controller.signal);
@@ -754,7 +815,13 @@ export function StudentAssessmentTakeForm({
       </div>
 
       <div
-        role={draftStatus === "not-saved" || draftStatus === "conflict" ? "alert" : "status"}
+        role={
+          schedulingDenial !== null
+            ? "status"
+            : draftStatus === "not-saved" || draftStatus === "conflict"
+              ? "alert"
+              : "status"
+        }
         aria-live="polite"
         data-draft-status={draftStatus}
         data-saved-at={lastSavedAt ?? undefined}
@@ -848,7 +915,7 @@ export function StudentAssessmentTakeForm({
                       name={`question-${question.id}`}
                       value={choice.id}
                       checked={isSelected}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || schedulingDenial !== null}
                       onChange={() =>
                         handleAnswerChange(
                           question.id,

@@ -4,6 +4,8 @@ import {
   assignStudentToAssessment,
   loadAssignedAssessmentDetail,
   loadAssignedAssessments,
+  loadStudentAssessmentTiming,
+  startStudentAssessment,
   submitAssignedAssessment,
 } from "@/lib/assessments/client";
 
@@ -44,6 +46,43 @@ describe("assessment scheduling client contracts", () => {
         body: JSON.stringify({ student_id: 12 }),
       }),
     );
+  });
+
+  it("loads a strict authoritative timing snapshot and starts with no client timing values", async () => {
+    const timing = {
+      status: "ACTIVE",
+      availability_code: null,
+      available_from: null,
+      due_at: "2026-10-01T09:00:00Z",
+      started_at: "2026-10-01T08:00:00Z",
+      expires_at: "2026-10-01T08:20:00Z",
+      effective_cutoff: "2026-10-01T08:20:00Z",
+      server_now: "2026-10-01T08:00:00Z",
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(timing))
+      .mockResolvedValueOnce(Response.json(timing));
+    vi.stubGlobal("fetch", fetchMock);
+    const signal = new AbortController().signal;
+
+    await expect(loadStudentAssessmentTiming(4, signal)).resolves.toEqual({ ok: true, status: 200, data: timing });
+    await expect(startStudentAssessment(4, signal)).resolves.toEqual({ ok: true, status: 200, data: timing });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/assessments/assigned/4/start",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+        body: "{}",
+      }),
+    );
+  });
+
+  it("turns malformed timing success payloads into a safe client failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "ACTIVE" })));
+    await expect(loadStudentAssessmentTiming(4, new AbortController().signal)).resolves.toEqual({ ok: false, status: 502, error: null });
   });
 
   it("serializes optional scheduling values without changing other fields", async () => {

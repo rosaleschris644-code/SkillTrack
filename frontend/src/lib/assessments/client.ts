@@ -2,7 +2,7 @@ import {
   parseAiQuestionDraftApiError,
   parseAssessmentArchiveApiError,
   parseAssessmentArchiveResult,
-  parseAssignmentSchedulingApiError,
+  parseAssignmentTimerGateApiError,
   parseAssessmentDetail,
   parseAssessmentLifecycleApiError,
   parseAssessmentLifecycleResult,
@@ -15,6 +15,8 @@ import {
   parseQuestionRecord,
   parseRecommendationApiError,
   parseStudentAssessmentDetail,
+  parseStudentAssessmentStartApiError,
+  parseStudentAssessmentTiming,
   parseStudentAssignmentList,
   parseStudentDeliveryApiError,
   parseStudentDraftApiError,
@@ -63,6 +65,7 @@ import {
   type RecommendationApiError,
   type RecommendationContent,
   type StudentAssessmentDetail,
+  type StudentAssessmentTiming,
   type StudentAssignmentListItem,
   type StudentDeliveryApiError,
   type StudentDraftSnapshot,
@@ -640,9 +643,40 @@ export function loadAssignedAssessmentDetail(
     {
       signal,
       parseError: (value, status) =>
-        status === 403 ? parseAssignmentSchedulingApiError(value) : null,
+        status === 403 ? parseAssignmentTimerGateApiError(value) : null,
     },
   );
+}
+
+export function loadStudentAssessmentTiming(
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<StudentDeliveryResult<StudentAssessmentTiming>> {
+  return requestStudentDelivery(
+    `/api/assessments/assigned/${assignmentId}/timing`,
+    parseStudentAssessmentTiming,
+    { signal },
+  );
+}
+
+export type StudentAssessmentStartResult =
+  StudentDeliveryResult<StudentAssessmentTiming>;
+
+export async function startStudentAssessment(
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<StudentAssessmentStartResult> {
+  const result = await requestStudentDelivery(
+    `/api/assessments/assigned/${assignmentId}/start`,
+    parseStudentAssessmentTiming,
+    {
+      method: "POST",
+      body: {},
+      signal,
+      parseError: parseStudentAssessmentStartApiError,
+    },
+  );
+  return result;
 }
 
 export type StudentDeliveryResult<T> =

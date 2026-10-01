@@ -1,6 +1,6 @@
 import { handleAssessmentGet } from "@/lib/assessments/handlers";
 import {
-  parseAssignmentSchedulingApiError,
+  parseAssignmentTimerGateApiError,
   parseStudentAssessmentDetail,
 } from "@/lib/assessments/types";
 import { parsePositiveResourceId } from "@/lib/assessments/validation";
@@ -26,6 +26,6 @@ export async function GET(
     `/api/assessments/assigned/${parsedId}/`,
     parseStudentAssessmentDetail,
     PASSTHROUGH_STATUSES,
-    parseAssignmentSchedulingApiError,
+    parseAssignmentTimerGateApiError,
   );
 }

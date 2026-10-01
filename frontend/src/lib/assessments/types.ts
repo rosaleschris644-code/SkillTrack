@@ -447,6 +447,43 @@ export interface AssignmentSchedulingApiError {
   detail: string;
 }
 
+export const STUDENT_ASSESSMENT_TIMING_STATUSES = [
+  "UNTIMED",
+  "NOT_STARTED",
+  "ACTIVE",
+  "EXPIRED",
+  "SUBMITTED",
+] as const;
+
+export type StudentAssessmentTimingStatus =
+  (typeof STUDENT_ASSESSMENT_TIMING_STATUSES)[number];
+
+export interface StudentAssessmentTiming {
+  status: StudentAssessmentTimingStatus;
+  availability_code: AssignmentSchedulingErrorCode | null;
+  available_from: string | null;
+  due_at: string | null;
+  started_at: string | null;
+  expires_at: string | null;
+  effective_cutoff: string | null;
+  server_now: string;
+}
+
+export type AssignmentTimerGateErrorCode =
+  | AssignmentSchedulingErrorCode
+  | "assignment.not_started"
+  | "assignment.expired";
+
+export interface AssignmentTimerGateApiError {
+  code: AssignmentTimerGateErrorCode;
+  detail: string;
+}
+
+export type StudentAssessmentStartApiError =
+  | AssignmentTimerGateApiError
+  | { code: "assignment.not_timed"; detail: string }
+  | { code: "submission.already_submitted"; detail: string };
+
 export type SuccessParser<T> = (value: unknown) => T | null;
 
 const SAFE_VALIDATION_ERROR_CODE = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -1242,6 +1279,12 @@ const ASSIGNMENT_SCHEDULING_ERROR_DETAILS = {
     "The deadline for this assessment has passed.",
 } as const satisfies Record<AssignmentSchedulingErrorCode, string>;
 
+const ASSIGNMENT_TIMER_GATE_ERROR_DETAILS = {
+  ...ASSIGNMENT_SCHEDULING_ERROR_DETAILS,
+  "assignment.not_started": "Start this assessment before answering.",
+  "assignment.expired": "The time limit for this assessment has expired.",
+} as const satisfies Record<AssignmentTimerGateErrorCode, string>;
+
 export function parseAssignmentSchedulingApiError(
   value: unknown,
 ): AssignmentSchedulingApiError | null {
@@ -1263,12 +1306,72 @@ export function parseAssignmentSchedulingApiError(
   return { code: code as AssignmentSchedulingErrorCode, detail };
 }
 
+export function parseAssignmentTimerGateApiError(
+  value: unknown,
+): AssignmentTimerGateApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return null;
+  }
+  const { code, detail } = value;
+  if (
+    !isString(code) ||
+    !isString(detail) ||
+    !(code in ASSIGNMENT_TIMER_GATE_ERROR_DETAILS) ||
+    detail !==
+      ASSIGNMENT_TIMER_GATE_ERROR_DETAILS[
+        code as AssignmentTimerGateErrorCode
+      ]
+  ) {
+    return null;
+  }
+  return { code: code as AssignmentTimerGateErrorCode, detail };
+}
+
+const STUDENT_ASSESSMENT_START_ERROR_DETAILS = {
+  ...ASSIGNMENT_TIMER_GATE_ERROR_DETAILS,
+  "assignment.not_timed": "This assessment does not require a timed start.",
+  "submission.already_submitted": "This assessment has already been submitted.",
+} as const satisfies Record<StudentAssessmentStartApiError["code"], string>;
+
+export function parseStudentAssessmentStartApiError(
+  value: unknown,
+  status: number,
+): StudentAssessmentStartApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return null;
+  }
+  const { code, detail } = value;
+  if (
+    !isString(code) ||
+    !isString(detail) ||
+    !(code in STUDENT_ASSESSMENT_START_ERROR_DETAILS) ||
+    detail !==
+      STUDENT_ASSESSMENT_START_ERROR_DETAILS[
+        code as StudentAssessmentStartApiError["code"]
+      ]
+  ) {
+    return null;
+  }
+  const expectedStatus =
+    code === "assignment.not_timed"
+      ? 400
+      : code === "submission.already_submitted"
+        ? 409
+        : 403;
+  return status === expectedStatus
+    ? {
+        code: code as StudentAssessmentStartApiError["code"],
+        detail,
+      } as StudentAssessmentStartApiError
+    : null;
+}
+
 export function parseStudentSubmitPassthroughError(
   value: unknown,
   status: number,
 ): StudentDeliveryApiError | null {
   if (status === 403) {
-    return parseAssignmentSchedulingApiError(value);
+    return parseAssignmentTimerGateApiError(value);
   }
   if (
     status === 409 &&
@@ -1298,6 +1401,75 @@ function hasExactKeys(
   return (
     actualKeys.length === keys.length && keys.every((key) => key in value)
   );
+}
+
+const STUDENT_ASSESSMENT_TIMING_KEYS = [
+  "status",
+  "availability_code",
+  "available_from",
+  "due_at",
+  "started_at",
+  "expires_at",
+  "effective_cutoff",
+  "server_now",
+] as const;
+
+function isStudentAssessmentTimingStatus(
+  value: unknown,
+): value is StudentAssessmentTimingStatus {
+  return (
+    typeof value === "string" &&
+    STUDENT_ASSESSMENT_TIMING_STATUSES.includes(
+      value as StudentAssessmentTimingStatus,
+    )
+  );
+}
+
+export function parseStudentAssessmentTiming(
+  value: unknown,
+): StudentAssessmentTiming | null {
+  if (!isRecord(value) || !hasExactKeys(value, STUDENT_ASSESSMENT_TIMING_KEYS)) {
+    return null;
+  }
+
+  const availableFrom = parseNullableIsoDateTime(value.available_from);
+  const dueAt = parseNullableIsoDateTime(value.due_at);
+  const startedAt = parseNullableIsoDateTime(value.started_at);
+  const expiresAt = parseNullableIsoDateTime(value.expires_at);
+  const effectiveCutoff = parseNullableIsoDateTime(value.effective_cutoff);
+  const availabilityCode = value.availability_code;
+  if (
+    !isStudentAssessmentTimingStatus(value.status) ||
+    !isValidIsoDateTime(value.server_now) ||
+    availableFrom === false ||
+    dueAt === false ||
+    startedAt === false ||
+    expiresAt === false ||
+    effectiveCutoff === false ||
+    !hasValidScheduleOrder(availableFrom, dueAt) ||
+    (value.status === "ACTIVE" &&
+      (startedAt === null || expiresAt === null || effectiveCutoff === null)) ||
+    (value.status === "UNTIMED" &&
+      (startedAt !== null || expiresAt !== null)) ||
+    (availabilityCode !== null &&
+      !(
+        availabilityCode === "assignment.not_open" ||
+        availabilityCode === "assignment.deadline_passed"
+      ))
+  ) {
+    return null;
+  }
+
+  return {
+    status: value.status,
+    availability_code: availabilityCode,
+    available_from: availableFrom,
+    due_at: dueAt,
+    started_at: startedAt,
+    expires_at: expiresAt,
+    effective_cutoff: effectiveCutoff,
+    server_now: value.server_now,
+  };
 }
 
 function isSafeIntegerAtLeast(value: unknown, minimum: number): value is number {
@@ -1387,6 +1559,8 @@ const STUDENT_DRAFT_ERROR_DETAILS = {
   "assignment.not_open": "This assessment is not available yet.",
   "assignment.deadline_passed":
     "The deadline for this assessment has passed.",
+  "assignment.not_started": "Start this assessment before answering.",
+  "assignment.expired": "The time limit for this assessment has expired.",
 } as const;
 
 const STUDENT_DRAFT_ERROR_STATUSES: Record<
@@ -1404,6 +1578,8 @@ const STUDENT_DRAFT_ERROR_STATUSES: Record<
   "submission.already_submitted": 409,
   "assignment.not_open": 403,
   "assignment.deadline_passed": 403,
+  "assignment.not_started": 403,
+  "assignment.expired": 403,
 };
 
 const DRAFT_QUESTION_ERROR_CODES = new Set([
