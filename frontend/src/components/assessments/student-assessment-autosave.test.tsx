@@ -454,6 +454,31 @@ describe("student assessment draft recovery and autosave", () => {
     expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
   });
 
+  it("stops autosave and reports an authoritative expiry denial once", async () => {
+    const onTimerGate = vi.fn();
+    mocks.saveStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: {
+        code: "assignment.expired",
+        detail: "The assessment time has expired.",
+      },
+    });
+    renderForm(undefined, onTimerGate);
+    await settleEffects();
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    await advanceAutosave();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("The time limit has expired. Your answers were not submitted.");
+    expect(onTimerGate).toHaveBeenCalledTimes(1);
+    expect(onTimerGate).toHaveBeenCalledWith("assignment.expired");
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    await advanceAutosave();
+    expect(mocks.saveStudentAssessmentDraft).toHaveBeenCalledTimes(1);
+    expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
+  });
+
   it("recovers the final result when autosave learns it was already submitted", async () => {
     const onSubmitted = renderForm();
     mocks.saveStudentAssessmentDraft.mockResolvedValueOnce({

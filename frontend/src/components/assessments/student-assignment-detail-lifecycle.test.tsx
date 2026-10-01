@@ -23,7 +23,7 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
   };
 });
 vi.mock("@/components/assessments/student-assessment-take-form", () => ({
-  StudentAssessmentTakeForm: () => <div>Take form rendered<label>Local answer<input /></label></div>,
+  StudentAssessmentTakeForm: ({ onTimerGate }: { onTimerGate?: (code: "assignment.expired") => void }) => <div>Take form rendered<label>Local answer<input /></label><button type="button" onClick={() => onTimerGate?.("assignment.expired")}>Report expired timer gate</button></div>,
 }));
 vi.mock("@/components/assessments/student-assessment-result", () => ({
   StudentAssessmentResult: () => <div>Result rendered</div>,
@@ -183,7 +183,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(mocks.loadDetail).toHaveBeenCalledTimes(1);
   });
 
-  it("does not render answerable content for an authoritative expired timing state", async () => {
+  it("renders a non-retryable hard-stop state for an authoritative expired timing state", async () => {
     mocks.loadTiming.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -201,8 +201,18 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
-    expect(await screen.findByRole("heading", { name: "Time expired" })).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Time has ended");
+    expect(alert).toHaveTextContent("This assessment can no longer be edited or submitted.");
+    expect(alert).toHaveTextContent("answers that were successfully saved before time ended");
+    expect(alert).toHaveTextContent("No final submission or result was created automatically.");
+    expect(screen.getByText("The time limit has ended. This assessment can no longer be edited or submitted.")).toBeInTheDocument();
+    expect(screen.queryByText("Complete the assessment your teacher assigned to you.")).not.toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start assessment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    const assignmentLinks = screen.getAllByRole("link", { name: "Back to assigned assessments" });
+    expect(assignmentLinks.at(-1)).toHaveAttribute("href", "/workspace/assigned");
     expect(mocks.loadDetail).not.toHaveBeenCalled();
   });
 
@@ -249,8 +259,36 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     monotonicNow = 2_000;
     act(() => intervalCallback?.());
 
-    expect(await screen.findByRole("heading", { name: "Time expired" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Time has ended" })).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("uses the same hard-stop state when the take form reports an authoritative expiry", async () => {
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "ACTIVE",
+        availability_code: null,
+        available_from: null,
+        due_at: null,
+        started_at: "2026-10-01T08:00:00Z",
+        expires_at: "2026-10-01T08:20:00Z",
+        effective_cutoff: "2026-10-01T08:20:00Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Report expired timer gate" }));
+
+    expect(await screen.findByRole("heading", { name: "Time has ended" })).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     expect(mocks.submitAssessment).not.toHaveBeenCalled();
   });
 
@@ -319,7 +357,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
     act(() => window.dispatchEvent(new Event("focus")));
 
-    expect(await screen.findByRole("heading", { name: "Time expired" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Time has ended" })).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
   });
 
@@ -350,6 +388,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(await screen.findByText("Result rendered")).toBeInTheDocument();
     expect(screen.getByText("Recommendation rendered")).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Time has ended" })).not.toBeInTheDocument();
   });
 
   it("keeps an untimed assignment with a deadline in the normal assessment flow", async () => {
