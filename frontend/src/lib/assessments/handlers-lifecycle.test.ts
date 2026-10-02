@@ -15,7 +15,10 @@ vi.mock("@/lib/auth/origin", () => ({
     mocks.validateMutationOrigin(...args),
 }));
 
-import { handleAssessmentAction } from "@/lib/assessments/handlers";
+import {
+  handleAssessmentAction,
+  handleAssessmentEmptyBodyAction,
+} from "@/lib/assessments/handlers";
 import {
   parseAssessmentArchiveApiError,
   parseAssessmentArchiveResult,
@@ -72,5 +75,27 @@ describe("assessment lifecycle action handling", () => {
       passthroughErrorStatuses: new Set([409]),
       parsePassthroughError: parseAssessmentLifecycleApiError,
     });
+  });
+
+  it("allows only an exact empty JSON object for result release", async () => {
+    const sentinel = new Response(null, { status: 200 });
+    mocks.validateMutationOrigin.mockReturnValue(null);
+    mocks.requestAssessmentBackend.mockResolvedValueOnce(sentinel);
+    const valid = new Request("http://localhost/api/assessments/9/release-results", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    await expect(handleAssessmentEmptyBodyAction(valid, "/api/assessments/9/release-results/", parseAssessmentLifecycleResult)).resolves.toBe(sentinel);
+    expect(mocks.requestAssessmentBackend).toHaveBeenCalledWith(expect.objectContaining({ body: {} }));
+
+    const unexpected = new Request("http://localhost/api/assessments/9/release-results", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ignored: true }),
+    });
+    const response = await handleAssessmentEmptyBodyAction(unexpected, "/api/assessments/9/release-results/", parseAssessmentLifecycleResult);
+    expect(response.status).toBe(400);
+    expect(mocks.requestAssessmentBackend).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,6 +6,8 @@ import {
   parseAssessmentLifecycleResult,
   parseAssessmentArchiveApiError,
   parseAssessmentArchiveResult,
+  parseAssessmentResultReleaseApiError,
+  parseAssessmentResultReleaseResult,
   parseManagedAssessmentList,
   parseStudentAssessmentDetail,
   parseStudentAssignmentListItem,
@@ -17,6 +19,8 @@ import {
   parseStudentAssessmentStartApiError,
   parseStudentAssessmentTiming,
   parseStudentSubmitPassthroughError,
+  parseStudentResultPassthroughError,
+  parseStudentSubmissionResponse,
   parseTeacherAssignmentListItem,
 } from "@/lib/assessments/types";
 
@@ -129,6 +133,8 @@ const baseAssessment = {
   grade_level: "Grade 7",
   status: "DRAFT",
   duration_minutes: 30,
+  result_release_mode: "IMMEDIATE",
+  results_released_at: null,
   total_points: 0,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -192,6 +198,8 @@ describe("assessment lifecycle parsers", () => {
     subject: "Science",
     grade_level: "Grade 8",
     duration_minutes: 20,
+    result_release_mode: "IMMEDIATE",
+    results_released_at: null,
     question_count: 2,
     total_points: 10,
     created_at: "2026-09-20T00:00:00Z",
@@ -242,6 +250,29 @@ describe("assessment lifecycle parsers", () => {
     expect(parseAssessmentArchiveApiError({ ...error, extra: true })).toBeNull();
   });
 
+  it("strictly parses result release responses and archive release conflicts", () => {
+    const released = {
+      id: 12,
+      status: "CLOSED",
+      result_release_mode: "MANUAL",
+      results_released_at: "2026-10-02T10:00:00Z",
+    } as const;
+    const releaseConflict = {
+      code: "assessment.result_release_invalid_transition",
+      detail: "Results can be released only for a closed assessment configured for manual release.",
+    } as const;
+    const archiveConflict = {
+      code: "assessment.results_unreleased",
+      detail: "Release results before archiving this assessment.",
+    } as const;
+    expect(parseAssessmentResultReleaseResult(released)).toEqual(released);
+    expect(parseAssessmentResultReleaseResult({ ...released, status: "PUBLISHED" })).toBeNull();
+    expect(parseAssessmentResultReleaseResult({ ...released, extra: true })).toBeNull();
+    expect(parseAssessmentResultReleaseApiError(releaseConflict)).toEqual(releaseConflict);
+    expect(parseAssessmentResultReleaseApiError({ ...releaseConflict, detail: "private" })).toBeNull();
+    expect(parseAssessmentArchiveApiError(archiveConflict)).toEqual(archiveConflict);
+  });
+
   it("requires lifecycle status in student list and detail contracts", () => {
     expect(
       parseStudentAssignmentListItem({
@@ -253,6 +284,8 @@ describe("assessment lifecycle parsers", () => {
         due_at: null,
         assigned_at: "2026-09-21T00:00:00Z",
         is_submitted: false,
+        submitted_at: null,
+        result_available: false,
       })?.assessment_status,
     ).toBe("CLOSED");
     expect(
@@ -264,6 +297,8 @@ describe("assessment lifecycle parsers", () => {
         due_at: null,
         assigned_at: "2026-09-21T00:00:00Z",
         is_submitted: false,
+        submitted_at: null,
+        result_available: false,
       }),
     ).toBeNull();
 
@@ -292,6 +327,8 @@ describe("assignment scheduling parsers", () => {
     due_at: null,
     assigned_at: "2026-09-21T00:00:00Z",
     is_submitted: false,
+    submitted_at: null,
+    result_available: false,
   };
   const teacherAssignment = {
     id: 3,
@@ -458,5 +495,42 @@ describe("assignment scheduling parsers", () => {
     expect(parseStudentAssessmentStartApiError(notTimed, 400)).toEqual(notTimed);
     expect(parseStudentAssessmentStartApiError(notTimed, 403)).toBeNull();
     expect(parseAssignmentTimerGateApiError({ ...expired, detail: "private" })).toBeNull();
+  });
+});
+
+describe("student result release parsers", () => {
+  const scored = {
+    id: 1,
+    assignment_id: 3,
+    assessment_id: 8,
+    assessment_title: "Quiz",
+    status: "SCORED",
+    submitted_at: "2026-10-02T10:00:00Z",
+    earned_points: 4,
+    total_points: 5,
+    percentage: 80,
+    skill_breakdown: [],
+  } as const;
+  const withheld = {
+    assignment_id: 3,
+    submitted_at: "2026-10-02T10:00:00Z",
+    result_available: false,
+  } as const;
+
+  it("accepts only scored results or the strict withheld receipt", () => {
+    expect(parseStudentSubmissionResponse(scored)).toEqual(scored);
+    expect(parseStudentSubmissionResponse(withheld)).toEqual(withheld);
+    expect(parseStudentSubmissionResponse({ ...withheld, earned_points: 4 })).toBeNull();
+    expect(parseStudentSubmissionResponse({ ...withheld, result_available: true })).toBeNull();
+  });
+
+  it("only recognizes safe not-submitted and withheld-result errors", () => {
+    const withheldError = {
+      code: "result.not_released",
+      detail: "Your result has been submitted and is awaiting teacher release.",
+    } as const;
+    expect(parseStudentResultPassthroughError(withheldError, 409)).toEqual(withheldError);
+    expect(parseStudentResultPassthroughError(withheldError, 404)).toBeNull();
+    expect(parseStudentResultPassthroughError({ ...withheldError, token: "unsafe" }, 409)).toBeNull();
   });
 });

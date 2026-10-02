@@ -4,6 +4,7 @@ import {
   closeAssessment,
   archiveAssessment,
   loadManagedAssessments,
+  releaseAssessmentResults,
 } from "@/lib/assessments/client";
 
 afterEach(() => {
@@ -21,6 +22,8 @@ describe("assessment lifecycle client", () => {
           grade_level: "Grade 8",
           status: "PUBLISHED",
           duration_minutes: 20,
+          result_release_mode: "IMMEDIATE",
+          results_released_at: null,
           question_count: 2,
           total_points: 10,
           created_at: "2026-09-20T00:00:00Z",
@@ -52,6 +55,8 @@ describe("assessment lifecycle client", () => {
             grade_level: "Grade 8",
             status: "FOR_REVIEW",
             duration_minutes: 20,
+            result_release_mode: "IMMEDIATE",
+            results_released_at: null,
             question_count: 2,
             total_points: 10,
             created_at: "2026-09-20T00:00:00Z",
@@ -94,6 +99,26 @@ describe("assessment lifecycle client", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(archiveAssessment(7, new AbortController().signal)).resolves.toEqual({ ok: true, status: 200, data: { id: 7, status: "ARCHIVED" } });
     expect(fetchMock).toHaveBeenCalledWith("/api/assessments/7/archive", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("posts an exact empty release request and preserves only the fixed conflict", async () => {
+    const released = {
+      id: 7,
+      status: "CLOSED",
+      result_release_mode: "MANUAL",
+      results_released_at: "2026-10-02T10:00:00Z",
+    } as const;
+    const conflict = {
+      code: "assessment.result_release_invalid_transition",
+      detail: "Results can be released only for a closed assessment configured for manual release.",
+    } as const;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(released))
+      .mockResolvedValueOnce(Response.json({ ...conflict, extra: true }, { status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(releaseAssessmentResults(7, new AbortController().signal)).resolves.toEqual({ ok: true, status: 200, data: released });
+    expect(fetchMock).toHaveBeenCalledWith("/api/assessments/7/release-results", expect.objectContaining({ method: "POST", body: "{}" }));
+    await expect(releaseAssessmentResults(7, new AbortController().signal)).resolves.toEqual({ ok: false, status: 502, error: null });
   });
 
   it("preserves only the fixed archive conflict and safe non-conflict statuses", async () => {

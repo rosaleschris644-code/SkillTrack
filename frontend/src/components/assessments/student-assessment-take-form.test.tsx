@@ -191,6 +191,24 @@ describe("StudentAssessmentTakeForm", () => {
     );
   });
 
+  it("hands a manual-release receipt to the page without treating it as a scored result", async () => {
+    const onSubmitted = vi.fn();
+    mocks.submitAssignedAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        assignment_id: 4,
+        submitted_at: "2026-10-02T10:00:00Z",
+        result_available: false,
+      },
+    });
+    render(<StudentAssessmentTakeForm assignmentId={4} assessment={assessment} onSubmitted={onSubmitted} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: /submit assessment/i }));
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith({ assignment_id: 4, submitted_at: "2026-10-02T10:00:00Z", result_available: false }));
+  });
+
   it("prevents duplicate dispatch while submission is pending", async () => {
     let resolveSubmit!: (value: {
       ok: true;
@@ -425,6 +443,47 @@ describe("StudentAssessmentTakeForm", () => {
       4,
       expect.any(AbortSignal),
     );
+  });
+
+  it("resolves a duplicate submission into the withheld-result state without retrying", async () => {
+    const onSubmitted = vi.fn();
+    const onResultWithheld = vi.fn();
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: {
+        code: "submission.already_submitted",
+        detail: "This assessment has already been submitted.",
+      },
+    });
+    mocks.loadAssignedAssessmentResult.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: {
+        code: "result.not_released",
+        detail: "Your result has been submitted and is awaiting teacher release.",
+      },
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={onSubmitted}
+        onResultWithheld={onResultWithheld}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    await waitFor(() => expect(onResultWithheld).toHaveBeenCalledTimes(1));
+    expect(onSubmitted).not.toHaveBeenCalled();
+    expect(screen.queryByText(/could not load its result/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry result" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+    expect(mocks.submitAssignedAssessment).toHaveBeenCalledTimes(1);
   });
 
   it("keeps backend missing-question validation mapped to visible positions", async () => {

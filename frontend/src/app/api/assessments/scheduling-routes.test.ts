@@ -15,7 +15,7 @@ import {
   parseAssignmentTimerGateApiError,
   parseStudentAssessmentDetail,
   parseStudentSubmitPassthroughError,
-  parseSubmissionResult,
+  parseStudentSubmissionResponse,
 } from "@/lib/assessments/types";
 
 const mockGet = vi.mocked(handleAssessmentGet);
@@ -62,7 +62,7 @@ describe("student scheduling BFF routes", () => {
       request,
       "/api/assessments/assigned/4/submit/",
       "POST",
-      parseSubmissionResult,
+      parseStudentSubmissionResponse,
       new Set([403, 409]),
       parseStudentSubmitPassthroughError,
     );

@@ -84,6 +84,7 @@ function deferred<T>() {
 function renderForm(
   onSubmitted = vi.fn(),
   onTimerGate?: (code: AssignmentTimerGateErrorCode) => void,
+  onResultWithheld?: () => void,
 ) {
   render(
     <StudentAssessmentTakeForm
@@ -91,6 +92,7 @@ function renderForm(
       assessment={assessment}
       onSubmitted={onSubmitted}
       onTimerGate={onTimerGate}
+      onResultWithheld={onResultWithheld}
     />,
   );
   return onSubmitted;
@@ -501,6 +503,41 @@ describe("student assessment draft recovery and autosave", () => {
 
     expect(onSubmitted).toHaveBeenCalledWith(submittedResult);
     expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
+  });
+
+  it("resolves an already-submitted draft hydration into the withheld-result state without retrying", async () => {
+    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: {
+        code: "submission.already_submitted",
+        detail: "This assessment has already been submitted.",
+      },
+    });
+    mocks.loadAssignedAssessmentResult.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: {
+        code: "result.not_released",
+        detail: "Your result has been submitted and is awaiting teacher release.",
+      },
+    });
+    const onResultWithheld = vi.fn();
+    renderForm(undefined, undefined, onResultWithheld);
+
+    await settleEffects();
+    expect(onResultWithheld).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/could not load its result/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry result" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    await advanceAutosave();
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    expect(mocks.saveStudentAssessmentDraft).not.toHaveBeenCalled();
+    expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
+    expect(mocks.loadAssignedAssessmentResult).toHaveBeenCalledTimes(1);
   });
 
   it("retries failed result recovery from initial draft hydration", async () => {

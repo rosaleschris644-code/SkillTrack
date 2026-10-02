@@ -26,7 +26,7 @@ import type {
   StudentDeliveryApiError,
   StudentDraftAnswer,
   SubmissionAnswerInput,
-  SubmissionResult,
+  StudentSubmissionResponse,
 } from "@/lib/assessments/types";
 
 const AUTOSAVE_DELAY_MS = 750;
@@ -112,7 +112,8 @@ const SCHEDULING_DENIAL_MESSAGES: Record<SchedulingDenial, string> = {
 interface StudentAssessmentTakeFormProps {
   assignmentId: number;
   assessment: StudentAssessmentDetail;
-  onSubmitted: (result: SubmissionResult) => void;
+  onSubmitted: (result: StudentSubmissionResponse) => void;
+  onResultWithheld?: () => void;
   onTimerGate?: (code: AssignmentTimerGateErrorCode) => void;
 }
 
@@ -120,6 +121,7 @@ export function StudentAssessmentTakeForm({
   assignmentId,
   assessment,
   onSubmitted,
+  onResultWithheld,
   onTimerGate,
 }: StudentAssessmentTakeFormProps) {
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -130,6 +132,7 @@ export function StudentAssessmentTakeForm({
   const [schedulingDenial, setSchedulingDenial] =
     useState<SchedulingDenial | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionResolved, setSubmissionResolved] = useState(false);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>("loading");
   const [draftRetry, setDraftRetry] = useState<DraftRetry>(null);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
@@ -163,11 +166,16 @@ export function StudentAssessmentTakeForm({
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const onSubmittedRef = useRef(onSubmitted);
+  const onResultWithheldRef = useRef(onResultWithheld);
   const onTimerGateRef = useRef(onTimerGate);
 
   useEffect(() => {
     onSubmittedRef.current = onSubmitted;
   }, [onSubmitted]);
+
+  useEffect(() => {
+    onResultWithheldRef.current = onResultWithheld;
+  }, [onResultWithheld]);
 
   useEffect(() => {
     onTimerGateRef.current = onTimerGate;
@@ -188,6 +196,11 @@ export function StudentAssessmentTakeForm({
     setDraftStatus("not-saved");
     setDraftRetry(null);
     onTimerGateRef.current?.(code);
+  }, []);
+
+  const markSubmissionResolved = useCallback(() => {
+    submissionResolvedRef.current = true;
+    setSubmissionResolved(true);
   }, []);
 
   useEffect(() => {
@@ -221,6 +234,17 @@ export function StudentAssessmentTakeForm({
           onSubmittedRef.current(existing.data);
           return;
         }
+        if (
+          existing.status === 409 &&
+          existing.error?.code === "result.not_released"
+        ) {
+          draftStoppedRef.current = true;
+          autosavePausedRef.current = true;
+          setDraftRetry(null);
+          setResultRecoveryStatus("idle");
+          onResultWithheldRef.current?.();
+          return;
+        }
         setResultRecoveryStatus("failed");
       } catch (reason: unknown) {
         if (
@@ -236,6 +260,18 @@ export function StudentAssessmentTakeForm({
       }
     },
     [assignmentId],
+  );
+
+  const recoverAlreadySubmitted = useCallback(
+    async (signal: AbortSignal) => {
+      draftStoppedRef.current = true;
+      autosavePausedRef.current = true;
+      markSubmissionResolved();
+      setDraftStatus("not-saved");
+      setDraftRetry(null);
+      await recoverSubmittedResult(signal);
+    },
+    [markSubmissionResolved, recoverSubmittedResult],
   );
 
   useEffect(() => {
@@ -294,8 +330,7 @@ export function StudentAssessmentTakeForm({
             result.status === 409 &&
             result.error?.code === "submission.already_submitted"
           ) {
-            submissionResolvedRef.current = true;
-            await recoverSubmittedResult(controller.signal);
+            await recoverAlreadySubmitted(controller.signal);
           } else if (mode === "replace" && !draftStoppedRef.current) {
             draftLoadModeRef.current = "merge";
             draftReplaceVersionRef.current = null;
@@ -395,7 +430,7 @@ export function StudentAssessmentTakeForm({
     assignmentId,
     assessment.questions,
     draftLoadVersion,
-    recoverSubmittedResult,
+    recoverAlreadySubmitted,
     stopForTimerGate,
   ]);
 
@@ -482,11 +517,7 @@ export function StudentAssessmentTakeForm({
             result.status === 409 &&
             result.error?.code === "submission.already_submitted"
           ) {
-            draftStoppedRef.current = true;
-            submissionResolvedRef.current = true;
-            setDraftStatus("not-saved");
-            setDraftRetry(null);
-            await recoverSubmittedResult(controller.signal);
+            await recoverAlreadySubmitted(controller.signal);
             return;
           }
           setDraftStatus("not-saved");
@@ -531,7 +562,7 @@ export function StudentAssessmentTakeForm({
     draftReady,
     draftSaveVersion,
     isSubmitting,
-    recoverSubmittedResult,
+    recoverAlreadySubmitted,
     stopForTimerGate,
   ]);
 
@@ -607,15 +638,7 @@ export function StudentAssessmentTakeForm({
     }
 
     if (error?.code === "submission.already_submitted") {
-      const existing = await loadAssignedAssessmentResult(
-        assignmentId,
-        signal,
-      );
-      if (existing.ok) {
-        onSubmitted(existing.data);
-        return;
-      }
-      setFailure(submitError(existing.status));
+      await recoverAlreadySubmitted(signal);
       return;
     }
 
@@ -915,7 +938,11 @@ export function StudentAssessmentTakeForm({
                       name={`question-${question.id}`}
                       value={choice.id}
                       checked={isSelected}
-                      disabled={isSubmitting || schedulingDenial !== null}
+                      disabled={
+                        isSubmitting ||
+                        submissionResolved ||
+                        schedulingDenial !== null
+                      }
                       onChange={() =>
                         handleAnswerChange(
                           question.id,
@@ -996,7 +1023,12 @@ export function StudentAssessmentTakeForm({
       <Button
         type="submit"
         size="lg"
-        disabled={!isComplete || isSubmitting || schedulingDenial !== null}
+        disabled={
+          !isComplete ||
+          isSubmitting ||
+          submissionResolved ||
+          schedulingDenial !== null
+        }
         className="mt-6 h-11 w-full rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white hover:bg-sky-800 sm:w-auto dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
       >
         {isSubmitting ? (

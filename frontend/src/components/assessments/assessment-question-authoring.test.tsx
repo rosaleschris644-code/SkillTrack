@@ -38,6 +38,8 @@ const assessment: AssessmentDetail = {
   },
   status: "DRAFT",
   duration_minutes: 30,
+  result_release_mode: "IMMEDIATE",
+  results_released_at: null,
   total_points: 0,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",

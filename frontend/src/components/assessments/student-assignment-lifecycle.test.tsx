@@ -28,6 +28,8 @@ const assignment = (
   ...schedule,
   assigned_at: "2026-09-21T00:00:00Z",
   is_submitted,
+  submitted_at: is_submitted ? "2026-09-22T00:00:00Z" : null,
+  result_available: is_submitted,
 });
 
 const NOW = Date.parse("2026-10-02T12:00:00Z");
@@ -48,6 +50,20 @@ function recordContaining(element: HTMLElement): HTMLElement {
 }
 
 describe("StudentAssignmentList lifecycle actions", () => {
+  it("keeps an unreleased submitted assessment non-result-bearing", async () => {
+    mocks.loadAssignedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [{ ...assignment(9, "CLOSED", true), result_available: false }],
+    });
+    render(<StudentAssignmentList />);
+    const record = recordContaining(await screen.findByText("Assessment 9"));
+    expect(within(record).getByText("Submitted")).toBeInTheDocument();
+    expect(within(record).getByText("Awaiting teacher release")).toBeInTheDocument();
+    expect(within(record).getByRole("link", { name: /view details/i })).toBeInTheDocument();
+    expect(within(record).queryByRole("link", { name: /view result/i })).not.toBeInTheDocument();
+  });
+
   it("keeps closed assignments visible without offering Start", async () => {
     mocks.loadAssignedAssessments.mockResolvedValueOnce({
       ok: true,

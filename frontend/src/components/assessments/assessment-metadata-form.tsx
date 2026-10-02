@@ -36,6 +36,7 @@ interface FormValues {
   grade_level: string;
   duration_minutes: string;
   curriculum_subject: string;
+  result_release_mode: "IMMEDIATE" | "MANUAL";
 }
 
 type OfferingOption = CurriculumSubjectRecord | AssessmentCurriculumSubject;
@@ -55,6 +56,7 @@ const EMPTY_VALUES: FormValues = {
   grade_level: "",
   duration_minutes: "",
   curriculum_subject: "",
+  result_release_mode: "IMMEDIATE",
 };
 
 function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
@@ -67,6 +69,7 @@ function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
     grade_level: assessment.grade_level,
     duration_minutes: assessment.duration_minutes?.toString() ?? "",
     curriculum_subject: assessment.curriculum_subject?.id.toString() ?? "",
+    result_release_mode: assessment.result_release_mode,
   };
 }
 
@@ -122,6 +125,7 @@ function updateMetadataFromValues(
     description: values.description.trim(),
     instructions: values.instructions.trim(),
     duration_minutes: duration ? Number(duration) : null,
+    result_release_mode: values.result_release_mode,
   };
   if (values.curriculum_subject) {
     if (
@@ -149,6 +153,7 @@ function createMetadataFromValues(values: FormValues): AssessmentCreateMetadataI
     description: values.description.trim(),
     instructions: values.instructions.trim(),
     duration_minutes: duration ? Number(duration) : null,
+    result_release_mode: values.result_release_mode,
     curriculum_subject: Number(values.curriculum_subject),
   };
 }
@@ -466,6 +471,58 @@ export function AssessmentMetadataForm({
               </p>
             ) : null}
           </div>
+        ) : null}
+
+        {(mode === "create" || initialAssessment?.status === "DRAFT") ? (
+          <fieldset disabled={isPending}>
+            <legend className="text-sm font-medium text-foreground">
+              Result release
+            </legend>
+            <div className="mt-3 grid gap-3">
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-input p-3 text-sm">
+                <input
+                  type="radio"
+                  name="result_release_mode"
+                  value="IMMEDIATE"
+                  checked={values.result_release_mode === "IMMEDIATE"}
+                  onChange={() =>
+                    setValues((current) => ({
+                      ...current,
+                      result_release_mode: "IMMEDIATE",
+                    }))
+                  }
+                  className="mt-0.5 size-4 accent-sky-700"
+                />
+                <span>
+                  <span className="block font-medium">Show results immediately</span>
+                  <span className="mt-1 block text-muted-foreground">
+                    Students can view their result after submitting.
+                  </span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-input p-3 text-sm">
+                <input
+                  type="radio"
+                  name="result_release_mode"
+                  value="MANUAL"
+                  checked={values.result_release_mode === "MANUAL"}
+                  onChange={() =>
+                    setValues((current) => ({
+                      ...current,
+                      result_release_mode: "MANUAL",
+                    }))
+                  }
+                  className="mt-0.5 size-4 accent-sky-700"
+                />
+                <span>
+                  <span className="block font-medium">Release results after closing</span>
+                  <span className="mt-1 block text-muted-foreground">
+                    Students and parents will not see results until you close the assessment and release them.
+                  </span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
         ) : null}
 
         <div className="grid gap-6 sm:grid-cols-2">

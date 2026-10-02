@@ -1,6 +1,7 @@
 import "server-only";
 
 import { requestAssessmentBackend } from "@/lib/assessments/backend";
+import { apiError } from "@/lib/auth/responses";
 import type {
   SuccessParser,
 } from "@/lib/assessments/types";
@@ -87,6 +88,32 @@ export async function handleAssessmentAction<T>(
   return requestAssessmentBackend({
     path,
     method: "POST",
+    parseSuccess: parser,
+    passthroughErrorStatuses,
+    parsePassthroughError,
+  });
+}
+
+export async function handleAssessmentEmptyBodyAction<T>(
+  request: Request,
+  path: string,
+  parser: SuccessParser<T>,
+  passthroughErrorStatuses?: ReadonlySet<number>,
+  parsePassthroughError?: SuccessParser<unknown>,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) return originError;
+
+  const parsedBody = await readJsonObject(request);
+  if (parsedBody.error) return parsedBody.error;
+  if (Object.keys(parsedBody.body).length !== 0) {
+    return apiError("This request has unknown fields.", 400);
+  }
+
+  return requestAssessmentBackend({
+    path,
+    method: "POST",
+    body: {},
     parseSuccess: parser,
     passthroughErrorStatuses,
     parsePassthroughError,

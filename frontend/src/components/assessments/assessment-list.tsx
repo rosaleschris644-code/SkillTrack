@@ -23,12 +23,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   archiveAssessment,
   closeAssessment,
+  releaseAssessmentResults,
   deleteAssessment,
   loadManagedAssessments,
 } from "@/lib/assessments/client";
 import type { AssessmentListItem } from "@/lib/assessments/types";
 
-type PendingOperation = "archive" | "close" | "delete" | "reload";
+type PendingOperation = "archive" | "close" | "delete" | "release" | "reload";
 
 interface AssessmentRemovalTarget {
   id: number;
@@ -80,6 +81,15 @@ function archiveError(status: number): string {
   return "We could not archive this assessment. Please try again.";
 }
 
+function releaseError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "You do not have permission to release results.";
+  if (status === 404) return "This assessment is no longer available.";
+  if (status === 409) return "Results can be released only after closing this assessment.";
+  if (status === 503) return "SkillTrack is temporarily unavailable. Please try again.";
+  return "We could not release results. Please try again.";
+}
+
 function removalError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
@@ -125,19 +135,24 @@ interface AssessmentCardProps {
   confirmationOpen: boolean;
   closeConfirmationOpen: boolean;
   archiveConfirmationOpen: boolean;
+  releaseConfirmationOpen: boolean;
   closePending: boolean;
   archivePending: boolean;
+  releasePending: boolean;
   deletePending: boolean;
   editDisabled: boolean;
   removeDisabled: boolean;
   onCancelRemoval: () => void;
   onCancelClose: () => void;
   onCancelArchive: () => void;
+  onCancelRelease: () => void;
   onConfirmClose: () => void;
   onConfirmArchive: () => void;
+  onConfirmRelease: () => void;
   onConfirmRemoval: () => void;
   onStartClose: () => void;
   onStartArchive: () => void;
+  onStartRelease: () => void;
   onStartRemoval: () => void;
 }
 
@@ -146,19 +161,24 @@ function AssessmentCard({
   confirmationOpen,
   closeConfirmationOpen,
   archiveConfirmationOpen,
+  releaseConfirmationOpen,
   closePending,
   archivePending,
+  releasePending,
   deletePending,
   editDisabled,
   removeDisabled,
   onCancelRemoval,
   onCancelClose,
   onCancelArchive,
+  onCancelRelease,
   onConfirmClose,
   onConfirmArchive,
+  onConfirmRelease,
   onConfirmRemoval,
   onStartClose,
   onStartArchive,
+  onStartRelease,
   onStartRemoval,
 }: AssessmentCardProps) {
   const metadata = [
@@ -200,6 +220,15 @@ function AssessmentCard({
                 </span>
               ))}
             </p>
+            {assessment.result_release_mode === "MANUAL" ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {assessment.results_released_at
+                  ? "Results released"
+                  : assessment.status === "PUBLISHED"
+                    ? "Results release after closing"
+                    : "Results awaiting release"}
+              </p>
+            ) : null}
           </div>
           <div
             role="group"
@@ -282,6 +311,22 @@ function AssessmentCard({
                 <LockKeyhole aria-hidden="true" className="size-4" />
                 Close assessment
               </Button>
+            ) : null}
+            {assessment.status === "CLOSED" ? (
+              assessment.result_release_mode === "MANUAL" &&
+              !assessment.results_released_at ? (
+                <Button
+                  id={`assessment-${assessment.id}-release-results`}
+                  type="button"
+                  variant="outline"
+                  disabled={removeDisabled || releaseConfirmationOpen}
+                  aria-label={`Release results for ${assessment.title}`}
+                  onClick={onStartRelease}
+                  className={LIFECYCLE_ACTION_CLASS}
+                >
+                  Release results
+                </Button>
+              ) : null
             ) : null}
             {assessment.status === "CLOSED" ? (
               <Button
@@ -451,6 +496,29 @@ function AssessmentCard({
             </div>
           </div>
         ) : null}
+        {releaseConfirmationOpen ? (
+          <div
+            role="group"
+            aria-labelledby={`assessment-${assessment.id}-release-heading`}
+            aria-describedby={`assessment-${assessment.id}-release-description`}
+            aria-busy={releasePending}
+            className="mt-5 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100"
+          >
+            <h3 id={`assessment-${assessment.id}-release-heading`} className="font-semibold">
+              Release results for &ldquo;{assessment.title}&rdquo;?
+            </h3>
+            <p id={`assessment-${assessment.id}-release-description`} className="mt-1 text-sm leading-6">
+              Students and parents will be able to view submitted results. This cannot be undone.
+            </p>
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+              <Button type="button" variant="outline" disabled={releasePending} onClick={onCancelRelease} className="h-11 w-full rounded-xl sm:w-auto">Cancel</Button>
+              <Button id={`assessment-${assessment.id}-confirm-release-results`} type="button" disabled={releasePending} onClick={onConfirmRelease} className="h-11 w-full rounded-xl bg-sky-800 px-4 text-white hover:bg-sky-900 sm:w-auto dark:bg-sky-300 dark:text-sky-950">
+                {releasePending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : null}
+                {releasePending ? "Releasing results..." : "Release results"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </article>
     </li>
   );
@@ -551,6 +619,14 @@ function AssessmentOperationFeedback({
     );
   }
 
+  if (pendingOperation === "release") {
+    return (
+      <p className="sr-only" role="status" aria-live="polite">
+        Releasing results and reloading the latest assessments.
+      </p>
+    );
+  }
+
   return null;
 }
 
@@ -562,6 +638,7 @@ export function AssessmentList() {
     useState<AssessmentRemovalTarget | null>(null);
   const [activeCloseId, setActiveCloseId] = useState<number | null>(null);
   const [activeArchiveId, setActiveArchiveId] = useState<number | null>(null);
+  const [activeReleaseId, setActiveReleaseId] = useState<number | null>(null);
   const [uncertainRemoval, setUncertainRemoval] =
     useState<AssessmentRemovalTarget | null>(null);
   const [pendingOperation, setPendingOperation] =
@@ -571,6 +648,7 @@ export function AssessmentList() {
   );
   const [pendingCloseId, setPendingCloseId] = useState<number | null>(null);
   const [pendingArchiveId, setPendingArchiveId] = useState<number | null>(null);
+  const [pendingReleaseId, setPendingReleaseId] = useState<number | null>(null);
   const [operationMessage, setOperationMessage] = useState<string | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
   const generationRef = useRef(0);
@@ -579,6 +657,7 @@ export function AssessmentList() {
   const deleteGuardRef = useRef<number | null>(null);
   const closeGuardRef = useRef<number | null>(null);
   const archiveGuardRef = useRef<number | null>(null);
+  const releaseGuardRef = useRef<number | null>(null);
   const operationControllerRef = useRef<AbortController | null>(null);
   const uncertainRemovalRef = useRef<AssessmentRemovalTarget | null>(null);
   const focusTargetRef = useRef<string | null>(null);
@@ -588,6 +667,7 @@ export function AssessmentList() {
     setActiveRemoval(null);
     setActiveCloseId(null);
     setActiveArchiveId(null);
+    setActiveReleaseId(null);
     setOperationMessage(null);
     setOperationError(null);
     setError(listError(status));
@@ -653,6 +733,7 @@ export function AssessmentList() {
     activeRemoval,
     activeCloseId,
     activeArchiveId,
+    activeReleaseId,
     items,
     error,
     operationError,
@@ -690,6 +771,7 @@ export function AssessmentList() {
       setPendingDeletionId(null);
       setPendingCloseId(null);
       setPendingArchiveId(null);
+      setPendingReleaseId(null);
     }
   }
 
@@ -765,6 +847,8 @@ export function AssessmentList() {
       uncertainRemovalRef.current !== null ||
       activeRemoval !== null ||
       activeCloseId !== null ||
+      activeArchiveId !== null ||
+      activeReleaseId !== null ||
       items === null
     ) {
       return;
@@ -798,7 +882,8 @@ export function AssessmentList() {
       pendingRef.current ||
       closeGuardRef.current !== null ||
       activeRemoval !== null ||
-      activeCloseId !== null
+      activeCloseId !== null ||
+      activeReleaseId !== null
     ) {
       return;
     }
@@ -815,7 +900,7 @@ export function AssessmentList() {
   }
 
   function startArchive(assessment: AssessmentListItem) {
-    if (assessment.status !== "CLOSED" || pendingRef.current || archiveGuardRef.current !== null || activeRemoval !== null || activeCloseId !== null || activeArchiveId !== null) return;
+    if (assessment.status !== "CLOSED" || pendingRef.current || archiveGuardRef.current !== null || activeRemoval !== null || activeCloseId !== null || activeArchiveId !== null || activeReleaseId !== null) return;
     setOperationMessage(null);
     setOperationError(null);
     focusTargetRef.current = `assessment-${assessment.id}-confirm-archive`;
@@ -826,6 +911,74 @@ export function AssessmentList() {
     if (pendingRef.current || activeArchiveId === null) return;
     focusTargetRef.current = `assessment-${activeArchiveId}-archive`;
     setActiveArchiveId(null);
+  }
+
+  function startRelease(assessment: AssessmentListItem) {
+    if (
+      assessment.status !== "CLOSED" ||
+      assessment.result_release_mode !== "MANUAL" ||
+      assessment.results_released_at !== null ||
+      pendingRef.current ||
+      releaseGuardRef.current !== null ||
+      activeRemoval !== null ||
+      activeCloseId !== null ||
+      activeArchiveId !== null ||
+      activeReleaseId !== null
+    ) return;
+    setOperationMessage(null);
+    setOperationError(null);
+    focusTargetRef.current = `assessment-${assessment.id}-confirm-release-results`;
+    setActiveReleaseId(assessment.id);
+  }
+
+  function cancelRelease() {
+    if (pendingRef.current || activeReleaseId === null) return;
+    focusTargetRef.current = `assessment-${activeReleaseId}-release-results`;
+    setActiveReleaseId(null);
+  }
+
+  async function confirmRelease(assessment: AssessmentListItem) {
+    if (
+      assessment.status !== "CLOSED" ||
+      assessment.result_release_mode !== "MANUAL" ||
+      assessment.results_released_at !== null ||
+      pendingRef.current ||
+      releaseGuardRef.current !== null ||
+      activeReleaseId !== assessment.id
+    ) return;
+    const controller = beginOperation("release");
+    if (!controller) return;
+    releaseGuardRef.current = assessment.id;
+    setPendingReleaseId(assessment.id);
+    try {
+      const result = await releaseAssessmentResults(assessment.id, controller.signal);
+      if (!operationIsCurrent(controller)) return;
+      if (!result.ok) {
+        setActiveReleaseId(null);
+        releaseGuardRef.current = null;
+        if (isAuthorizationFailure(result.status)) showListAuthorizationFailure(result.status);
+        else showOperationError(result.error?.detail ?? releaseError(result.status));
+        return;
+      }
+      setActiveReleaseId(null);
+      const authoritative = await loadAuthoritativeList(controller);
+      if (!operationIsCurrent(controller)) return;
+      releaseGuardRef.current = null;
+      const releasedItem = authoritative.kind === "success"
+        ? authoritative.items.find((item) => item.id === assessment.id)
+        : null;
+      if (authoritative.kind === "failure" && isAuthorizationFailure(authoritative.status)) showListAuthorizationFailure(authoritative.status);
+      else if (!releasedItem || releasedItem.results_released_at === null) showOperationError("Results were released, but the latest assessment list could not confirm the release. Refresh the page before continuing.");
+      else showOperationMessage("Results released.");
+    } catch (reason: unknown) {
+      if (operationIsCurrent(controller) && !(reason instanceof DOMException && reason.name === "AbortError")) {
+        setActiveReleaseId(null);
+        releaseGuardRef.current = null;
+        showOperationError(releaseError(0));
+      }
+    } finally {
+      endOperation(controller);
+    }
   }
 
   async function confirmArchive(assessment: AssessmentListItem) {
@@ -1228,6 +1381,9 @@ export function AssessmentList() {
           const archiveConfirmationOpen = activeArchiveId === assessment.id;
           const archivePending =
             pendingArchiveId === assessment.id && pendingOperation === "archive";
+          const releaseConfirmationOpen = activeReleaseId === assessment.id;
+          const releasePending =
+            pendingReleaseId === assessment.id && pendingOperation === "release";
           const deletePending =
             pendingDeletionId === assessment.id && pendingOperation === "delete";
           const uncertainTarget = uncertainRemoval?.id === assessment.id;
@@ -1238,14 +1394,17 @@ export function AssessmentList() {
               confirmationOpen={confirmationOpen}
               closeConfirmationOpen={closeConfirmationOpen}
               archiveConfirmationOpen={archiveConfirmationOpen}
+              releaseConfirmationOpen={releaseConfirmationOpen}
               closePending={closePending}
               archivePending={archivePending}
+              releasePending={releasePending}
               deletePending={deletePending}
               editDisabled={pendingDeletionId === assessment.id || uncertainTarget}
               removeDisabled={
                 activeRemoval !== null ||
                 activeCloseId !== null ||
                 activeArchiveId !== null ||
+                activeReleaseId !== null ||
                 uncertainRemoval !== null ||
                 pendingOperation !== null
               }
@@ -1255,6 +1414,9 @@ export function AssessmentList() {
               onStartArchive={() => startArchive(assessment)}
               onCancelArchive={cancelArchive}
               onConfirmArchive={() => void confirmArchive(assessment)}
+              onStartRelease={() => startRelease(assessment)}
+              onCancelRelease={cancelRelease}
+              onConfirmRelease={() => void confirmRelease(assessment)}
               onStartRemoval={() => startRemoval(assessment)}
               onCancelRemoval={cancelRemoval}
               onConfirmRemoval={() => {
@@ -1289,19 +1451,24 @@ export function AssessmentList() {
                 confirmationOpen={false}
                 closeConfirmationOpen={false}
                 archiveConfirmationOpen={false}
+                releaseConfirmationOpen={false}
                 closePending={false}
                 archivePending={false}
+                releasePending={false}
                 deletePending={false}
                 editDisabled={false}
                 removeDisabled={pendingOperation !== null}
                 onCancelRemoval={() => undefined}
                 onCancelClose={() => undefined}
                 onCancelArchive={() => undefined}
+                onCancelRelease={() => undefined}
                 onConfirmClose={() => undefined}
                 onConfirmArchive={() => undefined}
+                onConfirmRelease={() => undefined}
                 onConfirmRemoval={() => undefined}
                 onStartClose={() => undefined}
                 onStartArchive={() => undefined}
+                onStartRelease={() => undefined}
                 onStartRemoval={() => undefined}
               />
             ))}

@@ -155,6 +155,12 @@ function safeBackendFailure<T>(
         return authJsonResponse(parsedError, { status: response.status });
       }
     }
+    // A strict route parser may reject Django's intentionally generic 404 for
+    // a missing or non-owned resource. Preserve the safe status without
+    // forwarding any unrecognized backend body.
+    if (response.status === 404) {
+      return apiError("Not found.", 404);
+    }
     if (response.status !== 403) {
       return apiError("SkillTrack returned an invalid response.", 502);
     }

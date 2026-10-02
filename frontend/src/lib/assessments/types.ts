@@ -9,6 +9,10 @@ export const ASSESSMENT_STATUSES = [
 
 export type AssessmentStatus = (typeof ASSESSMENT_STATUSES)[number];
 
+export const RESULT_RELEASE_MODES = ["IMMEDIATE", "MANUAL"] as const;
+
+export type ResultReleaseMode = (typeof RESULT_RELEASE_MODES)[number];
+
 export const ASSESSMENT_METADATA_LIMITS = {
   title: 200,
   subject: 100,
@@ -34,6 +38,7 @@ export interface AssessmentUpdateMetadataInput {
   subject?: string;
   grade_level?: string;
   curriculum_subject?: number;
+  result_release_mode?: ResultReleaseMode;
 }
 
 export interface AssessmentCreateMetadataInput {
@@ -42,6 +47,7 @@ export interface AssessmentCreateMetadataInput {
   instructions: string;
   duration_minutes: number | null;
   curriculum_subject: number;
+  result_release_mode?: ResultReleaseMode;
 }
 
 export type AssessmentMetadataField = keyof AssessmentMetadataInput;
@@ -128,6 +134,8 @@ export interface AssessmentListItem {
   grade_level: string;
   status: AssessmentStatus;
   duration_minutes: number | null;
+  result_release_mode: ResultReleaseMode;
+  results_released_at: string | null;
   question_count: number;
   total_points: number;
   created_at: string;
@@ -160,8 +168,24 @@ export interface AssessmentArchiveResult {
 }
 
 export interface AssessmentArchiveApiError {
-  code: "assessment.invalid_transition";
-  detail: "This assessment cannot be archived from its current status.";
+  code:
+    | "assessment.invalid_transition"
+    | "assessment.results_unreleased";
+  detail:
+    | "This assessment cannot be archived from its current status."
+    | "Release results before archiving this assessment.";
+}
+
+export interface AssessmentResultReleaseResult {
+  id: number;
+  status: "CLOSED" | "ARCHIVED";
+  result_release_mode: "MANUAL";
+  results_released_at: string;
+}
+
+export interface AssessmentResultReleaseApiError {
+  code: "assessment.result_release_invalid_transition";
+  detail: "Results can be released only for a closed assessment configured for manual release.";
 }
 
 export interface AssessmentCurriculumSubject {
@@ -196,6 +220,8 @@ export interface AssessmentDetail {
   curriculum_subject: AssessmentCurriculumSubject | null;
   status: AssessmentStatus;
   duration_minutes: number | null;
+  result_release_mode: ResultReleaseMode;
+  results_released_at: string | null;
   total_points: number;
   created_at: string;
   updated_at: string;
@@ -211,6 +237,8 @@ export interface StudentAssignmentListItem {
   due_at: string | null;
   assigned_at: string;
   is_submitted: boolean;
+  submitted_at: string | null;
+  result_available: boolean;
 }
 
 export interface TeacherDashboardSummary {
@@ -286,6 +314,16 @@ export interface SubmissionResult {
   percentage: number;
   skill_breakdown: SkillBreakdownEntry[];
 }
+
+export interface WithheldSubmissionReceipt {
+  assignment_id: number;
+  submitted_at: string;
+  result_available: false;
+}
+
+export type StudentSubmissionResponse =
+  | SubmissionResult
+  | WithheldSubmissionReceipt;
 
 export interface SubmissionAnswerInput {
   question_id: number;
@@ -591,6 +629,12 @@ function isAssessmentStatus(value: unknown): value is AssessmentStatus {
   );
 }
 
+function isResultReleaseMode(value: unknown): value is ResultReleaseMode {
+  return typeof value === "string" && RESULT_RELEASE_MODES.includes(
+    value as ResultReleaseMode,
+  );
+}
+
 function parseNullablePositiveInteger(value: unknown): number | null | false {
   if (value === null) {
     return null;
@@ -765,12 +809,14 @@ export function parseAssessmentListItem(
   }
 
   const duration = parseNullablePositiveInteger(value.duration_minutes);
+  const releasedAt = parseNullableIsoDateTime(value.results_released_at);
   const {
     id,
     title,
     subject,
     grade_level,
     status,
+    result_release_mode,
     question_count,
     total_points,
     created_at,
@@ -783,6 +829,8 @@ export function parseAssessmentListItem(
     !isString(grade_level) ||
     !isAssessmentStatus(status) ||
     duration === false ||
+    !isResultReleaseMode(result_release_mode) ||
+    releasedAt === false ||
     !isIntegerAtLeast(question_count, 0) ||
     !isIntegerAtLeast(total_points, 0) ||
     !isNonEmptyString(created_at) ||
@@ -798,6 +846,8 @@ export function parseAssessmentListItem(
     grade_level,
     status,
     duration_minutes: duration,
+    result_release_mode,
+    results_released_at: releasedAt,
     question_count,
     total_points,
     created_at,
@@ -873,8 +923,41 @@ export function parseAssessmentArchiveApiError(
     return null;
   }
   const { code, detail } = value;
-  return code === "assessment.invalid_transition" &&
+  if (
+    code === "assessment.invalid_transition" &&
     detail === "This assessment cannot be archived from its current status."
+  ) {
+    return { code, detail };
+  }
+  if (
+    code === "assessment.results_unreleased" &&
+    detail === "Release results before archiving this assessment."
+  ) {
+    return { code, detail };
+  }
+  return null;
+}
+
+export function parseAssessmentResultReleaseResult(
+  value: unknown,
+): AssessmentResultReleaseResult | null {
+  if (!isRecord(value) || Object.keys(value).length !== 4) return null;
+  const { id, status, result_release_mode, results_released_at } = value;
+  return isIntegerAtLeast(id, 1) &&
+    (status === "CLOSED" || status === "ARCHIVED") &&
+    result_release_mode === "MANUAL" &&
+    isValidIsoDateTime(results_released_at)
+    ? { id, status, result_release_mode, results_released_at }
+    : null;
+}
+
+export function parseAssessmentResultReleaseApiError(
+  value: unknown,
+): AssessmentResultReleaseApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) return null;
+  const { code, detail } = value;
+  return code === "assessment.result_release_invalid_transition" &&
+    detail === "Results can be released only for a closed assessment configured for manual release."
     ? { code, detail }
     : null;
 }
@@ -1388,6 +1471,29 @@ export function parseStudentSubmitPassthroughError(
   return null;
 }
 
+export function parseStudentResultPassthroughError(
+  value: unknown,
+  status: number,
+): StudentDeliveryApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) return null;
+  const { code, detail } = value;
+  if (
+    status === 404 &&
+    code === "submission.not_found" &&
+    detail === "This assessment has not been submitted yet."
+  ) {
+    return { code, detail };
+  }
+  if (
+    status === 409 &&
+    code === "result.not_released" &&
+    detail === "Your result has been submitted and is awaiting teacher release."
+  ) {
+    return { code, detail };
+  }
+  return null;
+}
+
 const STUDENT_DRAFT_KEYS = ["revision", "updated_at", "answers"] as const;
 const STUDENT_DRAFT_ANSWER_KEYS = ["question_id", "choice_id"] as const;
 const STUDENT_DRAFT_WRITE_KEYS = ["revision", "answers"] as const;
@@ -1638,6 +1744,7 @@ export function parseAssessmentDetail(
   }
 
   const duration = parseNullablePositiveInteger(value.duration_minutes);
+  const releasedAt = parseNullableIsoDateTime(value.results_released_at);
   const curriculumSubject = parseAssessmentCurriculumSubject(
     value.curriculum_subject,
   );
@@ -1651,6 +1758,7 @@ export function parseAssessmentDetail(
     subject,
     grade_level,
     status,
+    result_release_mode,
     total_points,
     created_at,
     updated_at,
@@ -1665,6 +1773,8 @@ export function parseAssessmentDetail(
     !isString(grade_level) ||
     !isAssessmentStatus(status) ||
     duration === false ||
+    !isResultReleaseMode(result_release_mode) ||
+    releasedAt === false ||
     curriculumSubject === false ||
     !isIntegerAtLeast(total_points, 0) ||
     !isNonEmptyString(created_at) ||
@@ -1685,6 +1795,8 @@ export function parseAssessmentDetail(
     curriculum_subject: curriculumSubject,
     status,
     duration_minutes: duration,
+    result_release_mode,
+    results_released_at: releasedAt,
     total_points,
     created_at,
     updated_at,
@@ -1708,9 +1820,12 @@ export function parseStudentAssignmentListItem(
     due_at,
     assigned_at,
     is_submitted,
+    submitted_at,
+    result_available,
   } = value;
   const parsedAvailableFrom = parseNullableIsoDateTime(available_from);
   const parsedDueAt = parseNullableIsoDateTime(due_at);
+  const parsedSubmittedAt = parseNullableIsoDateTime(submitted_at);
   if (
     !isIntegerAtLeast(id, 1) ||
     !isIntegerAtLeast(assessment_id, 1) ||
@@ -1718,9 +1833,13 @@ export function parseStudentAssignmentListItem(
     !isAssessmentStatus(assessment_status) ||
     parsedAvailableFrom === false ||
     parsedDueAt === false ||
+    parsedSubmittedAt === false ||
     !hasValidScheduleOrder(parsedAvailableFrom, parsedDueAt) ||
     !isNonEmptyString(assigned_at) ||
-    typeof is_submitted !== "boolean"
+    typeof is_submitted !== "boolean" ||
+    typeof result_available !== "boolean" ||
+    (is_submitted && parsedSubmittedAt === null) ||
+    (!is_submitted && (parsedSubmittedAt !== null || result_available))
   ) {
     return null;
   }
@@ -1734,6 +1853,8 @@ export function parseStudentAssignmentListItem(
     due_at: parsedDueAt,
     assigned_at,
     is_submitted,
+    submitted_at: parsedSubmittedAt,
+    result_available,
   };
 }
 
@@ -1928,7 +2049,7 @@ function isSubmissionStatus(value: unknown): value is SubmissionStatus {
 }
 
 export function parseSubmissionResult(value: unknown): SubmissionResult | null {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || !hasExactKeys(value, SUBMISSION_RESULT_KEYS)) {
     return null;
   }
 
@@ -1971,6 +2092,45 @@ export function parseSubmissionResult(value: unknown): SubmissionResult | null {
     percentage,
     skill_breakdown: skillBreakdown,
   };
+}
+
+const SUBMISSION_RESULT_KEYS = [
+  "id",
+  "assignment_id",
+  "assessment_id",
+  "assessment_title",
+  "status",
+  "submitted_at",
+  "earned_points",
+  "total_points",
+  "percentage",
+  "skill_breakdown",
+] as const;
+
+const WITHHELD_SUBMISSION_RECEIPT_KEYS = [
+  "assignment_id",
+  "submitted_at",
+  "result_available",
+] as const;
+
+export function parseWithheldSubmissionReceipt(
+  value: unknown,
+): WithheldSubmissionReceipt | null {
+  if (!isRecord(value) || !hasExactKeys(value, WITHHELD_SUBMISSION_RECEIPT_KEYS)) {
+    return null;
+  }
+  const { assignment_id, submitted_at, result_available } = value;
+  return isIntegerAtLeast(assignment_id, 1) &&
+    isValidIsoDateTime(submitted_at) &&
+    result_available === false
+    ? { assignment_id, submitted_at, result_available }
+    : null;
+}
+
+export function parseStudentSubmissionResponse(
+  value: unknown,
+): StudentSubmissionResponse | null {
+  return parseSubmissionResult(value) ?? parseWithheldSubmissionReceipt(value);
 }
 
 export function parseStudentDeliveryApiError(

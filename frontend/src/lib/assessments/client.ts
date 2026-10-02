@@ -2,6 +2,8 @@ import {
   parseAiQuestionDraftApiError,
   parseAssessmentArchiveApiError,
   parseAssessmentArchiveResult,
+  parseAssessmentResultReleaseApiError,
+  parseAssessmentResultReleaseResult,
   parseAssignmentTimerGateApiError,
   parseAssessmentDetail,
   parseAssessmentLifecycleApiError,
@@ -22,6 +24,8 @@ import {
   parseStudentDraftApiError,
   parseStudentDraftSnapshot,
   parseStudentSubmitPassthroughError,
+  parseStudentResultPassthroughError,
+  parseStudentSubmissionResponse,
   parseStudentRecommendation,
   parseSubmissionResult,
   parseAiQuestionDraftGenerateResult,
@@ -43,6 +47,8 @@ import {
   type AssessmentCreateMetadataInput,
   type AssessmentArchiveApiError,
   type AssessmentArchiveResult,
+  type AssessmentResultReleaseApiError,
+  type AssessmentResultReleaseResult,
   type AssessmentListItem,
   type AssessmentLifecycleApiError,
   type AssessmentLifecycleResult,
@@ -73,6 +79,7 @@ import {
   type StudentRecommendation,
   type SubmissionAnswerInput,
   type SubmissionResult,
+  type StudentSubmissionResponse,
   type SuccessParser,
   type TeacherAssignmentListItem,
   type TeacherDashboardSummary,
@@ -384,6 +391,51 @@ export async function archiveAssessment(
   }
 
   const data = parseAssessmentArchiveResult(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export type AssessmentResultReleaseClientResult =
+  | { ok: true; status: number; data: AssessmentResultReleaseResult }
+  | {
+      ok: false;
+      status: number;
+      error: AssessmentResultReleaseApiError | null;
+    };
+
+export async function releaseAssessmentResults(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<AssessmentResultReleaseClientResult> {
+  const response = await fetch(
+    `/api/assessments/${assessmentId}/release-results`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+      signal,
+    },
+  );
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return { ok: false, status: response.ok ? 502 : response.status, error: null };
+  }
+  if (!response.ok) {
+    if (response.status !== 409) {
+      return { ok: false, status: response.status, error: null };
+    }
+    const error = parseAssessmentResultReleaseApiError(value);
+    return error
+      ? { ok: false, status: response.status, error }
+      : { ok: false, status: 502, error: null };
+  }
+  const data = parseAssessmentResultReleaseResult(value);
   return data
     ? { ok: true, status: response.status, data }
     : { ok: false, status: 502, error: null };
@@ -780,7 +832,7 @@ export function loadAssignedAssessmentResult(
   return requestStudentDelivery(
     `/api/assessments/assigned/${assignmentId}/result`,
     parseSubmissionResult,
-    { signal },
+    { signal, parseError: parseStudentResultPassthroughError },
   );
 }
 
@@ -788,10 +840,10 @@ export function submitAssignedAssessment(
   assignmentId: number,
   answers: SubmissionAnswerInput[],
   signal: AbortSignal,
-): Promise<StudentDeliveryResult<SubmissionResult>> {
+): Promise<StudentDeliveryResult<StudentSubmissionResponse>> {
   return requestStudentDelivery(
     `/api/assessments/assigned/${assignmentId}/submit`,
-    parseSubmissionResult,
+    parseStudentSubmissionResponse,
     {
       method: "POST",
       body: { answers },

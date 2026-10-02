@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockLoadOfferings = vi.fn();
+const mockCreateAssessment = vi.fn();
 const mockUpdateAssessment = vi.fn();
 
 vi.mock("@/lib/academics/client", () => ({
@@ -10,7 +11,7 @@ vi.mock("@/lib/academics/client", () => ({
     mockLoadOfferings(...args),
 }));
 vi.mock("@/lib/assessments/client", () => ({
-  createAssessment: vi.fn(),
+  createAssessment: (...args: unknown[]) => mockCreateAssessment(...args),
   updateAssessment: (...args: unknown[]) => mockUpdateAssessment(...args),
 }));
 
@@ -53,6 +54,8 @@ const assessment = {
   },
   status: "DRAFT" as const,
   duration_minutes: 30,
+  result_release_mode: "IMMEDIATE" as const,
+  results_released_at: null,
   total_points: 0,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -62,15 +65,63 @@ const assessment = {
 beforeEach(() => {
   mockLoadOfferings.mockReset();
   mockUpdateAssessment.mockReset();
+  mockCreateAssessment.mockReset();
   mockLoadOfferings.mockResolvedValue({
     ok: true,
     status: 200,
     data: [offeringA, offeringB],
   });
   mockUpdateAssessment.mockResolvedValue({ ok: true, status: 200, data: assessment });
+  mockCreateAssessment.mockResolvedValue({ ok: true, status: 201, data: assessment });
 });
 
 describe("AssessmentMetadataForm curriculum mutation payloads", () => {
+  it("lets a draft select manual result release and sends it in the create payload", async () => {
+    const user = userEvent.setup();
+    render(<AssessmentMetadataForm mode="create" onSaved={vi.fn()} />);
+    await user.click(await screen.findByRole("radio", { name: /release results after closing/i }));
+    await user.selectOptions(screen.getByLabelText("Curriculum offering"), "17");
+    await user.type(screen.getByLabelText("Title"), "Manual quiz");
+    expect(screen.getByText(/students and parents will not see results/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /create draft/i }));
+    expect(mockCreateAssessment).toHaveBeenCalledWith(
+      expect.objectContaining({ result_release_mode: "MANUAL" }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("preloads a draft's configured manual result release", async () => {
+    render(
+      <AssessmentMetadataForm
+        mode="edit"
+        assessmentId={assessment.id}
+        initialAssessment={{ ...assessment, result_release_mode: "MANUAL" }}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("radio", { name: /release results after closing/i }),
+    ).toBeChecked();
+  });
+
+  it("does not expose the result release selector after the draft lifecycle", async () => {
+    render(
+      <AssessmentMetadataForm
+        mode="edit"
+        assessmentId={assessment.id}
+        initialAssessment={{ ...assessment, status: "PUBLISHED" }}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    await screen.findByLabelText("Curriculum offering");
+    expect(screen.queryByRole("group", { name: "Result release" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: /release results after closing/i }),
+    ).not.toBeInTheDocument();
+  });
+
   it("omits unchanged offering and derived fields", async () => {
     render(
       <AssessmentMetadataForm

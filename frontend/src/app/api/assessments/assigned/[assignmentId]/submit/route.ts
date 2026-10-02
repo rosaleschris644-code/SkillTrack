@@ -1,7 +1,7 @@
 import { handleAssessmentMutation } from "@/lib/assessments/handlers";
 import {
   parseStudentSubmitPassthroughError,
-  parseSubmissionResult,
+  parseStudentSubmissionResponse,
 } from "@/lib/assessments/types";
 import { parsePositiveResourceId } from "@/lib/assessments/validation";
 import { apiError } from "@/lib/auth/responses";
@@ -26,7 +26,7 @@ export async function POST(request: Request, context: SubmitRouteContext) {
     request,
     `/api/assessments/assigned/${parsedId}/submit/`,
     "POST",
-    parseSubmissionResult,
+    parseStudentSubmissionResponse,
     PASSTHROUGH_STATUSES,
     parseStudentSubmitPassthroughError,
   );

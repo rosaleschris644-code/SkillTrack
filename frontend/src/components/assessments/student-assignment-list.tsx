@@ -173,7 +173,9 @@ function StudentAssignmentRecord({
           >
             <ClipboardList aria-hidden="true" className="size-4" />
             {assignment.is_submitted
-              ? "View result"
+              ? assignment.result_available
+                ? "View result"
+                : "View details"
               : canStart
                 ? "Start assessment"
                 : "View details"}
@@ -206,6 +208,11 @@ function StudentAssignmentRecord({
       {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
         <p className="mt-4 text-sm leading-6 text-muted-foreground">
           Archived historical record
+        </p>
+      ) : null}
+      {assignment.is_submitted && !assignment.result_available ? (
+        <p className="text-sm leading-6 text-muted-foreground">
+          Awaiting teacher release
         </p>
       ) : null}
       {assignment.available_from || assignment.due_at ? (

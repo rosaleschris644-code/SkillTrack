@@ -134,6 +134,7 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
       instructions: "Instructions",
       duration_minutes: 30,
       curriculum_subject: 17,
+      result_release_mode: "IMMEDIATE",
     });
     expect(push).toHaveBeenCalledWith("/workspace/assessments/91/edit?created=1");
   });

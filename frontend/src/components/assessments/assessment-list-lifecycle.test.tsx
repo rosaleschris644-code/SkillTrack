@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   closeAssessment: vi.fn(),
   deleteAssessment: vi.fn(),
   loadManagedAssessments: vi.fn(),
+  releaseAssessmentResults: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", () => ({
@@ -14,6 +15,7 @@ vi.mock("@/lib/assessments/client", () => ({
   closeAssessment: (...args: unknown[]) => mocks.closeAssessment(...args),
   deleteAssessment: (...args: unknown[]) => mocks.deleteAssessment(...args),
   loadManagedAssessments: (...args: unknown[]) => mocks.loadManagedAssessments(...args),
+  releaseAssessmentResults: (...args: unknown[]) => mocks.releaseAssessmentResults(...args),
 }));
 
 import { AssessmentList } from "@/components/assessments/assessment-list";
@@ -23,6 +25,8 @@ const base: Omit<AssessmentListItem, "id" | "title" | "status"> = {
   subject: "Science",
   grade_level: "Grade 8",
   duration_minutes: 30,
+  result_release_mode: "IMMEDIATE",
+  results_released_at: null,
   question_count: 2,
   total_points: 10,
   created_at: "2026-09-20T00:00:00Z",
@@ -155,6 +159,50 @@ describe("AssessmentList lifecycle management", () => {
     const archivedCard = rowContaining(screen.getByText("Archived quiz"));
     expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
     expect(within(archivedCard).queryByRole("link", { name: /manage assignments/i })).not.toBeInTheDocument();
+  });
+
+  it("shows manual release states, confirms one release, and reloads authoritatively", async () => {
+    const user = userEvent.setup();
+    const manualPublished = { ...published, id: 21, title: "Manual published", result_release_mode: "MANUAL" as const };
+    const manualClosed = { ...closed, id: 22, title: "Manual closed", result_release_mode: "MANUAL" as const };
+    const released = { ...manualClosed, results_released_at: "2026-10-02T10:00:00Z" };
+    mocks.loadManagedAssessments
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [manualPublished, manualClosed] })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [released] });
+    mocks.releaseAssessmentResults.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: { id: manualClosed.id, status: "CLOSED", result_release_mode: "MANUAL", results_released_at: released.results_released_at },
+    });
+    render(<AssessmentList />);
+    const publishedCard = rowContaining(await screen.findByText("Manual published"));
+    expect(within(publishedCard).getByText("Results release after closing")).toBeInTheDocument();
+    expect(within(publishedCard).queryByRole("button", { name: /release results/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /release results for manual closed/i }));
+    expect(screen.getByText(/students and parents will be able to view submitted results/i)).toBeInTheDocument();
+    const confirm = screen.getByRole("button", { name: "Release results" });
+    await user.click(confirm);
+    await user.click(confirm);
+    expect(mocks.releaseAssessmentResults).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Results released.")).toBeInTheDocument();
+    const releasedCard = rowContaining(screen.getByText("Manual closed"));
+    expect(within(releasedCard).getByText("Results released")).toBeInTheDocument();
+    expect(within(releasedCard).queryByRole("button", { name: /release results/i })).not.toBeInTheDocument();
+  });
+
+  it("shows the exact unreleased-results archive guard", async () => {
+    const user = userEvent.setup();
+    const manualClosed = { ...closed, result_release_mode: "MANUAL" as const };
+    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [manualClosed] });
+    mocks.archiveAssessment.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: { code: "assessment.results_unreleased", detail: "Release results before archiving this assessment." },
+    });
+    render(<AssessmentList />);
+    await user.click(await screen.findByRole("button", { name: /archive assessment closed quiz/i }));
+    await user.click(screen.getByRole("button", { name: "Confirm archive" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Release results before archiving this assessment.");
   });
 
   it("shows the bounded invalid-transition conflict without claiming success", async () => {
