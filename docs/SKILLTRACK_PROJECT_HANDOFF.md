@@ -3795,9 +3795,23 @@ The Student Assessment Experience timer/autosave milestone is complete and produ
 
 **Production manual QA.** Grade 7 Science – Quick Check: States of Matter (duration: two minutes) was verified in production. The assigned assessment initially showed `Not submitted`; its detail showed `Ready to start?` and `Start assessment`; and questions were hidden before Start. Starting transitioned the attempt to `ACTIVE`, and the countdown ran from the authoritative timed attempt. Selecting an answer autosaved and returned `Saved`; refresh preserved that answer without resetting or extending the timer. Timeout transitioned to `Time has ended`: the editable form disappeared; no Submit, Retry, or Resume action remained; messaging stated that only successfully saved answers were retained and that no automatic submission/result was created. Refreshing the expired page remained EXPIRED, and reopening the assignment did not restart the timer. The assignment list remained `Not submitted` with no `View result`; Teacher Results displayed `No submitted results yet.`
 
-**Current position.** Phase 2 has progressed beyond assessment lifecycle, scheduling, individual assignment, Start, timer, autosave, and expiry hard stop. Deferred work includes retakes, randomization, result release, question bank work, expanded question types, automatic timeout finalization, teacher timer extensions, reopen/retry of expired attempts, and offline mode.
+**Position at this checkpoint.** Phase 2 had progressed beyond assessment lifecycle, scheduling, individual assignment, Start, timer, autosave, and expiry hard stop. At that point, deferred work included retakes, randomization, result release, question bank work, expanded question types, automatic timeout finalization, teacher timer extensions, reopen/retry of expired attempts, and offline mode; Result Release Rules v1 is completed in Section 12.41.
 
-**Checkpoint.** Current branch `main`, source checkpoint `5af7a3388f39b45ad0350465f9d3cba09a89dd26 test: align assessment scheduling parser regression`.
+**Checkpoint at this milestone.** Branch `main`, source checkpoint `5af7a3388f39b45ad0350465f9d3cba09a89dd26 test: align assessment scheduling parser regression`.
+
+### 12.41 Assessment Result Release Rules v1
+
+Result Release Rules v1 is complete, committed, deployed, and production-verified. The backend milestone is `f11e7f8 feat: add assessment result release rules`; the frontend/BFF milestone is `1b8305c feat: complete result release frontend flow`. Both are on `origin/main`.
+
+**Release behavior.** Assessments support `IMMEDIATE` and `MANUAL` result release modes. Manual-release submissions return a safe submitted-but-withheld receipt; students see an awaiting-teacher-release state without scores, percentages, skills, or recommendations. Teachers retain internal result visibility, must close the assessment before releasing results, and can release results once from the CLOSED state. Archiving is blocked while submitted results remain unreleased, and released assessments can then be archived. Historical student results and approved parent reports remain readable after archive.
+
+**Security and contract hardening.** The frontend/BFF uses strict release, result, submission, and withheld-receipt parsers; exact `result.not_released`, `assessment.result_release_invalid_transition`, and `assessment.results_unreleased` contracts; safe generic handling for malformed or wrong-owner 404s; safe 502 handling for malformed/unrelated 409s; duplicate-submission recovery without repeat submission; autosave stop after resolved submission; and no recommendation request before release.
+
+**Production verification.** Live QA covered manual assessment creation, student submission and withholding, teacher close/release, archive blocking before release, student result visibility after release, parent report approval/PDF access, post-release archive, and historical student/parent access. The focused frontend regression suite passed `17/17` files and `281/281` tests; TypeScript, targeted lint, and Git diff checks passed. No backend, database, migration, or parent-frontend changes were made in the frontend/BFF slice.
+
+**Roadmap status.** Result Release Rules v1 is complete. Retakes and randomization remain pending under original Phase 2 Area 11; they are not implemented or implied by this milestone.
+
+**Checkpoint.** Current branch `main`, frontend/BFF source checkpoint `1b8305c`; backend release anchor `f11e7f8`.
 
 ## 13. Work Currently in Progress
 
@@ -3805,7 +3819,7 @@ The Student Assessment Experience timer/autosave milestone is complete and produ
 
 #### Current state
 
-No implementation milestone is currently selected. The current source checkpoint is `5af7a3388f39b45ad0350465f9d3cba09a89dd26 test: align assessment scheduling parser regression` (Section 12.40). The completed, production-verified Student Assessment Experience path is assessment lifecycle -> scheduling -> individual assignment -> explicit Student Start -> server-authoritative timer -> autosave -> refresh recovery -> expiry hard stop. Untimed assessments retain their existing behavior. Deferred work requires a separate approved scope: retakes, randomization, result-release rules, Question Bank work, expanded question types, timeout auto-finalization, Teacher timer extensions, retry/reopen of expired attempts, and offline assessment mode.
+No implementation milestone is currently selected. The current frontend/BFF source checkpoint is `1b8305c feat: complete result release frontend flow`, following backend release anchor `f11e7f8` (Section 12.41). The completed, production-verified path is assessment lifecycle -> scheduling -> individual assignment -> explicit Student Start -> server-authoritative timer -> autosave -> refresh recovery -> expiry hard stop -> controlled result release. Untimed assessments retain their existing behavior. Remaining Area 11 work requires a separate approved scope: retakes and randomization. Question Bank work, expanded question types, timeout auto-finalization, Teacher timer extensions, retry/reopen of expired attempts, and offline assessment mode also remain deferred.
 
 #### Historical status through Section 12.39
 
@@ -3833,9 +3847,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Immediate next task
 
-#### A. Production deployment and Student Assessment Experience are complete; no next implementation milestone is selected
+#### A. Result Release Rules v1 and the Student Assessment Experience are complete; no next implementation milestone is selected
 
-**Superseding roadmap status.** The completed Timer milestone in Section 12.40 follows the older presentation-prep/deployment text below. The completed path is assessment lifecycle -> scheduling -> individual assignment -> explicit Start -> timer -> autosave -> expiry hard stop. Do not treat scheduling or autosave as an open roadmap item. No automatic timeout finalization, timer extension, expired-attempt reopen/retry, retake, randomization, result-release, question-bank, expanded-question-type, or offline-mode work is approved by this status update.
+**Superseding roadmap status.** Section 12.41 completes Result Release Rules v1 after the timer/autosave milestone in Section 12.40. The completed path is assessment lifecycle -> scheduling -> individual assignment -> explicit Start -> timer -> autosave -> expiry hard stop -> controlled result release. Do not treat scheduling, autosave, or result release as open roadmap items. Retakes and randomization remain pending Area 11 decisions; no automatic timeout finalization, timer extension, expired-attempt reopen/retry, question-bank, expanded-question-type, or offline-mode work is approved by this status update.
 
 #### Historical roadmap through Section 12.39
 
@@ -5991,10 +6005,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Unified role workspace-home design and sidebar-height consistency fix (Section 12.38)
 - Backend production-readiness and live Vercel/Render/Neon deployment (Section 12.39)
 - Student Assessment Experience: scheduling, timer, autosave, and hard-stop expiry (Section 12.40)
+- Assessment Result Release Rules v1 (Section 12.41)
 
 ### Current status
 
-Current source checkpoint: `5af7a3388f39b45ad0350465f9d3cba09a89dd26 test: align assessment scheduling parser regression` (Section 12.40). Assessment lifecycle, scheduling, individual assignment, explicit Start, backend-authoritative timer enforcement, persistent draft autosave, transactional draft cleanup after manual submission, and hard-stop expiry are complete and production-verified. The frontend full suite passed `134/134` files and `1548/1548` tests; TypeScript and production build passed; lint had zero errors and four known non-blocking warnings. Focused backend timer/API/enforcement tests passed during the slices; a later full assessment-suite invocation could not create its PostgreSQL test database due to configured role permissions and is not a test failure. Vercel is Ready/Production from `5af7a33`; Render is Live from `4005c3a` because subsequent commits are frontend/test-only.
+Current source checkpoint: `1b8305c feat: complete result release frontend flow` (Section 12.41), following backend commit `f11e7f8 feat: add assessment result release rules`. Assessment lifecycle, scheduling, timer/autosave, hard-stop expiry, and Result Release Rules v1 are complete and production-verified. Vercel production is Ready on `1b8305c`; Render remains Live from the deployed backend release. The Result Release regression suite passed `17` files / `281` tests; TypeScript and targeted lint passed without blocking errors, and Git diff checks passed.
 
 #### Historical quick-reference status through Section 12.39
 
