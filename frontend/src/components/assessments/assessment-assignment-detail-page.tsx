@@ -12,6 +12,7 @@ import { loadStudentPicker } from "@/lib/accounts/client";
 import type { StudentPickerRecord } from "@/lib/accounts/types";
 import {
   assignStudentToAssessment,
+  grantAssessmentRetake,
   loadAssignableAssessments,
   loadTeacherAssignments,
   parseAssessmentRouteId,
@@ -30,6 +31,7 @@ const KNOWN_ASSIGNMENT_ERROR_CODES = new Set([
   "assignment.invalid",
   "assignment.already_exists",
   "assignment.has_submission",
+  "assignment.retake_invalid_transition",
 ]);
 
 const BACK_LINK_CLASS =
@@ -134,11 +136,16 @@ export function AssessmentAssignmentDetailPage({
   const [pendingUnassignId, setPendingUnassignId] = useState<number | null>(
     null,
   );
+  const [pendingRetakeId, setPendingRetakeId] = useState<number | null>(null);
+  const [retakeConfirmationId, setRetakeConfirmationId] = useState<
+    number | null
+  >(null);
   const [assignFormResetVersion, setAssignFormResetVersion] = useState(0);
   const generationRef = useRef(0);
   const mountedRef = useRef(true);
 
-  const mutationPending = pendingAssign || pendingUnassignId !== null;
+  const mutationPending =
+    pendingAssign || pendingUnassignId !== null || pendingRetakeId !== null;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -376,6 +383,57 @@ export function AssessmentAssignmentDetailPage({
     }
   }
 
+  async function handleGrantRetake(assignment: TeacherAssignmentListItem) {
+    if (!assessmentId || mutationPending) return;
+
+    setPendingRetakeId(assignment.id);
+    setActionMessage(null);
+    setActionError(null);
+    const controller = new AbortController();
+
+    try {
+      const result = await grantAssessmentRetake(
+        assessmentId,
+        assignment.id,
+        controller.signal,
+      );
+      if (!mountedRef.current) return;
+
+      setRetakeConfirmationId(null);
+      if (result.ok) {
+        const refresh = await refreshAssignments(controller);
+        if (!mountedRef.current) return;
+        if (refresh?.kind === "failed") {
+          setActionError(
+            "The retake was granted, but the visible assignment list could not be refreshed. Reload the page to see the latest list.",
+          );
+        } else {
+          setActionMessage("Retake granted.");
+        }
+        return;
+      }
+
+      setActionError(actionErrorMessage(result.status, result.error));
+      if (
+        result.error?.code === "assignment.retake_invalid_transition" ||
+        result.status === 404
+      ) {
+        await refreshAssignments(controller);
+      }
+    } catch (reason: unknown) {
+      if (reason instanceof DOMException && reason.name === "AbortError") {
+        return;
+      }
+      if (mountedRef.current) {
+        setActionError(actionErrorMessage(0, null));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setPendingRetakeId(null);
+      }
+    }
+  }
+
   let content: React.ReactNode;
   if (!assessmentId) {
     content = (
@@ -540,9 +598,16 @@ export function AssessmentAssignmentDetailPage({
         <TeacherAssignmentList
           assignments={phase.assignments}
           pendingUnassignId={pendingUnassignId}
+          pendingRetakeId={pendingRetakeId}
+          retakeConfirmationId={retakeConfirmationId}
           controlsDisabled={mutationPending}
           assignmentAllowed={assignmentAllowed}
           onUnassign={(assignment) => void handleUnassign(assignment)}
+          onRequestRetake={(assignment) =>
+            setRetakeConfirmationId(assignment.id)
+          }
+          onConfirmRetake={(assignment) => void handleGrantRetake(assignment)}
+          onCancelRetake={() => setRetakeConfirmationId(null)}
         />
 
         <AssignStudentForm

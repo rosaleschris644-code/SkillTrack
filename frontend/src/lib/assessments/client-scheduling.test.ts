@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   assignStudentToAssessment,
+  grantAssessmentRetake,
   loadAssignedAssessmentDetail,
   loadAssignedAssessments,
   loadStudentAssessmentTiming,
@@ -19,6 +20,10 @@ const teacherAssignment = {
   due_at: null,
   assigned_at: "2026-09-21T00:00:00Z",
   is_submitted: false,
+  has_submission_history: false,
+  current_attempt_number: 1,
+  current_attempt_status: "READY",
+  can_grant_retake: false,
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -209,5 +214,56 @@ describe("assessment scheduling client contracts", () => {
       status: 409,
       error: duplicate,
     });
+  });
+});
+
+describe("retake grant client contract", () => {
+  it("posts an exact empty body and parses Attempt 2", async () => {
+    const granted = {
+      id: 9,
+      assignment_id: 4,
+      attempt_number: 2,
+      status: "READY",
+      granted_at: "2026-10-03T08:00:00Z",
+    };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(granted));
+    vi.stubGlobal("fetch", fetchMock);
+    const signal = new AbortController().signal;
+
+    await expect(grantAssessmentRetake(8, 4, signal)).resolves.toEqual({
+      ok: true,
+      status: 200,
+      data: granted,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/assessments/8/assignments/4/grant-retake",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+        body: "{}",
+      }),
+    );
+  });
+
+  it("rejects malformed success and preserves a bounded conflict", async () => {
+    const conflict = {
+      code: "assignment.retake_invalid_transition",
+      detail:
+        "A retake can be granted only for a published assessment after the current attempt is completed or expired.",
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ attempt_number: 2 }))
+      .mockResolvedValueOnce(Response.json(conflict, { status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      grantAssessmentRetake(8, 4, new AbortController().signal),
+    ).resolves.toEqual({ ok: false, status: 502, error: null });
+    await expect(
+      grantAssessmentRetake(8, 4, new AbortController().signal),
+    ).resolves.toEqual({ ok: false, status: 409, error: conflict });
   });
 });

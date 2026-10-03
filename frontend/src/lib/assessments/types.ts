@@ -389,6 +389,30 @@ export interface TeacherAssignmentListItem {
   due_at: string | null;
   assigned_at: string;
   is_submitted: boolean;
+  has_submission_history: boolean;
+  current_attempt_number: 1 | 2;
+  current_attempt_status: AssessmentAttemptStatus;
+  can_grant_retake: boolean;
+}
+
+export type AssessmentAttemptStatus =
+  | "READY"
+  | "ACTIVE"
+  | "COMPLETED"
+  | "EXPIRED"
+  | "CANCELLED";
+
+export interface RetakeGrantRecord {
+  id: number;
+  assignment_id: number;
+  attempt_number: 2;
+  status: "READY";
+  granted_at: string;
+}
+
+export interface RetakeGrantApiError {
+  code: "assignment.retake_invalid_transition";
+  detail: "A retake can be granted only for a published assessment after the current attempt is completed or expired.";
 }
 
 export interface AssignmentApiError {
@@ -1005,6 +1029,10 @@ export function parseTeacherAssignmentListItem(
     due_at,
     assigned_at,
     is_submitted,
+    has_submission_history,
+    current_attempt_number,
+    current_attempt_status,
+    can_grant_retake,
   } = value;
   const parsedAvailableFrom = parseNullableIsoDateTime(available_from);
   const parsedDueAt = parseNullableIsoDateTime(due_at);
@@ -1018,7 +1046,11 @@ export function parseTeacherAssignmentListItem(
     parsedDueAt === false ||
     !hasValidScheduleOrder(parsedAvailableFrom, parsedDueAt) ||
     !isNonEmptyString(assigned_at) ||
-    typeof is_submitted !== "boolean"
+    typeof is_submitted !== "boolean" ||
+    typeof has_submission_history !== "boolean" ||
+    (current_attempt_number !== 1 && current_attempt_number !== 2) ||
+    !isAssessmentAttemptStatus(current_attempt_status) ||
+    typeof can_grant_retake !== "boolean"
   ) {
     return null;
   }
@@ -1033,7 +1065,49 @@ export function parseTeacherAssignmentListItem(
     due_at: parsedDueAt,
     assigned_at,
     is_submitted,
+    has_submission_history,
+    current_attempt_number,
+    current_attempt_status,
+    can_grant_retake,
   };
+}
+
+function isAssessmentAttemptStatus(
+  value: unknown,
+): value is AssessmentAttemptStatus {
+  return (
+    value === "READY" ||
+    value === "ACTIVE" ||
+    value === "COMPLETED" ||
+    value === "EXPIRED" ||
+    value === "CANCELLED"
+  );
+}
+
+export function parseRetakeGrantRecord(
+  value: unknown,
+): RetakeGrantRecord | null {
+  if (!isRecord(value) || Object.keys(value).length !== 5) return null;
+  const { id, assignment_id, attempt_number, status, granted_at } = value;
+  return isIntegerAtLeast(id, 1) &&
+    isIntegerAtLeast(assignment_id, 1) &&
+    attempt_number === 2 &&
+    status === "READY" &&
+    isValidIsoDateTime(granted_at)
+    ? { id, assignment_id, attempt_number, status, granted_at }
+    : null;
+}
+
+export function parseRetakeGrantApiError(
+  value: unknown,
+): RetakeGrantApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) return null;
+  const { code, detail } = value;
+  return code === "assignment.retake_invalid_transition" &&
+    detail ===
+      "A retake can be granted only for a published assessment after the current attempt is completed or expired."
+    ? { code, detail }
+    : null;
 }
 
 export function parseTeacherAssignmentList(

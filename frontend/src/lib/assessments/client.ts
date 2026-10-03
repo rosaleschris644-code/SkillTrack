@@ -16,6 +16,7 @@ import {
   parseChoiceRecord,
   parseQuestionRecord,
   parseRecommendationApiError,
+  parseRetakeGrantRecord,
   parseStudentAssessmentDetail,
   parseStudentAssessmentStartApiError,
   parseStudentAssessmentTiming,
@@ -70,6 +71,7 @@ import {
   type QuestionUpdateInput,
   type RecommendationApiError,
   type RecommendationContent,
+  type RetakeGrantRecord,
   type StudentAssessmentDetail,
   type StudentAssessmentTiming,
   type StudentAssignmentListItem,
@@ -1001,6 +1003,18 @@ export function unassignStudentFromAssessment(
     `/api/assessments/${assessmentId}/assignments/${assignmentId}`,
     (): void | null => undefined,
     { method: "DELETE", signal },
+  );
+}
+
+export function grantAssessmentRetake(
+  assessmentId: number,
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<RetakeGrantRecord>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/assignments/${assignmentId}/grant-retake`,
+    parseRetakeGrantRecord,
+    { method: "POST", body: {}, signal },
   );
 }
 

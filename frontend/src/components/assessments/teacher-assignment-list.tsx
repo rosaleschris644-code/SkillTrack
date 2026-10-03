@@ -1,6 +1,12 @@
 "use client";
 
-import { CalendarClock, LoaderCircle, Lock, UserX } from "lucide-react";
+import {
+  CalendarClock,
+  LoaderCircle,
+  Lock,
+  RotateCcw,
+  UserX,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,20 +32,58 @@ function studentDisplayName(assignment: TeacherAssignmentListItem): string {
   return fullName || assignment.student_username;
 }
 
+function retakeStatusLabel(assignment: TeacherAssignmentListItem): string {
+  if (assignment.current_attempt_status === "ACTIVE") {
+    return "Retake in progress";
+  }
+  if (assignment.current_attempt_status === "EXPIRED") {
+    return "Retake expired";
+  }
+  if (assignment.current_attempt_status === "CANCELLED") {
+    return "Retake closed";
+  }
+  return "Retake ready";
+}
+
+function retakeStatusDescription(
+  assignment: TeacherAssignmentListItem,
+): string {
+  if (assignment.current_attempt_status === "ACTIVE") {
+    return "The retake is in progress.";
+  }
+  if (assignment.current_attempt_status === "EXPIRED") {
+    return "The retake has expired.";
+  }
+  if (assignment.current_attempt_status === "CANCELLED") {
+    return "The retake is no longer available.";
+  }
+  return "The retake is ready for the student.";
+}
+
 interface TeacherAssignmentListProps {
   assignments: TeacherAssignmentListItem[];
   pendingUnassignId: number | null;
+  pendingRetakeId: number | null;
+  retakeConfirmationId: number | null;
   controlsDisabled: boolean;
   assignmentAllowed: boolean;
   onUnassign: (assignment: TeacherAssignmentListItem) => void;
+  onRequestRetake: (assignment: TeacherAssignmentListItem) => void;
+  onConfirmRetake: (assignment: TeacherAssignmentListItem) => void;
+  onCancelRetake: () => void;
 }
 
 export function TeacherAssignmentList({
   assignments,
   pendingUnassignId,
+  pendingRetakeId,
+  retakeConfirmationId,
   controlsDisabled,
   assignmentAllowed,
   onUnassign,
+  onRequestRetake,
+  onConfirmRetake,
+  onCancelRetake,
 }: TeacherAssignmentListProps) {
   if (assignments.length === 0) {
     return (
@@ -76,6 +120,8 @@ export function TeacherAssignmentList({
       <div className="mt-4 space-y-3">
         {assignments.map((assignment) => {
           const pending = pendingUnassignId === assignment.id;
+          const retakePending = pendingRetakeId === assignment.id;
+          const confirmingRetake = retakeConfirmationId === assignment.id;
           return (
             <Card
               key={assignment.id}
@@ -93,6 +139,15 @@ export function TeacherAssignmentList({
                         >
                           <Lock aria-hidden="true" className="size-3" />
                           Submitted - locked
+                        </Badge>
+                      ) : assignment.current_attempt_number === 2 ? (
+                        <Badge
+                          data-assignment-status={assignment.current_attempt_status}
+                          variant="outline"
+                          className="border-sky-200 bg-sky-50 font-semibold text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-200"
+                        >
+                          <RotateCcw aria-hidden="true" className="size-3" />
+                          {retakeStatusLabel(assignment)}
                         </Badge>
                       ) : (
                         <Badge
@@ -139,10 +194,24 @@ export function TeacherAssignmentList({
                     ) : null}
                   </div>
                   <div className="w-full shrink-0 sm:w-auto">
-                    {assignment.is_submitted ? (
+                    {assignment.can_grant_retake ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={controlsDisabled}
+                        aria-label={`Grant retake to ${studentDisplayName(assignment)}`}
+                        onClick={() => onRequestRetake(assignment)}
+                        className="h-11 w-full rounded-xl border-sky-200 bg-white px-4 text-sky-800 hover:bg-sky-50 hover:text-sky-900 sm:w-auto dark:border-sky-900/50 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+                      >
+                        <RotateCcw aria-hidden="true" className="size-4" />
+                        Grant retake
+                      </Button>
+                    ) : assignment.has_submission_history ? (
                       <p className="text-sm text-muted-foreground">
-                        This assignment cannot be removed because the student
-                        has already submitted the assessment.
+                        {assignment.current_attempt_number === 2 &&
+                        !assignment.is_submitted
+                          ? retakeStatusDescription(assignment)
+                          : "This assignment cannot be removed because the student has already submitted the assessment."}
                       </p>
                     ) : !assignmentAllowed ? (
                       <p className="text-sm text-muted-foreground">
@@ -171,6 +240,51 @@ export function TeacherAssignmentList({
                     )}
                   </div>
                 </div>
+                {confirmingRetake ? (
+                  <div
+                    role="group"
+                    aria-labelledby={`confirm-retake-${assignment.id}`}
+                    className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
+                  >
+                    <h4
+                      id={`confirm-retake-${assignment.id}`}
+                      className="font-semibold"
+                    >
+                      Grant one final retake?
+                    </h4>
+                    <p className="mt-1 text-sm leading-6">
+                      {studentDisplayName(assignment)} will receive Attempt 2.
+                      This cannot be revoked.
+                    </p>
+                    <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={controlsDisabled}
+                        onClick={onCancelRetake}
+                        className="h-11 rounded-xl"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={controlsDisabled}
+                        onClick={() => onConfirmRetake(assignment)}
+                        className="h-11 rounded-xl bg-sky-700 text-white hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500"
+                      >
+                        {retakePending ? (
+                          <LoaderCircle
+                            aria-hidden="true"
+                            className="size-4 animate-spin"
+                          />
+                        ) : (
+                          <RotateCcw aria-hidden="true" className="size-4" />
+                        )}
+                        {retakePending ? "Granting retake..." : "Confirm retake"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
           );

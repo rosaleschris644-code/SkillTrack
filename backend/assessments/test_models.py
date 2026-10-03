@@ -380,6 +380,10 @@ class StudentAssessmentDraftModelTests(TestCase):
             assessment=cls.assessment,
             student=cls.student,
         )
+        cls.attempt = StudentAssessmentAttempt.objects.create(
+            assignment=cls.assignment,
+            attempt_number=1,
+        )
         cls.first_question = cls.make_question(position=1)
         cls.second_question = cls.make_question(position=2)
 
@@ -408,6 +412,7 @@ class StudentAssessmentDraftModelTests(TestCase):
     def make_draft(self):
         return StudentAssessmentDraft.objects.create(
             assignment=self.assignment,
+            attempt=self.attempt,
         )
 
     def add_answer(self, draft, question=None, choice=None):
@@ -440,12 +445,27 @@ class StudentAssessmentDraftModelTests(TestCase):
         )
         self.assertFalse(Submission.objects.exists())
 
-    def test_one_draft_per_assignment_is_enforced_by_the_database(self):
+    def test_one_draft_per_attempt_is_enforced_by_the_database(self):
         self.make_draft()
 
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 self.make_draft()
+
+    def test_separate_attempts_can_have_separate_drafts(self):
+        first = self.make_draft()
+        second_attempt = StudentAssessmentAttempt.objects.create(
+            assignment=self.assignment,
+            attempt_number=2,
+        )
+
+        second = StudentAssessmentDraft.objects.create(
+            assignment=self.assignment,
+            attempt=second_attempt,
+        )
+
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertEqual(self.assignment.drafts.count(), 2)
 
     def test_one_draft_can_hold_multiple_question_answers(self):
         draft = self.make_draft()
@@ -475,6 +495,7 @@ class StudentAssessmentDraftModelTests(TestCase):
             with transaction.atomic():
                 StudentAssessmentDraft.objects.create(
                     assignment=self.assignment,
+                    attempt=self.attempt,
                     revision=-1,
                 )
 

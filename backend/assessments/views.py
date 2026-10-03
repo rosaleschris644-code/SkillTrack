@@ -4,12 +4,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import Count
-from django.db.models import DateTimeField
-from django.db.models import Exists
 from django.db.models import IntegerField
-from django.db.models import OuterRef
 from django.db.models import Sum
-from django.db.models import Subquery
 from django.db.models import Value
 from django.db.models.functions import Coalesce
 from django.http import Http404
@@ -49,6 +45,7 @@ from .serializers import QuestionWriteSerializer
 from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
 from .serializers import RecommendationActionSerializer
+from .serializers import RetakeGrantSerializer
 from .serializers import StudentAssessmentDetailSerializer
 from .serializers import StudentAssessmentTimingSerializer
 from .serializers import StudentAssignmentListItemSerializer
@@ -120,6 +117,8 @@ from .services import RESULT_NOT_RELEASED_CODE
 from .services import RESULT_NOT_RELEASED_MESSAGE
 from .services import RESULT_RELEASE_INVALID_TRANSITION_CODE
 from .services import RESULT_RELEASE_INVALID_TRANSITION_MESSAGE
+from .services import RETAKE_INVALID_TRANSITION_CODE
+from .services import RETAKE_INVALID_TRANSITION_MESSAGE
 from .services import approve_ai_question_draft
 from .services import approve_recommendation
 from .services import assessment_results_are_visible
@@ -128,8 +127,11 @@ from .services import assign_student
 from .services import build_student_assessment_timing_snapshot
 from .services import compute_skill_breakdown
 from .services import close_assessment
+from .services import current_assessment_attempt
+from .services import current_submission_for_assignment
 from .services import enforce_assignment_access
 from .services import generate_recommendation
+from .services import grant_assessment_retake
 from .services import get_recommendation
 from .services import get_student_assessment_timing_status
 from .services import get_student_recommendation
@@ -495,14 +497,10 @@ class TeacherAssignmentListCreateView(APIView):
         except DjangoValidationError as exc:
             return _assignment_error_response(exc)
 
-        assignment = (
-            StudentAssessmentAssignment.objects.select_related("student")
-            .annotate(
-                is_submitted=Exists(
-                    Submission.objects.filter(assignment=OuterRef("pk")),
-                ),
-            )
-            .get(pk=assignment.pk)
+        assignment = next(
+            item
+            for item in list_teacher_assignments(assessment_id, request.user)
+            if item.pk == assignment.pk
         )
         return Response(
             TeacherAssignmentListItemSerializer(assignment).data,
@@ -519,6 +517,35 @@ class TeacherAssignmentDetailView(APIView):
         except DjangoValidationError as exc:
             return _assignment_error_response(exc)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TeacherRetakeGrantView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def post(self, request, assessment_id, assignment_id):
+        if not isinstance(request.data, dict) or request.data:
+            return Response(
+                {
+                    "code": ASSIGNMENT_INVALID_CODE,
+                    "detail": ASSIGNMENT_INVALID_MESSAGE,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            attempt = grant_assessment_retake(
+                assessment_id,
+                request.user,
+                assignment_id,
+            )
+        except DjangoValidationError:
+            return Response(
+                {
+                    "code": RETAKE_INVALID_TRANSITION_CODE,
+                    "detail": RETAKE_INVALID_TRANSITION_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(RetakeGrantSerializer(attempt).data)
 
 
 class TeacherResultListView(APIView):
@@ -970,9 +997,8 @@ class StudentStartTimedAssessmentView(StudentDeliveryAPIView):
 
         snapshot = build_student_assessment_timing_snapshot(
             assignment,
-            is_submitted=Submission.objects.filter(
-                assignment=assignment,
-            ).exists(),
+            is_submitted=current_submission_for_assignment(assignment)
+            is not None,
         )
         return Response(StudentAssessmentTimingSerializer(snapshot).data)
 
@@ -981,22 +1007,36 @@ class StudentAssignedAssessmentListView(StudentDeliveryAPIView):
     def get(self, request):
         # Keeps StudentAssessmentAssignment's own ordering (newest first),
         # which is what a student wants at the top of the list.
-        submitted_at = Submission.objects.filter(
-            assignment=OuterRef("pk"),
-        ).values("submitted_at")[:1]
-        assignments = (
+        assignments = list(
             StudentAssessmentAssignment.objects.filter(student=request.user)
             .select_related("assessment")
-            .annotate(
-                is_submitted=Exists(
-                    Submission.objects.filter(assignment=OuterRef("pk")),
-                ),
-                submitted_at=Subquery(
-                    submitted_at,
-                    output_field=DateTimeField(),
-                ),
-            )
+            .prefetch_related("attempts", "submissions")
         )
+        for assignment in assignments:
+            attempts = list(assignment.attempts.all())
+            attempt = (
+                max(attempts, key=lambda item: (item.attempt_number, item.pk))
+                if attempts
+                else current_assessment_attempt(assignment)
+            )
+            submissions = [
+                item
+                for item in assignment.submissions.all()
+                if item.attempt_id == attempt.pk
+                or (
+                    attempt.attempt_number == 1
+                    and item.attempt_id is None
+                )
+            ]
+            submission = max(
+                submissions,
+                key=lambda item: (item.submitted_at, item.pk),
+                default=None,
+            )
+            assignment.is_submitted = submission is not None
+            assignment.submitted_at = (
+                submission.submitted_at if submission is not None else None
+            )
         return Response(
             StudentAssignmentListItemSerializer(assignments, many=True).data
         )
@@ -1007,7 +1047,7 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
         # Readable after submitting too: this view carries no answer key, so
         # reviewing what was asked reveals nothing about the score.
         assignment = self.get_assignment(assignment_id)
-        if not Submission.objects.filter(assignment=assignment).exists():
+        if current_submission_for_assignment(assignment) is None:
             try:
                 enforce_assignment_access(assignment)
             except DjangoValidationError as exc:
@@ -1072,11 +1112,7 @@ class StudentSubmitAssignmentView(StudentDeliveryAPIView):
 class StudentResultView(StudentDeliveryAPIView):
     def get(self, request, assignment_id):
         assignment = self.get_assignment(assignment_id)
-        submission = (
-            Submission.objects.select_related("assignment__assessment")
-            .filter(assignment=assignment)
-            .first()
-        )
+        submission = current_submission_for_assignment(assignment)
         if submission is None:
             # Ownership is already proven here, so saying "not submitted yet"
             # discloses nothing the student cannot see on their own list, and

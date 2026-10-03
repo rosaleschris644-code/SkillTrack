@@ -10,9 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import Count
-from django.db.models import Exists
 from django.db.models import Max
-from django.db.models import OuterRef
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError
 from django.http import Http404
@@ -548,7 +546,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         if assignment is None:
             raise Http404
 
-        attempt = ensure_initial_assessment_attempt(
+        attempt = current_assessment_attempt(
             assignment,
             for_update=True,
         )
@@ -556,13 +554,9 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         # Keep the same Assessment -> Assignment -> Attempt -> Draft order used
         # by draft saves. Holding these locks through final persistence
         # serializes autosave with submission without reversing lock order.
-        draft = (
-            StudentAssessmentDraft.objects.select_for_update()
-            .filter(assignment=assignment)
-            .first()
-        )
+        draft = _draft_for_attempt(attempt, for_update=True)
 
-        if Submission.objects.filter(assignment=assignment).exists():
+        if _submission_for_attempt(attempt) is not None:
             raise ValidationError(
                 "This assessment has already been submitted.",
                 code="submission.already_submitted",
@@ -686,6 +680,11 @@ ASSIGNMENT_HAS_SUBMISSION_MESSAGE = (
     "This assignment cannot be removed because the student has already "
     "submitted the assessment."
 )
+RETAKE_INVALID_TRANSITION_CODE = "assignment.retake_invalid_transition"
+RETAKE_INVALID_TRANSITION_MESSAGE = (
+    "A retake can be granted only for a published assessment after the "
+    "current attempt is completed or expired."
+)
 ASSESSMENT_NOT_PUBLISHED_CODE = "assessment.not_published"
 ASSESSMENT_NOT_PUBLISHED_MESSAGE = "Only published assessments can be assigned."
 STUDENT_INELIGIBLE_CODE = "student.ineligible"
@@ -806,8 +805,72 @@ def ensure_initial_assessment_attempt(
     )
 
 
-def _mirror_assignment_timing_to_initial_attempt(assignment, attempt):
-    """Keep attempt 1 synchronized while legacy assignment timing is active."""
+def current_assessment_attempt(
+    assignment,
+    *,
+    for_update=False,
+) -> StudentAssessmentAttempt:
+    """Return the latest attempt while preserving legacy Attempt 1 creation."""
+    ensure_initial_assessment_attempt(assignment, for_update=for_update)
+    queryset = StudentAssessmentAttempt.objects.filter(assignment=assignment)
+    if for_update:
+        queryset = queryset.select_for_update()
+    return queryset.order_by("-attempt_number", "-id").first()
+
+
+def _submission_for_attempt(attempt, *, for_update=False):
+    queryset = Submission.objects.filter(attempt=attempt)
+    if attempt.attempt_number == 1:
+        # Compatibility for test/admin-created legacy rows that have not gone
+        # through the 0011 backfill or the supported submission service.
+        queryset = Submission.objects.filter(
+            Q(attempt=attempt)
+            | Q(attempt__isnull=True, assignment=attempt.assignment)
+        )
+    if for_update:
+        queryset = queryset.select_for_update()
+    return queryset.order_by("-submitted_at", "-id").first()
+
+
+def _draft_for_attempt(attempt, *, for_update=False):
+    queryset = StudentAssessmentDraft.objects.filter(attempt=attempt)
+    if attempt.attempt_number == 1:
+        queryset = StudentAssessmentDraft.objects.filter(
+            Q(attempt=attempt)
+            | Q(attempt__isnull=True, assignment=attempt.assignment)
+        )
+    if for_update:
+        queryset = queryset.select_for_update()
+    return queryset.order_by("-updated_at", "-id").first()
+
+
+def latest_submission_for_assignment(assignment, *, for_update=False):
+    """Return the newest submitted attempt for assignment-keyed read APIs."""
+    queryset = Submission.objects.filter(assignment=assignment).order_by(
+        "-attempt__attempt_number",
+        "-submitted_at",
+        "-id",
+    )
+    if for_update:
+        # Ordering by nullable legacy attempt linkage uses an OUTER JOIN.
+        # PostgreSQL cannot apply FOR UPDATE to that joined nullable side, so
+        # discover the exact Submission id first and lock only that row.
+        submission_id = queryset.values_list("pk", flat=True).first()
+        if submission_id is None:
+            return None
+        return Submission.objects.select_for_update().filter(
+            pk=submission_id,
+        ).first()
+    return queryset.first()
+
+
+def current_submission_for_assignment(assignment, *, for_update=False):
+    attempt = current_assessment_attempt(assignment, for_update=for_update)
+    return _submission_for_attempt(attempt, for_update=for_update)
+
+
+def _mirror_assignment_timing_to_attempt(assignment, attempt):
+    """Keep the current attempt synchronized with assignment compatibility fields."""
     update_fields = []
     if attempt.started_at != assignment.started_at:
         attempt.started_at = assignment.started_at
@@ -909,7 +972,8 @@ def get_student_assessment_timing_status(assignment_id, student):
     if assignment is None:
         raise Http404
 
-    is_submitted = Submission.objects.filter(assignment=assignment).exists()
+    attempt = current_assessment_attempt(assignment)
+    is_submitted = _submission_for_attempt(attempt) is not None
     if (
         not is_submitted
         and assignment.assessment.status != Assessment.Status.PUBLISHED
@@ -963,12 +1027,12 @@ def start_timed_assessment_assignment(assignment_id, student):
         if assignment is None:
             raise Http404
 
-        attempt = ensure_initial_assessment_attempt(
+        attempt = current_assessment_attempt(
             assignment,
             for_update=True,
         )
 
-        if Submission.objects.filter(assignment=assignment).exists():
+        if _submission_for_attempt(attempt) is not None:
             raise ValidationError(
                 "This assessment has already been submitted.",
                 code="submission.already_submitted",
@@ -984,7 +1048,7 @@ def start_timed_assessment_assignment(assignment_id, student):
         enforce_assignment_availability(assignment, at=authoritative_start)
 
         if assignment.started_at is not None:
-            _mirror_assignment_timing_to_initial_attempt(assignment, attempt)
+            _mirror_assignment_timing_to_attempt(assignment, attempt)
             return assignment
 
         assignment.started_at = authoritative_start
@@ -993,7 +1057,7 @@ def start_timed_assessment_assignment(assignment_id, student):
             assessment.duration_minutes,
         )
         assignment.save(update_fields=("started_at", "expires_at"))
-        _mirror_assignment_timing_to_initial_attempt(assignment, attempt)
+        _mirror_assignment_timing_to_attempt(assignment, attempt)
         return assignment
 
 
@@ -1159,17 +1223,13 @@ def _lock_student_draft_context(assignment_id, student):
     if assignment is None:
         raise Http404
 
-    attempt = ensure_initial_assessment_attempt(
+    attempt = current_assessment_attempt(
         assignment,
         for_update=True,
     )
 
-    draft = (
-        StudentAssessmentDraft.objects.select_for_update()
-        .filter(assignment=assignment)
-        .first()
-    )
-    if Submission.objects.filter(assignment=assignment).exists():
+    draft = _draft_for_attempt(attempt, for_update=True)
+    if _submission_for_attempt(attempt) is not None:
         raise ValidationError(
             "This assessment has already been submitted.",
             code="submission.already_submitted",
@@ -1292,7 +1352,7 @@ def save_student_assessment_draft(
         # Re-check immediately before persistence so validation cannot carry a
         # write past the strict deadline. The Assessment and Assignment locks
         # also serialize this check against the established submit path.
-        if Submission.objects.filter(assignment=assignment).exists():
+        if _submission_for_attempt(attempt) is not None:
             raise ValidationError(
                 "This assessment has already been submitted.",
                 code="submission.already_submitted",
@@ -1342,12 +1402,41 @@ def _owned_assessment(assessment_id, actor, *, for_update=False):
     return queryset.first()
 
 
-def _with_submission_flag(queryset):
-    return queryset.annotate(
-        is_submitted=Exists(
-            Submission.objects.filter(assignment=OuterRef("pk")),
-        ),
+def _effective_attempt_status(assignment, attempt, *, at=None):
+    current_time = at or timezone.now()
+    effective_cutoff = calculate_effective_assignment_cutoff(
+        due_at=assignment.due_at,
+        expires_at=attempt.expires_at,
     )
+    if (
+        attempt.status
+        in {StudentAssessmentAttempt.Status.READY, StudentAssessmentAttempt.Status.ACTIVE}
+        and effective_cutoff is not None
+        and current_time >= effective_cutoff
+    ):
+        return StudentAssessmentAttempt.Status.EXPIRED
+    return attempt.status
+
+
+def _prepare_teacher_assignment(assignment, *, at):
+    attempt = current_assessment_attempt(assignment)
+    status = _effective_attempt_status(assignment, attempt, at=at)
+    assignment.current_attempt_number = attempt.attempt_number
+    assignment.current_attempt_status = status
+    assignment.is_submitted = _submission_for_attempt(attempt) is not None
+    assignment.has_submission_history = Submission.objects.filter(
+        assignment=assignment,
+    ).exists()
+    assignment.can_grant_retake = bool(
+        assignment.assessment.status == Assessment.Status.PUBLISHED
+        and attempt.attempt_number == 1
+        and status
+        in {
+            StudentAssessmentAttempt.Status.COMPLETED,
+            StudentAssessmentAttempt.Status.EXPIRED,
+        }
+    )
+    return assignment
 
 
 def list_teacher_assignments(assessment_id, actor):
@@ -1362,11 +1451,89 @@ def list_teacher_assignments(assessment_id, actor):
     if assessment is None:
         raise Http404
 
-    return _with_submission_flag(
-        StudentAssessmentAssignment.objects.filter(
-            assessment=assessment,
-        ).select_related("student"),
-    )
+    current_time = timezone.now()
+    assignments = StudentAssessmentAssignment.objects.filter(
+        assessment=assessment,
+    ).select_related("student", "assessment")
+    return [
+        _prepare_teacher_assignment(assignment, at=current_time)
+        for assignment in assignments
+    ]
+
+
+def grant_assessment_retake(
+    assessment_id,
+    actor,
+    assignment_id,
+) -> StudentAssessmentAttempt:
+    """Grant the sole v1 retake using Assessment -> Assignment -> Attempt locks."""
+    with transaction.atomic():
+        assessment = _owned_assessment(assessment_id, actor, for_update=True)
+        if assessment is None:
+            raise Http404
+
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .filter(pk=assignment_id, assessment=assessment)
+            .first()
+        )
+        if assignment is None:
+            raise Http404
+
+        current = current_assessment_attempt(assignment, for_update=True)
+
+        if assessment.status != Assessment.Status.PUBLISHED:
+            raise ValidationError(
+                RETAKE_INVALID_TRANSITION_MESSAGE,
+                code=RETAKE_INVALID_TRANSITION_CODE,
+            )
+
+        # A retry is idempotent only while the just-granted Attempt 2 remains
+        # READY. Once it starts or reaches a terminal state, returning it as a
+        # fresh grant would hide a conflicting state and violate the bounded
+        # READY-only success contract.
+        if current.attempt_number == 2:
+            if (
+                current.status == StudentAssessmentAttempt.Status.READY
+                and _effective_attempt_status(assignment, current)
+                == StudentAssessmentAttempt.Status.READY
+            ):
+                return current
+            raise ValidationError(
+                RETAKE_INVALID_TRANSITION_MESSAGE,
+                code=RETAKE_INVALID_TRANSITION_CODE,
+            )
+
+        effective_status = _effective_attempt_status(
+            assignment,
+            current,
+        )
+        if effective_status == StudentAssessmentAttempt.Status.EXPIRED:
+            current.status = effective_status
+            current.save(update_fields=("status",))
+        if effective_status not in {
+            StudentAssessmentAttempt.Status.COMPLETED,
+            StudentAssessmentAttempt.Status.EXPIRED,
+        }:
+            raise ValidationError(
+                RETAKE_INVALID_TRANSITION_MESSAGE,
+                code=RETAKE_INVALID_TRANSITION_CODE,
+            )
+
+        retake = StudentAssessmentAttempt.objects.create(
+            assignment=assignment,
+            attempt_number=2,
+            status=StudentAssessmentAttempt.Status.READY,
+            granted_by=actor,
+        )
+        # These fields remain the public one-attempt compatibility mirror.
+        # Clearing them makes the existing Start/timing contract describe the
+        # newly current Attempt 2 while Attempt 1 retains its own timestamps.
+        if assignment.started_at is not None or assignment.expires_at is not None:
+            assignment.started_at = None
+            assignment.expires_at = None
+            assignment.save(update_fields=("started_at", "expires_at"))
+        return retake
 
 
 def list_assignable_assessments(actor):
@@ -1536,10 +1703,18 @@ def list_teacher_results(assessment_id, actor):
     if assessment is None:
         raise Http404
 
-    return (
+    submissions = (
         Submission.objects.filter(assignment__assessment=assessment)
-        .select_related("assignment__student", "assignment__assessment")
-        .order_by("-submitted_at", "-assignment_id")
+        .select_related("attempt", "assignment__student", "assignment__assessment")
+        .order_by("assignment_id", "-attempt__attempt_number", "-submitted_at", "-id")
+    )
+    latest_by_assignment = {}
+    for submission in submissions:
+        latest_by_assignment.setdefault(submission.assignment_id, submission)
+    return sorted(
+        latest_by_assignment.values(),
+        key=lambda submission: (submission.submitted_at, submission.id),
+        reverse=True,
     )
 
 
@@ -1554,17 +1729,19 @@ def get_teacher_result(assessment_id, assignment_id, actor):
     if assessment is None:
         raise Http404
 
-    submission = (
-        Submission.objects.select_related(
-            "assignment__student",
-            "assignment__assessment",
-        )
-        .filter(assignment_id=assignment_id, assignment__assessment=assessment)
-        .first()
-    )
+    assignment = StudentAssessmentAssignment.objects.filter(
+        pk=assignment_id,
+        assessment=assessment,
+    ).first()
+    if assignment is None:
+        raise Http404
+    submission = latest_submission_for_assignment(assignment)
     if submission is None:
         raise Http404
-    return submission
+    return Submission.objects.select_related(
+        "assignment__student",
+        "assignment__assessment",
+    ).get(pk=submission.pk)
 
 
 def _percentage_for(earned, possible):
@@ -1684,15 +1861,16 @@ def _owned_submission_for_recommendation(
     if assessment is None:
         raise Http404
 
-    queryset = Submission.objects.select_related(
-        "assignment__assessment",
-    ).filter(
-        assignment_id=assignment_id,
-        assignment__assessment=assessment,
+    assignment = StudentAssessmentAssignment.objects.filter(
+        pk=assignment_id,
+        assessment=assessment,
+    ).first()
+    if assignment is None:
+        raise Http404
+    submission = latest_submission_for_assignment(
+        assignment,
+        for_update=for_update,
     )
-    if for_update:
-        queryset = queryset.select_for_update()
-    submission = queryset.first()
     if submission is None:
         raise Http404
     return submission
@@ -1769,10 +1947,16 @@ def get_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendat
 
 def _locked_pending_recommendation(assessment_id, assignment_id, actor):
     assessment = _locked_owned_assessment_for_recommendation(assessment_id, actor)
-    submission = Submission.objects.select_for_update().filter(
-        assignment_id=assignment_id,
-        assignment__assessment=assessment,
+    assignment = StudentAssessmentAssignment.objects.filter(
+        pk=assignment_id,
+        assessment=assessment,
     ).first()
+    if assignment is None:
+        raise Http404
+    submission = latest_submission_for_assignment(
+        assignment,
+        for_update=True,
+    )
     if submission is None:
         raise Http404
     recommendation = (
@@ -1856,7 +2040,8 @@ def get_student_recommendation(assignment_id, student) -> ResultRecommendation:
     if not assessment_results_are_visible(assignment.assessment):
         raise Http404
 
-    submission = Submission.objects.filter(assignment=assignment).first()
+    attempt = current_assessment_attempt(assignment)
+    submission = _submission_for_attempt(attempt)
     if submission is None:
         raise Http404
 

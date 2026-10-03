@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from assessments.models import Submission
 from assessments.services import assessment_results_are_visible
+from assessments.services import latest_submission_for_assignment
 from assessments.services import result_visibility_q
 
 from .models import ParentReportRequest
@@ -115,11 +116,28 @@ def list_parent_reportable_submissions(parent):
         parent=parent, is_verified=True,
     ).values_list("student_id", flat=True)
 
-    return Submission.objects.select_related(
-        "assignment", "assignment__assessment", "assignment__student",
+    submissions = Submission.objects.select_related(
+        "attempt", "assignment", "assignment__assessment", "assignment__student",
     ).filter(
         result_visibility_q("assignment__assessment__"),
         assignment__student_id__in=linked_student_ids,
+    ).order_by(
+        "assignment_id",
+        "-attempt__attempt_number",
+        "-submitted_at",
+        "-id",
+    )
+    # Assignment remains the public result identity in Retakes v1. Until a
+    # later official-score/history slice exists, expose only the latest
+    # submitted attempt as a new report candidate; existing report requests
+    # keep their direct historical Submission link.
+    latest_by_assignment = {}
+    for submission in submissions:
+        latest_by_assignment.setdefault(submission.assignment_id, submission)
+    return sorted(
+        latest_by_assignment.values(),
+        key=lambda submission: (submission.submitted_at, submission.id),
+        reverse=True,
     )
 
 
@@ -153,6 +171,8 @@ def create_report_request(parent, submission_id) -> ParentReportRequest:
     if submission is None:
         raise Http404
     if not assessment_results_are_visible(submission.assignment.assessment):
+        raise Http404
+    if latest_submission_for_assignment(submission.assignment) != submission:
         raise Http404
 
     is_verified_link = ParentStudentLink.objects.filter(

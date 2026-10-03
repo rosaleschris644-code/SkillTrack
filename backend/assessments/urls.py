@@ -30,6 +30,7 @@ from .views import TeacherAssignmentListCreateView
 from .views import TeacherDashboardSummaryView
 from .views import TeacherResultDetailView
 from .views import TeacherResultListView
+from .views import TeacherRetakeGrantView
 
 app_name = "assessments"
 
@@ -117,6 +118,11 @@ urlpatterns = [
         "<int:assessment_id>/assignments/<int:assignment_id>/",
         TeacherAssignmentDetailView.as_view(),
         name="assignment-detail",
+    ),
+    path(
+        "<int:assessment_id>/assignments/<int:assignment_id>/grant-retake/",
+        TeacherRetakeGrantView.as_view(),
+        name="assignment-grant-retake",
     ),
     path(
         "<int:assessment_id>/results/",

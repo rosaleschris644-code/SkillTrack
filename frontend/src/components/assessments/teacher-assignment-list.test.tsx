@@ -15,19 +15,34 @@ const baseAssignment: TeacherAssignmentListItem = {
   due_at: null,
   assigned_at: "2026-09-21T00:00:00Z",
   is_submitted: false,
+  has_submission_history: false,
+  current_attempt_number: 1,
+  current_attempt_status: "READY",
+  can_grant_retake: false,
 };
 
 function renderList(
   assignments: TeacherAssignmentListItem[],
   onUnassign = vi.fn(),
+  options: {
+    retakeConfirmationId?: number | null;
+    onRequestRetake?: (assignment: TeacherAssignmentListItem) => void;
+    onConfirmRetake?: (assignment: TeacherAssignmentListItem) => void;
+    onCancelRetake?: () => void;
+  } = {},
 ) {
   render(
     <TeacherAssignmentList
       assignments={assignments}
       pendingUnassignId={null}
+      pendingRetakeId={null}
+      retakeConfirmationId={options.retakeConfirmationId ?? null}
       controlsDisabled={false}
       assignmentAllowed
       onUnassign={onUnassign}
+      onRequestRetake={options.onRequestRetake ?? vi.fn()}
+      onConfirmRetake={options.onConfirmRetake ?? vi.fn()}
+      onCancelRetake={options.onCancelRetake ?? vi.fn()}
     />,
   );
   return onUnassign;
@@ -77,4 +92,97 @@ describe("TeacherAssignmentList schedules", () => {
 
     expect(onUnassign).toHaveBeenCalledWith(baseAssignment);
   });
+
+  it("requires explicit confirmation for an eligible one-time retake", async () => {
+    const user = userEvent.setup();
+    const onRequestRetake = vi.fn();
+    const onConfirmRetake = vi.fn();
+    const eligible = {
+      ...baseAssignment,
+      is_submitted: true,
+      has_submission_history: true,
+      current_attempt_status: "COMPLETED" as const,
+      can_grant_retake: true,
+    };
+    const { rerender } = render(
+      <TeacherAssignmentList
+        assignments={[eligible]}
+        pendingUnassignId={null}
+        pendingRetakeId={null}
+        retakeConfirmationId={null}
+        controlsDisabled={false}
+        assignmentAllowed
+        onUnassign={vi.fn()}
+        onRequestRetake={onRequestRetake}
+        onConfirmRetake={onConfirmRetake}
+        onCancelRetake={vi.fn()}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Grant retake to Student One" }),
+    );
+    expect(onRequestRetake).toHaveBeenCalledWith(eligible);
+
+    rerender(
+      <TeacherAssignmentList
+        assignments={[eligible]}
+        pendingUnassignId={null}
+        pendingRetakeId={null}
+        retakeConfirmationId={eligible.id}
+        controlsDisabled={false}
+        assignmentAllowed
+        onUnassign={vi.fn()}
+        onRequestRetake={onRequestRetake}
+        onConfirmRetake={onConfirmRetake}
+        onCancelRetake={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Grant one final retake?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm retake" }));
+    expect(onConfirmRetake).toHaveBeenCalledWith(eligible);
+  });
+
+  it("does not expose another grant after Attempt 2 exists", () => {
+    renderList([
+      {
+        ...baseAssignment,
+        has_submission_history: true,
+        current_attempt_number: 2,
+        current_attempt_status: "READY",
+        can_grant_retake: false,
+      },
+    ]);
+
+    expect(screen.getByText("Retake ready")).toBeInTheDocument();
+    expect(
+      screen.getByText("The retake is ready for the student."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /grant retake/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /unassign/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["ACTIVE", "Retake in progress", "The retake is in progress."],
+    ["EXPIRED", "Retake expired", "The retake has expired."],
+  ] as const)(
+    "shows status-specific copy for an unsubmitted %s retake",
+    (currentAttemptStatus, statusLabel, description) => {
+      renderList([
+        {
+          ...baseAssignment,
+          has_submission_history: true,
+          current_attempt_number: 2,
+          current_attempt_status: currentAttemptStatus,
+          can_grant_retake: false,
+        },
+      ]);
+
+      expect(screen.getByText(statusLabel)).toBeInTheDocument();
+      expect(screen.getByText(description)).toBeInTheDocument();
+      expect(
+        screen.queryByText("The retake is ready for the student."),
+      ).not.toBeInTheDocument();
+    },
+  );
 });

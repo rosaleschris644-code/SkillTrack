@@ -21,6 +21,8 @@ import {
   parseStudentSubmitPassthroughError,
   parseStudentResultPassthroughError,
   parseStudentSubmissionResponse,
+  parseRetakeGrantApiError,
+  parseRetakeGrantRecord,
   parseTeacherAssignmentListItem,
 } from "@/lib/assessments/types";
 
@@ -340,6 +342,10 @@ describe("assignment scheduling parsers", () => {
     due_at: null,
     assigned_at: "2026-09-21T00:00:00Z",
     is_submitted: false,
+    has_submission_history: false,
+    current_attempt_number: 1,
+    current_attempt_status: "READY",
+    can_grant_retake: false,
   };
 
   it("accepts unscheduled and valid nullable scheduling metadata", () => {
@@ -495,6 +501,34 @@ describe("assignment scheduling parsers", () => {
     expect(parseStudentAssessmentStartApiError(notTimed, 400)).toEqual(notTimed);
     expect(parseStudentAssessmentStartApiError(notTimed, 403)).toBeNull();
     expect(parseAssignmentTimerGateApiError({ ...expired, detail: "private" })).toBeNull();
+  });
+});
+
+describe("retake grant wire parsers", () => {
+  const granted = {
+    id: 91,
+    assignment_id: 21,
+    attempt_number: 2,
+    status: "READY",
+    granted_at: "2026-10-03T08:00:00Z",
+  };
+
+  it("accepts only the exact Attempt 2 success contract", () => {
+    expect(parseRetakeGrantRecord(granted)).toEqual(granted);
+    expect(parseRetakeGrantRecord({ ...granted, attempt_number: 3 })).toBeNull();
+    expect(parseRetakeGrantRecord({ ...granted, status: "ACTIVE" })).toBeNull();
+    expect(parseRetakeGrantRecord({ ...granted, private: true })).toBeNull();
+  });
+
+  it("accepts only the exact retake conflict contract", () => {
+    const conflict = {
+      code: "assignment.retake_invalid_transition",
+      detail:
+        "A retake can be granted only for a published assessment after the current attempt is completed or expired.",
+    };
+    expect(parseRetakeGrantApiError(conflict)).toEqual(conflict);
+    expect(parseRetakeGrantApiError({ ...conflict, detail: "private" })).toBeNull();
+    expect(parseRetakeGrantApiError({ ...conflict, extra: true })).toBeNull();
   });
 });
 

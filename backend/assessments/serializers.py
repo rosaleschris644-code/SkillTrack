@@ -13,6 +13,7 @@ from .models import Choice
 from .models import Question
 from .models import ResultRecommendation
 from .models import StudentAssessmentAssignment
+from .models import StudentAssessmentAttempt
 from .models import Submission
 # Imported rather than reimplemented: the breakdown and the overall score
 # must round the same way, so there is only ever one rounding rule.
@@ -510,6 +511,10 @@ class TeacherAssignmentListItemSerializer(serializers.ModelSerializer):
     # Annotated by the view, matching StudentAssignmentListItemSerializer's
     # approach to computed list fields rather than querying once per row.
     is_submitted = serializers.BooleanField(read_only=True)
+    has_submission_history = serializers.BooleanField(read_only=True)
+    current_attempt_number = serializers.IntegerField(read_only=True)
+    current_attempt_status = serializers.CharField(read_only=True)
+    can_grant_retake = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = StudentAssessmentAssignment
@@ -523,6 +528,25 @@ class TeacherAssignmentListItemSerializer(serializers.ModelSerializer):
             "due_at",
             "assigned_at",
             "is_submitted",
+            "has_submission_history",
+            "current_attempt_number",
+            "current_attempt_status",
+            "can_grant_retake",
+        )
+        read_only_fields = fields
+
+
+class RetakeGrantSerializer(serializers.ModelSerializer):
+    assignment_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = StudentAssessmentAttempt
+        fields = (
+            "id",
+            "assignment_id",
+            "attempt_number",
+            "status",
+            "granted_at",
         )
         read_only_fields = fields
 

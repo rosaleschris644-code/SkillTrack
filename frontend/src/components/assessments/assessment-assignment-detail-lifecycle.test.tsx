@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadAssignableAssessments: vi.fn(),
   loadTeacherAssignments: vi.fn(),
   assignStudentToAssessment: vi.fn(),
+  grantAssessmentRetake: vi.fn(),
 }));
 
 vi.mock("@/lib/accounts/client", () => ({
@@ -22,6 +23,8 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
       mocks.loadTeacherAssignments(...args),
     assignStudentToAssessment: (...args: unknown[]) =>
       mocks.assignStudentToAssessment(...args),
+    grantAssessmentRetake: (...args: unknown[]) =>
+      mocks.grantAssessmentRetake(...args),
   };
 });
 
@@ -37,6 +40,10 @@ const assignment = {
   due_at: null,
   assigned_at: "2026-09-21T00:00:00Z",
   is_submitted: false,
+  has_submission_history: false,
+  current_attempt_number: 1,
+  current_attempt_status: "READY",
+  can_grant_retake: false,
 };
 
 beforeEach(() => {
@@ -51,6 +58,17 @@ beforeEach(() => {
     ok: true,
     status: 201,
     data: assignment,
+  });
+  mocks.grantAssessmentRetake.mockResolvedValue({
+    ok: true,
+    status: 200,
+    data: {
+      id: 41,
+      assignment_id: assignment.id,
+      attempt_number: 2,
+      status: "READY",
+      granted_at: "2026-10-03T08:00:00Z",
+    },
   });
 });
 
@@ -198,5 +216,59 @@ describe("AssessmentAssignmentDetailPage lifecycle controls", () => {
       },
       expect.any(AbortSignal),
     );
+  });
+
+  it("confirms one retake, prevents duplicate dispatch, and reloads authoritatively", async () => {
+    const user = userEvent.setup();
+    const eligible = {
+      ...assignment,
+      is_submitted: true,
+      has_submission_history: true,
+      current_attempt_status: "COMPLETED",
+      can_grant_retake: true,
+    };
+    const granted = {
+      ...eligible,
+      is_submitted: false,
+      current_attempt_number: 2,
+      current_attempt_status: "READY",
+      can_grant_retake: false,
+    };
+    mocks.loadTeacherAssignments
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [eligible] })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [granted] });
+    mocks.loadAssignableAssessments.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [
+        {
+          id: 7,
+          title: "Published quiz",
+          subject: "Science",
+          assigned_student_count: 1,
+        },
+      ],
+    });
+
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />);
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Grant retake to Student One",
+      }),
+    );
+    const confirm = screen.getByRole("button", { name: "Confirm retake" });
+    await user.dblClick(confirm);
+
+    expect(mocks.grantAssessmentRetake).toHaveBeenCalledTimes(1);
+    expect(mocks.grantAssessmentRetake).toHaveBeenCalledWith(
+      7,
+      assignment.id,
+      expect.any(AbortSignal),
+    );
+    expect(await screen.findByText("Retake granted.")).toBeInTheDocument();
+    expect(mocks.loadTeacherAssignments).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Retake ready")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /grant retake/i })).not.toBeInTheDocument();
   });
 });

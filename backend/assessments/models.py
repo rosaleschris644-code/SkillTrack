@@ -394,7 +394,7 @@ class StudentAssessmentAttempt(models.Model):
         related_name="attempts",
     )
     attempt_number = models.PositiveIntegerField(
-        validators=[MinValueValidator(1)],
+        validators=[MinValueValidator(1), MaxValueValidator(2)],
     )
     status = models.CharField(
         max_length=16,
@@ -420,8 +420,8 @@ class StudentAssessmentAttempt(models.Model):
                 name="stu_attempt_assign_num_uniq",
             ),
             models.CheckConstraint(
-                condition=Q(attempt_number__gte=1),
-                name="stu_attempt_number_gte_1",
+                condition=Q(attempt_number__gte=1, attempt_number__lte=2),
+                name="stu_attempt_number_range",
             ),
             models.CheckConstraint(
                 condition=(
@@ -484,10 +484,10 @@ class StudentAssessmentAttempt(models.Model):
 
 
 class StudentAssessmentDraft(models.Model):
-    assignment = models.OneToOneField(
+    assignment = models.ForeignKey(
         StudentAssessmentAssignment,
         on_delete=models.CASCADE,
-        related_name="draft",
+        related_name="drafts",
     )
     attempt = models.OneToOneField(
         StudentAssessmentAttempt,
@@ -545,10 +545,10 @@ class Submission(models.Model):
         SCORED = "SCORED", "Scored"
         RESULT_PUBLISHED = "RESULT_PUBLISHED", "Result published"
 
-    assignment = models.OneToOneField(
+    assignment = models.ForeignKey(
         StudentAssessmentAssignment,
         on_delete=models.PROTECT,
-        related_name="submission",
+        related_name="submissions",
     )
     attempt = models.OneToOneField(
         StudentAssessmentAttempt,
