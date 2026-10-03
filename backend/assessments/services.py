@@ -27,6 +27,7 @@ from .models import QuestionSkill
 from .models import ResultRecommendation
 from .models import StudentAnswer
 from .models import StudentAssessmentAssignment
+from .models import StudentAssessmentAttempt
 from .models import StudentAssessmentDraft
 from .models import StudentAssessmentDraftAnswer
 from .models import Submission
@@ -547,20 +548,25 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         if assignment is None:
             raise Http404
 
-        if Submission.objects.filter(assignment=assignment).exists():
-            raise ValidationError(
-                "This assessment has already been submitted.",
-                code="submission.already_submitted",
-            )
+        attempt = ensure_initial_assessment_attempt(
+            assignment,
+            for_update=True,
+        )
 
-        # Keep the same Assessment -> Assignment -> Draft order used by draft
-        # saves. Holding the optional draft lock through final persistence
+        # Keep the same Assessment -> Assignment -> Attempt -> Draft order used
+        # by draft saves. Holding these locks through final persistence
         # serializes autosave with submission without reversing lock order.
         draft = (
             StudentAssessmentDraft.objects.select_for_update()
             .filter(assignment=assignment)
             .first()
         )
+
+        if Submission.objects.filter(assignment=assignment).exists():
+            raise ValidationError(
+                "This assessment has already been submitted.",
+                code="submission.already_submitted",
+            )
 
         enforce_assignment_access(assignment)
 
@@ -635,6 +641,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         enforce_assignment_access(assignment)
         submission = Submission.objects.create(
             assignment=assignment,
+            attempt=attempt,
             status=Submission.Status.SCORED,
             earned_points=earned_points,
             total_points=total_points,
@@ -657,6 +664,8 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             # Cascading draft-answer cleanup is part of this atomic submission.
             # A cleanup/database error therefore preserves the complete draft.
             draft.delete()
+        attempt.status = StudentAssessmentAttempt.Status.COMPLETED
+        attempt.save(update_fields=("status",))
         # Sample authoritative server time once more after every persistence
         # step. Raising here rolls back the submission, its answers, and draft
         # cleanup if the effective cutoff was crossed during those writes.
@@ -742,6 +751,78 @@ def calculate_effective_assignment_cutoff(*, due_at=None, expires_at=None):
     """Return the earliest configured assignment cutoff, if one exists."""
     cutoffs = [value for value in (due_at, expires_at) if value is not None]
     return min(cutoffs) if cutoffs else None
+
+
+def _initial_attempt_status(assignment, *, at=None):
+    """Return attempt 1's compatibility state from authoritative legacy data."""
+    current_time = at
+    effective_cutoff = calculate_effective_assignment_cutoff(
+        due_at=assignment.due_at,
+        expires_at=assignment.expires_at,
+    )
+    if (
+        current_time is not None
+        and effective_cutoff is not None
+        and current_time >= effective_cutoff
+    ):
+        return StudentAssessmentAttempt.Status.EXPIRED
+    if assignment.assessment.status in {
+        Assessment.Status.CLOSED,
+        Assessment.Status.ARCHIVED,
+    }:
+        return StudentAssessmentAttempt.Status.CANCELLED
+    if assignment.started_at is not None:
+        return StudentAssessmentAttempt.Status.ACTIVE
+    return StudentAssessmentAttempt.Status.READY
+
+
+def ensure_initial_assessment_attempt(
+    assignment,
+    *,
+    for_update=False,
+) -> StudentAssessmentAttempt:
+    """Return attempt 1, creating it for a supported legacy assignment path.
+
+    Callers creating or locking assignments already run inside ``atomic()``.
+    That keeps assignment creation and this compatibility row indivisible and
+    preserves the evolving Assessment -> Assignment -> Attempt lock order.
+    """
+    queryset = StudentAssessmentAttempt.objects.filter(
+        assignment=assignment,
+        attempt_number=1,
+    )
+    if for_update:
+        queryset = queryset.select_for_update()
+    attempt = queryset.first()
+    if attempt is not None:
+        return attempt
+
+    return StudentAssessmentAttempt.objects.create(
+        assignment=assignment,
+        attempt_number=1,
+        status=_initial_attempt_status(assignment),
+        started_at=assignment.started_at,
+        expires_at=assignment.expires_at,
+    )
+
+
+def _mirror_assignment_timing_to_initial_attempt(assignment, attempt):
+    """Keep attempt 1 synchronized while legacy assignment timing is active."""
+    update_fields = []
+    if attempt.started_at != assignment.started_at:
+        attempt.started_at = assignment.started_at
+        update_fields.append("started_at")
+    if attempt.expires_at != assignment.expires_at:
+        attempt.expires_at = assignment.expires_at
+        update_fields.append("expires_at")
+    if (
+        assignment.started_at is not None
+        and attempt.status == StudentAssessmentAttempt.Status.READY
+    ):
+        attempt.status = StudentAssessmentAttempt.Status.ACTIVE
+        update_fields.append("status")
+    if update_fields:
+        attempt.save(update_fields=update_fields)
 
 
 def enforce_assignment_access(assignment, *, at=None) -> None:
@@ -882,6 +963,11 @@ def start_timed_assessment_assignment(assignment_id, student):
         if assignment is None:
             raise Http404
 
+        attempt = ensure_initial_assessment_attempt(
+            assignment,
+            for_update=True,
+        )
+
         if Submission.objects.filter(assignment=assignment).exists():
             raise ValidationError(
                 "This assessment has already been submitted.",
@@ -898,6 +984,7 @@ def start_timed_assessment_assignment(assignment_id, student):
         enforce_assignment_availability(assignment, at=authoritative_start)
 
         if assignment.started_at is not None:
+            _mirror_assignment_timing_to_initial_attempt(assignment, attempt)
             return assignment
 
         assignment.started_at = authoritative_start
@@ -906,6 +993,7 @@ def start_timed_assessment_assignment(assignment_id, student):
             assessment.duration_minutes,
         )
         assignment.save(update_fields=("started_at", "expires_at"))
+        _mirror_assignment_timing_to_initial_attempt(assignment, attempt)
         return assignment
 
 
@@ -1036,7 +1124,7 @@ def _validate_draft_revision(revision):
 
 
 def _lock_student_draft_context(assignment_id, student):
-    """Lock Assessment -> Assignment -> Draft for one student's assignment."""
+    """Lock Assessment -> Assignment -> Attempt -> Draft for one student."""
     discovered = (
         StudentAssessmentAssignment.objects.filter(
             pk=assignment_id,
@@ -1071,19 +1159,23 @@ def _lock_student_draft_context(assignment_id, student):
     if assignment is None:
         raise Http404
 
-    if Submission.objects.filter(assignment=assignment).exists():
-        raise ValidationError(
-            "This assessment has already been submitted.",
-            code="submission.already_submitted",
-        )
-    enforce_assignment_access(assignment)
+    attempt = ensure_initial_assessment_attempt(
+        assignment,
+        for_update=True,
+    )
 
     draft = (
         StudentAssessmentDraft.objects.select_for_update()
         .filter(assignment=assignment)
         .first()
     )
-    return assessment, assignment, draft
+    if Submission.objects.filter(assignment=assignment).exists():
+        raise ValidationError(
+            "This assessment has already been submitted.",
+            code="submission.already_submitted",
+        )
+    enforce_assignment_access(assignment)
+    return assessment, assignment, attempt, draft
 
 
 def _locked_draft_snapshot(draft):
@@ -1114,7 +1206,7 @@ def load_student_assessment_draft(
 ) -> StudentAssessmentDraftSnapshot:
     """Load a coherent draft snapshot for the owning student."""
     with transaction.atomic():
-        _assessment, _assignment, draft = _lock_student_draft_context(
+        _assessment, _assignment, _attempt, draft = _lock_student_draft_context(
             assignment_id,
             student,
         )
@@ -1133,7 +1225,7 @@ def save_student_assessment_draft(
     submitted = _normalise_draft_answer_entries(answers)
 
     with transaction.atomic():
-        assessment, assignment, draft = _lock_student_draft_context(
+        assessment, assignment, attempt, draft = _lock_student_draft_context(
             assignment_id,
             student,
         )
@@ -1210,9 +1302,13 @@ def save_student_assessment_draft(
         if draft is None:
             draft = StudentAssessmentDraft.objects.create(
                 assignment=assignment,
+                attempt=attempt,
                 revision=1,
             )
         else:
+            if draft.attempt_id is None:
+                draft.attempt = attempt
+                draft.save(update_fields=("attempt",))
             StudentAssessmentDraftAnswer.objects.filter(draft=draft).delete()
             draft.revision += 1
             draft.save(update_fields=("revision", "updated_at"))
@@ -1225,6 +1321,9 @@ def save_student_assessment_draft(
             )
             for answer in requested_answers
         )
+        if attempt.status == StudentAssessmentAttempt.Status.READY:
+            attempt.status = StudentAssessmentAttempt.Status.ACTIVE
+            attempt.save(update_fields=("status",))
         # Match final submission's rollback safeguard: database work may cross
         # a strict deadline after the pre-write check. Raising here keeps the
         # replacement, revision change, and any new draft inside the rollback.
@@ -1389,6 +1488,7 @@ def assign_student(
                 ASSIGNMENT_ALREADY_EXISTS_MESSAGE,
                 code=ASSIGNMENT_ALREADY_EXISTS_CODE,
             ) from exc
+        ensure_initial_assessment_attempt(assignment)
         return assignment
 
 

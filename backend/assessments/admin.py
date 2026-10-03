@@ -1,12 +1,14 @@
 from django import forms
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q
 
 from .models import Assessment
 from .models import Choice
 from .models import Question
 from .models import StudentAssessmentAssignment
+from .services import ensure_initial_assessment_attempt
 
 
 class StudentAssessmentAssignmentAdminForm(forms.ModelForm):
@@ -126,3 +128,8 @@ class StudentAssessmentAssignmentAdmin(admin.ModelAdmin):
     readonly_fields = ("assigned_at",)
     ordering = StudentAssessmentAssignment._meta.ordering
     list_select_related = ("assessment", "student")
+
+    def save_model(self, request, obj, form, change):
+        with transaction.atomic():
+            super().save_model(request, obj, form, change)
+            ensure_initial_assessment_attempt(obj)

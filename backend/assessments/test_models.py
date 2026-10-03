@@ -17,6 +17,7 @@ from .models import Assessment
 from .models import Choice
 from .models import Question
 from .models import StudentAssessmentAssignment
+from .models import StudentAssessmentAttempt
 from .models import StudentAssessmentDraft
 from .models import StudentAssessmentDraftAnswer
 from .models import Submission
@@ -270,6 +271,91 @@ class StudentAssessmentAssignmentModelTests(TestCase):
                 self.student.delete()
 
 
+class StudentAssessmentAttemptModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.teacher = user_model.objects.create_user(
+            username="attempt-model-teacher",
+            password="test-password",
+            role=user_model.Role.TEACHER,
+        )
+        cls.student = user_model.objects.create_user(
+            username="attempt-model-student",
+            password="test-password",
+            role=user_model.Role.STUDENT,
+        )
+        cls.assessment = Assessment.objects.create(
+            created_by=cls.teacher,
+            title="Attempt foundation check",
+            subject="Science",
+            status=Assessment.Status.PUBLISHED,
+        )
+        cls.assignment = StudentAssessmentAssignment.objects.create(
+            assessment=cls.assessment,
+            student=cls.student,
+        )
+
+    def make_attempt(self, **overrides):
+        values = {
+            "assignment": self.assignment,
+            "attempt_number": 1,
+        }
+        values.update(overrides)
+        return StudentAssessmentAttempt.objects.create(**values)
+
+    def test_valid_attempt_has_bounded_status_and_server_timestamp(self):
+        before = timezone.now()
+
+        attempt = self.make_attempt()
+
+        self.assertEqual(attempt.status, StudentAssessmentAttempt.Status.READY)
+        self.assertGreaterEqual(attempt.granted_at, before)
+        self.assertIsNone(attempt.granted_by)
+        self.assertEqual(
+            set(StudentAssessmentAttempt.Status.values),
+            {"READY", "ACTIVE", "COMPLETED", "EXPIRED", "CANCELLED"},
+        )
+
+    def test_attempt_number_is_unique_within_assignment(self):
+        self.make_attempt()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.make_attempt()
+
+    def test_attempt_number_must_be_positive(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.make_attempt(attempt_number=0)
+
+    def test_invalid_status_is_rejected(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self.make_attempt(status="UNKNOWN")
+
+    def test_timing_values_must_be_a_complete_ordered_pair(self):
+        started_at = timezone.now()
+        valid = self.make_attempt(
+            started_at=started_at,
+            expires_at=started_at + timedelta(minutes=30),
+        )
+        self.assertLess(valid.started_at, valid.expires_at)
+
+        for started, expires in (
+            (started_at, None),
+            (None, started_at),
+            (started_at, started_at),
+            (started_at, started_at - timedelta(seconds=1)),
+        ):
+            with self.subTest(started=started, expires=expires):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        StudentAssessmentAttempt.objects.filter(
+                            pk=valid.pk,
+                        ).update(started_at=started, expires_at=expires)
+
+
 class StudentAssessmentDraftModelTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -343,7 +429,14 @@ class StudentAssessmentDraftModelTests(TestCase):
         self.assertGreaterEqual(draft.updated_at, draft.created_at)
         self.assertEqual(
             [field.name for field in StudentAssessmentDraft._meta.fields],
-            ["id", "assignment", "revision", "created_at", "updated_at"],
+            [
+                "id",
+                "assignment",
+                "attempt",
+                "revision",
+                "created_at",
+                "updated_at",
+            ],
         )
         self.assertFalse(Submission.objects.exists())
 

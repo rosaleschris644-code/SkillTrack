@@ -380,11 +380,121 @@ class StudentAssessmentAssignment(models.Model):
         return f"{self.student} — {self.assessment}"
 
 
+class StudentAssessmentAttempt(models.Model):
+    class Status(models.TextChoices):
+        READY = "READY", "Ready"
+        ACTIVE = "ACTIVE", "Active"
+        COMPLETED = "COMPLETED", "Completed"
+        EXPIRED = "EXPIRED", "Expired"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    assignment = models.ForeignKey(
+        StudentAssessmentAssignment,
+        on_delete=models.CASCADE,
+        related_name="attempts",
+    )
+    attempt_number = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)],
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.READY,
+    )
+    started_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="granted_assessment_attempts",
+        null=True,
+        blank=True,
+    )
+    granted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("assignment_id", "attempt_number", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("assignment", "attempt_number"),
+                name="stu_attempt_assign_num_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(attempt_number__gte=1),
+                name="stu_attempt_number_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(started_at__isnull=True, expires_at__isnull=True)
+                    | Q(
+                        started_at__isnull=False,
+                        expires_at__isnull=False,
+                        started_at__lt=models.F("expires_at"),
+                    )
+                ),
+                name="stu_attempt_timing_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    status__in=(
+                        "READY",
+                        "ACTIVE",
+                        "COMPLETED",
+                        "EXPIRED",
+                        "CANCELLED",
+                    )
+                ),
+                name="stu_attempt_status_valid",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+
+        if self.started_at and timezone.is_naive(self.started_at):
+            errors.setdefault("started_at", []).append(
+                "Use a timezone-aware start datetime."
+            )
+        if self.expires_at and timezone.is_naive(self.expires_at):
+            errors.setdefault("expires_at", []).append(
+                "Use a timezone-aware expiry datetime."
+            )
+        if bool(self.started_at) != bool(self.expires_at):
+            missing_field = "expires_at" if self.started_at else "started_at"
+            errors.setdefault(missing_field, []).append(
+                "Start and expiry times must be provided together."
+            )
+        elif (
+            self.started_at
+            and self.expires_at
+            and timezone.is_aware(self.started_at)
+            and timezone.is_aware(self.expires_at)
+            and self.started_at >= self.expires_at
+        ):
+            errors.setdefault("expires_at", []).append(
+                "The expiry time must be after the start time."
+            )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.assignment} - attempt {self.attempt_number}"
+
+
 class StudentAssessmentDraft(models.Model):
     assignment = models.OneToOneField(
         StudentAssessmentAssignment,
         on_delete=models.CASCADE,
         related_name="draft",
+    )
+    attempt = models.OneToOneField(
+        StudentAssessmentAttempt,
+        on_delete=models.CASCADE,
+        related_name="draft",
+        null=True,
+        blank=True,
     )
     revision = models.PositiveBigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -439,6 +549,13 @@ class Submission(models.Model):
         StudentAssessmentAssignment,
         on_delete=models.PROTECT,
         related_name="submission",
+    )
+    attempt = models.OneToOneField(
+        StudentAssessmentAttempt,
+        on_delete=models.PROTECT,
+        related_name="submission",
+        null=True,
+        blank=True,
     )
     status = models.CharField(
         max_length=20,
