@@ -3813,13 +3813,29 @@ Result Release Rules v1 is complete, committed, deployed, and production-verifie
 
 **Checkpoint.** Current branch `main`, frontend/BFF source checkpoint `1b8305c`; backend release anchor `f11e7f8`.
 
+### 12.42 Retakes v1 Slice 1: Attempt foundation
+
+Retakes v1 Slice 1 is complete, committed, deployed, and production-verified at `340f30f feat: add assessment attempt foundation` (Render deployment). This is the additive Attempt 1 foundation only; it preserves the existing one-attempt product behavior while preparing the locked Retakes v1 design.
+
+**Foundation and compatibility.** The backend now has an explicit `StudentAssessmentAttempt` model. Supported assignment creation paths create Attempt 1; existing Draft and Submission records gain nullable Attempt links; and migration `assessments.0011_studentassessmentattempt` backfills every existing assignment with Attempt 1. Backfill status precedence is `COMPLETED` / `EXPIRED` / `CANCELLED` / `ACTIVE` / `READY`, and existing Draft and Submission rows are linked during the migration. The current public identity and authoritative compatibility behavior remain assignment-based.
+
+**Runtime integration.** Timed Start mirrors Assignment timing into Attempt 1; autosave/draft persistence attaches to Attempt 1; and final submission attaches to Attempt 1 and marks it `COMPLETED`. The canonical evolving lock order is `Assessment -> Assignment -> Attempt -> Draft -> Submission`. Existing timer, scheduling, autosave, deterministic scoring, Result Release, Parent report, and public assignment behavior remain unchanged.
+
+**Verification.** Focused Attempt/model/migration tests passed `13/13`; the complete `assessments` suite passed `666/666`; the Parent report API passed `34/34`; `manage.py check` passed; `makemigrations --check --dry-run` reported no changes; and `git diff --check` passed. Populated PostgreSQL forward and reverse migration regression coverage passed, including preservation of legacy Assignment, Draft, and Submission rows on rollback.
+
+**Production verification.** After the Render deployment, a fresh Teacher assignment succeeded; the Student started a timed assessment normally; an answer autosaved; submission succeeded; the deterministic result remained correct at `1/1` and `100%`; and the Teacher Results page showed the same `1/1`, `100%` result.
+
+**Scope and next work.** Slice 1 does not include a Teacher Grant Retake action, Attempt 2, retake history UI, official highest-score selection, or randomization. The next Retakes work is the teacher-controlled Attempt 2 / retake-grant slice defined by the locked Retakes v1 design.
+
+**Checkpoint.** Current branch `main`, source checkpoint `340f30f`; Render deployment completed successfully.
+
 ## 13. Work Currently in Progress
 
-### 13.1 No milestone currently in progress
+### 13.1 Retakes v1 Slice 1 complete; Attempt 2 / retake grant next
 
 #### Current state
 
-No implementation milestone is currently selected. The current frontend/BFF source checkpoint is `1b8305c feat: complete result release frontend flow`, following backend release anchor `f11e7f8` (Section 12.41). The completed, production-verified path is assessment lifecycle -> scheduling -> individual assignment -> explicit Student Start -> server-authoritative timer -> autosave -> refresh recovery -> expiry hard stop -> controlled result release. Untimed assessments retain their existing behavior. Remaining Area 11 work requires a separate approved scope: retakes and randomization. Question Bank work, expanded question types, timeout auto-finalization, Teacher timer extensions, retry/reopen of expired attempts, and offline assessment mode also remain deferred.
+Retakes v1 Slice 1 is complete and production-verified at `340f30f feat: add assessment attempt foundation`. The current source checkpoint is `340f30f`, following the Result Release v1 frontend/BFF milestone in Section 12.41. The completed path is assessment lifecycle -> scheduling -> individual assignment -> explicit Student Start -> server-authoritative timer -> autosave -> refresh recovery -> expiry hard stop -> controlled result release -> Attempt 1 foundation. Untimed assessments retain their existing behavior. The next approved Retakes scope is teacher-controlled Attempt 2 / retake granting; official-score selection, retake history, randomization, Question Bank work, expanded question types, timeout auto-finalization, Teacher timer extensions, retry/reopen of expired attempts, and offline assessment mode remain deferred.
 
 #### Historical status through Section 12.39
 
@@ -3847,9 +3863,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Immediate next task
 
-#### A. Result Release Rules v1 and the Student Assessment Experience are complete; no next implementation milestone is selected
+#### A. Next milestone: teacher-controlled Attempt 2 / retake grant
 
-**Superseding roadmap status.** Section 12.41 completes Result Release Rules v1 after the timer/autosave milestone in Section 12.40. The completed path is assessment lifecycle -> scheduling -> individual assignment -> explicit Start -> timer -> autosave -> expiry hard stop -> controlled result release. Do not treat scheduling, autosave, or result release as open roadmap items. Retakes and randomization remain pending Area 11 decisions; no automatic timeout finalization, timer extension, expired-attempt reopen/retry, question-bank, expanded-question-type, or offline-mode work is approved by this status update.
+**Superseding roadmap status.** Section 12.42 completes Retakes v1 Slice 1 after Result Release Rules v1 in Section 12.41 and the timer/autosave milestone in Section 12.40. The completed path is assessment lifecycle -> scheduling -> individual assignment -> explicit Start -> timer -> autosave -> expiry hard stop -> controlled result release -> Attempt 1 foundation. Do not treat scheduling, autosave, or result release as open roadmap items. The next approved Retakes scope is teacher-controlled Attempt 2 / retake granting; randomization, official-score selection, retake history, automatic timeout finalization, timer extension, expired-attempt reopen/retry, question-bank, expanded-question-type, and offline-mode work remain outside this slice.
 
 #### Historical roadmap through Section 12.39
 
@@ -3995,7 +4011,7 @@ Use Django admin for initial management.
 - Password reset
 - Notifications
 - Full audit logs
-- Retakes
+- Retakes v1 beyond the completed Attempt 1 foundation (next: teacher-controlled Attempt 2 / retake grant)
 - Versioning
 - Extended analytics
 - Additional AI providers
@@ -6006,10 +6022,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Backend production-readiness and live Vercel/Render/Neon deployment (Section 12.39)
 - Student Assessment Experience: scheduling, timer, autosave, and hard-stop expiry (Section 12.40)
 - Assessment Result Release Rules v1 (Section 12.41)
+- Retakes v1 Attempt foundation (Section 12.42)
 
 ### Current status
 
-Current source checkpoint: `1b8305c feat: complete result release frontend flow` (Section 12.41), following backend commit `f11e7f8 feat: add assessment result release rules`. Assessment lifecycle, scheduling, timer/autosave, hard-stop expiry, and Result Release Rules v1 are complete and production-verified. Vercel production is Ready on `1b8305c`; Render remains Live from the deployed backend release. The Result Release regression suite passed `17` files / `281` tests; TypeScript and targeted lint passed without blocking errors, and Git diff checks passed.
+Current source checkpoint: `340f30f feat: add assessment attempt foundation` (Section 12.42), following Result Release v1 frontend/BFF commit `1b8305c` and backend commit `f11e7f8`. Assessment lifecycle, scheduling, timer/autosave, hard-stop expiry, Result Release Rules v1, and Retakes v1 Slice 1 Attempt foundation are complete and production-verified. Vercel production remains Ready on `1b8305c`; Render is Live on the deployed `340f30f` backend release. The Retakes focused Attempt/model/migration suite passed `13/13`, the assessments suite passed `666/666`, and the Parent report API passed `34/34`; Django checks, migration drift checks, and Git diff checks passed.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6097,7 +6114,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-No next implementation milestone is selected. The completed current path is lifecycle -> scheduling -> individual assignment -> Start -> timer -> autosave -> expiry hard stop. Deferred work requires an explicit future scope: retakes, randomization, result release, question bank work, expanded question types, automatic timeout finalization, teacher timer extensions, expired-attempt reopen/retry, and offline mode.
+Retakes v1 Slice 1 is complete. The completed current path is lifecycle -> scheduling -> individual assignment -> Start -> timer -> autosave -> expiry hard stop -> Attempt 1 foundation. The next approved implementation scope is teacher-controlled Attempt 2 / retake granting; randomization, official-score selection, retake history, result-release changes, question bank work, expanded question types, automatic timeout finalization, teacher timer extensions, expired-attempt reopen/retry, and offline mode remain deferred.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
