@@ -2,6 +2,7 @@ from dataclasses import asdict
 from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
+from hashlib import sha256
 from itertools import islice
 
 from django.contrib.auth import get_user_model
@@ -469,6 +470,80 @@ def release_assessment_results(assessment_id, actor) -> Assessment:
 
 PROFICIENT_THRESHOLD = 80
 DEVELOPING_THRESHOLD = 60
+
+# This value and the encoded identity domains are part of the historical
+# delivery-order contract. Future algorithms must use a new version rather
+# than silently changing the order of existing attempts.
+DELIVERY_ORDER_ALGORITHM_VERSION = "skilltrack-delivery-order-v1"
+
+
+def _positive_delivery_identity(value, *, name):
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer.")
+    return value
+
+
+def _delivery_order_rank(*parts):
+    payload = "\x1f".join(
+        (DELIVERY_ORDER_ALGORITHM_VERSION, *map(str, parts))
+    ).encode("ascii")
+    return sha256(payload).digest()
+
+
+def question_delivery_rank(*, attempt_id, question_id):
+    """Return the stable v1 presentation rank for one Attempt question."""
+    attempt_id = _positive_delivery_identity(attempt_id, name="attempt_id")
+    question_id = _positive_delivery_identity(question_id, name="question_id")
+    return _delivery_order_rank("question", attempt_id, question_id)
+
+
+def choice_delivery_rank(*, attempt_id, question_id, choice_id):
+    """Return the stable v1 presentation rank for one choice in one question."""
+    attempt_id = _positive_delivery_identity(attempt_id, name="attempt_id")
+    question_id = _positive_delivery_identity(question_id, name="question_id")
+    choice_id = _positive_delivery_identity(choice_id, name="choice_id")
+    return _delivery_order_rank("choice", attempt_id, question_id, choice_id)
+
+
+def deterministic_question_order(question_ids, *, attempt_id):
+    """Return all question ids in stable Attempt-specific presentation order."""
+    normalized = tuple(
+        _positive_delivery_identity(question_id, name="question_id")
+        for question_id in question_ids
+    )
+    return tuple(
+        sorted(
+            normalized,
+            key=lambda question_id: (
+                question_delivery_rank(
+                    attempt_id=attempt_id,
+                    question_id=question_id,
+                ),
+                question_id,
+            ),
+        )
+    )
+
+
+def deterministic_choice_order(choice_ids, *, attempt_id, question_id):
+    """Return all choice ids in stable per-question presentation order."""
+    normalized = tuple(
+        _positive_delivery_identity(choice_id, name="choice_id")
+        for choice_id in choice_ids
+    )
+    return tuple(
+        sorted(
+            normalized,
+            key=lambda choice_id: (
+                choice_delivery_rank(
+                    attempt_id=attempt_id,
+                    question_id=question_id,
+                    choice_id=choice_id,
+                ),
+                choice_id,
+            ),
+        )
+    )
 
 
 @dataclass(frozen=True)

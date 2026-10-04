@@ -50,6 +50,7 @@ class Assessment(models.Model):
         blank=True,
         validators=[MinValueValidator(1), MaxValueValidator(600)],
     )
+    randomize_delivery_order = models.BooleanField(default=False)
     result_release_mode = models.CharField(
         max_length=16,
         choices=ResultReleaseMode.choices,
