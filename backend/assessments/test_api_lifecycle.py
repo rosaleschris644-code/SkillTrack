@@ -434,7 +434,7 @@ class AssessmentLifecycleAPITests(APITestCase):
             assignment=assignment,
             status=Submission.Status.SCORED,
             earned_points=0,
-            total_points=0,
+            total_points=1,
         )
         close_assessment(assessment.pk, self.teacher)
         self.client.force_authenticate(self.student)

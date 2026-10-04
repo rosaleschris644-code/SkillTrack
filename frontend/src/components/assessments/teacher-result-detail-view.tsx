@@ -55,6 +55,14 @@ export function TeacherResultDetailView({
           {result.student_username} &middot; Submitted{" "}
           {formatSubmittedAt(result.submitted_at)}
         </p>
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold text-muted-foreground">
+          <span>Attempt {result.attempt_number}</span>
+          {result.is_official ? (
+            <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+              Official result
+            </span>
+          ) : null}
+        </p>
 
         <dl className="mt-6 grid gap-4 border-t border-border pt-6 sm:grid-cols-2">
           <div>

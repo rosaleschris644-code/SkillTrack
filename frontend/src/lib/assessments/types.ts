@@ -434,6 +434,8 @@ export interface TeacherResultListItem {
   earned_points: number;
   total_points: number;
   percentage: number;
+  attempt_number: 1 | 2;
+  is_official: boolean;
 }
 
 export interface TeacherResultDetail {
@@ -451,6 +453,8 @@ export interface TeacherResultDetail {
   total_points: number;
   percentage: number;
   skill_breakdown: SkillBreakdownEntry[];
+  attempt_number: 1 | 2;
+  is_official: boolean;
 }
 
 export const RECOMMENDATION_STATUSES = [
@@ -1119,7 +1123,15 @@ export function parseTeacherAssignmentList(
 export function parseTeacherResultListItem(
   value: unknown,
 ): TeacherResultListItem | null {
-  if (!isRecord(value)) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, [
+      "assignment_id", "submission_id", "assessment_id", "assessment_title",
+      "student_id", "student_username", "student_first_name", "student_last_name",
+      "status", "submitted_at", "earned_points", "total_points", "percentage",
+      "attempt_number", "is_official",
+    ])
+  ) {
     return null;
   }
 
@@ -1137,6 +1149,8 @@ export function parseTeacherResultListItem(
     earned_points,
     total_points,
     percentage,
+    attempt_number,
+    is_official,
   } = value;
   if (
     !isIntegerAtLeast(assignment_id, 1) ||
@@ -1151,7 +1165,9 @@ export function parseTeacherResultListItem(
     !isNonEmptyString(submitted_at) ||
     !isIntegerAtLeast(earned_points, 0) ||
     !isIntegerAtLeast(total_points, 0) ||
-    !isIntegerAtLeast(percentage, 0)
+    !isIntegerAtLeast(percentage, 0) ||
+    (attempt_number !== 1 && attempt_number !== 2) ||
+    typeof is_official !== "boolean"
   ) {
     return null;
   }
@@ -1170,6 +1186,8 @@ export function parseTeacherResultListItem(
     earned_points,
     total_points,
     percentage,
+    attempt_number,
+    is_official,
   };
 }
 
@@ -1182,7 +1200,15 @@ export function parseTeacherResultList(
 export function parseTeacherResultDetail(
   value: unknown,
 ): TeacherResultDetail | null {
-  if (!isRecord(value)) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, [
+      "id", "assignment_id", "assessment_id", "assessment_title", "student_id",
+      "student_username", "student_first_name", "student_last_name", "status",
+      "submitted_at", "earned_points", "total_points", "percentage",
+      "skill_breakdown", "attempt_number", "is_official",
+    ])
+  ) {
     return null;
   }
 
@@ -1201,6 +1227,8 @@ export function parseTeacherResultDetail(
     earned_points,
     total_points,
     percentage,
+    attempt_number,
+    is_official,
   } = value;
   if (
     !isIntegerAtLeast(id, 1) ||
@@ -1216,7 +1244,9 @@ export function parseTeacherResultDetail(
     !isIntegerAtLeast(earned_points, 0) ||
     !isIntegerAtLeast(total_points, 0) ||
     !isIntegerAtLeast(percentage, 0) ||
-    !skillBreakdown
+    !skillBreakdown ||
+    (attempt_number !== 1 && attempt_number !== 2) ||
+    typeof is_official !== "boolean"
   ) {
     return null;
   }
@@ -1236,6 +1266,8 @@ export function parseTeacherResultDetail(
     total_points,
     percentage,
     skill_breakdown: skillBreakdown,
+    attempt_number,
+    is_official,
   };
 }
 

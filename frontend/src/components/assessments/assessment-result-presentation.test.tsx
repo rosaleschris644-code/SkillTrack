@@ -62,6 +62,8 @@ describe("assessment result presentation", () => {
           submitted_at: "2026-01-01T00:00:00Z",
           ...score,
           skill_breakdown: skillBreakdown,
+          attempt_number: 1,
+          is_official: true,
         }}
       />,
     );
@@ -88,15 +90,43 @@ describe("assessment result presentation", () => {
             status: "SCORED",
             submitted_at: "2026-01-01T00:00:00Z",
             ...score,
+            attempt_number: 1,
+            is_official: true,
+          },
+          {
+            assignment_id: 5,
+            submission_id: 9,
+            assessment_id: 6,
+            assessment_title: "Science quiz",
+            student_id: 7,
+            student_username: "student-one",
+            student_first_name: "Student",
+            student_last_name: "One",
+            status: "SCORED",
+            submitted_at: "2026-01-02T00:00:00Z",
+            ...score,
+            attempt_number: 2,
+            is_official: false,
           },
         ]}
       />,
     );
 
-    expect(screen.getByText("Score 2 / 3")).toBeInTheDocument();
-    expect(screen.getByText("Percentage 67%")).toBeInTheDocument();
+    expect(screen.getAllByText("Score 2 / 3")).toHaveLength(2);
+    expect(screen.getAllByText("Percentage 67%")).toHaveLength(2);
+    expect(screen.getByText("Attempt 1")).toBeInTheDocument();
+    expect(screen.getByText("Official result")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /View result.*Student One/i }),
-    ).toBeInTheDocument();
+      screen.getByRole("link", { name: "View Attempt 1 result for Student One" }),
+    ).toHaveAttribute(
+      "href",
+      "/workspace/assessments/assign/6/results/5?submissionId=4",
+    );
+    expect(
+      screen.getByRole("link", { name: "View Attempt 2 result for Student One" }),
+    ).toHaveAttribute(
+      "href",
+      "/workspace/assessments/assign/6/results/5?submissionId=9",
+    );
   });
 });

@@ -64,7 +64,7 @@ export function TeacherResultList({
       <div className="mt-4 space-y-3">
         {results.map((result) => (
           <Card
-            key={result.assignment_id}
+            key={result.submission_id}
             className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none"
           >
             <CardContent className="p-5 sm:p-6">
@@ -75,6 +75,14 @@ export function TeacherResultList({
                     <span className="ml-2 font-normal text-muted-foreground">
                       Percentage {result.percentage}%
                     </span>
+                  </p>
+                  <p className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground">
+                    <span>Attempt {result.attempt_number}</span>
+                    {result.is_official ? (
+                      <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                        Official result
+                      </span>
+                    ) : null}
                   </p>
                   <h3 className="mt-2 break-words text-lg font-semibold tracking-tight text-foreground">
                     {studentDisplayName(result)}
@@ -89,15 +97,12 @@ export function TeacherResultList({
                 </div>
                 <div className="w-full shrink-0 sm:w-auto">
                   <Link
-                    href={`/workspace/assessments/assign/${assessmentId}/results/${result.assignment_id}`}
+                    href={`/workspace/assessments/assign/${assessmentId}/results/${result.assignment_id}?submissionId=${result.submission_id}`}
+                    aria-label={`View Attempt ${result.attempt_number} result for ${studentDisplayName(result)}`}
                     className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
                   >
                     <Eye aria-hidden="true" className="size-4" />
                     View result
-                    <span className="sr-only">
-                      {" "}
-                      for {studentDisplayName(result)}
-                    </span>
                   </Link>
                 </div>
               </div>

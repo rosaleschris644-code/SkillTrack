@@ -24,6 +24,8 @@ import {
   parseRetakeGrantApiError,
   parseRetakeGrantRecord,
   parseTeacherAssignmentListItem,
+  parseTeacherResultDetail,
+  parseTeacherResultListItem,
 } from "@/lib/assessments/types";
 
 describe("student draft wire parsers", () => {
@@ -122,6 +124,41 @@ describe("student draft wire parsers", () => {
         400,
       ),
     ).toBeNull();
+  });
+});
+
+describe("official Teacher result parsers", () => {
+  const listItem = {
+    assignment_id: 3,
+    submission_id: 9,
+    assessment_id: 4,
+    assessment_title: "Fractions",
+    student_id: 7,
+    student_username: "learner",
+    student_first_name: "Lee",
+    student_last_name: "Student",
+    status: "SCORED",
+    submitted_at: "2026-10-03T08:00:00Z",
+    earned_points: 4,
+    total_points: 5,
+    percentage: 80,
+    attempt_number: 2,
+    is_official: true,
+  } as const;
+
+  it("strictly parses attempt identity and official state", () => {
+    expect(parseTeacherResultListItem(listItem)).toEqual(listItem);
+    expect(parseTeacherResultListItem({ ...listItem, attempt_number: 3 })).toBeNull();
+    expect(parseTeacherResultListItem({ ...listItem, is_official: "yes" })).toBeNull();
+    expect(parseTeacherResultListItem({ ...listItem, extra: true })).toBeNull();
+  });
+
+  it("requires the same official fields on exact result detail", () => {
+    const detail = { ...listItem, id: 9, skill_breakdown: [] };
+    const { submission_id: _submissionId, ...wireDetail } = detail;
+    expect(parseTeacherResultDetail(wireDetail)).toEqual(wireDetail);
+    expect(parseTeacherResultDetail({ ...wireDetail, attempt_number: 0 })).toBeNull();
+    expect(parseTeacherResultDetail({ ...wireDetail, answer_key: true })).toBeNull();
   });
 });
 

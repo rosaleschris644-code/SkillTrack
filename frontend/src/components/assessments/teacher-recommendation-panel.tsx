@@ -15,9 +15,14 @@ import { Label } from "@/components/ui/label";
 import {
   approveRecommendation,
   approveRecommendationWithEdits,
+  approveSubmissionRecommendation,
+  approveSubmissionRecommendationWithEdits,
   generateRecommendation,
+  generateSubmissionRecommendation,
   loadTeacherRecommendation,
+  loadTeacherSubmissionRecommendation,
   rejectRecommendation,
+  rejectSubmissionRecommendation,
 } from "@/lib/assessments/client";
 import type {
   RecommendationApiError,
@@ -110,12 +115,14 @@ type MutationKind = "generate" | "approve" | "approve-edit" | "reject";
 
 interface TeacherRecommendationPanelProps {
   assessmentId: number;
-  assignmentId: number;
+  assignmentId?: number;
+  submissionId?: number;
 }
 
 export function TeacherRecommendationPanel({
   assessmentId,
   assignmentId,
+  submissionId,
 }: TeacherRecommendationPanelProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [mutationPending, setMutationPending] = useState<MutationKind | null>(
@@ -134,11 +141,17 @@ export function TeacherRecommendationPanel({
   async function reload(controller: AbortController) {
     let result;
     try {
-      result = await loadTeacherRecommendation(
-        assessmentId,
-        assignmentId,
-        controller.signal,
-      );
+      result = submissionId
+        ? await loadTeacherSubmissionRecommendation(
+            assessmentId,
+            submissionId,
+            controller.signal,
+          )
+        : await loadTeacherRecommendation(
+            assessmentId,
+            assignmentId as number,
+            controller.signal,
+          );
     } catch (reason: unknown) {
       // An aborted signal is an intentional cancellation (unmount, ID
       // change, or a caller starting a fresh request), not a failure — it
@@ -168,11 +181,17 @@ export function TeacherRecommendationPanel({
     // Inlined as a `.then()` callback (rather than `void reload(controller)`)
     // so the state update happens in response to the fetch's own external
     // callback, not synchronously in the effect body.
-    void loadTeacherRecommendation(
-      assessmentId,
-      assignmentId,
-      controller.signal,
-    )
+    void (submissionId
+      ? loadTeacherSubmissionRecommendation(
+          assessmentId,
+          submissionId,
+          controller.signal,
+        )
+      : loadTeacherRecommendation(
+          assessmentId,
+          assignmentId as number,
+          controller.signal,
+        ))
       .then((result) => {
         if (controller.signal.aborted || !mountedRef.current) {
           return;
@@ -206,7 +225,7 @@ export function TeacherRecommendationPanel({
       });
 
     return () => controller.abort();
-  }, [assessmentId, assignmentId]);
+  }, [assessmentId, assignmentId, submissionId]);
 
   async function handleGenerate() {
     if (mutationPending) return;
@@ -214,11 +233,17 @@ export function TeacherRecommendationPanel({
     setActionError(null);
     const controller = new AbortController();
     try {
-      const result = await generateRecommendation(
-        assessmentId,
-        assignmentId,
-        controller.signal,
-      );
+      const result = submissionId
+        ? await generateSubmissionRecommendation(
+            assessmentId,
+            submissionId,
+            controller.signal,
+          )
+        : await generateRecommendation(
+            assessmentId,
+            assignmentId as number,
+            controller.signal,
+          );
       if (!mountedRef.current) return;
       if (result.ok) {
         setPhase({ kind: "ready", recommendation: result.data });
@@ -248,18 +273,31 @@ export function TeacherRecommendationPanel({
     setActionError(null);
     const controller = new AbortController();
     try {
-      const result = content
-        ? await approveRecommendationWithEdits(
-            assessmentId,
-            assignmentId,
-            content,
-            controller.signal,
-          )
-        : await approveRecommendation(
-            assessmentId,
-            assignmentId,
-            controller.signal,
-          );
+      const result = submissionId
+        ? content
+          ? await approveSubmissionRecommendationWithEdits(
+              assessmentId,
+              submissionId,
+              content,
+              controller.signal,
+            )
+          : await approveSubmissionRecommendation(
+              assessmentId,
+              submissionId,
+              controller.signal,
+            )
+        : content
+          ? await approveRecommendationWithEdits(
+              assessmentId,
+              assignmentId as number,
+              content,
+              controller.signal,
+            )
+          : await approveRecommendation(
+              assessmentId,
+              assignmentId as number,
+              controller.signal,
+            );
       if (!mountedRef.current) return;
       if (result.ok) {
         setPhase({ kind: "ready", recommendation: result.data });
@@ -289,11 +327,17 @@ export function TeacherRecommendationPanel({
     setActionError(null);
     const controller = new AbortController();
     try {
-      const result = await rejectRecommendation(
-        assessmentId,
-        assignmentId,
-        controller.signal,
-      );
+      const result = submissionId
+        ? await rejectSubmissionRecommendation(
+            assessmentId,
+            submissionId,
+            controller.signal,
+          )
+        : await rejectRecommendation(
+            assessmentId,
+            assignmentId as number,
+            controller.signal,
+          );
       if (!mountedRef.current) return;
       if (result.ok) {
         setPhase({ kind: "ready", recommendation: result.data });

@@ -4,19 +4,34 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   approveRecommendation: vi.fn(),
   approveRecommendationWithEdits: vi.fn(),
+  approveSubmissionRecommendation: vi.fn(),
+  approveSubmissionRecommendationWithEdits: vi.fn(),
   generateRecommendation: vi.fn(),
+  generateSubmissionRecommendation: vi.fn(),
   loadTeacherRecommendation: vi.fn(),
+  loadTeacherSubmissionRecommendation: vi.fn(),
   rejectRecommendation: vi.fn(),
+  rejectSubmissionRecommendation: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", () => ({
   approveRecommendation: (...args: unknown[]) => mocks.approveRecommendation(...args),
   approveRecommendationWithEdits: (...args: unknown[]) =>
     mocks.approveRecommendationWithEdits(...args),
+  approveSubmissionRecommendation: (...args: unknown[]) =>
+    mocks.approveSubmissionRecommendation(...args),
+  approveSubmissionRecommendationWithEdits: (...args: unknown[]) =>
+    mocks.approveSubmissionRecommendationWithEdits(...args),
   generateRecommendation: (...args: unknown[]) => mocks.generateRecommendation(...args),
+  generateSubmissionRecommendation: (...args: unknown[]) =>
+    mocks.generateSubmissionRecommendation(...args),
   loadTeacherRecommendation: (...args: unknown[]) =>
     mocks.loadTeacherRecommendation(...args),
+  loadTeacherSubmissionRecommendation: (...args: unknown[]) =>
+    mocks.loadTeacherSubmissionRecommendation(...args),
   rejectRecommendation: (...args: unknown[]) => mocks.rejectRecommendation(...args),
+  rejectSubmissionRecommendation: (...args: unknown[]) =>
+    mocks.rejectSubmissionRecommendation(...args),
 }));
 
 import { TeacherRecommendationPanel } from "@/components/assessments/teacher-recommendation-panel";
@@ -41,8 +56,13 @@ const pendingRecommendation: TeacherRecommendation = {
   updated_at: "2026-01-01T00:00:00Z",
 };
 
-function renderPanel() {
-  return render(<TeacherRecommendationPanel assessmentId={2} assignmentId={3} />);
+function renderPanel({ submissionId }: { submissionId?: number } = {}) {
+  return render(
+    <TeacherRecommendationPanel
+      assessmentId={2}
+      {...(submissionId ? { submissionId } : { assignmentId: 3 })}
+    />,
+  );
 }
 
 beforeEach(() => {
@@ -51,6 +71,11 @@ beforeEach(() => {
     ok: true,
     status: 200,
     data: pendingRecommendation,
+  });
+  mocks.loadTeacherSubmissionRecommendation.mockResolvedValue({
+    ok: false,
+    status: 404,
+    error: null,
   });
 });
 
@@ -64,6 +89,31 @@ describe("TeacherRecommendationPanel review semantics", () => {
     expect(screen.getByText("Needs teacher review")).toBeInTheDocument();
     expect(screen.getByText(/Generated with Gemini/i)).toBeInTheDocument();
     expect(screen.getByText(content.summary)).toBeInTheDocument();
+    expect(mocks.loadTeacherRecommendation).toHaveBeenCalledWith(
+      2,
+      3,
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("uses submission-specific recommendation routes for an exact attempt", async () => {
+    mocks.generateSubmissionRecommendation.mockResolvedValue({
+      ok: true,
+      status: 201,
+      data: pendingRecommendation,
+    });
+    renderPanel({ submissionId: 9 });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Generate recommendation" }));
+
+    await waitFor(() =>
+      expect(mocks.generateSubmissionRecommendation).toHaveBeenCalledWith(
+        2,
+        9,
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(mocks.generateRecommendation).not.toHaveBeenCalled();
   });
 
   it("keeps rejection confirmation inline and allows cancellation", async () => {

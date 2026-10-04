@@ -864,6 +864,95 @@ def latest_submission_for_assignment(assignment, *, for_update=False):
     return queryset.first()
 
 
+def _official_attempt_number(submission):
+    """Return the compatible attempt number for a valid result candidate."""
+    if submission.attempt_id is None:
+        return 1
+    if submission.attempt.status != StudentAssessmentAttempt.Status.COMPLETED:
+        return None
+    return submission.attempt.attempt_number
+
+
+def _is_better_official_result(candidate, current):
+    """Compare two valid result candidates without rounded percentages."""
+    candidate_fraction = candidate.earned_points * current.total_points
+    current_fraction = current.earned_points * candidate.total_points
+    if candidate_fraction != current_fraction:
+        return candidate_fraction > current_fraction
+    if candidate.earned_points != current.earned_points:
+        return candidate.earned_points > current.earned_points
+    candidate_attempt = _official_attempt_number(candidate)
+    current_attempt = _official_attempt_number(current)
+    if candidate_attempt != current_attempt:
+        return candidate_attempt < current_attempt
+    return candidate.pk < current.pk
+
+
+def official_submission_for_assignment(assignment, *, for_update=False):
+    """Return the deterministic, computed official result for an assignment.
+
+    Invalid historical scores fail closed. Linked submissions participate only
+    after their Attempt is COMPLETED; a nullable legacy link uses the existing
+    Attempt 1 compatibility rule.
+    """
+    submissions = list(
+        Submission.objects.filter(assignment=assignment)
+        .select_related("attempt")
+        .order_by("id")
+    )
+    official = None
+    for submission in submissions:
+        if submission.status not in {
+            Submission.Status.SCORED,
+            Submission.Status.RESULT_PUBLISHED,
+        }:
+            continue
+        if _official_attempt_number(submission) is None:
+            continue
+        if (
+            submission.total_points <= 0
+            or submission.earned_points < 0
+            or submission.earned_points > submission.total_points
+        ):
+            continue
+        if official is None or _is_better_official_result(submission, official):
+            official = submission
+    if official is None or not for_update:
+        return official
+    return (
+        Submission.objects.select_for_update()
+        .filter(pk=official.pk)
+        .first()
+    )
+
+
+def official_result_is_stable(assignment, *, at=None):
+    """Whether no newer actionable attempt can still change the result."""
+    official = official_submission_for_assignment(assignment)
+    if official is None:
+        return False
+    current = current_assessment_attempt(assignment)
+    if (
+        assignment.assessment.status == Assessment.Status.PUBLISHED
+        and current.attempt_number > _official_attempt_number(official)
+        and _effective_attempt_status(assignment, current, at=at)
+        in {
+            StudentAssessmentAttempt.Status.READY,
+            StudentAssessmentAttempt.Status.ACTIVE,
+        }
+    ):
+        return False
+    return True
+
+
+def official_result_is_visible(assignment, *, at=None):
+    """Whether Student/new Parent reads may expose the computed result."""
+    return (
+        assessment_results_are_visible(assignment.assessment)
+        and official_result_is_stable(assignment, at=at)
+    )
+
+
 def current_submission_for_assignment(assignment, *, for_update=False):
     attempt = current_assessment_attempt(assignment, for_update=for_update)
     return _submission_for_attempt(attempt, for_update=for_update)
@@ -1694,7 +1783,7 @@ def unassign_student(assessment_id, actor, assignment_id) -> None:
 
 
 def list_teacher_results(assessment_id, actor):
-    """Submitted results for one of the actor's own assessments, newest first.
+    """All submitted attempts for one owned assessment, newest first.
 
     Ownership is checked the same way ``list_teacher_assignments`` checks it;
     an unowned or nonexistent assessment raises ``Http404`` identically.
@@ -1703,19 +1792,22 @@ def list_teacher_results(assessment_id, actor):
     if assessment is None:
         raise Http404
 
-    submissions = (
+    submissions = list(
         Submission.objects.filter(assignment__assessment=assessment)
         .select_related("attempt", "assignment__student", "assignment__assessment")
-        .order_by("assignment_id", "-attempt__attempt_number", "-submitted_at", "-id")
+        .order_by("-submitted_at", "-id")
     )
-    latest_by_assignment = {}
+    official_by_assignment = {}
     for submission in submissions:
-        latest_by_assignment.setdefault(submission.assignment_id, submission)
-    return sorted(
-        latest_by_assignment.values(),
-        key=lambda submission: (submission.submitted_at, submission.id),
-        reverse=True,
-    )
+        if submission.assignment_id not in official_by_assignment:
+            official_by_assignment[submission.assignment_id] = (
+                official_submission_for_assignment(submission.assignment)
+            )
+        submission.attempt_number = _official_attempt_number(submission)
+        submission.is_official = (
+            official_by_assignment[submission.assignment_id] == submission
+        )
+    return submissions
 
 
 def get_teacher_result(assessment_id, assignment_id, actor):
@@ -1735,13 +1827,36 @@ def get_teacher_result(assessment_id, assignment_id, actor):
     ).first()
     if assignment is None:
         raise Http404
-    submission = latest_submission_for_assignment(assignment)
+    submission = official_submission_for_assignment(assignment)
     if submission is None:
         raise Http404
     return Submission.objects.select_related(
         "assignment__student",
         "assignment__assessment",
     ).get(pk=submission.pk)
+
+
+def get_teacher_submission_result(assessment_id, submission_id, actor):
+    """Return one exact submitted attempt owned by the teacher/admin."""
+    assessment = _owned_assessment(assessment_id, actor)
+    if assessment is None:
+        raise Http404
+    submission = (
+        Submission.objects.select_related(
+            "attempt",
+            "assignment__student",
+            "assignment__assessment",
+        )
+        .filter(pk=submission_id, assignment__assessment=assessment)
+        .first()
+    )
+    if submission is None or _official_attempt_number(submission) is None:
+        raise Http404
+    submission.attempt_number = _official_attempt_number(submission)
+    submission.is_official = (
+        official_submission_for_assignment(submission.assignment) == submission
+    )
+    return submission
 
 
 def _percentage_for(earned, possible):
@@ -1867,7 +1982,7 @@ def _owned_submission_for_recommendation(
     ).first()
     if assignment is None:
         raise Http404
-    submission = latest_submission_for_assignment(
+    submission = official_submission_for_assignment(
         assignment,
         for_update=for_update,
     )
@@ -1876,7 +1991,35 @@ def _owned_submission_for_recommendation(
     return submission
 
 
-def generate_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendation:
+def _owned_specific_submission_for_recommendation(
+    assessment_id,
+    submission_id,
+    actor,
+    *,
+    for_update=False,
+):
+    assessment = _owned_assessment(assessment_id, actor)
+    if assessment is None:
+        raise Http404
+    queryset = Submission.objects.filter(
+        pk=submission_id,
+        assignment__assessment=assessment,
+    ).select_related("attempt", "assignment__assessment")
+    if for_update:
+        queryset = queryset.select_for_update()
+    submission = queryset.first()
+    if submission is None or _official_attempt_number(submission) is None:
+        raise Http404
+    return submission
+
+
+def generate_recommendation(
+    assessment_id,
+    assignment_id,
+    actor,
+    *,
+    submission_id=None,
+) -> ResultRecommendation:
     """Create one PENDING_TEACHER_REVIEW recommendation for an owned, submitted result.
 
     The Gemini/rule-based call runs before any transaction is opened, so a
@@ -1890,8 +2033,14 @@ def generate_recommendation(assessment_id, assignment_id, actor) -> ResultRecomm
     # `_percentage_for`/`compute_skill_breakdown` from this module.
     from .recommendations import generate_recommendation_content
 
-    submission = _owned_submission_for_recommendation(
-        assessment_id, assignment_id, actor,
+    submission = (
+        _owned_specific_submission_for_recommendation(
+            assessment_id, submission_id, actor,
+        )
+        if submission_id is not None
+        else _owned_submission_for_recommendation(
+            assessment_id, assignment_id, actor,
+        )
     )
     if submission.assignment.assessment.status == Assessment.Status.ARCHIVED:
         raise ValidationError(
@@ -1932,10 +2081,22 @@ def generate_recommendation(assessment_id, assignment_id, actor) -> ResultRecomm
     return recommendation
 
 
-def get_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendation:
+def get_recommendation(
+    assessment_id,
+    assignment_id,
+    actor,
+    *,
+    submission_id=None,
+) -> ResultRecommendation:
     """One owned result's recommendation, in any status, for teacher/admin review."""
-    submission = _owned_submission_for_recommendation(
-        assessment_id, assignment_id, actor,
+    submission = (
+        _owned_specific_submission_for_recommendation(
+            assessment_id, submission_id, actor,
+        )
+        if submission_id is not None
+        else _owned_submission_for_recommendation(
+            assessment_id, assignment_id, actor,
+        )
     )
     recommendation = ResultRecommendation.objects.select_related(
         "reviewed_by",
@@ -1945,18 +2106,34 @@ def get_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendat
     return recommendation
 
 
-def _locked_pending_recommendation(assessment_id, assignment_id, actor):
+def _locked_pending_recommendation(
+    assessment_id,
+    assignment_id,
+    actor,
+    *,
+    submission_id=None,
+):
     assessment = _locked_owned_assessment_for_recommendation(assessment_id, actor)
-    assignment = StudentAssessmentAssignment.objects.filter(
-        pk=assignment_id,
-        assessment=assessment,
-    ).first()
-    if assignment is None:
-        raise Http404
-    submission = latest_submission_for_assignment(
-        assignment,
-        for_update=True,
-    )
+    if submission_id is not None:
+        submission = (
+            Submission.objects.select_for_update()
+            .select_related("attempt")
+            .filter(pk=submission_id, assignment__assessment=assessment)
+            .first()
+        )
+        if submission is not None and _official_attempt_number(submission) is None:
+            submission = None
+    else:
+        assignment = StudentAssessmentAssignment.objects.filter(
+            pk=assignment_id,
+            assessment=assessment,
+        ).first()
+        if assignment is None:
+            raise Http404
+        submission = official_submission_for_assignment(
+            assignment,
+            for_update=True,
+        )
     if submission is None:
         raise Http404
     recommendation = (
@@ -1982,6 +2159,7 @@ def approve_recommendation(
     actor,
     *,
     content=None,
+    submission_id=None,
 ) -> ResultRecommendation:
     """Approve a pending recommendation, optionally with teacher-edited content.
 
@@ -1992,7 +2170,10 @@ def approve_recommendation(
     """
     with transaction.atomic():
         recommendation = _locked_pending_recommendation(
-            assessment_id, assignment_id, actor,
+            assessment_id,
+            assignment_id,
+            actor,
+            submission_id=submission_id,
         )
         recommendation.final_content = (
             content if content is not None else recommendation.generated_content
@@ -2005,11 +2186,20 @@ def approve_recommendation(
     return recommendation
 
 
-def reject_recommendation(assessment_id, assignment_id, actor) -> ResultRecommendation:
+def reject_recommendation(
+    assessment_id,
+    assignment_id,
+    actor,
+    *,
+    submission_id=None,
+) -> ResultRecommendation:
     """Reject a pending recommendation. ``final_content`` stays null."""
     with transaction.atomic():
         recommendation = _locked_pending_recommendation(
-            assessment_id, assignment_id, actor,
+            assessment_id,
+            assignment_id,
+            actor,
+            submission_id=submission_id,
         )
         recommendation.status = ResultRecommendation.Status.REJECTED
         recommendation.reviewed_by = actor
@@ -2037,11 +2227,10 @@ def get_student_recommendation(assignment_id, student) -> ResultRecommendation:
     if assignment is None:
         raise Http404
 
-    if not assessment_results_are_visible(assignment.assessment):
+    if not official_result_is_visible(assignment):
         raise Http404
 
-    attempt = current_assessment_attempt(assignment)
-    submission = _submission_for_attempt(attempt)
+    submission = official_submission_for_assignment(assignment)
     if submission is None:
         raise Http404
 

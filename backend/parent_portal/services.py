@@ -5,9 +5,12 @@ from django.db import transaction
 from django.http import Http404
 from django.utils import timezone
 
+from assessments.models import Assessment
+from assessments.models import StudentAssessmentAssignment
+from assessments.models import StudentAssessmentAttempt
 from assessments.models import Submission
-from assessments.services import assessment_results_are_visible
-from assessments.services import latest_submission_for_assignment
+from assessments.services import official_result_is_visible
+from assessments.services import official_submission_for_assignment
 from assessments.services import result_visibility_q
 
 from .models import ParentReportRequest
@@ -20,6 +23,10 @@ REPORT_REQUEST_ALREADY_EXISTS_MESSAGE = (
 REPORT_REQUEST_INVALID_TRANSITION_CODE = "parent_report_request.invalid_transition"
 REPORT_REQUEST_INVALID_TRANSITION_MESSAGE = (
     "This request has already been reviewed."
+)
+REPORT_REQUEST_RESULT_CHANGED_CODE = "parent_report_request.result_changed"
+REPORT_REQUEST_RESULT_CHANGED_MESSAGE = (
+    "This result is no longer the learner's official result."
 )
 
 
@@ -116,26 +123,18 @@ def list_parent_reportable_submissions(parent):
         parent=parent, is_verified=True,
     ).values_list("student_id", flat=True)
 
-    submissions = Submission.objects.select_related(
-        "attempt", "assignment", "assignment__assessment", "assignment__student",
-    ).filter(
-        result_visibility_q("assignment__assessment__"),
-        assignment__student_id__in=linked_student_ids,
-    ).order_by(
-        "assignment_id",
-        "-attempt__attempt_number",
-        "-submitted_at",
-        "-id",
-    )
-    # Assignment remains the public result identity in Retakes v1. Until a
-    # later official-score/history slice exists, expose only the latest
-    # submitted attempt as a new report candidate; existing report requests
-    # keep their direct historical Submission link.
-    latest_by_assignment = {}
-    for submission in submissions:
-        latest_by_assignment.setdefault(submission.assignment_id, submission)
+    assignments = StudentAssessmentAssignment.objects.select_related(
+        "assessment", "student",
+    ).filter(student_id__in=linked_student_ids)
+    official = []
+    for assignment in assignments:
+        if not official_result_is_visible(assignment):
+            continue
+        submission = official_submission_for_assignment(assignment)
+        if submission is not None:
+            official.append(submission)
     return sorted(
-        latest_by_assignment.values(),
+        official,
         key=lambda submission: (submission.submitted_at, submission.id),
         reverse=True,
     )
@@ -163,28 +162,47 @@ def create_report_request(parent, submission_id) -> ParentReportRequest:
     link exists, matching the same unauthorized-access contract the
     recommendation/result services already use.
     """
-    submission = Submission.objects.select_related(
-        "assignment__assessment",
-    ).filter(
-        pk=submission_id,
-    ).first()
-    if submission is None:
-        raise Http404
-    if not assessment_results_are_visible(submission.assignment.assessment):
-        raise Http404
-    if latest_submission_for_assignment(submission.assignment) != submission:
-        raise Http404
-
-    is_verified_link = ParentStudentLink.objects.filter(
-        parent=parent,
-        student_id=submission.assignment.student_id,
-        is_verified=True,
-    ).exists()
-    if not is_verified_link:
-        raise Http404
-
     try:
         with transaction.atomic():
+            discovered = Submission.objects.filter(pk=submission_id).values(
+                "assignment_id", "assignment__assessment_id",
+            ).first()
+            if discovered is None:
+                raise Http404
+            assessment = Assessment.objects.select_for_update().filter(
+                pk=discovered["assignment__assessment_id"],
+            ).first()
+            assignment = (
+                StudentAssessmentAssignment.objects.select_for_update()
+                .select_related("assessment")
+                .filter(pk=discovered["assignment_id"], assessment=assessment)
+                .first()
+            )
+            if assignment is None:
+                raise Http404
+            list(
+                StudentAssessmentAttempt.objects.select_for_update()
+                .filter(assignment=assignment)
+                .order_by("attempt_number", "id")
+            )
+            list(
+                Submission.objects.select_for_update()
+                .filter(assignment=assignment)
+                .order_by("id")
+            )
+            submission = official_submission_for_assignment(assignment)
+            if (
+                submission is None
+                or submission.pk != submission_id
+                or not official_result_is_visible(assignment)
+            ):
+                raise Http404
+            if not ParentStudentLink.objects.filter(
+                parent=parent,
+                student_id=assignment.student_id,
+                is_verified=True,
+            ).exists():
+                raise Http404
             report_request = ParentReportRequest.objects.create(
                 parent=parent,
                 submission=submission,
@@ -228,7 +246,7 @@ def _owned_report_request(request_id, actor, *, for_update=False):
         submission__assignment__assessment__created_by=actor,
     )
     if for_update:
-        queryset = queryset.select_for_update()
+        queryset = queryset.select_for_update(of=("self",))
     return queryset.first()
 
 
@@ -269,7 +287,44 @@ def _locked_pending_report_request(request_id, actor):
 
 def approve_report_request(request_id, actor) -> ParentReportRequest:
     with transaction.atomic():
+        discovered = _owned_report_request(request_id, actor)
+        if discovered is None:
+            raise Http404
+        assignment_id = discovered.submission.assignment_id
+        assessment_id = discovered.submission.assignment.assessment_id
+        assessment = Assessment.objects.select_for_update().filter(
+            pk=assessment_id,
+            created_by=actor,
+        ).first()
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .select_related("assessment")
+            .filter(pk=assignment_id, assessment=assessment)
+            .first()
+        )
+        if assignment is None:
+            raise Http404
+        list(
+            StudentAssessmentAttempt.objects.select_for_update()
+            .filter(assignment=assignment)
+            .order_by("attempt_number", "id")
+        )
+        list(
+            Submission.objects.select_for_update()
+            .filter(assignment=assignment)
+            .order_by("id")
+        )
         report_request = _locked_pending_report_request(request_id, actor)
+        official = official_submission_for_assignment(assignment)
+        if (
+            official is None
+            or official.pk != report_request.submission_id
+            or not official_result_is_visible(assignment)
+        ):
+            raise ValidationError(
+                REPORT_REQUEST_RESULT_CHANGED_MESSAGE,
+                code=REPORT_REQUEST_RESULT_CHANGED_CODE,
+            )
         report_request.status = ParentReportRequest.Status.APPROVED
         report_request.reviewed_by = actor
         report_request.reviewed_at = timezone.now()

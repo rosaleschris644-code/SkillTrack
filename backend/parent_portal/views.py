@@ -14,6 +14,7 @@ from assessments.services import assessment_results_are_visible
 from assessments.serializers import StudentRecommendationSerializer
 from assessments.serializers import SubmissionResultSerializer
 from assessments.services import compute_skill_breakdown
+from assessments.services import official_submission_for_assignment
 
 from .models import ParentReportRequest
 from .report_pdf import ParentReportPdfRenderError
@@ -30,6 +31,8 @@ from .services import REPORT_REQUEST_ALREADY_EXISTS_CODE
 from .services import REPORT_REQUEST_ALREADY_EXISTS_MESSAGE
 from .services import REPORT_REQUEST_INVALID_TRANSITION_CODE
 from .services import REPORT_REQUEST_INVALID_TRANSITION_MESSAGE
+from .services import REPORT_REQUEST_RESULT_CHANGED_CODE
+from .services import REPORT_REQUEST_RESULT_CHANGED_MESSAGE
 from .services import approve_report_request
 from .services import create_report_request
 from .services import get_parent_report_request
@@ -115,10 +118,12 @@ REPORT_REQUEST_INVALID_CODE = "parent_report_request.invalid"
 _REPORT_REQUEST_ERROR_DETAILS = {
     REPORT_REQUEST_ALREADY_EXISTS_CODE: REPORT_REQUEST_ALREADY_EXISTS_MESSAGE,
     REPORT_REQUEST_INVALID_TRANSITION_CODE: REPORT_REQUEST_INVALID_TRANSITION_MESSAGE,
+    REPORT_REQUEST_RESULT_CHANGED_CODE: REPORT_REQUEST_RESULT_CHANGED_MESSAGE,
 }
 _REPORT_REQUEST_CONFLICT_CODES = {
     REPORT_REQUEST_ALREADY_EXISTS_CODE,
     REPORT_REQUEST_INVALID_TRANSITION_CODE,
+    REPORT_REQUEST_RESULT_CHANGED_CODE,
 }
 
 
@@ -153,6 +158,8 @@ def _approved_report_payload(report_request):
         submission=submission,
         status=ResultRecommendation.Status.APPROVED,
     ).first()
+    if official_submission_for_assignment(submission.assignment) != submission:
+        recommendation = None
     return {
         "learner": UserIdentitySerializer(submission.assignment.student).data,
         "assessment_title": result_data["assessment_title"],

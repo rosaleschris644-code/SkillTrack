@@ -49,6 +49,10 @@ export async function handleParentPortalAction<T>(
   path: string,
   parser: SuccessParser<T>,
   passthroughErrorStatuses?: ReadonlySet<number>,
+  parsePassthroughError?: (
+    value: unknown,
+    status: number,
+  ) => unknown | null,
 ): Promise<Response> {
   const originError = validateMutationOrigin(request);
   if (originError) {
@@ -60,5 +64,6 @@ export async function handleParentPortalAction<T>(
     method: "POST",
     parseSuccess: parser,
     passthroughErrorStatuses,
+    parsePassthroughError,
   });
 }

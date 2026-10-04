@@ -138,9 +138,13 @@ from .services import get_student_recommendation
 from .services import get_teacher_dashboard_summary
 from .services import skill_is_compatible_with_assessment
 from .services import get_teacher_result
+from .services import get_teacher_submission_result
 from .services import list_assignable_assessments
 from .services import list_teacher_assignments
 from .services import list_teacher_results
+from .services import official_result_is_visible
+from .services import official_result_is_stable
+from .services import official_submission_for_assignment
 from .services import load_student_assessment_draft
 from .services import publish_assessment
 from .services import reject_recommendation
@@ -569,7 +573,29 @@ class TeacherResultDetailView(APIView):
         )
         serializer = TeacherResultDetailSerializer(
             submission,
-            context={"skill_breakdown": compute_skill_breakdown(submission)},
+            context={
+                "skill_breakdown": compute_skill_breakdown(submission),
+                "is_official": True,
+            },
+        )
+        return Response(serializer.data)
+
+
+class TeacherSubmissionResultDetailView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request, assessment_id, submission_id):
+        submission = get_teacher_submission_result(
+            assessment_id,
+            submission_id,
+            request.user,
+        )
+        serializer = TeacherResultDetailSerializer(
+            submission,
+            context={
+                "skill_breakdown": compute_skill_breakdown(submission),
+                "is_official": submission.is_official,
+            },
         )
         return Response(serializer.data)
 
@@ -624,45 +650,94 @@ class RecommendationDetailView(APIView):
         return Response(TeacherRecommendationSerializer(recommendation).data)
 
     def patch(self, request, assessment_id, assignment_id):
-        serializer = RecommendationActionSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        action = serializer.validated_data["action"]
+        return _update_recommendation(
+            request,
+            assessment_id,
+            assignment_id=assignment_id,
+        )
 
+
+def _update_recommendation(
+    request,
+    assessment_id,
+    *,
+    assignment_id=None,
+    submission_id=None,
+):
+    serializer = RecommendationActionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    action = serializer.validated_data["action"]
+    try:
         if action == "reject":
-            try:
-                recommendation = reject_recommendation(
-                    assessment_id,
-                    assignment_id,
-                    request.user,
-                )
-            except DjangoValidationError as exc:
-                return _recommendation_error_response(exc)
-            return Response(TeacherRecommendationSerializer(recommendation).data)
-
-        raw_content = serializer.validated_data.get("content")
-        content = None
-        if raw_content is not None:
-            try:
-                content = validate_recommendation_content(raw_content)
-            except RecommendationContentError:
-                return Response(
-                    {
-                        "code": RECOMMENDATION_INVALID_CONTENT_CODE,
-                        "detail": RECOMMENDATION_INVALID_CONTENT_MESSAGE,
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-        try:
+            recommendation = reject_recommendation(
+                assessment_id,
+                assignment_id,
+                request.user,
+                submission_id=submission_id,
+            )
+        else:
+            raw_content = serializer.validated_data.get("content")
+            content = None
+            if raw_content is not None:
+                try:
+                    content = validate_recommendation_content(raw_content)
+                except RecommendationContentError:
+                    return Response(
+                        {
+                            "code": RECOMMENDATION_INVALID_CONTENT_CODE,
+                            "detail": RECOMMENDATION_INVALID_CONTENT_MESSAGE,
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
             recommendation = approve_recommendation(
                 assessment_id,
                 assignment_id,
                 request.user,
                 content=content,
+                submission_id=submission_id,
+            )
+    except DjangoValidationError as exc:
+        return _recommendation_error_response(exc)
+    return Response(TeacherRecommendationSerializer(recommendation).data)
+
+
+class SubmissionRecommendationGenerateView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def post(self, request, assessment_id, submission_id):
+        try:
+            recommendation = generate_recommendation(
+                assessment_id,
+                None,
+                request.user,
+                submission_id=submission_id,
             )
         except DjangoValidationError as exc:
             return _recommendation_error_response(exc)
+        return Response(
+            TeacherRecommendationSerializer(recommendation).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SubmissionRecommendationDetailView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def get(self, request, assessment_id, submission_id):
+        recommendation = get_recommendation(
+            assessment_id,
+            None,
+            request.user,
+            submission_id=submission_id,
+        )
         return Response(TeacherRecommendationSerializer(recommendation).data)
+
+    def patch(self, request, assessment_id, submission_id):
+        return _update_recommendation(
+            request,
+            assessment_id,
+            submission_id=submission_id,
+        )
 
 
 class QuestionListCreateView(AuthoringAPIView):
@@ -1019,23 +1094,13 @@ class StudentAssignedAssessmentListView(StudentDeliveryAPIView):
                 if attempts
                 else current_assessment_attempt(assignment)
             )
-            submissions = [
-                item
-                for item in assignment.submissions.all()
-                if item.attempt_id == attempt.pk
-                or (
-                    attempt.attempt_number == 1
-                    and item.attempt_id is None
-                )
-            ]
-            submission = max(
-                submissions,
-                key=lambda item: (item.submitted_at, item.pk),
-                default=None,
+            submission = official_submission_for_assignment(assignment)
+            assignment.is_submitted = (
+                submission is not None
+                and official_result_is_stable(assignment)
             )
-            assignment.is_submitted = submission is not None
             assignment.submitted_at = (
-                submission.submitted_at if submission is not None else None
+                submission.submitted_at if assignment.is_submitted else None
             )
         return Response(
             StudentAssignmentListItemSerializer(assignments, many=True).data
@@ -1106,14 +1171,16 @@ class StudentSubmitAssignmentView(StudentDeliveryAPIView):
         ):
             return Response(WithheldSubmissionReceiptSerializer(submission).data)
         # 200, not 201: the useful payload is the score, not the new row.
-        return _result_response(submission)
+        return _result_response(
+            official_submission_for_assignment(submission.assignment)
+        )
 
 
 class StudentResultView(StudentDeliveryAPIView):
     def get(self, request, assignment_id):
         assignment = self.get_assignment(assignment_id)
-        submission = current_submission_for_assignment(assignment)
-        if submission is None:
+        submission = official_submission_for_assignment(assignment)
+        if submission is None or not official_result_is_stable(assignment):
             # Ownership is already proven here, so saying "not submitted yet"
             # discloses nothing the student cannot see on their own list, and
             # it stops a waiting result reading as a wrong assignment id.
@@ -1124,9 +1191,7 @@ class StudentResultView(StudentDeliveryAPIView):
                 },
                 status=status.HTTP_404_NOT_FOUND,
             )
-        if not assessment_results_are_visible(
-            submission.assignment.assessment,
-        ):
+        if not official_result_is_visible(assignment):
             return Response(
                 {
                     "code": RESULT_NOT_RELEASED_CODE,

@@ -430,7 +430,7 @@ class RetakeGrantAPITests(APITestCase):
         self.assertEqual(draft_before.status_code, status.HTTP_200_OK)
         self.assertEqual(draft_before.data["answers"], [])
         self.assertEqual(submitted.status_code, status.HTTP_200_OK)
-        self.assertNotEqual(submitted.data["id"], first_submission.pk)
+        self.assertEqual(submitted.data["id"], first_submission.pk)
         self.assertEqual(Submission.objects.filter(assignment=assignment).count(), 2)
 
     def test_timed_attempt_two_gets_a_fresh_authoritative_start(self):
@@ -492,7 +492,7 @@ class RetakeGrantAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_parent_candidate_list_selects_only_the_latest_submitted_attempt(self):
+    def test_parent_candidate_list_selects_the_official_submitted_attempt(self):
         assessment, question, correct = self.make_assessment()
         assignment = self.make_assignment(assessment)
         first_submission = self.complete_attempt_one(assignment, question, correct)
@@ -511,7 +511,7 @@ class RetakeGrantAPITests(APITestCase):
 
         candidates = list(list_parent_reportable_submissions(self.parent))
 
-        self.assertEqual([item.pk for item in candidates], [second_submission.pk])
+        self.assertEqual([item.pk for item in candidates], [first_submission.pk])
         self.assertTrue(Submission.objects.filter(pk=first_submission.pk).exists())
 
     def test_parent_can_request_only_latest_submission_while_historical_report_remains(self):
@@ -557,16 +557,12 @@ class RetakeGrantAPITests(APITestCase):
             format="json",
         )
 
-        self.assertEqual(old_request_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(old_request_response.status_code, status.HTTP_409_CONFLICT)
         self.assertEqual(historical_response.status_code, status.HTTP_200_OK)
         self.assertEqual(historical_response.data["status"], "APPROVED")
         self.assertEqual(historical_response.data["submission_id"], first_submission.pk)
         self.assertEqual(historical_response.data["report"]["earned_points"], 1)
-        self.assertEqual(latest_request_response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(
-            latest_request_response.data["submission_id"],
-            second_submission.pk,
-        )
+        self.assertEqual(latest_request_response.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(
             ParentReportRequest.objects.filter(
                 parent=self.parent,

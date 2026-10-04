@@ -10,6 +10,7 @@ import { TeacherResultDetailView } from "@/components/assessments/teacher-result
 import { Button } from "@/components/ui/button";
 import {
   loadTeacherResultDetail,
+  loadTeacherSubmissionResultDetail,
   parseAssessmentRouteId,
 } from "@/lib/assessments/client";
 import type { TeacherResultDetail } from "@/lib/assessments/types";
@@ -37,20 +38,29 @@ type Phase =
 interface AssessmentResultDetailPageProps {
   assessmentId: string;
   assignmentId: string;
+  submissionId?: string;
 }
 
 export function AssessmentResultDetailPage({
   assessmentId: rawAssessmentId,
   assignmentId: rawAssignmentId,
+  submissionId: rawSubmissionId,
 }: AssessmentResultDetailPageProps) {
   const assessmentId = parseAssessmentRouteId(rawAssessmentId);
   const assignmentId = parseAssessmentRouteId(rawAssignmentId);
+  const submissionId = rawSubmissionId === undefined
+    ? undefined
+    : parseAssessmentRouteId(rawSubmissionId);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
 
   useEffect(() => {
-    if (!assessmentId || !assignmentId) {
+    if (
+      !assessmentId ||
+      !assignmentId ||
+      (rawSubmissionId !== undefined && !submissionId)
+    ) {
       return;
     }
 
@@ -58,14 +68,29 @@ export function AssessmentResultDetailPage({
     const generation = generationRef.current + 1;
     generationRef.current = generation;
 
-    void loadTeacherResultDetail(assessmentId, assignmentId, controller.signal)
+    void (submissionId
+      ? loadTeacherSubmissionResultDetail(
+          assessmentId,
+          submissionId,
+          controller.signal,
+        )
+      : loadTeacherResultDetail(
+          assessmentId,
+          assignmentId,
+          controller.signal,
+        ))
       .then((result) => {
         if (controller.signal.aborted || generationRef.current !== generation) {
           return;
         }
-        if (result.ok) {
+        if (
+          result.ok &&
+          (!submissionId || result.data.assignment_id === assignmentId)
+        ) {
           setPhase({ kind: "ready", result: result.data });
         } else if (result.status === 404) {
+          setPhase({ kind: "not-found" });
+        } else if (result.ok) {
           setPhase({ kind: "not-found" });
         } else {
           setPhase({ kind: "error", message: resultLoadError(result.status) });
@@ -79,14 +104,18 @@ export function AssessmentResultDetailPage({
       });
 
     return () => controller.abort();
-  }, [assessmentId, assignmentId, requestVersion]);
+  }, [assessmentId, assignmentId, rawSubmissionId, requestVersion, submissionId]);
 
   const backHref = assessmentId
     ? `/workspace/assessments/assign/${assessmentId}/results`
     : "/workspace/assessments/assign";
 
   let content: React.ReactNode;
-  if (!assessmentId || !assignmentId) {
+  if (
+    !assessmentId ||
+    !assignmentId ||
+    (rawSubmissionId !== undefined && !submissionId)
+  ) {
     content = (
       <section
         data-result-detail-unavailable
@@ -178,7 +207,9 @@ export function AssessmentResultDetailPage({
         <TeacherResultDetailView result={phase.result} />
         <TeacherRecommendationPanel
           assessmentId={assessmentId as number}
-          assignmentId={assignmentId as number}
+          {...(submissionId
+            ? { submissionId }
+            : { assignmentId: assignmentId as number })}
         />
       </>
     );

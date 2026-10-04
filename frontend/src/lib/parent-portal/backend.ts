@@ -27,6 +27,7 @@ interface ParentPortalBackendRequest<T> {
   // a 409 for an already-reviewed request. Every other status keeps the
   // generic messages below unchanged.
   passthroughErrorStatuses?: ReadonlySet<number>;
+  parsePassthroughError?: (value: unknown, status: number) => unknown | null;
 }
 
 type RefreshResult =
@@ -332,7 +333,10 @@ function safeBackendFailure<T>(
     );
   }
   if (request.passthroughErrorStatuses?.has(response.status)) {
-    const error = sanitizeErrorJson(response.data);
+    const parsed = request.parsePassthroughError
+      ? request.parsePassthroughError(response.data, response.status)
+      : response.data;
+    const error = parsed === null ? undefined : sanitizeErrorJson(parsed);
     if (error !== undefined) {
       return authJsonResponse(error, { status: response.status });
     }

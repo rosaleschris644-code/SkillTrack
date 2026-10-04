@@ -1046,6 +1046,18 @@ export function loadTeacherResultDetail(
   );
 }
 
+export function loadTeacherSubmissionResultDetail(
+  assessmentId: number,
+  submissionId: number,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<TeacherResultDetail>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/result`,
+    parseTeacherResultDetail,
+    { signal },
+  );
+}
+
 export type RecommendationResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; error: RecommendationApiError | null };
@@ -1116,6 +1128,18 @@ export function loadTeacherRecommendation(
   );
 }
 
+export function loadTeacherSubmissionRecommendation(
+  assessmentId: number,
+  submissionId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/recommendation`,
+    parseTeacherRecommendation,
+    { signal },
+  );
+}
+
 export function generateRecommendation(
   assessmentId: number,
   assignmentId: number,
@@ -1128,6 +1152,18 @@ export function generateRecommendation(
   );
 }
 
+export function generateSubmissionRecommendation(
+  assessmentId: number,
+  submissionId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/recommendation/generate`,
+    parseTeacherRecommendation,
+    { method: "POST", signal },
+  );
+}
+
 export function approveRecommendation(
   assessmentId: number,
   assignmentId: number,
@@ -1135,6 +1171,18 @@ export function approveRecommendation(
 ): Promise<RecommendationResult<TeacherRecommendation>> {
   return requestRecommendation(
     `/api/assessments/${assessmentId}/assignments/${assignmentId}/recommendation`,
+    parseTeacherRecommendation,
+    { method: "PATCH", body: { action: "approve" }, signal },
+  );
+}
+
+export function approveSubmissionRecommendation(
+  assessmentId: number,
+  submissionId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/recommendation`,
     parseTeacherRecommendation,
     { method: "PATCH", body: { action: "approve" }, signal },
   );
@@ -1153,6 +1201,19 @@ export function approveRecommendationWithEdits(
   );
 }
 
+export function approveSubmissionRecommendationWithEdits(
+  assessmentId: number,
+  submissionId: number,
+  content: RecommendationContent,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/recommendation`,
+    parseTeacherRecommendation,
+    { method: "PATCH", body: { action: "approve", content }, signal },
+  );
+}
+
 export function rejectRecommendation(
   assessmentId: number,
   assignmentId: number,
@@ -1160,6 +1221,18 @@ export function rejectRecommendation(
 ): Promise<RecommendationResult<TeacherRecommendation>> {
   return requestRecommendation(
     `/api/assessments/${assessmentId}/assignments/${assignmentId}/recommendation`,
+    parseTeacherRecommendation,
+    { method: "PATCH", body: { action: "reject" }, signal },
+  );
+}
+
+export function rejectSubmissionRecommendation(
+  assessmentId: number,
+  submissionId: number,
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/recommendation`,
     parseTeacherRecommendation,
     { method: "PATCH", body: { action: "reject" }, signal },
   );

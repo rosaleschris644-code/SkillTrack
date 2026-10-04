@@ -19,7 +19,7 @@ from .models import Submission
 # must round the same way, so there is only ever one rounding rule.
 from .services import MAX_DRAFT_ANSWERS
 from .services import _percentage_for
-from .services import assessment_results_are_visible
+from .services import official_result_is_visible
 
 
 class ChoiceReadSerializer(serializers.ModelSerializer):
@@ -462,7 +462,7 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
     def get_result_available(self, obj):
         return bool(
             obj.is_submitted
-            and assessment_results_are_visible(obj.assessment)
+            and official_result_is_visible(obj)
         )
 
 
@@ -693,6 +693,8 @@ class TeacherResultListItemSerializer(serializers.ModelSerializer):
         read_only=True,
     )
     percentage = serializers.SerializerMethodField()
+    attempt_number = serializers.SerializerMethodField()
+    is_official = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Submission
@@ -710,11 +712,20 @@ class TeacherResultListItemSerializer(serializers.ModelSerializer):
             "earned_points",
             "total_points",
             "percentage",
+            "attempt_number",
+            "is_official",
         )
         read_only_fields = fields
 
     def get_percentage(self, obj):
         return _percentage_for(obj.earned_points, obj.total_points)
+
+    def get_attempt_number(self, obj):
+        return getattr(
+            obj,
+            "attempt_number",
+            obj.attempt.attempt_number if obj.attempt_id else 1,
+        )
 
 
 class TeacherResultDetailSerializer(SubmissionResultSerializer):
@@ -741,6 +752,8 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
         source="assignment.student.last_name",
         read_only=True,
     )
+    attempt_number = serializers.SerializerMethodField()
+    is_official = serializers.SerializerMethodField()
 
     class Meta(SubmissionResultSerializer.Meta):
         fields = (
@@ -758,8 +771,16 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
             "total_points",
             "percentage",
             "skill_breakdown",
+            "attempt_number",
+            "is_official",
         )
         read_only_fields = fields
+
+    def get_attempt_number(self, obj):
+        return obj.attempt.attempt_number if obj.attempt_id else 1
+
+    def get_is_official(self, obj):
+        return bool(self.context.get("is_official"))
 
 
 class StudentAnswerInputSerializer(serializers.Serializer):

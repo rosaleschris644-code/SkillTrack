@@ -17,6 +17,8 @@ from .views import QuestionDetailView
 from .views import QuestionListCreateView
 from .views import RecommendationDetailView
 from .views import RecommendationGenerateView
+from .views import SubmissionRecommendationDetailView
+from .views import SubmissionRecommendationGenerateView
 from .views import StudentAssignedAssessmentListView
 from .views import StudentAssignmentDetailView
 from .views import StudentAssignmentTimingView
@@ -30,6 +32,7 @@ from .views import TeacherAssignmentListCreateView
 from .views import TeacherDashboardSummaryView
 from .views import TeacherResultDetailView
 from .views import TeacherResultListView
+from .views import TeacherSubmissionResultDetailView
 from .views import TeacherRetakeGrantView
 
 app_name = "assessments"
@@ -133,6 +136,21 @@ urlpatterns = [
         "<int:assessment_id>/assignments/<int:assignment_id>/result/",
         TeacherResultDetailView.as_view(),
         name="teacher-result-detail",
+    ),
+    path(
+        "<int:assessment_id>/submissions/<int:submission_id>/result/",
+        TeacherSubmissionResultDetailView.as_view(),
+        name="teacher-submission-result-detail",
+    ),
+    path(
+        "<int:assessment_id>/submissions/<int:submission_id>/recommendation/generate/",
+        SubmissionRecommendationGenerateView.as_view(),
+        name="submission-recommendation-generate",
+    ),
+    path(
+        "<int:assessment_id>/submissions/<int:submission_id>/recommendation/",
+        SubmissionRecommendationDetailView.as_view(),
+        name="submission-recommendation-detail",
     ),
     path(
         "<int:assessment_id>/assignments/<int:assignment_id>/recommendation/generate/",
