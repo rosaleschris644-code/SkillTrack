@@ -1028,8 +1028,22 @@ def official_result_is_visible(assignment, *, at=None):
     )
 
 
-def current_submission_for_assignment(assignment, *, for_update=False):
-    attempt = current_assessment_attempt(assignment, for_update=for_update)
+def current_submission_for_assignment(
+    assignment,
+    *,
+    attempt=None,
+    for_update=False,
+):
+    """Return a submission for one trusted current Attempt.
+
+    Passing the already-resolved Attempt lets a caller keep its submission
+    decision and later delivery work on one consistent Attempt snapshot. A
+    mismatched Attempt fails closed rather than crossing assignment bounds.
+    """
+    if attempt is None:
+        attempt = current_assessment_attempt(assignment, for_update=for_update)
+    elif attempt.assignment_id != assignment.pk:
+        return None
     return _submission_for_attempt(attempt, for_update=for_update)
 
 

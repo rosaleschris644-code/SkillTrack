@@ -19,6 +19,8 @@ from .models import Submission
 # must round the same way, so there is only ever one rounding rule.
 from .services import MAX_DRAFT_ANSWERS
 from .services import _percentage_for
+from .services import deterministic_choice_order
+from .services import deterministic_question_order
 from .services import official_result_is_visible
 
 
@@ -409,7 +411,7 @@ class StudentQuestionSerializer(serializers.ModelSerializer):
 
 class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
     total_points = serializers.SerializerMethodField()
-    questions = StudentQuestionSerializer(many=True, read_only=True)
+    questions = serializers.SerializerMethodField()
 
     class Meta:
         model = Assessment
@@ -427,6 +429,57 @@ class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
 
     def get_total_points(self, obj):
         return sum(question.points for question in obj.questions.all())
+
+    def get_questions(self, obj):
+        """Serialize canonical or Attempt-specific student presentation order.
+
+        Database positions remain authoring metadata.  When delivery
+        randomization is enabled, this method derives only the response order
+        and its contiguous presentation positions; it never mutates model
+        instances or persists an order.
+        """
+        questions = list(obj.questions.all())
+        attempt = self.context.get("attempt")
+        if not obj.randomize_delivery_order or attempt is None:
+            return StudentQuestionSerializer(
+                questions,
+                many=True,
+                context=self.context,
+            ).data
+
+        questions_by_id = {question.pk: question for question in questions}
+        ordered_questions = (
+            questions_by_id[question_id]
+            for question_id in deterministic_question_order(
+                questions_by_id,
+                attempt_id=attempt.pk,
+            )
+        )
+        serialized_questions = []
+        for question_position, question in enumerate(ordered_questions, start=1):
+            data = StudentQuestionSerializer(question, context=self.context).data
+            choices = list(question.choices.all())
+            choices_by_id = {choice.pk: choice for choice in choices}
+            data["choices"] = [
+                {
+                    **StudentChoiceSerializer(
+                        choices_by_id[choice_id],
+                        context=self.context,
+                    ).data,
+                    "position": choice_position,
+                }
+                for choice_position, choice_id in enumerate(
+                    deterministic_choice_order(
+                        choices_by_id,
+                        attempt_id=attempt.pk,
+                        question_id=question.pk,
+                    ),
+                    start=1,
+                )
+            ]
+            data["position"] = question_position
+            serialized_questions.append(data)
+        return serialized_questions
 
 
 class StudentAssignmentListItemSerializer(serializers.ModelSerializer):

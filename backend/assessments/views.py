@@ -1112,7 +1112,11 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
         # Readable after submitting too: this view carries no answer key, so
         # reviewing what was asked reveals nothing about the score.
         assignment = self.get_assignment(assignment_id)
-        if current_submission_for_assignment(assignment) is None:
+        attempt = current_assessment_attempt(assignment)
+        if current_submission_for_assignment(
+            assignment,
+            attempt=attempt,
+        ) is None:
             try:
                 enforce_assignment_access(assignment)
             except DjangoValidationError as exc:
@@ -1123,7 +1127,12 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
             .get()
         )
         return Response(
-            StudentAssessmentDetailSerializer(assessment).data
+            StudentAssessmentDetailSerializer(
+                assessment,
+                context={
+                    "attempt": attempt,
+                },
+            ).data
         )
 
 
