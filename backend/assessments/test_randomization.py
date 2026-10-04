@@ -124,6 +124,46 @@ class AssessmentRandomizationAPITests(APITestCase):
         self.assertFalse(assessment.randomize_delivery_order)
         self.assertIs(response.data["randomize_delivery_order"], False)
 
+    def test_teacher_lists_expose_randomization_boolean_with_stable_fields(self):
+        canonical = self.make_assessment(
+            title="Canonical list draft",
+            randomize_delivery_order=False,
+        )
+        randomized = self.make_assessment(
+            title="Randomized list draft",
+            randomize_delivery_order=True,
+        )
+        expected_fields = {
+            "id",
+            "title",
+            "subject",
+            "grade_level",
+            "status",
+            "duration_minutes",
+            "randomize_delivery_order",
+            "result_release_mode",
+            "results_released_at",
+            "question_count",
+            "total_points",
+            "created_at",
+            "updated_at",
+        }
+
+        for url in (self.create_url(), reverse("assessments:managed-list")):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                records = {record["id"]: record for record in response.data}
+                self.assertEqual(set(records[canonical.pk]), expected_fields)
+                self.assertEqual(set(records[randomized.pk]), expected_fields)
+                self.assertIs(records[canonical.pk]["randomize_delivery_order"], False)
+                self.assertIs(records[randomized.pk]["randomize_delivery_order"], True)
+                self.assertEqual(records[canonical.pk]["status"], Assessment.Status.DRAFT)
+                self.assertEqual(records[randomized.pk]["status"], Assessment.Status.DRAFT)
+                self.assertEqual(records[canonical.pk]["question_count"], 0)
+                self.assertEqual(records[randomized.pk]["total_points"], 0)
+
     def test_non_draft_cannot_mutate_randomized_delivery_through_authoring_api(self):
         assessment = self.make_assessment(
             status=Assessment.Status.PUBLISHED,

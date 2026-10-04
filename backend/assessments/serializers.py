@@ -203,6 +203,7 @@ class AssessmentListSerializer(serializers.ModelSerializer):
             "grade_level",
             "status",
             "duration_minutes",
+            "randomize_delivery_order",
             "result_release_mode",
             "results_released_at",
             "question_count",
