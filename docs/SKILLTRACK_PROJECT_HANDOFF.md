@@ -3809,7 +3809,7 @@ Result Release Rules v1 is complete, committed, deployed, and production-verifie
 
 **Production verification.** Live QA covered manual assessment creation, student submission and withholding, teacher close/release, archive blocking before release, student result visibility after release, parent report approval/PDF access, post-release archive, and historical student/parent access. The focused frontend regression suite passed `17/17` files and `281/281` tests; TypeScript, targeted lint, and Git diff checks passed. No backend, database, migration, or parent-frontend changes were made in the frontend/BFF slice.
 
-**Roadmap status.** Result Release Rules v1 is complete. Retakes and randomization remain pending under original Phase 2 Area 11; they are not implemented or implied by this milestone.
+**Roadmap status at this milestone.** Result Release Rules v1 was complete; Retakes and Randomization remained pending under original Phase 2 Area 11. Their later completion is recorded in Sections 12.42-12.45.
 
 **Checkpoint.** Current branch `main`, frontend/BFF source checkpoint `1b8305c`; backend release anchor `f11e7f8`.
 
@@ -3865,17 +3865,31 @@ Retakes v1 Slice 3 is complete and production-verified at `f450175 feat: add off
 
 **Production verification.** Commit `f450175` is live on Render and ready on Vercel. Teacher Results showed Attempt 1 and Attempt 2, each at `1/1` and `100%`; the deterministic tie marked Attempt 1 official. Exact Attempt 1 and Attempt 2 detail views worked with separate `submissionId` values, while the legacy assignment-only URL resolved Attempt 1. The Student singular result and list resolved the official Attempt 1. The Parent report request and approval flow targeted Attempt 1, and the approved report retained Attempt 1's score and skills rather than Attempt 2's.
 
-**Deferred scope and roadmap.** Randomization remains pending under the existing Phase 2 Area 11 roadmap. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred. This record does not define or select additional scope.
+**Deferred scope at this milestone.** Randomization was the remaining Phase 2 Area 11 milestone at the Slice 3 checkpoint. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred. Randomization's later completion is recorded in Section 12.45.
 
 **Checkpoint.** Current branch `main`, implementation commit `f450175`; no migration was added.
 
+### 12.45 Phase 2 Area 11 completion: Randomization v1
+
+Phase 2 Area 11 is complete: Result Release Rules v1 (Section 12.41), Retakes v1 (Sections 12.42-12.44), and Randomization v1 are committed, deployed, and production-verified. Randomization milestones are `b090566 feat: add assessment randomization foundation`, `827adf5 feat: randomize student assessment delivery`, `b36d7ee feat: add randomization authoring controls`, and the production contract hotfix `e7a5aed fix: include randomization in assessment lists`.
+
+**Randomization behavior.** `randomize_delivery_order` is one assessment-level boolean, defaulting to `false` and configurable by Teachers only while an assessment is `DRAFT`. When enabled, Student delivery deterministically randomizes both question and choice presentation order per Attempt. The order is stable for that Attempt, while Attempt 2 independently derives its own order. Stable question and choice IDs remain authoritative for drafts, autosave, submission, and deterministic scoring; no seed or order is persisted, no randomization metadata is exposed to Students, and Teacher authoring remains in canonical order.
+
+**Production verification.** A Teacher created a Draft with the setting on and confirmed it persisted after reload. Student Attempt 1 received randomized delivery; refresh preserved the same order and saved answers; and submission/scoring succeeded. After a retake grant, Attempt 2 received a visibly different question/choice order; its refresh preserved its own stable order and saved answers; and submission/scoring succeeded. Attempt 1 scored `2/3` (`67%`) and Attempt 2 `1/3` (`33%`), so the computed official result correctly remained Attempt 1; the Student result page showed `2/3` (`67%`).
+
+**List contract hotfix and deployment note.** The frontend's strict Teacher-list parser requires `randomize_delivery_order`, but `AssessmentListSerializer` initially omitted it. This caused Teacher Assessments to show `Assessments unavailable` even though `GET /api/assessments/managed/` returned HTTP `200`. Commit `e7a5aed` added the real boolean to that serializer; focused hotfix tests passed and production list access was restored. Render's first deployment of that commit encountered a platform/startup port-scan timeout; a clean redeploy of the unchanged commit succeeded and became LIVE.
+
+**Next roadmap area.** Phase 2 Area 12 Question Bank remains the next pending area. This completion does not authorize broader Retakes features, randomization variants, or any other new scope.
+
+**Checkpoint.** Current branch `main`, source checkpoint `e7a5aed`.
+
 ## 13. Work Currently in Progress
 
-### 13.1 Retakes v1 Slice 3 complete; Randomization remains pending
+### 13.1 Phase 2 Area 11 complete; Area 12 Question Bank pending
 
 #### Current state
 
-Retakes v1 Slices 1-3 are complete and production-verified through `f450175 feat: add official retake result semantics`. The completed path includes the Attempt 1 foundation, teacher/admin Attempt 2 grant with isolated timing/draft/submission/recommendation context, and computed official-result selection with cross-role visibility rules. Assignment-based public identity, existing timer/autosave/scoring, and assessment-wide Result Release behavior remain compatible. Randomization remains pending under the existing Phase 2 Area 11 roadmap; this status does not select or define additional implementation scope. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred.
+Phase 2 Area 11 is complete and production-verified through `e7a5aed fix: include randomization in assessment lists`: Result Release Rules v1, Retakes v1 Slices 1-3, and Randomization v1. The completed path includes the Attempt 1 foundation, teacher/admin Attempt 2 grant with isolated timing/draft/submission/recommendation context, computed official-result selection with cross-role visibility rules, and deterministic per-Attempt question/choice delivery order. Assignment-based public identity, existing timer/autosave/scoring, assessment-wide Result Release behavior, and canonical Teacher authoring remain compatible. Phase 2 Area 12 Question Bank is next and remains pending; its scope is not selected by this status update. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred.
 
 #### Historical status through Section 12.39
 
@@ -3903,9 +3917,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Immediate next task
 
-#### A. Retakes v1 Slice 3 complete; Area 11 Randomization remains pending
+#### A. Phase 2 Area 11 complete; Area 12 Question Bank pending
 
-**Superseding roadmap status.** Section 12.44 completes computed official-result selection and cross-role semantics after the Attempt foundation and teacher-controlled Attempt 2 grant in Sections 12.42-12.43. Randomization remains pending under the existing Phase 2 Area 11 roadmap. This update does not select or define its implementation scope. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred.
+**Superseding roadmap status.** Sections 12.41-12.45 complete Phase 2 Area 11: Result Release Rules v1, Retakes v1, and Randomization v1. Phase 2 Area 12 Question Bank is the next pending area; this update does not select or define its implementation scope. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred.
 
 #### Historical roadmap through Section 12.39
 
@@ -4051,7 +4065,7 @@ Use Django admin for initial management.
 - Password reset
 - Notifications
 - Full audit logs
-- Retakes v1 follow-on work beyond completed Slices 1-3: Randomization remains pending under the existing Phase 2 Area 11 roadmap; broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred
+- Retakes v1 follow-on work beyond completed Area 11: broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred
 - Versioning
 - Extended analytics
 - Additional AI providers
@@ -5430,7 +5444,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is **Retakes v1 Slice 3: official result selection and cross-role semantics**, recorded in Section 12.44 and committed at `f450175 feat: add official retake result semantics`. The official Submission is computed from eligible completed attempts using exact percentage and deterministic tie-breaks. Student, Teacher, and Parent visibility follows the locked official-result rules; assignment-keyed compatibility and exact submission review are preserved. Backend and frontend/BFF verification, deployment, and production QA are recorded in Section 12.44.
+The latest completed work is **Phase 2 Area 11 Randomization v1**, recorded in Section 12.45 and completed at `e7a5aed fix: include randomization in assessment lists`. Together, Result Release Rules v1, Retakes v1, and Randomization v1 now form the completed Area 11 path. Randomization uses the DRAFT-only `randomize_delivery_order` setting to derive stable per-Attempt question and choice presentation order while retaining stable IDs for autosave, submission, scoring, and official-result selection. Section 12.45 records its production QA and the assessment-list serializer hotfix.
 
 Before the current Timer milestone, the latest completed work was **backend production-readiness and the live Vercel/Render/Neon deployment** in Section 12.39, committed as `c70d2da12a2ae135f34748bbfa24afcc053fd739 chore: prepare backend for Render and Neon deployment`. That historical milestone remains the deployment record; see Section 12.39 for its architecture and QA evidence.
 
@@ -5448,7 +5462,7 @@ Before that, the latest completed work was **Basic Role Dashboards and Presentat
 
 Chronology: before AI Assessment Assistant v1, the latest completed work was Basic Role Dashboards and Presentation Polish v1 (Milestone 2I), recorded in Section 12.31. The detailed historical paragraph below is retained.
 
-No implementation work is currently in progress. Retakes v1 Slices 1-3 are complete at `f450175`. Randomization remains pending under the existing Phase 2 Area 11 roadmap; this summary does not select or define its scope.
+No implementation work is currently in progress. Phase 2 Area 11 is complete through `e7a5aed`; Phase 2 Area 12 Question Bank is the next pending area, and this summary does not select or define its scope.
 
 Before that, the latest completed work was **Teacher Results Review v1** recorded in Section 12.29: a teacher-facing, strictly read-only workflow (built on the pre-existing `Submission`/`StudentAssessmentAssignment` models and the existing `compute_skill_breakdown` service, with no new migration) that lets a TEACHER or ADMIN list submitted results for, and view the detail of, only the assessments they personally created. ADMIN remains owner-scoped, not globally scoped. Cross-owner access, a nonexistent assessment, a mismatched assignment/assessment pair, and an unsubmitted assignment's detail all return the same generic unavailable/not-found response; STUDENT and PARENT are denied. Targeted backend tests passed 17/17, the full Django suite passed 562/562, Django system check passed with 0 issues, frontend lint passed with zero errors/warnings, the frontend production build passed, and controlled browser QA passed for the teacher submitted-results list, teacher individual result detail, the Administrator cross-owner generic unavailable state, and the Student role guard (Parent denial was not separately browser-tested; see Section 12.29). The committed source checkpoint for that milestone was `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow` (16 files changed, 1,593 insertions, 2 deletions).
 
@@ -5578,7 +5592,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. Retakes v1 Slices 1-3 are complete through `f450175 feat: add official retake result semantics`. Randomization remains pending under the existing Phase 2 Area 11 roadmap.
+No implementation work is currently in progress. Phase 2 Area 11 is complete through `e7a5aed fix: include randomization in assessment lists`; Phase 2 Area 12 Question Bank is next and remains pending.
 
 #### Historical status before Section 12.40
 
@@ -5586,7 +5600,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Retakes v1 Slice 3 is complete at `f450175 feat: add official retake result semantics`. Randomization remains pending as already recorded under Phase 2 Area 11; this handoff update does not select or define that scope. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Attempt foundation, Attempt 2 grant, or official-result behavior without a confirmed defect.
+Phase 2 Area 11 is complete through `e7a5aed fix: include randomization in assessment lists`. The next pending area is Area 12 Question Bank; inspect the current repository and approved roadmap before selecting its exact bounded scope. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, or Randomization behavior without a confirmed defect.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6061,12 +6075,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Unified role workspace-home design and sidebar-height consistency fix (Section 12.38)
 - Backend production-readiness and live Vercel/Render/Neon deployment (Section 12.39)
 - Student Assessment Experience: scheduling, timer, autosave, and hard-stop expiry (Section 12.40)
-- Retakes v1 Attempt foundation, teacher-controlled Attempt 2 grant, and official result selection (Sections 12.42-12.44)
-- Assessment Result Release Rules v1 (Section 12.41)
+- Phase 2 Area 11: Result Release Rules v1, Retakes v1, and Randomization v1 (Sections 12.41-12.45)
 
 ### Current status
 
-Current source checkpoint: `f450175 feat: add official retake result semantics` (Section 12.44), following Retakes v1 Slices 1-2 and Result Release v1. Assessment lifecycle, scheduling, timer/autosave, hard-stop expiry, Result Release Rules v1, and Retakes v1 Slices 1-3 are complete and production-verified. Render is live and Vercel is ready on `f450175`. Section 12.44 records backend verification (targeted `78/78`, assessments `696/696`, Parent `37/37`) and frontend/BFF verification (focused `63/63`, adjacent `39/39`, route compatibility `23/23`, stale-state/mismatch `26/26`), plus TypeScript, targeted ESLint, Django, migration-drift, and diff checks. Randomization remains pending under the existing Phase 2 Area 11 roadmap; this does not authorize additional scope.
+Current source checkpoint: `e7a5aed fix: include randomization in assessment lists` (Section 12.45). Assessment lifecycle, scheduling, timer/autosave, hard-stop expiry, Result Release Rules v1, Retakes v1, and Randomization v1 are complete and production-verified. Render is LIVE and Vercel is ready on `e7a5aed`. Section 12.45 records the randomization production QA, the Teacher-list parser/serializer contract regression, and its successful same-commit redeploy after an initial platform/startup port-scan timeout. Phase 2 Area 12 Question Bank is next and remains pending; this does not authorize additional scope.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6154,7 +6167,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Retakes v1 Slices 1-3 are complete. The completed path is lifecycle -> scheduling -> individual assignment -> Start -> timer -> autosave -> expiry hard stop -> Attempt 1 foundation -> teacher/admin Attempt 2 grant with isolated attempt state -> computed official result selection and cross-role visibility. Randomization remains pending under the existing Phase 2 Area 11 roadmap. Do not infer or add scope beyond that existing roadmap; broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred.
+Phase 2 Area 11 is complete: lifecycle -> scheduling -> individual assignment -> Start -> timer -> autosave -> expiry hard stop -> Result Release Rules v1 -> Attempt 1 foundation -> teacher/admin Attempt 2 grant with isolated attempt state -> computed official result selection and cross-role visibility -> deterministic Randomization v1. The next pending area is Area 12 Question Bank. Do not infer or add scope beyond the approved roadmap; broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
