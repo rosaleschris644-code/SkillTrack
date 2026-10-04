@@ -115,6 +115,73 @@ describe("StudentAssessmentTakeForm", () => {
     expect(screen.getByText(/Once submitted, your answers cannot be changed/i)).toBeInTheDocument();
   });
 
+  it("keeps the server-provided delivery order and restores draft answers by IDs", async () => {
+    const reorderedAssessment: StudentAssessmentDetail = {
+      ...assessment,
+      questions: [
+        {
+          ...assessment.questions[1],
+          position: 1,
+          choices: [
+            { ...assessment.questions[1].choices[1], position: 1 },
+            { ...assessment.questions[1].choices[0], position: 2 },
+          ],
+        },
+        {
+          ...assessment.questions[0],
+          position: 2,
+          choices: [
+            { ...assessment.questions[0].choices[1], position: 1 },
+            { ...assessment.questions[0].choices[0], position: 2 },
+          ],
+        },
+      ],
+    };
+    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        revision: 2,
+        updated_at: "2026-10-04T09:00:00Z",
+        answers: [
+          { question_id: 12, choice_id: 104 },
+          { question_id: 11, choice_id: 101 },
+        ],
+      },
+    });
+
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={reorderedAssessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    const [firstQuestion, secondQuestion] = screen.getAllByRole("group");
+    expect(
+      within(firstQuestion).getByRole("heading", {
+        name: "Which planet is closest to the Sun?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(firstQuestion).getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+    ).toEqual(["104", "103"]);
+    expect(
+      within(secondQuestion).getByRole("heading", {
+        name: "Which material conducts electricity?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(secondQuestion).getAllByRole("radio").map((radio) => radio.getAttribute("value")),
+    ).toEqual(["102", "101"]);
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "Mars" })).toBeChecked();
+      expect(screen.getByRole("radio", { name: "Copper" })).toBeChecked();
+    });
+  });
+
   it("groups each visible question header and its choices inside one semantic card", () => {
     render(
       <StudentAssessmentTakeForm

@@ -25,6 +25,7 @@ const base: Omit<AssessmentListItem, "id" | "title" | "status"> = {
   subject: "Science",
   grade_level: "Grade 8",
   duration_minutes: 30,
+  randomize_delivery_order: false,
   result_release_mode: "IMMEDIATE",
   results_released_at: null,
   question_count: 2,

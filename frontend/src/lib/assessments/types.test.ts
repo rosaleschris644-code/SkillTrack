@@ -172,6 +172,7 @@ const baseAssessment = {
   grade_level: "Grade 7",
   status: "DRAFT",
   duration_minutes: 30,
+  randomize_delivery_order: false,
   result_release_mode: "IMMEDIATE",
   results_released_at: null,
   total_points: 0,
@@ -192,6 +193,33 @@ const offering = {
 };
 
 describe("parseAssessmentDetail curriculum context", () => {
+  it("requires an exact randomization boolean", () => {
+    expect(
+      parseAssessmentDetail({
+        ...baseAssessment,
+        curriculum_subject: offering,
+        randomize_delivery_order: false,
+      })?.randomize_delivery_order,
+    ).toBe(false);
+    expect(
+      parseAssessmentDetail({
+        ...baseAssessment,
+        curriculum_subject: offering,
+        randomize_delivery_order: true,
+      })?.randomize_delivery_order,
+    ).toBe(true);
+    expect(
+      parseAssessmentDetail({
+        ...baseAssessment,
+        curriculum_subject: offering,
+        randomize_delivery_order: "true",
+      }),
+    ).toBeNull();
+    const missing = { ...baseAssessment };
+    Reflect.deleteProperty(missing, "randomize_delivery_order");
+    expect(parseAssessmentDetail({ ...missing, curriculum_subject: offering })).toBeNull();
+  });
+
   it("accepts an active nested offering", () => {
     const result = parseAssessmentDetail({
       ...baseAssessment,
@@ -237,6 +265,7 @@ describe("assessment lifecycle parsers", () => {
     subject: "Science",
     grade_level: "Grade 8",
     duration_minutes: 20,
+    randomize_delivery_order: false,
     result_release_mode: "IMMEDIATE",
     results_released_at: null,
     question_count: 2,

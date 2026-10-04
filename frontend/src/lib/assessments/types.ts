@@ -28,6 +28,7 @@ export interface AssessmentMetadataInput {
   grade_level: string;
   duration_minutes: number | null;
   curriculum_subject?: number;
+  randomize_delivery_order?: boolean;
 }
 
 export interface AssessmentUpdateMetadataInput {
@@ -39,6 +40,7 @@ export interface AssessmentUpdateMetadataInput {
   grade_level?: string;
   curriculum_subject?: number;
   result_release_mode?: ResultReleaseMode;
+  randomize_delivery_order?: boolean;
 }
 
 export interface AssessmentCreateMetadataInput {
@@ -48,6 +50,7 @@ export interface AssessmentCreateMetadataInput {
   duration_minutes: number | null;
   curriculum_subject: number;
   result_release_mode?: ResultReleaseMode;
+  randomize_delivery_order?: boolean;
 }
 
 export type AssessmentMetadataField = keyof AssessmentMetadataInput;
@@ -134,6 +137,7 @@ export interface AssessmentListItem {
   grade_level: string;
   status: AssessmentStatus;
   duration_minutes: number | null;
+  randomize_delivery_order: boolean;
   result_release_mode: ResultReleaseMode;
   results_released_at: string | null;
   question_count: number;
@@ -220,6 +224,7 @@ export interface AssessmentDetail {
   curriculum_subject: AssessmentCurriculumSubject | null;
   status: AssessmentStatus;
   duration_minutes: number | null;
+  randomize_delivery_order: boolean;
   result_release_mode: ResultReleaseMode;
   results_released_at: string | null;
   total_points: number;
@@ -844,6 +849,7 @@ export function parseAssessmentListItem(
     subject,
     grade_level,
     status,
+    randomize_delivery_order,
     result_release_mode,
     question_count,
     total_points,
@@ -857,6 +863,7 @@ export function parseAssessmentListItem(
     !isString(grade_level) ||
     !isAssessmentStatus(status) ||
     duration === false ||
+    typeof randomize_delivery_order !== "boolean" ||
     !isResultReleaseMode(result_release_mode) ||
     releasedAt === false ||
     !isIntegerAtLeast(question_count, 0) ||
@@ -874,6 +881,7 @@ export function parseAssessmentListItem(
     grade_level,
     status,
     duration_minutes: duration,
+    randomize_delivery_order,
     result_release_mode,
     results_released_at: releasedAt,
     question_count,
@@ -1864,6 +1872,7 @@ export function parseAssessmentDetail(
     subject,
     grade_level,
     status,
+    randomize_delivery_order,
     result_release_mode,
     total_points,
     created_at,
@@ -1879,6 +1888,7 @@ export function parseAssessmentDetail(
     !isString(grade_level) ||
     !isAssessmentStatus(status) ||
     duration === false ||
+    typeof randomize_delivery_order !== "boolean" ||
     !isResultReleaseMode(result_release_mode) ||
     releasedAt === false ||
     curriculumSubject === false ||
@@ -1901,6 +1911,7 @@ export function parseAssessmentDetail(
     curriculum_subject: curriculumSubject,
     status,
     duration_minutes: duration,
+    randomize_delivery_order,
     result_release_mode,
     results_released_at: releasedAt,
     total_points,

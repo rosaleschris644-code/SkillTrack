@@ -54,6 +54,7 @@ const assessment = {
   },
   status: "DRAFT" as const,
   duration_minutes: 30,
+  randomize_delivery_order: false,
   result_release_mode: "IMMEDIATE" as const,
   results_released_at: null,
   total_points: 0,
@@ -76,6 +77,50 @@ beforeEach(() => {
 });
 
 describe("AssessmentMetadataForm curriculum mutation payloads", () => {
+  it("defaults student delivery randomization off and sends the exact boolean", async () => {
+    const user = userEvent.setup();
+    render(<AssessmentMetadataForm mode="create" onSaved={vi.fn()} />);
+
+    const randomize = screen.getByRole("checkbox", {
+      name: "Randomize question and choice order",
+    });
+    expect(randomize).not.toBeChecked();
+    await user.click(randomize);
+    await user.selectOptions(screen.getByLabelText("Curriculum offering"), "17");
+    await user.type(screen.getByLabelText("Title"), "Randomized quiz");
+    await user.click(screen.getByRole("button", { name: /create draft/i }));
+
+    expect(mockCreateAssessment).toHaveBeenCalledWith(
+      expect.objectContaining({ randomize_delivery_order: true }),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("preloads and can disable an enabled draft randomization setting", async () => {
+    const user = userEvent.setup();
+    render(
+      <AssessmentMetadataForm
+        mode="edit"
+        assessmentId={assessment.id}
+        initialAssessment={{ ...assessment, randomize_delivery_order: true }}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    const randomize = await screen.findByRole("checkbox", {
+      name: "Randomize question and choice order",
+    });
+    expect(randomize).toBeChecked();
+    await user.click(randomize);
+    await user.click(screen.getByRole("button", { name: /save details/i }));
+
+    expect(mockUpdateAssessment).toHaveBeenCalledWith(
+      assessment.id,
+      expect.objectContaining({ randomize_delivery_order: false }),
+      expect.any(AbortSignal),
+    );
+  });
+
   it("lets a draft select manual result release and sends it in the create payload", async () => {
     const user = userEvent.setup();
     render(<AssessmentMetadataForm mode="create" onSaved={vi.fn()} />);
@@ -120,6 +165,11 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
     expect(
       screen.queryByRole("radio", { name: /release results after closing/i }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Randomize question and choice order",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("omits unchanged offering and derived fields", async () => {
@@ -133,6 +183,11 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
     );
 
     await screen.findByLabelText("Curriculum offering");
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Randomize question and choice order",
+      }),
+    ).not.toBeChecked();
     await userEvent.setup().click(screen.getByRole("button", { name: /save details/i }));
 
     expect(mockUpdateAssessment).toHaveBeenCalledWith(
@@ -143,6 +198,9 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
         grade_level: expect.anything(),
       }),
       expect.any(AbortSignal),
+    );
+    expect(mockUpdateAssessment.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ randomize_delivery_order: false }),
     );
   });
 

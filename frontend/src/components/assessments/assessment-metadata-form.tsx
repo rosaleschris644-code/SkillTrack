@@ -37,6 +37,7 @@ interface FormValues {
   duration_minutes: string;
   curriculum_subject: string;
   result_release_mode: "IMMEDIATE" | "MANUAL";
+  randomize_delivery_order: boolean;
 }
 
 type OfferingOption = CurriculumSubjectRecord | AssessmentCurriculumSubject;
@@ -57,6 +58,7 @@ const EMPTY_VALUES: FormValues = {
   duration_minutes: "",
   curriculum_subject: "",
   result_release_mode: "IMMEDIATE",
+  randomize_delivery_order: false,
 };
 
 function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
@@ -70,6 +72,7 @@ function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
     duration_minutes: assessment.duration_minutes?.toString() ?? "",
     curriculum_subject: assessment.curriculum_subject?.id.toString() ?? "",
     result_release_mode: assessment.result_release_mode,
+    randomize_delivery_order: assessment.randomize_delivery_order,
   };
 }
 
@@ -126,6 +129,7 @@ function updateMetadataFromValues(
     instructions: values.instructions.trim(),
     duration_minutes: duration ? Number(duration) : null,
     result_release_mode: values.result_release_mode,
+    randomize_delivery_order: values.randomize_delivery_order,
   };
   if (values.curriculum_subject) {
     if (
@@ -154,6 +158,7 @@ function createMetadataFromValues(values: FormValues): AssessmentCreateMetadataI
     instructions: values.instructions.trim(),
     duration_minutes: duration ? Number(duration) : null,
     result_release_mode: values.result_release_mode,
+    randomize_delivery_order: values.randomize_delivery_order,
     curriculum_subject: Number(values.curriculum_subject),
   };
 }
@@ -522,6 +527,45 @@ export function AssessmentMetadataForm({
                 </span>
               </label>
             </div>
+          </fieldset>
+        ) : null}
+
+        {(mode === "create" || initialAssessment?.status === "DRAFT") ? (
+          <fieldset disabled={isPending}>
+            <legend className="text-sm font-medium text-foreground">
+              Student delivery
+            </legend>
+            <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-input p-3 text-sm">
+              <input
+                type="checkbox"
+                name="randomize_delivery_order"
+                checked={values.randomize_delivery_order}
+                aria-labelledby="randomize-delivery-label"
+                aria-describedby="randomize-delivery-help"
+                onChange={(event) =>
+                  setValues((current) => ({
+                    ...current,
+                    randomize_delivery_order: event.target.checked,
+                  }))
+                }
+                className="mt-0.5 size-4 accent-sky-700"
+              />
+              <span>
+                <span
+                  id="randomize-delivery-label"
+                  className="block font-medium"
+                >
+                  Randomize question and choice order
+                </span>
+                <span
+                  id="randomize-delivery-help"
+                  className="mt-1 block text-muted-foreground"
+                >
+                  Students keep the same order for an attempt. Retakes may use
+                  a different order.
+                </span>
+              </span>
+            </label>
           </fieldset>
         ) : null}
 
