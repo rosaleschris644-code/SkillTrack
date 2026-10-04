@@ -261,6 +261,165 @@ class QuestionSkill(models.Model):
         return f"{self.question} — {self.skill}"
 
 
+class QuestionBankItem(models.Model):
+    class QuestionType(models.TextChoices):
+        MCQ = "MCQ", "Multiple choice"
+
+    class Difficulty(models.TextChoices):
+        EASY = "easy", "Easy"
+        MEDIUM = "medium", "Medium"
+        HARD = "hard", "Hard"
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="question_bank_items",
+    )
+    curriculum_subject = models.ForeignKey(
+        "academics.CurriculumSubject",
+        on_delete=models.PROTECT,
+        related_name="question_bank_items",
+    )
+    question_type = models.CharField(
+        max_length=16,
+        choices=QuestionType.choices,
+        default=QuestionType.MCQ,
+    )
+    difficulty = models.CharField(
+        max_length=10,
+        choices=Difficulty.choices,
+        null=True,
+        blank=True,
+    )
+    prompt = models.TextField()
+    explanation = models.TextField(blank=True)
+    points = models.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+    )
+    creation_request_id = models.UUIDField()
+    skills = models.ManyToManyField(
+        "academics.Skill",
+        through="QuestionBankItemSkill",
+        related_name="question_bank_items",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-updated_at", "-id")
+        indexes = [
+            models.Index(
+                fields=("owner", "-updated_at"),
+                name="qbank_owner_updated_idx",
+            ),
+            models.Index(
+                fields=("owner", "curriculum_subject"),
+                name="qbank_owner_curric_idx",
+            ),
+            models.Index(
+                fields=("owner", "question_type", "difficulty"),
+                name="qbank_owner_type_diff_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("owner", "creation_request_id"),
+                name="qbank_owner_request_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(question_type="MCQ"),
+                name="qbank_question_type_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(difficulty__isnull=True)
+                    | Q(difficulty__in=("easy", "medium", "hard"))
+                ),
+                name="qbank_difficulty_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(points__gte=1, points__lte=100),
+                name="qbank_points_range",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if not self.owner_id:
+            return
+        try:
+            owner = self.owner
+        except ObjectDoesNotExist:
+            return
+        user_model = get_user_model()
+        if owner.role != user_model.Role.TEACHER:
+            raise ValidationError(
+                {"owner": "Question Bank items must be owned by a teacher."}
+            )
+
+    def __str__(self):
+        return self.prompt[:60]
+
+
+class QuestionBankChoice(models.Model):
+    bank_item = models.ForeignKey(
+        QuestionBankItem,
+        on_delete=models.CASCADE,
+        related_name="choices",
+    )
+    text = models.TextField()
+    position = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)],
+    )
+    is_correct = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("bank_item", "position"),
+                name="qbankchoice_item_position_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(position__gte=1),
+                name="qbankchoice_position_gte_1",
+            ),
+            models.UniqueConstraint(
+                fields=("bank_item",),
+                condition=Q(is_correct=True),
+                name="qbankchoice_one_correct_per_item",
+            ),
+        ]
+
+    def __str__(self):
+        return self.text[:60]
+
+
+class QuestionBankItemSkill(models.Model):
+    bank_item = models.ForeignKey(
+        QuestionBankItem,
+        on_delete=models.CASCADE,
+        related_name="skill_links",
+    )
+    skill = models.ForeignKey(
+        "academics.Skill",
+        on_delete=models.PROTECT,
+        related_name="question_bank_links",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("bank_item", "skill"),
+                name="qbankitemskill_item_skill_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.bank_item} — {self.skill}"
+
+
 class StudentAssessmentAssignment(models.Model):
     assessment = models.ForeignKey(
         Assessment,

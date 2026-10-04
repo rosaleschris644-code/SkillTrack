@@ -4,6 +4,7 @@ from datetime import datetime
 from datetime import timedelta
 from hashlib import sha256
 from itertools import islice
+from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
@@ -17,11 +18,15 @@ from django.db.models.deletion import ProtectedError
 from django.http import Http404
 from django.utils import timezone
 
+from academics.models import CurriculumSubject
 from academics.models import Skill
 
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import QuestionBankChoice
+from .models import QuestionBankItem
+from .models import QuestionBankItemSkill
 from .models import QuestionSkill
 from .models import ResultRecommendation
 from .models import StudentAnswer
@@ -59,6 +64,19 @@ class AssessmentValidationResult:
             "valid": self.valid,
             "errors": [error.as_dict() for error in self.errors],
         }
+
+
+@dataclass(frozen=True)
+class QuestionBankAggregatePayload:
+    creation_request_id: UUID
+    curriculum_subject_id: int
+    question_type: str
+    difficulty: str | None
+    prompt: str
+    explanation: str
+    points: int
+    choices: tuple[tuple[int, str, bool], ...]
+    skill_ids: tuple[int, ...]
 
 
 ASSESSMENT_INVALID_TRANSITION_CODE = "assessment.invalid_transition"
@@ -2460,3 +2478,349 @@ def approve_ai_question_draft(
             ) from exc
 
     return Question.objects.prefetch_related("choices", "skills").get(pk=question.pk)
+
+
+QUESTION_BANK_INVALID_CODE = "question_bank.invalid"
+QUESTION_BANK_INVALID_MESSAGE = "The Question Bank item is invalid."
+QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE = "question_bank.idempotency_conflict"
+QUESTION_BANK_IDEMPOTENCY_CONFLICT_MESSAGE = (
+    "This creation request conflicts with an existing Question Bank item."
+)
+QUESTION_BANK_IMMUTABLE_REQUEST_CODE = "question_bank.immutable_creation_request"
+QUESTION_BANK_IMMUTABLE_REQUEST_MESSAGE = (
+    "The creation request identifier cannot be changed."
+)
+
+
+def _question_bank_validation_error(message=QUESTION_BANK_INVALID_MESSAGE, *, code=None):
+    return ValidationError(message, code=code or QUESTION_BANK_INVALID_CODE)
+
+
+def _question_bank_positive_integer(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise _question_bank_validation_error()
+    return value
+
+
+def _normalize_question_bank_payload(
+    *,
+    creation_request_id,
+    curriculum_subject_id,
+    question_type,
+    difficulty,
+    prompt,
+    explanation,
+    points,
+    choices,
+    skill_ids,
+):
+    try:
+        request_id = (
+            creation_request_id
+            if isinstance(creation_request_id, UUID)
+            else UUID(str(creation_request_id))
+        )
+    except (AttributeError, TypeError, ValueError):
+        raise _question_bank_validation_error() from None
+
+    curriculum_id = _question_bank_positive_integer(curriculum_subject_id)
+    if question_type != QuestionBankItem.QuestionType.MCQ:
+        raise _question_bank_validation_error()
+    if difficulty not in {None, *QuestionBankItem.Difficulty.values}:
+        raise _question_bank_validation_error()
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise _question_bank_validation_error()
+    if not isinstance(explanation, str):
+        raise _question_bank_validation_error()
+    normalized_points = _question_bank_positive_integer(points)
+    if normalized_points > 100:
+        raise _question_bank_validation_error()
+
+    if not isinstance(choices, (list, tuple)) or len(choices) < 2:
+        raise _question_bank_validation_error()
+    normalized_choices = []
+    seen_positions = set()
+    correct_count = 0
+    for choice in choices:
+        if not isinstance(choice, dict) or set(choice) != {
+            "text",
+            "position",
+            "is_correct",
+        }:
+            raise _question_bank_validation_error()
+        text = choice["text"]
+        if not isinstance(text, str) or not text.strip():
+            raise _question_bank_validation_error()
+        position = _question_bank_positive_integer(choice["position"])
+        if position in seen_positions:
+            raise _question_bank_validation_error()
+        is_correct = choice["is_correct"]
+        if not isinstance(is_correct, bool):
+            raise _question_bank_validation_error()
+        seen_positions.add(position)
+        correct_count += int(is_correct)
+        normalized_choices.append((position, text.strip(), is_correct))
+    normalized_choices.sort(key=lambda value: value[0])
+    if [value[0] for value in normalized_choices] != list(
+        range(1, len(normalized_choices) + 1)
+    ):
+        raise _question_bank_validation_error()
+    if correct_count != 1:
+        raise _question_bank_validation_error()
+
+    if not isinstance(skill_ids, (list, tuple)) or not skill_ids:
+        raise _question_bank_validation_error()
+    normalized_skill_ids = tuple(
+        _question_bank_positive_integer(skill_id) for skill_id in skill_ids
+    )
+    if len(set(normalized_skill_ids)) != len(normalized_skill_ids):
+        raise _question_bank_validation_error()
+
+    return QuestionBankAggregatePayload(
+        creation_request_id=request_id,
+        curriculum_subject_id=curriculum_id,
+        question_type=question_type,
+        difficulty=difficulty,
+        prompt=prompt.strip(),
+        explanation=explanation.strip(),
+        points=normalized_points,
+        choices=tuple(normalized_choices),
+        skill_ids=tuple(sorted(normalized_skill_ids)),
+    )
+
+
+def _require_question_bank_teacher(actor):
+    user_model = get_user_model()
+    if actor is None or actor.role != user_model.Role.TEACHER:
+        raise PermissionDenied
+
+
+def _lock_question_bank_dependencies(payload):
+    curriculum_subject = (
+        CurriculumSubject.objects.select_for_update()
+        .filter(pk=payload.curriculum_subject_id, is_active=True)
+        .first()
+    )
+    if curriculum_subject is None:
+        raise _question_bank_validation_error()
+
+    skills = list(
+        Skill.objects.select_for_update()
+        .filter(pk__in=payload.skill_ids)
+        .order_by("pk")
+    )
+    if tuple(skill.pk for skill in skills) != payload.skill_ids:
+        raise _question_bank_validation_error()
+    if any(not skill.is_active for skill in skills):
+        raise _question_bank_validation_error()
+    compatible_ids = set(
+        Skill.objects.filter(
+            pk__in=payload.skill_ids,
+            curriculum_subjects=curriculum_subject,
+        ).values_list("pk", flat=True)
+    )
+    if compatible_ids != set(payload.skill_ids):
+        raise _question_bank_validation_error()
+    return curriculum_subject, skills
+
+
+def _question_bank_item_queryset():
+    return QuestionBankItem.objects.select_related(
+        "owner",
+        "curriculum_subject",
+    ).prefetch_related("choices", "skills")
+
+
+def _question_bank_payload_from_item(item):
+    return QuestionBankAggregatePayload(
+        creation_request_id=item.creation_request_id,
+        curriculum_subject_id=item.curriculum_subject_id,
+        question_type=item.question_type,
+        difficulty=item.difficulty,
+        prompt=item.prompt,
+        explanation=item.explanation,
+        points=item.points,
+        choices=tuple(
+            (choice.position, choice.text, choice.is_correct)
+            for choice in item.choices.all()
+        ),
+        skill_ids=tuple(sorted(skill.pk for skill in item.skills.all())),
+    )
+
+
+def _resolve_question_bank_creation_retry(item, payload):
+    if _question_bank_payload_from_item(item) != payload:
+        raise ValidationError(
+            QUESTION_BANK_IDEMPOTENCY_CONFLICT_MESSAGE,
+            code=QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE,
+        )
+    return item
+
+
+def _create_question_bank_children(item, payload, skills):
+    QuestionBankChoice.objects.bulk_create(
+        QuestionBankChoice(
+            bank_item=item,
+            position=position,
+            text=text,
+            is_correct=is_correct,
+        )
+        for position, text, is_correct in payload.choices
+    )
+    QuestionBankItemSkill.objects.bulk_create(
+        QuestionBankItemSkill(bank_item=item, skill=skill) for skill in skills
+    )
+
+
+def create_question_bank_item(
+    actor,
+    *,
+    creation_request_id,
+    curriculum_subject_id,
+    question_type,
+    difficulty,
+    prompt,
+    explanation="",
+    points,
+    choices,
+    skill_ids,
+):
+    """Create one owned Question Bank aggregate with retry idempotency."""
+    _require_question_bank_teacher(actor)
+    payload = _normalize_question_bank_payload(
+        creation_request_id=creation_request_id,
+        curriculum_subject_id=curriculum_subject_id,
+        question_type=question_type,
+        difficulty=difficulty,
+        prompt=prompt,
+        explanation=explanation,
+        points=points,
+        choices=choices,
+        skill_ids=skill_ids,
+    )
+
+    try:
+        with transaction.atomic():
+            existing = (
+                _question_bank_item_queryset()
+                .select_for_update()
+                .filter(
+                    owner=actor,
+                    creation_request_id=payload.creation_request_id,
+                )
+                .first()
+            )
+            if existing is not None:
+                return _resolve_question_bank_creation_retry(existing, payload)
+
+            curriculum_subject, skills = _lock_question_bank_dependencies(payload)
+            item = QuestionBankItem(
+                owner=actor,
+                curriculum_subject=curriculum_subject,
+                question_type=payload.question_type,
+                difficulty=payload.difficulty,
+                prompt=payload.prompt,
+                explanation=payload.explanation,
+                points=payload.points,
+                creation_request_id=payload.creation_request_id,
+            )
+            # The aggregate has already been normalized and its dependencies
+            # validated. Let the database arbitrate the owner/request UUID race
+            # so the IntegrityError recovery below can return the winner.
+            item.full_clean(validate_unique=False, validate_constraints=False)
+            item.save()
+            _create_question_bank_children(item, payload, skills)
+            item_id = item.pk
+    except IntegrityError:
+        existing = _question_bank_item_queryset().filter(
+            owner=actor,
+            creation_request_id=payload.creation_request_id,
+        ).first()
+        if existing is None:
+            raise
+        return _resolve_question_bank_creation_retry(existing, payload)
+
+    return _question_bank_item_queryset().get(pk=item_id)
+
+
+def update_question_bank_item(
+    item_id,
+    actor,
+    *,
+    curriculum_subject_id,
+    question_type,
+    difficulty,
+    prompt,
+    explanation="",
+    points,
+    choices,
+    skill_ids,
+    creation_request_id=None,
+):
+    """Atomically replace the editable content of one owned bank aggregate."""
+    _require_question_bank_teacher(actor)
+    with transaction.atomic():
+        item = (
+            QuestionBankItem.objects.select_for_update()
+            .filter(pk=item_id, owner=actor)
+            .first()
+        )
+        if item is None:
+            raise Http404
+
+        if creation_request_id is not None:
+            try:
+                supplied_request_id = (
+                    creation_request_id
+                    if isinstance(creation_request_id, UUID)
+                    else UUID(str(creation_request_id))
+                )
+            except (AttributeError, TypeError, ValueError):
+                raise _question_bank_validation_error() from None
+            if supplied_request_id != item.creation_request_id:
+                raise ValidationError(
+                    QUESTION_BANK_IMMUTABLE_REQUEST_MESSAGE,
+                    code=QUESTION_BANK_IMMUTABLE_REQUEST_CODE,
+                )
+
+        payload = _normalize_question_bank_payload(
+            creation_request_id=item.creation_request_id,
+            curriculum_subject_id=curriculum_subject_id,
+            question_type=question_type,
+            difficulty=difficulty,
+            prompt=prompt,
+            explanation=explanation,
+            points=points,
+            choices=choices,
+            skill_ids=skill_ids,
+        )
+        curriculum_subject, skills = _lock_question_bank_dependencies(payload)
+
+        item.curriculum_subject = curriculum_subject
+        item.question_type = payload.question_type
+        item.difficulty = payload.difficulty
+        item.prompt = payload.prompt
+        item.explanation = payload.explanation
+        item.points = payload.points
+        item.full_clean()
+        item.save()
+        item.choices.all().delete()
+        item.skill_links.all().delete()
+        _create_question_bank_children(item, payload, skills)
+        item_id = item.pk
+
+    return _question_bank_item_queryset().get(pk=item_id)
+
+
+def delete_question_bank_item(item_id, actor):
+    """Hard-delete one owned bank aggregate after locking its parent row."""
+    _require_question_bank_teacher(actor)
+    with transaction.atomic():
+        item = (
+            QuestionBankItem.objects.select_for_update()
+            .filter(pk=item_id, owner=actor)
+            .first()
+        )
+        if item is None:
+            raise Http404
+        item.delete()
