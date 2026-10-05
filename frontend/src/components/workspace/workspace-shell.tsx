@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpenCheck,
+  BookOpenText,
   CalendarRange,
   ChevronDown,
   CircleDashed,
@@ -284,6 +285,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const initials = getInitials(user);
   const logoutPending = isLoggingOut || isLeaving;
   const canAuthorAssessments = user.role === "TEACHER";
+  const canManageQuestionBank = user.role === "TEACHER";
   const canViewAssignedAssessments = user.role === "STUDENT";
   const canManageCurriculum = user.role === "ADMIN";
   const canManageSchoolSetup = user.role === "ADMIN";
@@ -294,6 +296,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",
   );
+  const questionBankIsCurrent = pathname.startsWith("/workspace/question-bank");
   const assignedAreCurrent = pathname.startsWith("/workspace/assigned");
   const curriculumIsCurrent = pathname.startsWith("/workspace/curriculum");
   const schoolSetupIsCurrent = pathname.startsWith("/workspace/school-setup");
@@ -316,6 +319,13 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
       icon: ClipboardList,
       isCurrent: assessmentsAreCurrent,
       isVisible: canAuthorAssessments,
+    },
+    {
+      href: "/workspace/question-bank",
+      label: "Question Bank",
+      icon: BookOpenText,
+      isCurrent: questionBankIsCurrent,
+      isVisible: canManageQuestionBank,
     },
     {
       href: "/workspace/parent-requests",
@@ -542,6 +552,21 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               >
                 <ClipboardList aria-hidden="true" className="size-4" />
                 Assessments
+              </Link>
+            ) : null}
+            {canManageQuestionBank ? (
+              <Link
+                href="/workspace/question-bank"
+                data-question-bank-nav
+                aria-current={questionBankIsCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  questionBankIsCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
+                }`}
+              >
+                <BookOpenText aria-hidden="true" className="size-4" />
+                Question Bank
               </Link>
             ) : null}
             {canViewParentRequests ? (

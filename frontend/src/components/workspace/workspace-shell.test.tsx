@@ -147,6 +147,38 @@ describe("WorkspaceShell assessments navigation", () => {
   );
 });
 
+describe("WorkspaceShell Question Bank navigation", () => {
+  it("shows a dedicated Question Bank link for a teacher", () => {
+    renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+      user: MOCK_USERS.TEACHER,
+    });
+
+    expect(screen.getByRole("link", { name: /^question bank$/i })).toHaveAttribute(
+      "href",
+      "/workspace/question-bank",
+    );
+  });
+
+  it.each(["ADMIN", "STUDENT", "PARENT"] as const)(
+    "hides Question Bank navigation for role %s",
+    (role) => {
+      renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+        user: MOCK_USERS[role],
+      });
+      expect(screen.queryByRole("link", { name: /^question bank$/i })).not.toBeInTheDocument();
+    },
+  );
+
+  it("marks Question Bank current without marking Assessments current", () => {
+    navigationMocks.pathname = "/workspace/question-bank";
+    renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
+      user: MOCK_USERS.TEACHER,
+    });
+    expect(screen.getByRole("link", { name: /^question bank$/i })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^assessments$/i })).not.toHaveAttribute("aria-current");
+  });
+});
+
 describe("WorkspaceShell administrator workspace overview", () => {
   it("describes user administration as an implemented SkillTrack capability card, not Django-Admin-only or Planned", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
@@ -564,7 +596,7 @@ describe("WorkspaceShell mobile navigation", () => {
       "TEACHER",
       "/workspace/parent-requests",
       "Parent requests",
-      ["Dashboard", "Assessments", "Parent requests"],
+      ["Dashboard", "Assessments", "Question Bank", "Parent requests"],
     ],
     [
       "STUDENT",
