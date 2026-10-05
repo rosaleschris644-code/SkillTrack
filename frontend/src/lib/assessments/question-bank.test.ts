@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseAddQuestionFromBankApiError,
+  parseAddQuestionFromBankInput,
   parseQuestionBankApiError,
   parseQuestionBankCreateApiError,
   parseQuestionBankCreateInput,
@@ -103,6 +105,22 @@ describe("Question Bank strict contracts", () => {
     expect(parseQuestionBankCreateInput({ ...createInput, points: 1.5 })).toBeNull();
     expect(parseQuestionBankUpdateInput({ ...updateInput, creation_request_id: detail.creation_request_id }))
       .toBeNull();
+  });
+
+  it("accepts only the exact add-from-bank input and bounded errors", () => {
+    expect(parseAddQuestionFromBankInput({ bank_item_id: 7 })).toEqual({ bank_item_id: 7 });
+    for (const value of [0, -1, 1.5, true, "7", Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parseAddQuestionFromBankInput({ bank_item_id: value })).toBeNull();
+    }
+    expect(parseAddQuestionFromBankInput({ bank_item_id: 7, prompt: "Injected" })).toBeNull();
+
+    const mismatch = {
+      code: "question_bank.curriculum_mismatch",
+      detail: "This Question Bank item does not match the assessment curriculum.",
+    };
+    expect(parseAddQuestionFromBankApiError(mismatch, 409)).toEqual(mismatch);
+    expect(parseAddQuestionFromBankApiError(mismatch, 400)).toBeNull();
+    expect(parseAddQuestionFromBankApiError({ ...mismatch, detail: "database" }, 409)).toBeNull();
   });
 
   it("rejects unsafe create aggregate identifiers and positions", () => {

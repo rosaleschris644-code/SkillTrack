@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/origin", () => ({
 }));
 
 import {
+  handleAddQuestionFromBank,
   handleQuestionBankCreate,
   handleQuestionBankDelete,
   handleQuestionBankDetail,
@@ -22,6 +23,7 @@ import {
   handleQuestionBankUpdate,
 } from "@/lib/assessments/question-bank-handlers";
 import {
+  parseAddQuestionFromBankApiError,
   parseQuestionBankCreateApiError,
   parseQuestionBankDetail,
   parseQuestionBankDetailApiError,
@@ -29,6 +31,7 @@ import {
   parseQuestionBankPage,
   parseQuestionBankUpdateApiError,
 } from "@/lib/assessments/question-bank";
+import { parseQuestionRecord } from "@/lib/assessments/types";
 
 const input = {
   curriculum_subject_id: 3,
@@ -59,6 +62,27 @@ beforeEach(() => {
 });
 
 describe("Question Bank BFF handlers", () => {
+  it("strictly validates and forwards add-from-bank", async () => {
+    await handleAddQuestionFromBank(request("POST", { bank_item_id: 7 }), 4);
+    expect(mocks.requestAssessmentBackend).toHaveBeenCalledWith({
+      path: "/api/assessments/4/questions/from-bank/",
+      method: "POST",
+      body: { bank_item_id: 7 },
+      parseSuccess: parseQuestionRecord,
+      expectedSuccessStatuses: new Set([201]),
+      passthroughErrorStatuses: new Set([400, 404, 409]),
+      parsePassthroughError: parseAddQuestionFromBankApiError,
+    });
+
+    mocks.requestAssessmentBackend.mockClear();
+    const invalid = await handleAddQuestionFromBank(
+      request("POST", { bank_item_id: 7, prompt: "Injected" }),
+      4,
+    );
+    expect(invalid.status).toBe(400);
+    expect(mocks.requestAssessmentBackend).not.toHaveBeenCalled();
+  });
+
   it("forwards a normalized strict list query", async () => {
     await handleQuestionBankList(new Request(
       "http://localhost/api/assessments/question-bank?q=%20atom%20&page_size=10",
@@ -124,6 +148,7 @@ describe("Question Bank BFF handlers", () => {
     await expect(handleQuestionBankCreate(request("POST", input))).resolves.toBe(forbidden);
     await expect(handleQuestionBankUpdate(request("PATCH", input), 7)).resolves.toBe(forbidden);
     await expect(handleQuestionBankDelete(request("DELETE"), 7)).resolves.toBe(forbidden);
+    await expect(handleAddQuestionFromBank(request("POST", { bank_item_id: 7 }), 4)).resolves.toBe(forbidden);
     expect(mocks.requestAssessmentBackend).not.toHaveBeenCalled();
   });
 

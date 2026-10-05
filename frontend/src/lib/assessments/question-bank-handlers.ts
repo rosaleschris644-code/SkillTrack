@@ -2,6 +2,8 @@ import "server-only";
 
 import { requestAssessmentBackend } from "@/lib/assessments/backend";
 import {
+  parseAddQuestionFromBankApiError,
+  parseAddQuestionFromBankInput,
   parseQuestionBankCreateApiError,
   parseQuestionBankCreateInput,
   parseQuestionBankDetail,
@@ -12,6 +14,7 @@ import {
   parseQuestionBankUpdateApiError,
   parseQuestionBankUpdateInput,
 } from "@/lib/assessments/question-bank";
+import { parseQuestionRecord } from "@/lib/assessments/types";
 import { readJsonObject } from "@/lib/assessments/validation";
 import { validateMutationOrigin } from "@/lib/auth/origin";
 import { authJsonResponse } from "@/lib/auth/responses";
@@ -32,6 +35,7 @@ const UPDATE_ERROR_STATUSES = new Set([400, 404]);
 const CREATED_STATUS = new Set([201]);
 const OK_STATUS = new Set([200]);
 const EMPTY_STATUS = new Set([204]);
+const ADD_FROM_BANK_ERROR_STATUSES = new Set([400, 404, 409]);
 
 export async function handleQuestionBankList(request: Request): Promise<Response> {
   const parsedQuery = parseQuestionBankListQuery(new URL(request.url).searchParams);
@@ -116,5 +120,28 @@ export async function handleQuestionBankDelete(
     expectedSuccessStatuses: EMPTY_STATUS,
     passthroughErrorStatuses: DETAIL_ERROR_STATUSES,
     parsePassthroughError: parseQuestionBankDetailApiError,
+  });
+}
+
+export async function handleAddQuestionFromBank(
+  request: Request,
+  assessmentId: number,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) return originError;
+  const body = await readJsonObject(request);
+  if (body.error) return body.error;
+  const parsed = parseAddQuestionFromBankInput(body.body);
+  if (!parsed) {
+    return authJsonResponse(INVALID_REQUEST, { status: 400 });
+  }
+  return requestAssessmentBackend({
+    path: `/api/assessments/${assessmentId}/questions/from-bank/`,
+    method: "POST",
+    body: { ...parsed },
+    parseSuccess: parseQuestionRecord,
+    expectedSuccessStatuses: CREATED_STATUS,
+    passthroughErrorStatuses: ADD_FROM_BANK_ERROR_STATUSES,
+    parsePassthroughError: parseAddQuestionFromBankApiError,
   });
 }

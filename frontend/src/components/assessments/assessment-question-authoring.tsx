@@ -16,6 +16,7 @@ import {
   NewQuestionEditor,
   type SkillLoadState,
 } from "@/components/assessments/assessment-question-editor";
+import { QuestionBankSelectorDialog } from "@/components/assessments/question-bank-selector-dialog";
 import { AssessmentStructureValidation } from "@/components/assessments/assessment-structure-validation";
 import { Button } from "@/components/ui/button";
 import {
@@ -335,6 +336,7 @@ export function AssessmentQuestionAuthoring({
   publishError,
 }: AssessmentQuestionAuthoringProps) {
   const [activeEditor, setActiveEditor] = useState<ActiveContentEditor>(null);
+  const [bankSelectorOpen, setBankSelectorOpen] = useState(false);
   const [pendingOperation, setPendingOperation] =
     useState<PendingOperation | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -364,6 +366,7 @@ export function AssessmentQuestionAuthoring({
   const reloadRequiredRef = useRef(isReloadRequired);
   const latestAssessmentRef = useRef(assessment);
   const reconciledAssessmentRef = useRef(assessment);
+  const curriculumSubjectIdRef = useRef(assessment.curriculum_subject?.id ?? null);
   const isPending = pendingOperation !== null;
   const emptySkillsMessage =
     assessment.curriculum_subject && skillLoadState === "loaded"
@@ -491,6 +494,14 @@ export function AssessmentQuestionAuthoring({
   useEffect(() => {
     latestAssessmentRef.current = assessment;
   }, [assessment]);
+
+  useEffect(() => {
+    const nextCurriculumSubjectId = assessment.curriculum_subject?.id ?? null;
+    if (curriculumSubjectIdRef.current !== nextCurriculumSubjectId) {
+      curriculumSubjectIdRef.current = nextCurriculumSubjectId;
+      setBankSelectorOpen(false);
+    }
+  }, [assessment.curriculum_subject?.id]);
 
   useEffect(() => {
     const target = focusTargetRef.current;
@@ -1522,19 +1533,37 @@ export function AssessmentQuestionAuthoring({
             </p>
           </div>
           {activeEditor?.kind !== "new-question" ? (
-            <Button
-              id="assessment-add-question"
-              type="button"
-              size="lg"
-              disabled={
-                isPending || isReloadRequired || activeEditor !== null
-              }
-              onClick={() => setActiveEditor({ kind: "new-question" })}
-              className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-            >
-              <ListPlus aria-hidden="true" className="size-4" />
-              Add question
-            </Button>
+            <div className="flex flex-wrap gap-2 sm:justify-end">
+              {assessment.status === "DRAFT" && assessment.curriculum_subject ? (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  disabled={
+                    isPending ||
+                    isReloadRequired ||
+                    activeEditor !== null
+                  }
+                  onClick={() => setBankSelectorOpen(true)}
+                  className="h-11 shrink-0 rounded-xl"
+                >
+                  Add from Question Bank
+                </Button>
+              ) : null}
+              <Button
+                id="assessment-add-question"
+                type="button"
+                size="lg"
+                disabled={
+                  isPending || isReloadRequired || activeEditor !== null
+                }
+                onClick={() => setActiveEditor({ kind: "new-question" })}
+                className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+              >
+                <ListPlus aria-hidden="true" className="size-4" />
+                Add question
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -1752,6 +1781,34 @@ export function AssessmentQuestionAuthoring({
           ))}
         </div>
       </section>
+
+      {assessment.status === "DRAFT" && assessment.curriculum_subject ? (
+        <QuestionBankSelectorDialog
+          open={bankSelectorOpen}
+          assessmentId={assessment.id}
+          curriculumSubjectId={assessment.curriculum_subject.id}
+          onOpenChange={setBankSelectorOpen}
+          onInserted={(question) => {
+            const questions = orderedByPosition([
+              ...assessment.questions.filter((item) => item.id !== question.id),
+              question,
+            ]);
+            onAssessmentChanged({
+              ...assessment,
+              questions,
+              total_points: questions.reduce(
+                (total, item) => total + item.points,
+                0,
+              ),
+            });
+            setSuccessMessage("Question added from Question Bank.");
+            setActionError(null);
+            setValidationReport(null);
+            setValidationError(null);
+            setValidationBasis(null);
+          }}
+        />
+      ) : null}
 
       <AssessmentStructureValidation
         report={visibleValidationReport}

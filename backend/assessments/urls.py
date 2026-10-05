@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import AiQuestionDraftApproveView
 from .views import AiQuestionDraftGenerateView
+from .views import AddQuestionFromBankView
 from .views import AssessmentDetailView
 from .views import AssessmentArchiveView
 from .views import AssessmentCloseView
@@ -105,6 +106,11 @@ urlpatterns = [
         "<int:assessment_id>/questions/",
         QuestionListCreateView.as_view(),
         name="question-list-create",
+    ),
+    path(
+        "<int:assessment_id>/questions/from-bank/",
+        AddQuestionFromBankView.as_view(),
+        name="question-from-bank",
     ),
     path(
         "<int:assessment_id>/questions/<int:question_id>/",

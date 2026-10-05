@@ -68,6 +68,10 @@ export interface QuestionBankCreateInput extends QuestionBankMutableInput {
 
 export type QuestionBankUpdateInput = QuestionBankMutableInput;
 
+export interface AddQuestionFromBankInput {
+  bank_item_id: number;
+}
+
 export type QuestionBankApiError =
   | {
       code: "question_bank.invalid_request";
@@ -84,6 +88,22 @@ export type QuestionBankApiError =
   | {
       code: "question_bank.idempotency_conflict";
       detail: "This creation request conflicts with an existing Question Bank item.";
+    }
+  | {
+      code: "question_bank.assessment_not_draft";
+      detail: "Questions can be added only to draft assessments.";
+    }
+  | {
+      code: "question_bank.curriculum_mismatch";
+      detail: "This Question Bank item does not match the assessment curriculum.";
+    }
+  | {
+      code: "question_bank.invalid_source";
+      detail: "This Question Bank item can no longer be added.";
+    }
+  | {
+      code: "question_bank.add_conflict";
+      detail: "The question could not be added because the assessment changed.";
     };
 
 export interface QuestionBankListFilters {
@@ -386,6 +406,16 @@ export function parseQuestionBankCreateInput(value: unknown): QuestionBankCreate
 
 export const parseQuestionBankUpdateInput = parseMutableInput;
 
+export function parseAddQuestionFromBankInput(
+  value: unknown,
+): AddQuestionFromBankInput | null {
+  return isRecord(value) &&
+    hasExactKeys(value, ["bank_item_id"]) &&
+    isPositiveInteger(value.bank_item_id)
+    ? { bank_item_id: value.bank_item_id }
+    : null;
+}
+
 export function parseQuestionBankApiError(
   value: unknown,
   status: number,
@@ -400,6 +430,18 @@ export function parseQuestionBankApiError(
     409: [[
       "question_bank.idempotency_conflict",
       "This creation request conflicts with an existing Question Bank item.",
+    ], [
+      "question_bank.assessment_not_draft",
+      "Questions can be added only to draft assessments.",
+    ], [
+      "question_bank.curriculum_mismatch",
+      "This Question Bank item does not match the assessment curriculum.",
+    ], [
+      "question_bank.invalid_source",
+      "This Question Bank item can no longer be added.",
+    ], [
+      "question_bank.add_conflict",
+      "The question could not be added because the assessment changed.",
     ]],
   };
   return expected[status]?.some(
@@ -464,6 +506,24 @@ export function parseQuestionBankUpdateApiError(
     new Set([
       "question_bank.invalid_request",
       "question_bank.not_found",
+    ]),
+  );
+}
+
+export function parseAddQuestionFromBankApiError(
+  value: unknown,
+  status: number,
+): QuestionBankApiError | null {
+  return parseQuestionBankErrorCodes(
+    value,
+    status,
+    new Set([
+      "question_bank.invalid_request",
+      "question_bank.not_found",
+      "question_bank.assessment_not_draft",
+      "question_bank.curriculum_mismatch",
+      "question_bank.invalid_source",
+      "question_bank.add_conflict",
     ]),
   );
 }

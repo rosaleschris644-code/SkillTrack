@@ -181,6 +181,10 @@ class StrictBooleanField(serializers.BooleanField):
         return data
 
 
+class AddQuestionFromBankInputSerializer(ExactFieldsSerializer):
+    bank_item_id = StrictPositiveIntegerField()
+
+
 class QuestionBankChoiceInputSerializer(ExactFieldsSerializer):
     position = StrictPositiveIntegerField()
     text = serializers.CharField(allow_blank=False, trim_whitespace=True)

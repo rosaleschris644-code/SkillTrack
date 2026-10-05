@@ -1,5 +1,6 @@
 import {
   buildQuestionBankListQuery,
+  parseAddQuestionFromBankApiError,
   parseQuestionBankApiError,
   parseQuestionBankDetail,
   parseQuestionBankPage,
@@ -10,6 +11,7 @@ import {
   type QuestionBankPage,
   type QuestionBankUpdateInput,
 } from "@/lib/assessments/question-bank";
+import { parseQuestionRecord, type QuestionRecord } from "@/lib/assessments/types";
 
 export type QuestionBankClientResult<T> =
   | { ok: true; status: number; data: T }
@@ -123,4 +125,37 @@ export async function deleteQuestionBankItem(
     status: response.status,
     error: parseQuestionBankApiError(value, response.status),
   };
+}
+
+export async function addQuestionFromBank(
+  assessmentId: number,
+  bankItemId: number,
+  signal: AbortSignal,
+): Promise<QuestionBankClientResult<QuestionRecord>> {
+  const response = await fetch(
+    `/api/assessments/${assessmentId}/questions/from-bank`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bank_item_id: bankItemId }),
+    },
+  );
+  const value = await safeJson(response);
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseAddQuestionFromBankApiError(value, response.status),
+    };
+  }
+  if (response.status !== 201) {
+    return { ok: false, status: 502, error: null };
+  }
+  const data = parseQuestionRecord(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
 }

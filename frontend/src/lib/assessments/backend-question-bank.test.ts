@@ -15,7 +15,11 @@ vi.mock("@/lib/auth/cookies", () => ({
 }));
 
 import { requestAssessmentBackend } from "@/lib/assessments/backend";
-import { parseQuestionBankApiError } from "@/lib/assessments/question-bank";
+import {
+  parseAddQuestionFromBankApiError,
+  parseQuestionBankApiError,
+} from "@/lib/assessments/question-bank";
+import { parseQuestionRecord } from "@/lib/assessments/types";
 
 beforeEach(() => {
   mocks.readAuthCookies.mockResolvedValue({ access: "access", refresh: undefined });
@@ -70,5 +74,49 @@ describe("Question Bank backend boundary", () => {
     await expect(malformed.json()).resolves.toEqual({
       detail: "SkillTrack returned an invalid response.",
     });
+  });
+
+  it("enforces the add-from-bank status, response, and operation-specific error boundary", async () => {
+    const question = {
+      id: 11,
+      prompt: "Copied question",
+      position: 2,
+      points: 1,
+      explanation: "",
+      choices: [],
+      skills: [],
+    };
+    const conflict = {
+      code: "question_bank.curriculum_mismatch",
+      detail: "This Question Bank item does not match the assessment curriculum.",
+    };
+    const addRequest = () => requestAssessmentBackend({
+      path: "/api/assessments/4/questions/from-bank/",
+      method: "POST",
+      body: { bank_item_id: 7 },
+      parseSuccess: parseQuestionRecord,
+      expectedSuccessStatuses: new Set([201]),
+      passthroughErrorStatuses: new Set([400, 404, 409]),
+      parsePassthroughError: parseAddQuestionFromBankApiError,
+    });
+    mocks.requestDjango
+      .mockResolvedValueOnce({ ok: true, status: 201, data: question })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: question })
+      .mockResolvedValueOnce({ ok: false, status: 409, data: conflict })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        data: {
+          code: "question_bank.idempotency_conflict",
+          detail: "This creation request conflicts with an existing Question Bank item.",
+        },
+      });
+
+    expect((await addRequest()).status).toBe(201);
+    expect((await addRequest()).status).toBe(502);
+    const recognized = await addRequest();
+    expect(recognized.status).toBe(409);
+    await expect(recognized.json()).resolves.toEqual(conflict);
+    expect((await addRequest()).status).toBe(502);
   });
 });

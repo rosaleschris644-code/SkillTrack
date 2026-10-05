@@ -35,6 +35,7 @@ from .models import Submission
 from .serializers import AiQuestionDraftApproveRequestSerializer
 from .serializers import AiQuestionDraftGenerateRequestSerializer
 from .serializers import AiQuestionDraftGenerateResponseSerializer
+from .serializers import AddQuestionFromBankInputSerializer
 from .serializers import AssessmentDetailSerializer
 from .serializers import AssessmentListSerializer
 from .serializers import AssessmentLifecycleSerializer
@@ -127,10 +128,19 @@ from .services import RETAKE_INVALID_TRANSITION_CODE
 from .services import RETAKE_INVALID_TRANSITION_MESSAGE
 from .services import approve_ai_question_draft
 from .services import create_question_bank_item
+from .services import add_question_from_bank
 from .services import delete_question_bank_item
 from .services import update_question_bank_item
 from .services import QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE
 from .services import QUESTION_BANK_IDEMPOTENCY_CONFLICT_MESSAGE
+from .services import QUESTION_BANK_ADD_CONFLICT_CODE
+from .services import QUESTION_BANK_ADD_CONFLICT_MESSAGE
+from .services import QUESTION_BANK_ADD_CURRICULUM_MISMATCH_CODE
+from .services import QUESTION_BANK_ADD_CURRICULUM_MISMATCH_MESSAGE
+from .services import QUESTION_BANK_ADD_INVALID_SOURCE_CODE
+from .services import QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE
+from .services import QUESTION_BANK_ADD_NOT_DRAFT_CODE
+from .services import QUESTION_BANK_ADD_NOT_DRAFT_MESSAGE
 from .services import approve_recommendation
 from .services import assessment_results_are_visible
 from .services import archive_assessment
@@ -502,6 +512,48 @@ class QuestionBankDetailView(QuestionBankAPIView):
     def delete(self, request, item_id):
         delete_question_bank_item(item_id, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+QUESTION_BANK_ADD_ERROR_DETAILS = {
+    QUESTION_BANK_ADD_NOT_DRAFT_CODE: QUESTION_BANK_ADD_NOT_DRAFT_MESSAGE,
+    QUESTION_BANK_ADD_CURRICULUM_MISMATCH_CODE: (
+        QUESTION_BANK_ADD_CURRICULUM_MISMATCH_MESSAGE
+    ),
+    QUESTION_BANK_ADD_INVALID_SOURCE_CODE: QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+    QUESTION_BANK_ADD_CONFLICT_CODE: QUESTION_BANK_ADD_CONFLICT_MESSAGE,
+}
+
+
+class AddQuestionFromBankView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+
+    def post(self, request, assessment_id):
+        serializer = AddQuestionFromBankInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _question_bank_invalid_request_response()
+        try:
+            question = add_question_from_bank(
+                assessment_id,
+                serializer.validated_data["bank_item_id"],
+                request.user,
+            )
+        except Http404:
+            return _question_bank_error(
+                QUESTION_BANK_NOT_FOUND_CODE,
+                QUESTION_BANK_NOT_FOUND_MESSAGE,
+                status.HTTP_404_NOT_FOUND,
+            )
+        except DjangoValidationError as exc:
+            code = getattr(exc, "code", None)
+            detail = QUESTION_BANK_ADD_ERROR_DETAILS.get(code)
+            if detail is None:
+                code = QUESTION_BANK_ADD_CONFLICT_CODE
+                detail = QUESTION_BANK_ADD_CONFLICT_MESSAGE
+            return _question_bank_error(code, detail, status.HTTP_409_CONFLICT)
+        return Response(
+            QuestionReadSerializer(question).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 class AssessmentListCreateView(AuthoringAPIView):
     def get(self, request):

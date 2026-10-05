@@ -2490,6 +2490,24 @@ QUESTION_BANK_IMMUTABLE_REQUEST_CODE = "question_bank.immutable_creation_request
 QUESTION_BANK_IMMUTABLE_REQUEST_MESSAGE = (
     "The creation request identifier cannot be changed."
 )
+QUESTION_BANK_ADD_NOT_DRAFT_CODE = "question_bank.assessment_not_draft"
+QUESTION_BANK_ADD_NOT_DRAFT_MESSAGE = (
+    "Questions can be added only to draft assessments."
+)
+QUESTION_BANK_ADD_CURRICULUM_MISMATCH_CODE = (
+    "question_bank.curriculum_mismatch"
+)
+QUESTION_BANK_ADD_CURRICULUM_MISMATCH_MESSAGE = (
+    "This Question Bank item does not match the assessment curriculum."
+)
+QUESTION_BANK_ADD_INVALID_SOURCE_CODE = "question_bank.invalid_source"
+QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE = (
+    "This Question Bank item can no longer be added."
+)
+QUESTION_BANK_ADD_CONFLICT_CODE = "question_bank.add_conflict"
+QUESTION_BANK_ADD_CONFLICT_MESSAGE = (
+    "The question could not be added because the assessment changed."
+)
 
 
 def _question_bank_validation_error(message=QUESTION_BANK_INVALID_MESSAGE, *, code=None):
@@ -2824,3 +2842,147 @@ def delete_question_bank_item(item_id, actor):
         if item is None:
             raise Http404
         item.delete()
+
+
+def add_question_from_bank(assessment_id, bank_item_id, actor):
+    """Copy one owned bank aggregate into one owned draft assessment.
+
+    The destination Assessment is locked before the source bank item. This
+    serializes the canonical next position with publish and other service
+    mutations, while the bank lock gives the copy a coherent snapshot versus
+    bank edit/delete. No provenance relation is retained after the copy.
+    """
+    _require_question_bank_teacher(actor)
+
+    try:
+        with transaction.atomic():
+            assessment = (
+                Assessment.objects.select_for_update()
+                .filter(pk=assessment_id, created_by=actor)
+                .first()
+            )
+            if assessment is None:
+                raise Http404
+            if assessment.status != Assessment.Status.DRAFT:
+                raise ValidationError(
+                    QUESTION_BANK_ADD_NOT_DRAFT_MESSAGE,
+                    code=QUESTION_BANK_ADD_NOT_DRAFT_CODE,
+                )
+
+            item = (
+                QuestionBankItem.objects.select_for_update()
+                .filter(pk=bank_item_id, owner=actor)
+                .first()
+            )
+            if item is None:
+                raise Http404
+
+            if (
+                assessment.curriculum_subject_id is None
+                or item.curriculum_subject_id
+                != assessment.curriculum_subject_id
+            ):
+                raise ValidationError(
+                    QUESTION_BANK_ADD_CURRICULUM_MISMATCH_MESSAGE,
+                    code=QUESTION_BANK_ADD_CURRICULUM_MISMATCH_CODE,
+                )
+
+            curriculum_subject = (
+                CurriculumSubject.objects.select_for_update()
+                .filter(
+                    pk=assessment.curriculum_subject_id,
+                    is_active=True,
+                )
+                .first()
+            )
+            if curriculum_subject is None:
+                raise ValidationError(
+                    QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                    code=QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+                )
+
+            choices = list(
+                QuestionBankChoice.objects.filter(bank_item=item)
+                .order_by("position", "pk")
+            )
+            choice_positions = [choice.position for choice in choices]
+            if (
+                item.question_type != QuestionBankItem.QuestionType.MCQ
+                or not isinstance(item.prompt, str)
+                or not item.prompt.strip()
+                or not isinstance(item.explanation, str)
+                or not isinstance(item.points, int)
+                or isinstance(item.points, bool)
+                or not 1 <= item.points <= 100
+                or len(choices) < 2
+                or choice_positions != list(range(1, len(choices) + 1))
+                or sum(choice.is_correct for choice in choices) != 1
+                or any(not choice.text.strip() for choice in choices)
+            ):
+                raise ValidationError(
+                    QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                    code=QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+                )
+
+            skill_ids = tuple(
+                QuestionBankItemSkill.objects.filter(bank_item=item)
+                .order_by("skill_id")
+                .values_list("skill_id", flat=True)
+            )
+            skills = list(
+                Skill.objects.select_for_update()
+                .filter(pk__in=skill_ids)
+                .order_by("pk")
+            )
+            compatible_ids = set(
+                Skill.objects.filter(
+                    pk__in=skill_ids,
+                    is_active=True,
+                    curriculum_subjects=curriculum_subject,
+                ).values_list("pk", flat=True)
+            )
+            if (
+                not skill_ids
+                or tuple(skill.pk for skill in skills) != skill_ids
+                or compatible_ids != set(skill_ids)
+            ):
+                raise ValidationError(
+                    QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                    code=QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+                )
+
+            next_position = (
+                assessment.questions.aggregate(latest=Max("position"))["latest"]
+                or 0
+            ) + 1
+            question = Question.objects.create(
+                assessment=assessment,
+                prompt=item.prompt,
+                explanation=item.explanation,
+                points=item.points,
+                position=next_position,
+            )
+            Choice.objects.bulk_create(
+                Choice(
+                    question=question,
+                    text=choice.text,
+                    position=choice.position,
+                    is_correct=choice.is_correct,
+                )
+                for choice in choices
+            )
+            QuestionSkill.objects.bulk_create(
+                QuestionSkill(question=question, skill=skill)
+                for skill in skills
+            )
+            copied_question = Question.objects.prefetch_related(
+                "choices",
+                "skills",
+            ).get(pk=question.pk)
+    except IntegrityError as exc:
+        raise ValidationError(
+            QUESTION_BANK_ADD_CONFLICT_MESSAGE,
+            code=QUESTION_BANK_ADD_CONFLICT_CODE,
+        ) from exc
+
+    return copied_question
