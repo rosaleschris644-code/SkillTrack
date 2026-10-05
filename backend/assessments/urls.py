@@ -15,6 +15,8 @@ from .views import ChoiceDetailView
 from .views import ChoiceListCreateView
 from .views import QuestionDetailView
 from .views import QuestionListCreateView
+from .views import QuestionBankDetailView
+from .views import QuestionBankListCreateView
 from .views import RecommendationDetailView
 from .views import RecommendationGenerateView
 from .views import SubmissionRecommendationDetailView
@@ -38,6 +40,16 @@ from .views import TeacherRetakeGrantView
 app_name = "assessments"
 
 urlpatterns = [
+    path(
+        "question-bank/",
+        QuestionBankListCreateView.as_view(),
+        name="question-bank-list-create",
+    ),
+    path(
+        "question-bank/<int:item_id>/",
+        QuestionBankDetailView.as_view(),
+        name="question-bank-detail",
+    ),
     path("", AssessmentListCreateView.as_view(), name="list-create"),
     path(
         "managed/",

@@ -5,6 +5,7 @@ from django.db import IntegrityError
 from django.db import transaction
 from django.db.models import Count
 from django.db.models import IntegerField
+from django.db.models import Q
 from django.db.models import Sum
 from django.db.models import Value
 from django.db.models.functions import Coalesce
@@ -28,6 +29,7 @@ from .ai_question_drafts import skill_code_for
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import QuestionBankItem
 from .models import StudentAssessmentAssignment
 from .models import Submission
 from .serializers import AiQuestionDraftApproveRequestSerializer
@@ -42,6 +44,10 @@ from .serializers import ChoiceReadSerializer
 from .serializers import ChoiceWriteSerializer
 from .serializers import QuestionReadSerializer
 from .serializers import QuestionWriteSerializer
+from .serializers import QuestionBankCreateInputSerializer
+from .serializers import QuestionBankDetailSerializer
+from .serializers import QuestionBankListItemSerializer
+from .serializers import QuestionBankUpdateInputSerializer
 from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
 from .serializers import RecommendationActionSerializer
@@ -120,6 +126,11 @@ from .services import RESULT_RELEASE_INVALID_TRANSITION_MESSAGE
 from .services import RETAKE_INVALID_TRANSITION_CODE
 from .services import RETAKE_INVALID_TRANSITION_MESSAGE
 from .services import approve_ai_question_draft
+from .services import create_question_bank_item
+from .services import delete_question_bank_item
+from .services import update_question_bank_item
+from .services import QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE
+from .services import QUESTION_BANK_IDEMPOTENCY_CONFLICT_MESSAGE
 from .services import approve_recommendation
 from .services import assessment_results_are_visible
 from .services import archive_assessment
@@ -269,6 +280,228 @@ class AuthoringAPIView(APIView):
             pk=choice_id,
         )
 
+
+QUESTION_BANK_INVALID_REQUEST_CODE = "question_bank.invalid_request"
+QUESTION_BANK_INVALID_REQUEST_MESSAGE = "The Question Bank request is invalid."
+QUESTION_BANK_INVALID_FILTER_CODE = "question_bank.invalid_filter"
+QUESTION_BANK_INVALID_FILTER_MESSAGE = "The Question Bank filters are invalid."
+QUESTION_BANK_NOT_FOUND_CODE = "question_bank.not_found"
+QUESTION_BANK_NOT_FOUND_MESSAGE = "Question Bank item not found."
+QUESTION_BANK_FILTER_KEYS = {
+    "q",
+    "grade_level_id",
+    "subject_id",
+    "curriculum_subject_id",
+    "skill_id",
+    "question_type",
+    "difficulty",
+    "page",
+    "page_size",
+}
+
+
+def _question_bank_error(code, detail, response_status):
+    return Response({"code": code, "detail": detail}, status=response_status)
+
+
+def _question_bank_invalid_request_response():
+    return _question_bank_error(
+        QUESTION_BANK_INVALID_REQUEST_CODE,
+        QUESTION_BANK_INVALID_REQUEST_MESSAGE,
+        status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _question_bank_positive_filter(value):
+    if not value or not value.isdecimal():
+        return None
+    parsed = int(value)
+    return parsed if parsed >= 1 else None
+
+
+def _parse_question_bank_filters(query_params):
+    if set(query_params) - QUESTION_BANK_FILTER_KEYS:
+        return None
+    if any(len(values) != 1 for _, values in query_params.lists()):
+        return None
+
+    parsed = {"page": 1, "page_size": 25}
+    query = query_params.get("q")
+    if query is not None:
+        query = query.strip()
+        if len(query) > 200:
+            return None
+        if query:
+            parsed["q"] = query
+
+    for key in (
+        "grade_level_id",
+        "subject_id",
+        "curriculum_subject_id",
+        "skill_id",
+        "page",
+        "page_size",
+    ):
+        value = query_params.get(key)
+        if value is None:
+            continue
+        positive = _question_bank_positive_filter(value)
+        if positive is None:
+            return None
+        parsed[key] = positive
+
+    if parsed["page_size"] > 50:
+        return None
+
+    question_type = query_params.get("question_type")
+    if question_type is not None:
+        if question_type != QuestionBankItem.QuestionType.MCQ:
+            return None
+        parsed["question_type"] = question_type
+
+    difficulty = query_params.get("difficulty")
+    if difficulty is not None:
+        if difficulty not in {*QuestionBankItem.Difficulty.values, "unspecified"}:
+            return None
+        parsed["difficulty"] = difficulty
+
+    return parsed
+
+
+def _question_bank_queryset(user, *, include_choices=False):
+    items = (
+        QuestionBankItem.objects.filter(owner=user)
+        .select_related(
+            "curriculum_subject__framework",
+            "curriculum_subject__subject",
+            "curriculum_subject__grade_level",
+        )
+        .prefetch_related("skills")
+    )
+    if include_choices:
+        items = items.prefetch_related("choices")
+    return items
+
+
+def _question_bank_detail_or_404(user, item_id):
+    item = _question_bank_queryset(
+        user,
+        include_choices=True,
+    ).filter(pk=item_id).first()
+    if item is None:
+        raise Http404
+    return item
+
+
+class QuestionBankAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+
+    def handle_exception(self, exc):
+        if isinstance(exc, Http404):
+            return _question_bank_error(
+                QUESTION_BANK_NOT_FOUND_CODE,
+                QUESTION_BANK_NOT_FOUND_MESSAGE,
+                status.HTTP_404_NOT_FOUND,
+            )
+        return super().handle_exception(exc)
+
+
+class QuestionBankListCreateView(QuestionBankAPIView):
+    def get(self, request):
+        filters = _parse_question_bank_filters(request.query_params)
+        if filters is None:
+            return _question_bank_error(
+                QUESTION_BANK_INVALID_FILTER_CODE,
+                QUESTION_BANK_INVALID_FILTER_MESSAGE,
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        items = _question_bank_queryset(request.user)
+        if "q" in filters:
+            items = items.filter(
+                Q(prompt__icontains=filters["q"])
+                | Q(explanation__icontains=filters["q"])
+            )
+        for key, lookup in (
+            ("grade_level_id", "curriculum_subject__grade_level_id"),
+            ("subject_id", "curriculum_subject__subject_id"),
+            ("curriculum_subject_id", "curriculum_subject_id"),
+            ("skill_id", "skills__id"),
+            ("question_type", "question_type"),
+        ):
+            if key in filters:
+                items = items.filter(**{lookup: filters[key]})
+        if filters.get("difficulty") == "unspecified":
+            items = items.filter(difficulty__isnull=True)
+        elif "difficulty" in filters:
+            items = items.filter(difficulty=filters["difficulty"])
+
+        items = items.distinct().order_by("-updated_at", "-id")
+        total = items.count()
+        start = (filters["page"] - 1) * filters["page_size"]
+        page_items = items[start : start + filters["page_size"]]
+        return Response(
+            {
+                "items": QuestionBankListItemSerializer(
+                    page_items,
+                    many=True,
+                ).data,
+                "page": filters["page"],
+                "page_size": filters["page_size"],
+                "total": total,
+            }
+        )
+
+    def post(self, request):
+        serializer = QuestionBankCreateInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _question_bank_invalid_request_response()
+        try:
+            item = create_question_bank_item(
+                request.user,
+                **serializer.validated_data,
+            )
+        except DjangoValidationError as exc:
+            if exc.code == QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE:
+                return _question_bank_error(
+                    QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE,
+                    QUESTION_BANK_IDEMPOTENCY_CONFLICT_MESSAGE,
+                    status.HTTP_409_CONFLICT,
+                )
+            return _question_bank_invalid_request_response()
+        return Response(
+            QuestionBankDetailSerializer(item).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class QuestionBankDetailView(QuestionBankAPIView):
+    def get(self, request, item_id):
+        return Response(
+            QuestionBankDetailSerializer(
+                _question_bank_detail_or_404(request.user, item_id)
+            ).data
+        )
+
+    def patch(self, request, item_id):
+        serializer = QuestionBankUpdateInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _question_bank_invalid_request_response()
+        try:
+            item = update_question_bank_item(
+                item_id,
+                request.user,
+                **serializer.validated_data,
+            )
+        except Http404:
+            raise
+        except DjangoValidationError:
+            return _question_bank_invalid_request_response()
+        return Response(QuestionBankDetailSerializer(item).data)
+
+    def delete(self, request, item_id):
+        delete_question_bank_item(item_id, request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 class AssessmentListCreateView(AuthoringAPIView):
     def get(self, request):

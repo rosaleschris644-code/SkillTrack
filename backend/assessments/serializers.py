@@ -11,6 +11,8 @@ from academics.serializers import CurriculumSubjectConfigSerializer
 from .models import Assessment
 from .models import Choice
 from .models import Question
+from .models import QuestionBankChoice
+from .models import QuestionBankItem
 from .models import ResultRecommendation
 from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentAttempt
@@ -99,6 +101,114 @@ class QuestionReadSerializer(serializers.ModelSerializer):
             }
             for skill in obj.skills.all()
         ]
+
+
+class QuestionBankChoiceReadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QuestionBankChoice
+        fields = ("position", "text", "is_correct")
+        read_only_fields = fields
+
+
+class QuestionBankSkillSummarySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Skill
+        fields = ("id", "name")
+        read_only_fields = fields
+
+
+class QuestionBankListItemSerializer(serializers.ModelSerializer):
+    curriculum_subject = CurriculumSubjectConfigSerializer(read_only=True)
+    skills = QuestionBankSkillSummarySerializer(many=True, read_only=True)
+
+    class Meta:
+        model = QuestionBankItem
+        fields = (
+            "id",
+            "curriculum_subject",
+            "question_type",
+            "difficulty",
+            "prompt",
+            "points",
+            "skills",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+
+class QuestionBankDetailSerializer(QuestionBankListItemSerializer):
+    choices = QuestionBankChoiceReadSerializer(many=True, read_only=True)
+
+    class Meta(QuestionBankListItemSerializer.Meta):
+        fields = (
+            "id",
+            "curriculum_subject",
+            "question_type",
+            "difficulty",
+            "prompt",
+            "explanation",
+            "points",
+            "skills",
+            "choices",
+            "creation_request_id",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+
+class ExactFieldsSerializer(serializers.Serializer):
+    def to_internal_value(self, data):
+        if not isinstance(data, dict):
+            raise serializers.ValidationError("Expected an object.")
+        if set(data) - set(self.fields):
+            raise serializers.ValidationError("Unknown fields are not allowed.")
+        return super().to_internal_value(data)
+
+
+class StrictPositiveIntegerField(serializers.IntegerField):
+    def to_internal_value(self, data):
+        if isinstance(data, bool) or not isinstance(data, int) or data < 1:
+            self.fail("invalid")
+        return data
+
+
+class StrictBooleanField(serializers.BooleanField):
+    def to_internal_value(self, data):
+        if not isinstance(data, bool):
+            self.fail("invalid")
+        return data
+
+
+class QuestionBankChoiceInputSerializer(ExactFieldsSerializer):
+    position = StrictPositiveIntegerField()
+    text = serializers.CharField(allow_blank=False, trim_whitespace=True)
+    is_correct = StrictBooleanField()
+
+
+class QuestionBankMutableInputSerializer(ExactFieldsSerializer):
+    curriculum_subject_id = StrictPositiveIntegerField()
+    question_type = serializers.ChoiceField(
+        choices=QuestionBankItem.QuestionType.values,
+    )
+    difficulty = serializers.ChoiceField(
+        choices=QuestionBankItem.Difficulty.values,
+        allow_null=True,
+    )
+    prompt = serializers.CharField(allow_blank=False, trim_whitespace=True)
+    explanation = serializers.CharField(allow_blank=True, trim_whitespace=True)
+    points = StrictPositiveIntegerField(max_value=100)
+    choices = QuestionBankChoiceInputSerializer(many=True)
+    skill_ids = serializers.ListField(child=StrictPositiveIntegerField())
+
+
+class QuestionBankCreateInputSerializer(QuestionBankMutableInputSerializer):
+    creation_request_id = serializers.UUIDField()
+
+
+class QuestionBankUpdateInputSerializer(QuestionBankMutableInputSerializer):
+    pass
 
 
 class QuestionWriteSerializer(serializers.ModelSerializer):

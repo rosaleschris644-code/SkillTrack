@@ -34,6 +34,7 @@ interface AssessmentBackendRequest<T> {
     value: unknown,
     status: number,
   ) => unknown | null;
+  expectedSuccessStatuses?: ReadonlySet<number>;
 }
 
 type RefreshResult =
@@ -186,6 +187,12 @@ function successfulResponse<T>(
   response: DjangoResponse,
   request: AssessmentBackendRequest<T>,
 ): Response {
+  if (
+    request.expectedSuccessStatuses &&
+    !request.expectedSuccessStatuses.has(response.status)
+  ) {
+    return apiError("SkillTrack returned an invalid response.", 502);
+  }
   if (request.expectsEmpty) {
     return response.status === 204
       ? authEmptyResponse()
