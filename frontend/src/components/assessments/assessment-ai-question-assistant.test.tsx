@@ -1,18 +1,56 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockGenerate = vi.fn();
 const mockApprove = vi.fn();
+const mockSaveToBank = vi.fn();
 
 vi.mock("@/lib/assessments/client", () => ({
   generateAiQuestionDrafts: (...args: unknown[]) => mockGenerate(...args),
   approveAiQuestionDraft: (...args: unknown[]) => mockApprove(...args),
 }));
+vi.mock("@/lib/assessments/question-bank-client", () => ({
+  saveQuestionToBank: (...args: unknown[]) => mockSaveToBank(...args),
+}));
 
 import { AssessmentAiQuestionAssistant } from "@/components/assessments/assessment-ai-question-assistant";
 
 const compatibleSkills = [{ id: 7, name: "Cells" }];
+const generatedDraft = {
+  draft_id: "draft-1",
+  prompt: "Which organelle contains DNA?",
+  points: 1,
+  explanation: "The nucleus contains genetic material.",
+  difficulty: "hard" as const,
+  skill: { id: 7, code: "SK-7", name: "Cells" },
+  choices: [
+    { text: "Nucleus", is_correct: true },
+    { text: "Ribosome", is_correct: false },
+    { text: "Vacuole", is_correct: false },
+    { text: "Cell wall", is_correct: false },
+  ],
+};
+const persistedQuestion = {
+  id: 19,
+  prompt: generatedDraft.prompt,
+  position: 1,
+  points: 1,
+  explanation: "",
+  choices: generatedDraft.choices.map((choice, index) => ({
+    id: 30 + index,
+    position: index + 1,
+    text: choice.text,
+    is_correct: choice.is_correct,
+  })),
+  skills: [{ id: 7, name: "Cells", is_active: true }],
+};
+
+beforeEach(() => {
+  mockGenerate.mockReset();
+  mockApprove.mockReset();
+  mockSaveToBank.mockReset();
+});
 
 function renderAssistant(
   overrides: Partial<ComponentProps<typeof AssessmentAiQuestionAssistant>> = {},
@@ -108,5 +146,197 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
       topic: "Cell division",
       skill_id: 7,
     });
+  });
+
+  it("saves only the approved persisted question and retains generated difficulty", async () => {
+    let resolveSave!: (value: unknown) => void;
+    mockGenerate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { source: "GEMINI", fallback_reason: null, drafts: [generatedDraft] },
+    });
+    mockApprove.mockResolvedValue({ ok: true, status: 201, data: persistedQuestion });
+    mockSaveToBank.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
+    const onQuestionAdded = vi.fn();
+    renderAssistant({ onQuestionAdded });
+
+    expect(screen.queryByRole("button", { name: "Save to Question Bank" }))
+      .not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Topic"), {
+      target: { value: "Cell structure" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to assessment" }));
+    await waitFor(() => expect(onQuestionAdded).toHaveBeenCalledWith(persistedQuestion));
+
+    const save = await screen.findByRole("button", { name: "Save to Question Bank" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(mockSaveToBank).toHaveBeenCalledTimes(1));
+    expect(mockSaveToBank.mock.calls[0][0]).toEqual({
+      question_id: persistedQuestion.id,
+      creation_request_id: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      ),
+      difficulty: "hard",
+    });
+    expect(mockSaveToBank.mock.calls[0][0]).not.toHaveProperty("draft_id");
+    expect(screen.getByRole("button", { name: "Saving to Question Bank..." })).toBeDisabled();
+
+    resolveSave({ ok: true, status: 201, data: { id: 91 } });
+    expect(await screen.findByText("Saved to Question Bank")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save to Question Bank" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("retries a failed logical save with the same creation request id", async () => {
+    mockGenerate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { source: "GEMINI", fallback_reason: null, drafts: [generatedDraft] },
+    });
+    mockApprove.mockResolvedValue({ ok: true, status: 201, data: persistedQuestion });
+    mockSaveToBank
+      .mockResolvedValueOnce({ ok: false, status: 503, error: null })
+      .mockResolvedValueOnce({ ok: true, status: 201, data: { id: 91 } });
+    renderAssistant();
+
+    fireEvent.change(screen.getByLabelText("Topic"), {
+      target: { value: "Cell structure" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to assessment" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save to Question Bank" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("temporarily unavailable");
+    const firstRequestId = mockSaveToBank.mock.calls[0][0].creation_request_id;
+
+    fireEvent.click(screen.getByRole("button", { name: "Try saving again" }));
+    await waitFor(() => expect(mockSaveToBank).toHaveBeenCalledTimes(2));
+    expect(mockSaveToBank.mock.calls[1][0].creation_request_id).toBe(firstRequestId);
+    expect(await screen.findByText("Saved to Question Bank")).toBeInTheDocument();
+  });
+
+  it("does not fabricate a save candidate when ephemeral approval state is absent", () => {
+    renderAssistant();
+    expect(screen.queryByText("Added AI questions")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save to Question Bank" }))
+      .not.toBeInTheDocument();
+    expect(mockSaveToBank).not.toHaveBeenCalled();
+  });
+
+  it("does not carry an approved save candidate into another assessment", async () => {
+    mockGenerate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { source: "GEMINI", fallback_reason: null, drafts: [generatedDraft] },
+    });
+    mockApprove.mockResolvedValue({ ok: true, status: 201, data: persistedQuestion });
+    const view = renderAssistant();
+    fireEvent.change(screen.getByLabelText("Topic"), {
+      target: { value: "Cell structure" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to assessment" }));
+    expect(await screen.findByRole("button", { name: "Save to Question Bank" }))
+      .toBeInTheDocument();
+
+    view.rerender(
+      <AssessmentAiQuestionAssistant
+        assessmentId={5}
+        availableSkills={compatibleSkills}
+        skillLoadState="loaded"
+        skillLoadError={null}
+        onRetrySkillLoad={vi.fn()}
+        curriculumContext={{
+          frameworkCode: "QA-FW-02",
+          frameworkName: "QA Framework",
+          subjectName: "Science",
+          gradeLevelName: "Grade 7",
+          isActive: true,
+        }}
+        onQuestionAdded={vi.fn()}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Save to Question Bank" }))
+        .not.toBeInTheDocument();
+    });
+    expect(mockSaveToBank).not.toHaveBeenCalled();
+  });
+
+  it("aborts an in-flight bank save without leaving a phantom saving state", async () => {
+    let resolveSave!: (value: unknown) => void;
+    let saveSignal!: AbortSignal;
+    mockGenerate.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { source: "GEMINI", fallback_reason: null, drafts: [generatedDraft] },
+    });
+    mockApprove.mockResolvedValue({ ok: true, status: 201, data: persistedQuestion });
+    mockSaveToBank
+      .mockImplementationOnce((_input: unknown, signal: AbortSignal) => {
+        saveSignal = signal;
+        return new Promise((resolve) => { resolveSave = resolve; });
+      })
+      .mockResolvedValueOnce({ ok: true, status: 201, data: { id: 91 } });
+    const view = renderAssistant();
+
+    fireEvent.change(screen.getByLabelText("Topic"), {
+      target: { value: "Cell structure" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to assessment" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save to Question Bank" }));
+    await waitFor(() => expect(mockSaveToBank).toHaveBeenCalledTimes(1));
+    const requestId = mockSaveToBank.mock.calls[0][0].creation_request_id;
+    expect(saveSignal.aborted).toBe(false);
+
+    view.rerender(
+      <AssessmentAiQuestionAssistant
+        assessmentId={5}
+        availableSkills={compatibleSkills}
+        skillLoadState="loaded"
+        skillLoadError={null}
+        onRetrySkillLoad={vi.fn()}
+        curriculumContext={{
+          frameworkCode: "QA-FW-02",
+          frameworkName: "QA Framework",
+          subjectName: "Science",
+          gradeLevelName: "Grade 7",
+          isActive: true,
+        }}
+        onQuestionAdded={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(saveSignal.aborted).toBe(true));
+    resolveSave({ ok: true, status: 201, data: { id: 91 } });
+
+    view.rerender(
+      <AssessmentAiQuestionAssistant
+        assessmentId={4}
+        availableSkills={compatibleSkills}
+        skillLoadState="loaded"
+        skillLoadError={null}
+        onRetrySkillLoad={vi.fn()}
+        curriculumContext={{
+          frameworkCode: "QA-FW-02",
+          frameworkName: "QA Framework",
+          subjectName: "Science",
+          gradeLevelName: "Grade 7",
+          isActive: true,
+        }}
+        onQuestionAdded={vi.fn()}
+      />,
+    );
+    const retry = await screen.findByRole("button", {
+      name: "Save to Question Bank",
+    });
+    expect(screen.queryByRole("button", { name: "Saving to Question Bank..." }))
+      .not.toBeInTheDocument();
+
+    fireEvent.click(retry);
+    await waitFor(() => expect(mockSaveToBank).toHaveBeenCalledTimes(2));
+    expect(mockSaveToBank.mock.calls[1][0].creation_request_id).toBe(requestId);
+    expect(await screen.findByText("Saved to Question Bank")).toBeInTheDocument();
   });
 });

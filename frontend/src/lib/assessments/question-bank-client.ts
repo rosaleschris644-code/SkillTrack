@@ -4,11 +4,13 @@ import {
   parseQuestionBankApiError,
   parseQuestionBankDetail,
   parseQuestionBankPage,
+  parseSaveQuestionToBankApiError,
   type QuestionBankApiError,
   type QuestionBankCreateInput,
   type QuestionBankDetail,
   type QuestionBankListFilters,
   type QuestionBankPage,
+  type SaveQuestionToBankInput,
   type QuestionBankUpdateInput,
 } from "@/lib/assessments/question-bank";
 import { parseQuestionRecord, type QuestionRecord } from "@/lib/assessments/types";
@@ -31,7 +33,7 @@ async function requestQuestionBank<T>(
   options: {
     signal: AbortSignal;
     method?: "GET" | "POST" | "PATCH";
-    body?: QuestionBankCreateInput | QuestionBankUpdateInput;
+    body?: QuestionBankCreateInput | QuestionBankUpdateInput | SaveQuestionToBankInput;
   },
 ): Promise<QuestionBankClientResult<T>> {
   const response = await fetch(path, {
@@ -155,6 +157,38 @@ export async function addQuestionFromBank(
     return { ok: false, status: 502, error: null };
   }
   const data = parseQuestionRecord(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export async function saveQuestionToBank(
+  input: SaveQuestionToBankInput,
+  signal: AbortSignal,
+): Promise<QuestionBankClientResult<QuestionBankDetail>> {
+  const response = await fetch(
+    "/api/assessments/question-bank/from-question",
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+  const value = await safeJson(response);
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseSaveQuestionToBankApiError(value, response.status),
+    };
+  }
+  if (response.status !== 201) {
+    return { ok: false, status: 502, error: null };
+  }
+  const data = parseQuestionBankDetail(value);
   return data
     ? { ok: true, status: response.status, data }
     : { ok: false, status: 502, error: null };

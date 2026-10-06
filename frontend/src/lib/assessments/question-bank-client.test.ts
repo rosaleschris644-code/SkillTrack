@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addQuestionFromBank,
   listQuestionBankItems,
+  saveQuestionToBank,
 } from "@/lib/assessments/question-bank-client";
 
 afterEach(() => {
@@ -124,6 +125,87 @@ describe("Question Bank browser client", () => {
       ok: false, status: 409, error: bounded,
     });
     await expect(addQuestionFromBank(4, 7, signal)).resolves.toEqual({
+      ok: false, status: 409, error: null,
+    });
+  });
+
+  it("saves only a persisted question snapshot with the logical operation UUID", async () => {
+    const detail = {
+      id: 7,
+      curriculum_subject: {
+        id: 3,
+        framework: { id: 1, code: "K12", name: "K-12" },
+        subject: { id: 2, name: "Science" },
+        grade_level: { id: 4, name: "Grade 8", position: 8 },
+        course_type: null,
+        track: null,
+        cluster: "",
+        is_active: true,
+      },
+      question_type: "MCQ",
+      difficulty: "medium",
+      prompt: "Persisted question",
+      explanation: "",
+      points: 1,
+      skills: [{ id: 5, name: "Evidence" }],
+      choices: [
+        { position: 1, text: "Yes", is_correct: true },
+        { position: 2, text: "No", is_correct: false },
+      ],
+      creation_request_id: "75d9c16e-949b-4b2c-9295-f1c09c84e593",
+      created_at: "2026-10-05T01:00:00Z",
+      updated_at: "2026-10-05T02:00:00Z",
+    };
+    const input = {
+      question_id: 11,
+      creation_request_id: detail.creation_request_id,
+      difficulty: "medium" as const,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(detail, { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const signal = new AbortController().signal;
+
+    await expect(saveQuestionToBank(input, signal)).resolves.toEqual({
+      ok: true,
+      status: 201,
+      data: detail,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/assessments/question-bank/from-question",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+        body: JSON.stringify(input),
+      }),
+    );
+  });
+
+  it("fails closed on malformed snapshot success and unbounded errors", async () => {
+    const bounded = {
+      code: "question_bank.idempotency_conflict",
+      detail: "This creation request conflicts with an existing Question Bank item.",
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ id: 7 }, { status: 201 }))
+      .mockResolvedValueOnce(Response.json(bounded, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ ...bounded, detail: "database" }, { status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const input = {
+      question_id: 11,
+      creation_request_id: "75d9c16e-949b-4b2c-9295-f1c09c84e593",
+      difficulty: null,
+    };
+    const signal = new AbortController().signal;
+
+    await expect(saveQuestionToBank(input, signal)).resolves.toEqual({
+      ok: false, status: 502, error: null,
+    });
+    await expect(saveQuestionToBank(input, signal)).resolves.toEqual({
+      ok: false, status: 409, error: bounded,
+    });
+    await expect(saveQuestionToBank(input, signal)).resolves.toEqual({
       ok: false, status: 409, error: null,
     });
   });

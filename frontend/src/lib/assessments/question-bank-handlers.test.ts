@@ -21,6 +21,7 @@ import {
   handleQuestionBankDetail,
   handleQuestionBankList,
   handleQuestionBankUpdate,
+  handleSaveQuestionToBank,
 } from "@/lib/assessments/question-bank-handlers";
 import {
   parseAddQuestionFromBankApiError,
@@ -30,6 +31,7 @@ import {
   parseQuestionBankListApiError,
   parseQuestionBankPage,
   parseQuestionBankUpdateApiError,
+  parseSaveQuestionToBankApiError,
 } from "@/lib/assessments/question-bank";
 import { parseQuestionRecord } from "@/lib/assessments/types";
 
@@ -81,6 +83,40 @@ describe("Question Bank BFF handlers", () => {
     );
     expect(invalid.status).toBe(400);
     expect(mocks.requestAssessmentBackend).not.toHaveBeenCalled();
+  });
+
+  it("strictly validates and forwards persisted-question snapshots", async () => {
+    const snapshot = {
+      question_id: 11,
+      creation_request_id: "75d9c16e-949b-4b2c-9295-f1c09c84e593",
+      difficulty: "hard",
+    };
+    await handleSaveQuestionToBank(request("POST", snapshot));
+    expect(mocks.requestAssessmentBackend).toHaveBeenCalledWith({
+      path: "/api/assessments/question-bank/from-question/",
+      method: "POST",
+      body: snapshot,
+      parseSuccess: parseQuestionBankDetail,
+      expectedSuccessStatuses: new Set([201]),
+      passthroughErrorStatuses: new Set([400, 404, 409]),
+      parsePassthroughError: parseSaveQuestionToBankApiError,
+    });
+
+    mocks.requestAssessmentBackend.mockClear();
+    const invalid = await handleSaveQuestionToBank(request("POST", {
+      ...snapshot,
+      draft_id: "ephemeral",
+    }));
+    expect(invalid.status).toBe(400);
+    expect(mocks.requestAssessmentBackend).not.toHaveBeenCalled();
+
+    await handleSaveQuestionToBank(request("POST", {
+      question_id: 11,
+      creation_request_id: snapshot.creation_request_id,
+    }));
+    expect(mocks.requestAssessmentBackend).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { ...snapshot, difficulty: null } }),
+    );
   });
 
   it("forwards a normalized strict list query", async () => {
@@ -142,13 +178,18 @@ describe("Question Bank BFF handlers", () => {
     expect(mocks.requestAssessmentBackend).not.toHaveBeenCalled();
   });
 
-  it("enforces same-origin protection before forwarding create, update, and delete", async () => {
+  it("enforces same-origin protection before forwarding mutations", async () => {
     const forbidden = Response.json({ detail: "Forbidden." }, { status: 403 });
     mocks.validateMutationOrigin.mockReturnValue(forbidden);
     await expect(handleQuestionBankCreate(request("POST", input))).resolves.toBe(forbidden);
     await expect(handleQuestionBankUpdate(request("PATCH", input), 7)).resolves.toBe(forbidden);
     await expect(handleQuestionBankDelete(request("DELETE"), 7)).resolves.toBe(forbidden);
     await expect(handleAddQuestionFromBank(request("POST", { bank_item_id: 7 }), 4)).resolves.toBe(forbidden);
+    await expect(handleSaveQuestionToBank(request("POST", {
+      question_id: 11,
+      creation_request_id: "75d9c16e-949b-4b2c-9295-f1c09c84e593",
+      difficulty: null,
+    }))).resolves.toBe(forbidden);
     expect(mocks.requestAssessmentBackend).not.toHaveBeenCalled();
   });
 

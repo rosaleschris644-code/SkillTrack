@@ -2675,6 +2675,21 @@ def _resolve_question_bank_creation_retry(item, payload):
     return item
 
 
+def _lock_question_bank_creation_retry(actor, payload):
+    existing = (
+        _question_bank_item_queryset()
+        .select_for_update()
+        .filter(
+            owner=actor,
+            creation_request_id=payload.creation_request_id,
+        )
+        .first()
+    )
+    if existing is None:
+        return None
+    return _resolve_question_bank_creation_retry(existing, payload)
+
+
 def _create_question_bank_children(item, payload, skills):
     QuestionBankChoice.objects.bulk_create(
         QuestionBankChoice(
@@ -2719,17 +2734,9 @@ def create_question_bank_item(
 
     try:
         with transaction.atomic():
-            existing = (
-                _question_bank_item_queryset()
-                .select_for_update()
-                .filter(
-                    owner=actor,
-                    creation_request_id=payload.creation_request_id,
-                )
-                .first()
-            )
+            existing = _lock_question_bank_creation_retry(actor, payload)
             if existing is not None:
-                return _resolve_question_bank_creation_retry(existing, payload)
+                return existing
 
             curriculum_subject, skills = _lock_question_bank_dependencies(payload)
             item = QuestionBankItem(
@@ -2759,6 +2766,107 @@ def create_question_bank_item(
         return _resolve_question_bank_creation_retry(existing, payload)
 
     return _question_bank_item_queryset().get(pk=item_id)
+
+
+def save_question_to_bank(
+    question_id,
+    actor,
+    *,
+    creation_request_id,
+    difficulty=None,
+):
+    """Snapshot one owned persisted assessment Question into Question Bank.
+
+    The Assessment and Question are locked before their child rows are read so
+    the bank aggregate is a coherent copy of ordinary persisted authoring data.
+    The existing Question Bank creation service remains the single owner of
+    aggregate validation, persistence, and owner/request UUID idempotency.
+    """
+    _require_question_bank_teacher(actor)
+    question_id = _question_bank_positive_integer(question_id)
+
+    with transaction.atomic():
+        source = (
+            Question.objects.filter(
+                pk=question_id,
+                assessment__created_by=actor,
+            )
+            .values("assessment_id")
+            .first()
+        )
+        if source is None:
+            raise Http404
+
+        assessment = (
+            Assessment.objects.select_for_update()
+            .filter(pk=source["assessment_id"], created_by=actor)
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+        question = (
+            Question.objects.select_for_update()
+            .filter(pk=question_id, assessment=assessment)
+            .first()
+        )
+        if question is None:
+            raise Http404
+
+        if assessment.curriculum_subject_id is None:
+            raise ValidationError(
+                QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                code=QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+            )
+
+        choices = list(
+            Choice.objects.select_for_update()
+            .filter(question=question)
+            .order_by("position", "pk")
+        )
+        question_skill_links = list(
+            QuestionSkill.objects.select_for_update()
+            .filter(question=question)
+            .order_by("skill_id")
+        )
+        payload = {
+            "creation_request_id": creation_request_id,
+            "curriculum_subject_id": assessment.curriculum_subject_id,
+            "question_type": QuestionBankItem.QuestionType.MCQ,
+            "difficulty": difficulty,
+            "prompt": question.prompt,
+            "explanation": question.explanation,
+            "points": question.points,
+            "choices": [
+                {
+                    "position": choice.position,
+                    "text": choice.text,
+                    "is_correct": choice.is_correct,
+                }
+                for choice in choices
+            ],
+            "skill_ids": [link.skill_id for link in question_skill_links],
+        }
+        try:
+            normalized_payload = _normalize_question_bank_payload(**payload)
+            existing = _lock_question_bank_creation_retry(
+                actor,
+                normalized_payload,
+            )
+            if existing is not None:
+                return existing
+            if assessment.status != Assessment.Status.DRAFT:
+                raise ValidationError(
+                    QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                    code=QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+                )
+            return create_question_bank_item(actor, **payload)
+        except ValidationError as exc:
+            if exc.code == QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE:
+                raise
+            raise ValidationError(
+                QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                code=QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+            ) from exc
 
 
 def update_question_bank_item(

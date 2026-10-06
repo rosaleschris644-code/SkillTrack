@@ -18,6 +18,7 @@ from .views import QuestionDetailView
 from .views import QuestionListCreateView
 from .views import QuestionBankDetailView
 from .views import QuestionBankListCreateView
+from .views import SaveQuestionToBankView
 from .views import RecommendationDetailView
 from .views import RecommendationGenerateView
 from .views import SubmissionRecommendationDetailView
@@ -50,6 +51,11 @@ urlpatterns = [
         "question-bank/<int:item_id>/",
         QuestionBankDetailView.as_view(),
         name="question-bank-detail",
+    ),
+    path(
+        "question-bank/from-question/",
+        SaveQuestionToBankView.as_view(),
+        name="question-bank-from-question",
     ),
     path("", AssessmentListCreateView.as_view(), name="list-create"),
     path(

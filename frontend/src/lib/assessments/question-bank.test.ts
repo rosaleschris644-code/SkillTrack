@@ -11,6 +11,8 @@ import {
   parseQuestionBankListQuery,
   parseQuestionBankPage,
   parseQuestionBankUpdateInput,
+  parseSaveQuestionToBankApiError,
+  parseSaveQuestionToBankInput,
 } from "@/lib/assessments/question-bank";
 
 const listItem = {
@@ -121,6 +123,35 @@ describe("Question Bank strict contracts", () => {
     expect(parseAddQuestionFromBankApiError(mismatch, 409)).toEqual(mismatch);
     expect(parseAddQuestionFromBankApiError(mismatch, 400)).toBeNull();
     expect(parseAddQuestionFromBankApiError({ ...mismatch, detail: "database" }, 409)).toBeNull();
+  });
+
+  it("strictly parses persisted-question snapshot input and bounded errors", () => {
+    const input = {
+      question_id: 11,
+      creation_request_id: detail.creation_request_id,
+      difficulty: "hard",
+    };
+    expect(parseSaveQuestionToBankInput(input)).toEqual(input);
+    expect(parseSaveQuestionToBankInput({
+      question_id: 11,
+      creation_request_id: detail.creation_request_id,
+    })).toEqual({ ...input, difficulty: null });
+    for (const questionId of [0, -1, 1.5, true, "11", Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parseSaveQuestionToBankInput({ ...input, question_id: questionId })).toBeNull();
+    }
+    expect(parseSaveQuestionToBankInput({ ...input, difficulty: "expert" })).toBeNull();
+    expect(parseSaveQuestionToBankInput({ ...input, draft_id: "ephemeral" })).toBeNull();
+
+    const invalidSource = {
+      code: "question_bank.invalid_source",
+      detail: "This Question Bank item can no longer be added.",
+    };
+    expect(parseSaveQuestionToBankApiError(invalidSource, 409)).toEqual(invalidSource);
+    expect(parseSaveQuestionToBankApiError(invalidSource, 400)).toBeNull();
+    expect(parseSaveQuestionToBankApiError(
+      { ...invalidSource, detail: "database" },
+      409,
+    )).toBeNull();
   });
 
   it("rejects unsafe create aggregate identifiers and positions", () => {

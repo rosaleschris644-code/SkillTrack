@@ -20,6 +20,7 @@ import {
   approveAiQuestionDraft,
   generateAiQuestionDrafts,
 } from "@/lib/assessments/client";
+import { saveQuestionToBank } from "@/lib/assessments/question-bank-client";
 import {
   AI_QUESTION_DRAFT_COUNTS,
   AI_QUESTION_DRAFT_DIFFICULTIES,
@@ -76,6 +77,7 @@ interface DraftForm {
   prompt: string;
   points: number;
   explanation: string;
+  difficulty: AiQuestionDraftDifficulty;
   skillId: number;
   skillName: string;
   choices: AiQuestionDraftChoice[];
@@ -88,6 +90,7 @@ function toDraftForm(draft: AiQuestionDraft): DraftForm {
     prompt: draft.prompt,
     points: draft.points,
     explanation: draft.explanation,
+    difficulty: draft.difficulty,
     skillId: draft.skill.id,
     skillName: draft.skill.name,
     choices: draft.choices.map((choice) => ({ ...choice })),
@@ -106,7 +109,33 @@ function canSubmitDraft(draft: DraftForm): boolean {
   return true;
 }
 
-type PendingAction = { kind: "generate" } | { kind: "add"; draftId: string };
+type PendingAction =
+  | { kind: "generate" }
+  | { kind: "add"; draftId: string }
+  | { kind: "save-to-bank"; questionId: number };
+
+interface ApprovedQuestionBankSave {
+  assessmentId: number;
+  question: QuestionRecord;
+  difficulty: AiQuestionDraftDifficulty;
+  creationRequestId: string;
+  state: "ready" | "saving" | "saved" | "error";
+  error: string | null;
+}
+
+function bankSaveErrorMessage(status: number, code?: string): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "Question Bank management is available only to teachers.";
+  if (status === 404) return "This assessment question is no longer available.";
+  if (code === "question_bank.invalid_source") {
+    return "This question can no longer be saved to Question Bank.";
+  }
+  if (code === "question_bank.idempotency_conflict") {
+    return "This save request conflicts with an existing Question Bank item.";
+  }
+  if (status === 503) return "SkillTrack is temporarily unavailable. Please try again.";
+  return "We could not save this question to Question Bank. Please try again.";
+}
 
 interface AssessmentAiQuestionAssistantProps {
   assessmentId: number;
@@ -145,17 +174,31 @@ export function AssessmentAiQuestionAssistant({
   const [drafts, setDrafts] = useState<DraftForm[]>([]);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [addErrors, setAddErrors] = useState<Record<string, string>>({});
+  const [approvedQuestions, setApprovedQuestions] = useState<
+    ApprovedQuestionBankSave[]
+  >([]);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   const mountedRef = useRef(true);
   const originalsRef = useRef<Map<string, DraftForm>>(new Map());
+  const bankSavePendingRef = useRef(false);
+  const bankSaveGenerationRef = useRef(0);
+  const bankSaveControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      bankSaveGenerationRef.current += 1;
+      bankSaveControllerRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    bankSaveControllerRef.current?.abort();
+    bankSaveControllerRef.current = null;
+    bankSavePendingRef.current = false;
+  }, [assessmentId]);
 
   // Derived at render time rather than synced via an effect: once the
   // teacher picks a skill, `skillId` itself takes over; until then, the
@@ -249,6 +292,17 @@ export function AssessmentAiQuestionAssistant({
       if (result.ok) {
         originalsRef.current.delete(draftId);
         setDrafts((prev) => prev.filter((item) => item.draftId !== draftId));
+        setApprovedQuestions((prev) => [
+          ...prev.filter((item) => item.question.id !== result.data.id),
+          {
+            assessmentId,
+            question: result.data,
+            difficulty: draft.difficulty,
+            creationRequestId: globalThis.crypto.randomUUID(),
+            state: "ready",
+            error: null,
+          },
+        ]);
         onQuestionAdded(result.data);
       } else {
         setAddErrors((prev) => ({
@@ -269,6 +323,105 @@ export function AssessmentAiQuestionAssistant({
     } finally {
       if (mountedRef.current) {
         setPendingAction(null);
+      }
+    }
+  }
+
+  async function handleSaveToBank(questionId: number) {
+    if (bankSavePendingRef.current || pendingAction) return;
+    const candidate = approvedQuestions.find(
+      (item) =>
+        item.assessmentId === assessmentId &&
+        item.question.id === questionId &&
+        item.state !== "saved",
+    );
+    if (!candidate) return;
+
+    bankSavePendingRef.current = true;
+    const generation = bankSaveGenerationRef.current + 1;
+    bankSaveGenerationRef.current = generation;
+    const controller = new AbortController();
+    bankSaveControllerRef.current = controller;
+    const resetAbortedCandidate = () => {
+      if (
+        !mountedRef.current ||
+        generation !== bankSaveGenerationRef.current
+      ) {
+        return;
+      }
+      setApprovedQuestions((prev) =>
+        prev.map((item) =>
+          item.assessmentId === candidate.assessmentId &&
+          item.question.id === questionId &&
+          item.state === "saving"
+            ? { ...item, state: "ready", error: null }
+            : item,
+        ),
+      );
+    };
+    controller.signal.addEventListener("abort", resetAbortedCandidate, {
+      once: true,
+    });
+    setPendingAction({ kind: "save-to-bank", questionId });
+    setApprovedQuestions((prev) =>
+      prev.map((item) =>
+        item.question.id === questionId
+          ? { ...item, state: "saving", error: null }
+          : item,
+      ),
+    );
+
+    try {
+      const result = await saveQuestionToBank(
+        {
+          question_id: candidate.question.id,
+          creation_request_id: candidate.creationRequestId,
+          difficulty: candidate.difficulty,
+        },
+        controller.signal,
+      );
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        generation !== bankSaveGenerationRef.current
+      ) {
+        return;
+      }
+      setApprovedQuestions((prev) =>
+        prev.map((item) =>
+          item.question.id === questionId
+            ? result.ok
+              ? { ...item, state: "saved", error: null }
+              : {
+                  ...item,
+                  state: "error",
+                  error: bankSaveErrorMessage(result.status, result.error?.code),
+                }
+            : item,
+        ),
+      );
+    } catch (reason: unknown) {
+      if (
+        controller.signal.aborted ||
+        (reason instanceof DOMException && reason.name === "AbortError") ||
+        !mountedRef.current ||
+        generation !== bankSaveGenerationRef.current
+      ) {
+        return;
+      }
+      setApprovedQuestions((prev) =>
+        prev.map((item) =>
+          item.question.id === questionId
+            ? { ...item, state: "error", error: bankSaveErrorMessage(0) }
+            : item,
+        ),
+      );
+    } finally {
+      controller.signal.removeEventListener("abort", resetAbortedCandidate);
+      if (generation === bankSaveGenerationRef.current) {
+        bankSavePendingRef.current = false;
+        bankSaveControllerRef.current = null;
+        if (mountedRef.current) setPendingAction(null);
       }
     }
   }
@@ -574,6 +727,60 @@ export function AssessmentAiQuestionAssistant({
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {approvedQuestions.some((item) => item.assessmentId === assessmentId) ? (
+        <div className="mt-5">
+          <h3 className="text-sm font-semibold text-foreground">
+            Added AI questions
+          </h3>
+          <ul className="mt-3 space-y-3">
+            {approvedQuestions
+              .filter((candidate) => candidate.assessmentId === assessmentId)
+              .map((candidate) => (
+              <li
+                key={candidate.question.id}
+                className="rounded-xl border border-border bg-muted/40 p-4"
+              >
+                <p className="text-sm leading-6 text-foreground">
+                  {candidate.question.prompt}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Added to this assessment · {candidate.difficulty.charAt(0).toUpperCase() + candidate.difficulty.slice(1)} difficulty
+                </p>
+                {candidate.error ? (
+                  <p role="alert" className="mt-3 text-sm text-red-800 dark:text-red-300">
+                    {candidate.error}
+                  </p>
+                ) : null}
+                {candidate.state === "saved" ? (
+                  <p role="status" className="mt-3 flex items-center gap-2 text-sm font-medium text-emerald-800 dark:text-emerald-300">
+                    <CircleCheck aria-hidden="true" className="size-4" />
+                    Saved to Question Bank
+                  </p>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    disabled={disabled}
+                    onClick={() => void handleSaveToBank(candidate.question.id)}
+                    className="mt-3 h-11 rounded-xl"
+                  >
+                    {candidate.state === "saving" ? (
+                      <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                    ) : null}
+                    {candidate.state === "saving"
+                      ? "Saving to Question Bank..."
+                      : candidate.state === "error"
+                        ? "Try saving again"
+                        : "Save to Question Bank"}
+                  </Button>
+                )}
+              </li>
+              ))}
+          </ul>
+        </div>
       ) : null}
     </section>
   );

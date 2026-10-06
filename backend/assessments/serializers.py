@@ -185,6 +185,17 @@ class AddQuestionFromBankInputSerializer(ExactFieldsSerializer):
     bank_item_id = StrictPositiveIntegerField()
 
 
+class SaveQuestionToBankInputSerializer(ExactFieldsSerializer):
+    question_id = StrictPositiveIntegerField()
+    creation_request_id = serializers.UUIDField()
+    difficulty = serializers.ChoiceField(
+        choices=QuestionBankItem.Difficulty.values,
+        allow_null=True,
+        required=False,
+        default=None,
+    )
+
+
 class QuestionBankChoiceInputSerializer(ExactFieldsSerializer):
     position = StrictPositiveIntegerField()
     text = serializers.CharField(allow_blank=False, trim_whitespace=True)

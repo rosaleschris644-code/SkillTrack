@@ -72,6 +72,12 @@ export interface AddQuestionFromBankInput {
   bank_item_id: number;
 }
 
+export interface SaveQuestionToBankInput {
+  question_id: number;
+  creation_request_id: string;
+  difficulty: QuestionBankDifficulty | null;
+}
+
 export type QuestionBankApiError =
   | {
       code: "question_bank.invalid_request";
@@ -416,6 +422,40 @@ export function parseAddQuestionFromBankInput(
     : null;
 }
 
+export function parseSaveQuestionToBankInput(
+  value: unknown,
+): SaveQuestionToBankInput | null {
+  const keys = isRecord(value) ? Object.keys(value) : [];
+  if (
+    !isRecord(value) ||
+    !(
+      hasExactKeys(value, ["question_id", "creation_request_id"]) ||
+      hasExactKeys(value, [
+        "question_id",
+        "creation_request_id",
+        "difficulty",
+      ])
+    ) ||
+    !isPositiveInteger(value.question_id) ||
+    typeof value.creation_request_id !== "string" ||
+    !UUID_PATTERN.test(value.creation_request_id) ||
+    !(
+      !keys.includes("difficulty") ||
+      value.difficulty === null ||
+      DIFFICULTIES.has(value.difficulty as QuestionBankDifficulty)
+    )
+  ) {
+    return null;
+  }
+  return {
+    question_id: value.question_id,
+    creation_request_id: value.creation_request_id,
+    difficulty: keys.includes("difficulty")
+      ? (value.difficulty as QuestionBankDifficulty | null)
+      : null,
+  };
+}
+
 export function parseQuestionBankApiError(
   value: unknown,
   status: number,
@@ -524,6 +564,22 @@ export function parseAddQuestionFromBankApiError(
       "question_bank.curriculum_mismatch",
       "question_bank.invalid_source",
       "question_bank.add_conflict",
+    ]),
+  );
+}
+
+export function parseSaveQuestionToBankApiError(
+  value: unknown,
+  status: number,
+): QuestionBankApiError | null {
+  return parseQuestionBankErrorCodes(
+    value,
+    status,
+    new Set([
+      "question_bank.invalid_request",
+      "question_bank.not_found",
+      "question_bank.invalid_source",
+      "question_bank.idempotency_conflict",
     ]),
   );
 }

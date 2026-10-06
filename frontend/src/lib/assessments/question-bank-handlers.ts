@@ -13,6 +13,8 @@ import {
   parseQuestionBankPage,
   parseQuestionBankUpdateApiError,
   parseQuestionBankUpdateInput,
+  parseSaveQuestionToBankApiError,
+  parseSaveQuestionToBankInput,
 } from "@/lib/assessments/question-bank";
 import { parseQuestionRecord } from "@/lib/assessments/types";
 import { readJsonObject } from "@/lib/assessments/validation";
@@ -36,6 +38,7 @@ const CREATED_STATUS = new Set([201]);
 const OK_STATUS = new Set([200]);
 const EMPTY_STATUS = new Set([204]);
 const ADD_FROM_BANK_ERROR_STATUSES = new Set([400, 404, 409]);
+const SAVE_TO_BANK_ERROR_STATUSES = new Set([400, 404, 409]);
 
 export async function handleQuestionBankList(request: Request): Promise<Response> {
   const parsedQuery = parseQuestionBankListQuery(new URL(request.url).searchParams);
@@ -143,5 +146,27 @@ export async function handleAddQuestionFromBank(
     expectedSuccessStatuses: CREATED_STATUS,
     passthroughErrorStatuses: ADD_FROM_BANK_ERROR_STATUSES,
     parsePassthroughError: parseAddQuestionFromBankApiError,
+  });
+}
+
+export async function handleSaveQuestionToBank(
+  request: Request,
+): Promise<Response> {
+  const originError = validateMutationOrigin(request);
+  if (originError) return originError;
+  const body = await readJsonObject(request);
+  if (body.error) return body.error;
+  const parsed = parseSaveQuestionToBankInput(body.body);
+  if (!parsed) {
+    return authJsonResponse(INVALID_REQUEST, { status: 400 });
+  }
+  return requestAssessmentBackend({
+    path: "/api/assessments/question-bank/from-question/",
+    method: "POST",
+    body: { ...parsed },
+    parseSuccess: parseQuestionBankDetail,
+    expectedSuccessStatuses: CREATED_STATUS,
+    passthroughErrorStatuses: SAVE_TO_BANK_ERROR_STATUSES,
+    parsePassthroughError: parseSaveQuestionToBankApiError,
   });
 }

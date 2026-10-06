@@ -49,6 +49,7 @@ from .serializers import QuestionBankCreateInputSerializer
 from .serializers import QuestionBankDetailSerializer
 from .serializers import QuestionBankListItemSerializer
 from .serializers import QuestionBankUpdateInputSerializer
+from .serializers import SaveQuestionToBankInputSerializer
 from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
 from .serializers import RecommendationActionSerializer
@@ -128,6 +129,7 @@ from .services import RETAKE_INVALID_TRANSITION_CODE
 from .services import RETAKE_INVALID_TRANSITION_MESSAGE
 from .services import approve_ai_question_draft
 from .services import create_question_bank_item
+from .services import save_question_to_bank
 from .services import add_question_from_bank
 from .services import delete_question_bank_item
 from .services import update_question_bank_item
@@ -512,6 +514,43 @@ class QuestionBankDetailView(QuestionBankAPIView):
     def delete(self, request, item_id):
         delete_question_bank_item(item_id, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SaveQuestionToBankView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+
+    def post(self, request):
+        serializer = SaveQuestionToBankInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _question_bank_invalid_request_response()
+        try:
+            item = save_question_to_bank(
+                serializer.validated_data.pop("question_id"),
+                request.user,
+                **serializer.validated_data,
+            )
+        except Http404:
+            return _question_bank_error(
+                QUESTION_BANK_NOT_FOUND_CODE,
+                QUESTION_BANK_NOT_FOUND_MESSAGE,
+                status.HTTP_404_NOT_FOUND,
+            )
+        except DjangoValidationError as exc:
+            if exc.code == QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE:
+                return _question_bank_error(
+                    QUESTION_BANK_IDEMPOTENCY_CONFLICT_CODE,
+                    QUESTION_BANK_IDEMPOTENCY_CONFLICT_MESSAGE,
+                    status.HTTP_409_CONFLICT,
+                )
+            return _question_bank_error(
+                QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+                QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                status.HTTP_409_CONFLICT,
+            )
+        return Response(
+            QuestionBankDetailSerializer(item).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 QUESTION_BANK_ADD_ERROR_DETAILS = {
