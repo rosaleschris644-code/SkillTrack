@@ -99,7 +99,11 @@ export async function handleAssessmentEmptyBodyAction<T>(
   path: string,
   parser: SuccessParser<T>,
   passthroughErrorStatuses?: ReadonlySet<number>,
-  parsePassthroughError?: SuccessParser<unknown>,
+  parsePassthroughError?: (
+    value: unknown,
+    status: number,
+  ) => unknown | null,
+  expectedSuccessStatuses?: ReadonlySet<number>,
 ): Promise<Response> {
   const originError = validateMutationOrigin(request);
   if (originError) return originError;
@@ -117,5 +121,6 @@ export async function handleAssessmentEmptyBodyAction<T>(
     parseSuccess: parser,
     passthroughErrorStatuses,
     parsePassthroughError,
+    expectedSuccessStatuses,
   });
 }

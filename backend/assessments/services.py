@@ -103,6 +103,11 @@ RESULT_NOT_RELEASED_CODE = "result.not_released"
 RESULT_NOT_RELEASED_MESSAGE = (
     "Your result has been submitted and is awaiting teacher release."
 )
+ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE = "assessment.invalid_source"
+ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE = (
+    "This assessment cannot be duplicated because its reusable content is "
+    "no longer valid."
+)
 
 
 def result_visibility_q(assessment_path=""):
@@ -307,6 +312,160 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
         valid=not errors,
         errors=tuple(errors),
     )
+
+
+def _duplicate_assessment_title(source_title: str) -> str:
+    suffix = " (Copy)"
+    max_length = Assessment._meta.get_field("title").max_length
+    return f"{source_title[: max_length - len(suffix)]}{suffix}"
+
+
+def duplicate_assessment(assessment_id, actor) -> Assessment:
+    """Copy one owned assessment's valid authoring aggregate into a new draft."""
+    user_model = get_user_model()
+    if getattr(actor, "role", None) not in {
+        user_model.Role.ADMIN,
+        user_model.Role.TEACHER,
+    }:
+        raise PermissionDenied
+
+    allowed_statuses = {
+        Assessment.Status.DRAFT,
+        Assessment.Status.PUBLISHED,
+        Assessment.Status.CLOSED,
+        Assessment.Status.ARCHIVED,
+    }
+
+    try:
+        with transaction.atomic():
+            source = (
+                Assessment.objects.select_for_update()
+                .filter(pk=assessment_id, created_by=actor)
+                .first()
+            )
+            if source is None:
+                raise Http404
+            if source.status not in allowed_statuses:
+                raise ValidationError(
+                    ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE,
+                    code=ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE,
+                )
+            if source.curriculum_subject_id is None:
+                raise ValidationError(
+                    ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE,
+                    code=ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE,
+                )
+
+            offering = (
+                CurriculumSubject.objects.select_for_update()
+                .filter(pk=source.curriculum_subject_id, is_active=True)
+                .first()
+            )
+            if offering is None:
+                raise ValidationError(
+                    ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE,
+                    code=ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE,
+                )
+
+            questions = list(
+                Question.objects.select_for_update()
+                .filter(assessment=source)
+                .order_by("position", "id")
+            )
+            question_ids = [question.pk for question in questions]
+            list(
+                Choice.objects.select_for_update()
+                .filter(question_id__in=question_ids)
+                .order_by("question_id", "position", "id")
+            )
+            question_skill_links = list(
+                QuestionSkill.objects.select_for_update()
+                .filter(question_id__in=question_ids)
+                .order_by("question_id", "skill_id")
+            )
+            skill_ids = {link.skill_id for link in question_skill_links}
+            if skill_ids:
+                list(
+                    Skill.objects.select_for_update()
+                    .filter(pk__in=skill_ids)
+                    .order_by("pk")
+                )
+                list(
+                    Skill.curriculum_subjects.through.objects.select_for_update()
+                    .filter(
+                        skill_id__in=skill_ids,
+                        curriculumsubject_id=offering.pk,
+                    )
+                    .order_by("skill_id")
+                )
+
+            source = (
+                Assessment.objects.prefetch_related(
+                    "questions__choices",
+                    "questions__skills",
+                )
+                .filter(pk=source.pk)
+                .get()
+            )
+            validation = validate_assessment_structure(source)
+            if not validation.valid:
+                raise ValidationError(
+                    ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE,
+                    code=ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE,
+                )
+
+            duplicate = Assessment(
+                created_by=actor,
+                title=_duplicate_assessment_title(source.title),
+                description=source.description,
+                instructions=source.instructions,
+                subject=source.subject,
+                grade_level=source.grade_level,
+                curriculum_subject=offering,
+                status=Assessment.Status.DRAFT,
+                duration_minutes=source.duration_minutes,
+                randomize_delivery_order=source.randomize_delivery_order,
+                result_release_mode=source.result_release_mode,
+                results_released_at=None,
+            )
+            duplicate.full_clean()
+            duplicate.save()
+
+            for source_question in source.questions.all():
+                duplicate_question = Question.objects.create(
+                    assessment=duplicate,
+                    prompt=source_question.prompt,
+                    position=source_question.position,
+                    points=source_question.points,
+                    explanation=source_question.explanation,
+                )
+                Choice.objects.bulk_create(
+                    [
+                        Choice(
+                            question=duplicate_question,
+                            text=source_choice.text,
+                            position=source_choice.position,
+                            is_correct=source_choice.is_correct,
+                        )
+                        for source_choice in source_question.choices.all()
+                    ]
+                )
+                QuestionSkill.objects.bulk_create(
+                    [
+                        QuestionSkill(
+                            question=duplicate_question,
+                            skill_id=skill.pk,
+                        )
+                        for skill in source_question.skills.all()
+                    ]
+                )
+
+            return duplicate
+    except IntegrityError as exc:
+        raise ValidationError(
+            ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE,
+            code=ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE,
+        ) from exc
 
 
 def publish_assessment(assessment_id, actor) -> AssessmentValidationResult:

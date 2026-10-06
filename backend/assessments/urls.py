@@ -4,6 +4,7 @@ from .views import AiQuestionDraftApproveView
 from .views import AiQuestionDraftGenerateView
 from .views import AddQuestionFromBankView
 from .views import AssessmentDetailView
+from .views import AssessmentDuplicateView
 from .views import AssessmentArchiveView
 from .views import AssessmentCloseView
 from .views import AssessmentListCreateView
@@ -77,6 +78,11 @@ urlpatterns = [
         "<int:assessment_id>/validate/",
         AssessmentValidationView.as_view(),
         name="validate",
+    ),
+    path(
+        "<int:assessment_id>/duplicate/",
+        AssessmentDuplicateView.as_view(),
+        name="duplicate",
     ),
     path(
         "<int:assessment_id>/publish/",

@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   archiveAssessment: vi.fn(),
   closeAssessment: vi.fn(),
   deleteAssessment: vi.fn(),
+  duplicateAssessment: vi.fn(),
   loadManagedAssessments: vi.fn(),
+  push: vi.fn(),
   releaseAssessmentResults: vi.fn(),
 }));
 
@@ -14,8 +16,12 @@ vi.mock("@/lib/assessments/client", () => ({
   archiveAssessment: (...args: unknown[]) => mocks.archiveAssessment(...args),
   closeAssessment: (...args: unknown[]) => mocks.closeAssessment(...args),
   deleteAssessment: (...args: unknown[]) => mocks.deleteAssessment(...args),
+  duplicateAssessment: (...args: unknown[]) => mocks.duplicateAssessment(...args),
   loadManagedAssessments: (...args: unknown[]) => mocks.loadManagedAssessments(...args),
   releaseAssessmentResults: (...args: unknown[]) => mocks.releaseAssessmentResults(...args),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push }),
 }));
 
 import { AssessmentList } from "@/components/assessments/assessment-list";
@@ -85,11 +91,13 @@ describe("AssessmentList lifecycle management", () => {
     expect(within(publishedCard).getByRole("button", { name: /close assessment/i })).toBeInTheDocument();
     expect(within(publishedCard).getByRole("link", { name: /manage assignments/i })).toBeInTheDocument();
     expect(within(publishedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
+    expect(within(publishedCard).getByRole("button", { name: /duplicate assessment published quiz/i })).toBeInTheDocument();
     expect(within(publishedCard).queryByRole("button", { name: /archive assessment/i })).not.toBeInTheDocument();
 
     const draftCard = rowContaining(screen.getByText("Draft quiz"));
     expect(within(draftCard).getByRole("link", { name: /edit assessment/i })).toBeInTheDocument();
     expect(within(draftCard).getByRole("button", { name: /remove assessment/i })).toBeInTheDocument();
+    expect(within(draftCard).getByRole("button", { name: /duplicate assessment draft quiz/i })).toBeInTheDocument();
     expect(within(draftCard).queryByRole("link", { name: /manage assignments|view assignments|review results/i })).not.toBeInTheDocument();
     expect(within(draftCard).queryByRole("button", { name: /close assessment|archive assessment/i })).not.toBeInTheDocument();
 
@@ -101,11 +109,103 @@ describe("AssessmentList lifecycle management", () => {
     expect(within(closedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
     expect(within(closedCard).getByRole("link", { name: /view assignments/i })).toBeInTheDocument();
     expect(within(closedCard).getByRole("button", { name: /archive assessment/i })).toBeInTheDocument();
+    expect(within(closedCard).getByRole("button", { name: /duplicate assessment closed quiz/i })).toBeInTheDocument();
 
     const archivedCard = rowContaining(screen.getByText("Archived quiz"));
     expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
+    expect(within(archivedCard).getByRole("button", { name: /duplicate assessment archived quiz/i })).toBeInTheDocument();
     expect(within(archivedCard).queryByRole("link", { name: /manage assignments|view assignments|edit assessment/i })).not.toBeInTheDocument();
     expect(within(archivedCard).queryByRole("button", { name: /remove assessment|close assessment|archive assessment/i })).not.toBeInTheDocument();
+  });
+
+  it("suppresses duplicate dispatch and opens the new draft rather than the source", async () => {
+    const user = userEvent.setup();
+    let resolveDuplicate:
+      | ((value: {
+          ok: true;
+          status: 201;
+          data: {
+            id: number;
+            status: "DRAFT";
+          };
+        }) => void)
+      | undefined;
+    mocks.loadManagedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [archived],
+    });
+    mocks.duplicateAssessment.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveDuplicate = resolve;
+      }),
+    );
+    render(<AssessmentList />);
+
+    const duplicateButton = await screen.findByRole("button", {
+      name: /duplicate assessment archived quiz/i,
+    });
+    await user.click(duplicateButton);
+    await user.click(duplicateButton);
+
+    expect(mocks.duplicateAssessment).toHaveBeenCalledTimes(1);
+    expect(mocks.duplicateAssessment).toHaveBeenCalledWith(
+      archived.id,
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByRole("button", { name: /duplicate assessment archived quiz/i })).toBeDisabled();
+
+    resolveDuplicate?.({
+      ok: true,
+      status: 201,
+      data: { id: 91, status: "DRAFT" },
+    });
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith(
+        "/workspace/assessments/91/edit",
+      ),
+    );
+    expect(mocks.push).not.toHaveBeenCalledWith(
+      `/workspace/assessments/${archived.id}/edit`,
+    );
+    await user.click(duplicateButton);
+    expect(mocks.duplicateAssessment).toHaveBeenCalledTimes(1);
+    expect(mocks.closeAssessment).not.toHaveBeenCalled();
+    expect(mocks.archiveAssessment).not.toHaveBeenCalled();
+    expect(mocks.releaseAssessmentResults).not.toHaveBeenCalled();
+  });
+
+  it("shows a bounded duplicate-source failure without changing lifecycle state", async () => {
+    const user = userEvent.setup();
+    mocks.loadManagedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [published],
+    });
+    mocks.duplicateAssessment.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: {
+        code: "assessment.invalid_source",
+        detail:
+          "This assessment cannot be duplicated because its reusable content is no longer valid.",
+      },
+    });
+    render(<AssessmentList />);
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: /duplicate assessment published quiz/i,
+      }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This assessment cannot be duplicated because its reusable content is no longer valid.",
+    );
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: /close assessment published quiz/i }),
+    ).toBeInTheDocument();
   });
 
   it("confirms close, prevents duplicate dispatch, and reloads authoritatively", async () => {

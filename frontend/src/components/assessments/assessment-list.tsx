@@ -6,6 +6,7 @@ import {
   CircleAlert,
   CircleCheck,
   ClipboardList,
+  CopyPlus,
   FilePlus2,
   LineChart,
   LoaderCircle,
@@ -15,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
@@ -23,13 +25,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   archiveAssessment,
   closeAssessment,
+  duplicateAssessment,
   releaseAssessmentResults,
   deleteAssessment,
   loadManagedAssessments,
 } from "@/lib/assessments/client";
 import type { AssessmentListItem } from "@/lib/assessments/types";
 
-type PendingOperation = "archive" | "close" | "delete" | "release" | "reload";
+type PendingOperation =
+  | "archive"
+  | "close"
+  | "delete"
+  | "duplicate"
+  | "release"
+  | "reload";
 
 interface AssessmentRemovalTarget {
   id: number;
@@ -79,6 +88,21 @@ function archiveError(status: number): string {
   if (status === 409) return "This assessment cannot be archived from its current status.";
   if (status === 503) return "SkillTrack is temporarily unavailable. Please try again.";
   return "We could not archive this assessment. Please try again.";
+}
+
+function duplicateError(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "You do not have permission to duplicate this assessment.";
+  }
+  if (status === 404) return "This assessment is no longer available.";
+  if (status === 409) {
+    return "This assessment cannot be duplicated because some reusable content is no longer valid.";
+  }
+  if (status === 503) {
+    return "SkillTrack is temporarily unavailable. Please try again.";
+  }
+  return "We could not duplicate this assessment. Please try again.";
 }
 
 function releaseError(status: number): string {
@@ -140,6 +164,7 @@ interface AssessmentCardProps {
   archivePending: boolean;
   releasePending: boolean;
   deletePending: boolean;
+  duplicatePending: boolean;
   editDisabled: boolean;
   removeDisabled: boolean;
   onCancelRemoval: () => void;
@@ -150,6 +175,7 @@ interface AssessmentCardProps {
   onConfirmArchive: () => void;
   onConfirmRelease: () => void;
   onConfirmRemoval: () => void;
+  onDuplicate: () => void;
   onStartClose: () => void;
   onStartArchive: () => void;
   onStartRelease: () => void;
@@ -166,6 +192,7 @@ function AssessmentCard({
   archivePending,
   releasePending,
   deletePending,
+  duplicatePending,
   editDisabled,
   removeDisabled,
   onCancelRemoval,
@@ -176,6 +203,7 @@ function AssessmentCard({
   onConfirmArchive,
   onConfirmRelease,
   onConfirmRemoval,
+  onDuplicate,
   onStartClose,
   onStartArchive,
   onStartRelease,
@@ -298,6 +326,25 @@ function AssessmentCard({
                 Review results
               </Link>
             ) : null}
+            <Button
+              id={`assessment-${assessment.id}-duplicate`}
+              type="button"
+              variant="outline"
+              disabled={removeDisabled}
+              aria-label={`Duplicate assessment ${assessment.title}`}
+              onClick={onDuplicate}
+              className={SECONDARY_ACTION_CLASS}
+            >
+              {duplicatePending ? (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="size-4 animate-spin"
+                />
+              ) : (
+                <CopyPlus aria-hidden="true" className="size-4" />
+              )}
+              {duplicatePending ? "Duplicating..." : "Duplicate assessment"}
+            </Button>
             {assessment.status === "PUBLISHED" ? (
               <Button
                 id={`assessment-${assessment.id}-close`}
@@ -611,6 +658,14 @@ function AssessmentOperationFeedback({
     );
   }
 
+  if (pendingOperation === "duplicate") {
+    return (
+      <p className="sr-only" role="status" aria-live="polite">
+        Duplicating the assessment and opening the new draft.
+      </p>
+    );
+  }
+
   if (pendingOperation === "close") {
     return (
       <p className="sr-only" role="status" aria-live="polite">
@@ -631,6 +686,7 @@ function AssessmentOperationFeedback({
 }
 
 export function AssessmentList() {
+  const router = useRouter();
   const [items, setItems] = useState<AssessmentListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
@@ -644,6 +700,9 @@ export function AssessmentList() {
   const [pendingOperation, setPendingOperation] =
     useState<PendingOperation | null>(null);
   const [pendingDeletionId, setPendingDeletionId] = useState<number | null>(
+    null,
+  );
+  const [pendingDuplicateId, setPendingDuplicateId] = useState<number | null>(
     null,
   );
   const [pendingCloseId, setPendingCloseId] = useState<number | null>(null);
@@ -769,6 +828,7 @@ export function AssessmentList() {
     if (mountedRef.current) {
       setPendingOperation(null);
       setPendingDeletionId(null);
+      setPendingDuplicateId(null);
       setPendingCloseId(null);
       setPendingArchiveId(null);
       setPendingReleaseId(null);
@@ -978,6 +1038,40 @@ export function AssessmentList() {
       }
     } finally {
       endOperation(controller);
+    }
+  }
+
+  async function duplicate(assessment: AssessmentListItem) {
+    if (pendingRef.current) return;
+    const controller = beginOperation("duplicate");
+    if (!controller) return;
+    setPendingDuplicateId(assessment.id);
+    let navigationStarted = false;
+
+    try {
+      const result = await duplicateAssessment(assessment.id, controller.signal);
+      if (!operationIsCurrent(controller)) return;
+      if (!result.ok) {
+        if (isAuthorizationFailure(result.status)) {
+          showListAuthorizationFailure(result.status);
+        } else {
+          showOperationError(result.error?.detail ?? duplicateError(result.status));
+          focusTargetRef.current = "assessment-list-operation-error";
+        }
+        return;
+      }
+      router.push(`/workspace/assessments/${result.data.id}/edit`);
+      navigationStarted = true;
+    } catch (reason: unknown) {
+      if (
+        operationIsCurrent(controller) &&
+        !(reason instanceof DOMException && reason.name === "AbortError")
+      ) {
+        showOperationError(duplicateError(0));
+        focusTargetRef.current = "assessment-list-operation-error";
+      }
+    } finally {
+      if (!navigationStarted) endOperation(controller);
     }
   }
 
@@ -1386,6 +1480,9 @@ export function AssessmentList() {
             pendingReleaseId === assessment.id && pendingOperation === "release";
           const deletePending =
             pendingDeletionId === assessment.id && pendingOperation === "delete";
+          const duplicatePending =
+            pendingDuplicateId === assessment.id &&
+            pendingOperation === "duplicate";
           const uncertainTarget = uncertainRemoval?.id === assessment.id;
           return (
             <AssessmentCard
@@ -1399,6 +1496,7 @@ export function AssessmentList() {
               archivePending={archivePending}
               releasePending={releasePending}
               deletePending={deletePending}
+              duplicatePending={duplicatePending}
               editDisabled={pendingDeletionId === assessment.id || uncertainTarget}
               removeDisabled={
                 activeRemoval !== null ||
@@ -1424,6 +1522,7 @@ export function AssessmentList() {
                   void confirmRemoval(activeRemoval);
                 }
               }}
+              onDuplicate={() => void duplicate(assessment)}
             />
           );
           })}
@@ -1456,6 +1555,10 @@ export function AssessmentList() {
                 archivePending={false}
                 releasePending={false}
                 deletePending={false}
+                duplicatePending={
+                  pendingDuplicateId === assessment.id &&
+                  pendingOperation === "duplicate"
+                }
                 editDisabled={false}
                 removeDisabled={pendingOperation !== null}
                 onCancelRemoval={() => undefined}
@@ -1466,6 +1569,7 @@ export function AssessmentList() {
                 onConfirmArchive={() => undefined}
                 onConfirmRelease={() => undefined}
                 onConfirmRemoval={() => undefined}
+                onDuplicate={() => void duplicate(assessment)}
                 onStartClose={() => undefined}
                 onStartArchive={() => undefined}
                 onStartRelease={() => undefined}

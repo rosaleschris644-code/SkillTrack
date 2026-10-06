@@ -6,6 +6,8 @@ import {
   parseAssessmentResultReleaseResult,
   parseAssignmentTimerGateApiError,
   parseAssessmentDetail,
+  parseAssessmentDuplicateApiError,
+  parseAssessmentDuplicateResult,
   parseAssessmentLifecycleApiError,
   parseAssessmentLifecycleResult,
   parseAssessmentList,
@@ -41,6 +43,7 @@ import {
   type AiQuestionDraftGenerateInput,
   type AiQuestionDraftGenerateResult,
   type AssessmentDetail,
+  type AssessmentDuplicateApiError,
   type AssessmentFieldErrors,
   type AssessmentMetadataField,
   type AssessmentMetadataInput,
@@ -440,6 +443,57 @@ export async function releaseAssessmentResults(
   const data = parseAssessmentResultReleaseResult(value);
   return data
     ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
+}
+
+export type AssessmentDuplicateClientResult =
+  | { ok: true; status: 201; data: AssessmentDetail }
+  | {
+      ok: false;
+      status: number;
+      error: AssessmentDuplicateApiError | null;
+    };
+
+export async function duplicateAssessment(
+  assessmentId: number,
+  signal: AbortSignal,
+): Promise<AssessmentDuplicateClientResult> {
+  const response = await fetch(`/api/assessments/${assessmentId}/duplicate`, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+    signal,
+  });
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      error: null,
+    };
+  }
+
+  if (!response.ok) {
+    const error = parseAssessmentDuplicateApiError(value, response.status);
+    if ([400, 404, 409].includes(response.status)) {
+      return error
+        ? { ok: false, status: response.status, error }
+        : { ok: false, status: 502, error: null };
+    }
+    return { ok: false, status: response.status, error: null };
+  }
+
+  if (response.status !== 201) {
+    return { ok: false, status: 502, error: null };
+  }
+  const data = parseAssessmentDuplicateResult(value);
+  return data
+    ? { ok: true, status: 201, data }
     : { ok: false, status: 502, error: null };
 }
 

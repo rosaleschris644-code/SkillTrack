@@ -192,6 +192,17 @@ export interface AssessmentResultReleaseApiError {
   detail: "Results can be released only for a closed assessment configured for manual release.";
 }
 
+export interface AssessmentDuplicateApiError {
+  code:
+    | "assessment.invalid_request"
+    | "assessment.not_found"
+    | "assessment.invalid_source";
+  detail:
+    | "The duplicate assessment request must be an empty JSON object."
+    | "Assessment not found."
+    | "This assessment cannot be duplicated because its reusable content is no longer valid.";
+}
+
 export interface AssessmentCurriculumSubject {
   id: number;
   is_active: boolean;
@@ -996,6 +1007,39 @@ export function parseAssessmentResultReleaseApiError(
     detail === "Results can be released only for a closed assessment configured for manual release."
     ? { code, detail }
     : null;
+}
+
+export function parseAssessmentDuplicateApiError(
+  value: unknown,
+  status: number,
+): AssessmentDuplicateApiError | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["code", "detail"])) {
+    return null;
+  }
+  const { code, detail } = value;
+  if (
+    status === 400 &&
+    code === "assessment.invalid_request" &&
+    detail === "The duplicate assessment request must be an empty JSON object."
+  ) {
+    return { code, detail };
+  }
+  if (
+    status === 404 &&
+    code === "assessment.not_found" &&
+    detail === "Assessment not found."
+  ) {
+    return { code, detail };
+  }
+  if (
+    status === 409 &&
+    code === "assessment.invalid_source" &&
+    detail ===
+      "This assessment cannot be duplicated because its reusable content is no longer valid."
+  ) {
+    return { code, detail };
+  }
+  return null;
 }
 
 export function parseAssignableAssessmentListItem(
@@ -1919,6 +1963,115 @@ export function parseAssessmentDetail(
     updated_at,
     questions,
   };
+}
+
+const ASSESSMENT_DETAIL_KEYS = [
+  "id",
+  "created_by",
+  "title",
+  "description",
+  "instructions",
+  "subject",
+  "grade_level",
+  "curriculum_subject",
+  "status",
+  "duration_minutes",
+  "randomize_delivery_order",
+  "result_release_mode",
+  "results_released_at",
+  "total_points",
+  "created_at",
+  "updated_at",
+  "questions",
+] as const;
+const DUPLICATE_QUESTION_KEYS = [
+  "id",
+  "prompt",
+  "position",
+  "points",
+  "explanation",
+  "choices",
+  "skills",
+] as const;
+const DUPLICATE_CHOICE_KEYS = ["id", "text", "position", "is_correct"] as const;
+const DUPLICATE_SKILL_KEYS = ["id", "name", "is_active"] as const;
+const DUPLICATE_OFFERING_KEYS = [
+  "id",
+  "is_active",
+  "framework",
+  "grade_level",
+  "subject",
+  "course_type",
+  "track",
+  "cluster",
+] as const;
+
+function parseExactDuplicateOfferingShape(
+  value: unknown,
+): { gradeLevelPosition: number } | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, DUPLICATE_OFFERING_KEYS) ||
+    !isRecord(value.framework) ||
+    !hasExactKeys(value.framework, ["id", "code", "name"]) ||
+    !isRecord(value.grade_level) ||
+    !hasExactKeys(value.grade_level, ["id", "name", "position"]) ||
+    !isSafeIntegerAtLeast(value.grade_level.position, 1) ||
+    !isRecord(value.subject) ||
+    !hasExactKeys(value.subject, ["id", "name"])
+  ) {
+    return null;
+  }
+  return { gradeLevelPosition: value.grade_level.position };
+}
+
+function hasExactDuplicateQuestionShape(value: unknown): boolean {
+  if (!isRecord(value) || !hasExactKeys(value, DUPLICATE_QUESTION_KEYS)) {
+    return false;
+  }
+  return (
+    Array.isArray(value.choices) &&
+    value.choices.every(
+      (choice) =>
+        isRecord(choice) && hasExactKeys(choice, DUPLICATE_CHOICE_KEYS),
+    ) &&
+    Array.isArray(value.skills) &&
+    value.skills.every(
+      (skill) => isRecord(skill) && hasExactKeys(skill, DUPLICATE_SKILL_KEYS),
+    )
+  );
+}
+
+export function parseAssessmentDuplicateResult(
+  value: unknown,
+): AssessmentDetail | null {
+  const offeringShape = isRecord(value)
+    ? parseExactDuplicateOfferingShape(value.curriculum_subject)
+    : null;
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ASSESSMENT_DETAIL_KEYS) ||
+    !offeringShape ||
+    !Array.isArray(value.questions) ||
+    !value.questions.every(hasExactDuplicateQuestionShape)
+  ) {
+    return null;
+  }
+  const assessment = parseAssessmentDetail(value);
+  if (assessment?.status !== "DRAFT" || !assessment.curriculum_subject) {
+    return null;
+  }
+  const duplicate = {
+    ...assessment,
+    curriculum_subject: {
+      ...assessment.curriculum_subject,
+      grade_level: {
+        ...assessment.curriculum_subject.grade_level,
+        position: offeringShape.gradeLevelPosition,
+      },
+    },
+  };
+  return duplicate;
 }
 
 export function parseStudentAssignmentListItem(

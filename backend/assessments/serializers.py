@@ -167,6 +167,10 @@ class ExactFieldsSerializer(serializers.Serializer):
         return super().to_internal_value(data)
 
 
+class AssessmentDuplicateInputSerializer(ExactFieldsSerializer):
+    pass
+
+
 class StrictPositiveIntegerField(serializers.IntegerField):
     def to_internal_value(self, data):
         if isinstance(data, bool) or not isinstance(data, int) or data < 1:

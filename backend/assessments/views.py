@@ -12,6 +12,7 @@ from django.db.models.functions import Coalesce
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
+from rest_framework.exceptions import ParseError
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -37,6 +38,7 @@ from .serializers import AiQuestionDraftGenerateRequestSerializer
 from .serializers import AiQuestionDraftGenerateResponseSerializer
 from .serializers import AddQuestionFromBankInputSerializer
 from .serializers import AssessmentDetailSerializer
+from .serializers import AssessmentDuplicateInputSerializer
 from .serializers import AssessmentListSerializer
 from .serializers import AssessmentLifecycleSerializer
 from .serializers import AssessmentResultReleaseSerializer
@@ -85,6 +87,8 @@ from .services import ASSESSMENT_ARCHIVED_CODE
 from .services import ASSESSMENT_ARCHIVED_MESSAGE
 from .services import ASSESSMENT_RESULTS_UNRELEASED_CODE
 from .services import ASSESSMENT_RESULTS_UNRELEASED_MESSAGE
+from .services import ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE
+from .services import ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE
 from .services import ASSIGNMENT_ALREADY_EXISTS_CODE
 from .services import ASSIGNMENT_ALREADY_EXISTS_MESSAGE
 from .services import ASSIGNMENT_HAS_SUBMISSION_CODE
@@ -150,6 +154,7 @@ from .services import assign_student
 from .services import build_student_assessment_timing_snapshot
 from .services import compute_skill_breakdown
 from .services import close_assessment
+from .services import duplicate_assessment
 from .services import current_assessment_attempt
 from .services import current_submission_for_assignment
 from .services import enforce_assignment_access
@@ -652,6 +657,62 @@ class ManagedAssessmentListView(APIView):
             .order_by("-updated_at", "-id")
         )
         return Response(AssessmentListSerializer(assessments, many=True).data)
+
+
+class AssessmentDuplicateView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    @staticmethod
+    def _invalid_request_response():
+        return Response(
+            {
+                "code": "assessment.invalid_request",
+                "detail": (
+                    "The duplicate assessment request must be an empty "
+                    "JSON object."
+                ),
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    def post(self, request, assessment_id):
+        if request.content_type != "application/json":
+            return self._invalid_request_response()
+        try:
+            payload = request.data
+        except ParseError:
+            return self._invalid_request_response()
+        serializer = AssessmentDuplicateInputSerializer(data=payload)
+        if not serializer.is_valid():
+            return self._invalid_request_response()
+        try:
+            duplicate = duplicate_assessment(assessment_id, request.user)
+        except Http404:
+            return Response(
+                {
+                    "code": "assessment.not_found",
+                    "detail": "Assessment not found.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except DjangoValidationError:
+            return Response(
+                {
+                    "code": ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE,
+                    "detail": ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        duplicate = (
+            Assessment.objects.select_related("created_by", "curriculum_subject")
+            .prefetch_related("questions__choices", "questions__skills")
+            .get(pk=duplicate.pk)
+        )
+        return Response(
+            AssessmentDetailSerializer(duplicate).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class AssessmentDetailView(AuthoringAPIView):
