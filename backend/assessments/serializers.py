@@ -1114,6 +1114,21 @@ class TeacherDashboardSummarySerializer(serializers.Serializer):
 
 AI_QUESTION_DRAFT_DIFFICULTIES = ("easy", "medium", "hard")
 AI_QUESTION_DRAFT_REQUIRED_CHOICE_COUNT = 4
+MAX_DATABASE_IDENTIFIER = 9_223_372_036_854_775_807
+
+
+class StrictMultipartPositiveIntegerField(serializers.IntegerField):
+    """Accept only a plain positive base-10 integer from multipart data."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            self.fail("invalid")
+        if isinstance(data, str):
+            if not data.isascii() or not data.isdecimal():
+                self.fail("invalid")
+        elif not isinstance(data, int):
+            self.fail("invalid")
+        return super().to_internal_value(data)
 
 
 class AiQuestionDraftGenerateRequestSerializer(serializers.Serializer):
@@ -1135,6 +1150,31 @@ class AiQuestionDraftGenerateRequestSerializer(serializers.Serializer):
     skill_id = serializers.IntegerField(min_value=1)
     difficulty = serializers.ChoiceField(choices=AI_QUESTION_DRAFT_DIFFICULTIES)
     count = serializers.IntegerField(min_value=1, max_value=3)
+
+    def validate_skill_id(self, value):
+        if not Skill.objects.filter(pk=value, is_active=True).exists():
+            raise serializers.ValidationError("Select an active skill.")
+        return value
+
+    def validate(self, attrs):
+        unknown = set(self.initial_data.keys()) - self.ALLOWED_FIELDS
+        if unknown:
+            raise serializers.ValidationError("This request has unknown fields.")
+        return attrs
+
+
+class DocumentQuestionDraftGenerateRequestSerializer(serializers.Serializer):
+    """Validated values for the exact multipart document-generation contract."""
+
+    ALLOWED_FIELDS = frozenset({"file", "skill_id", "difficulty", "count"})
+
+    file = serializers.FileField()
+    skill_id = StrictMultipartPositiveIntegerField(
+        min_value=1,
+        max_value=MAX_DATABASE_IDENTIFIER,
+    )
+    difficulty = serializers.ChoiceField(choices=AI_QUESTION_DRAFT_DIFFICULTIES)
+    count = StrictMultipartPositiveIntegerField(min_value=1, max_value=3)
 
     def validate_skill_id(self, value):
         if not Skill.objects.filter(pk=value, is_active=True).exists():

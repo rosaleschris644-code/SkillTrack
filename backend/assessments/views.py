@@ -1,4 +1,5 @@
 import uuid
+from pathlib import Path
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
@@ -13,6 +14,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import ParseError
+from rest_framework.parsers import MultiPartParser
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -27,6 +29,17 @@ from accounts.permissions import IsTeacherRole
 from .ai_question_drafts import AiQuestionDraftGenerationError
 from .ai_question_drafts import generate_question_drafts
 from .ai_question_drafts import skill_code_for
+from .document_extraction import DOCUMENT_TYPE_DOCX
+from .document_extraction import DOCUMENT_TYPE_PDF
+from .document_extraction import ERROR_INVALID_FILE
+from .document_extraction import ERROR_TOO_LARGE
+from .document_extraction import ERROR_UNSUPPORTED_TYPE
+from .document_extraction import MAX_DOCUMENT_BYTES
+from .document_extraction import DocumentExtractionError
+from .document_extraction import validate_and_extract_document
+from .document_question_drafts import DocumentQuestionDraftGenerationError
+from .document_question_drafts import PROVIDER_INVALID_REASONS
+from .document_question_drafts import generate_document_question_drafts
 from .models import Assessment
 from .models import Choice
 from .models import Question
@@ -36,6 +49,7 @@ from .models import Submission
 from .serializers import AiQuestionDraftApproveRequestSerializer
 from .serializers import AiQuestionDraftGenerateRequestSerializer
 from .serializers import AiQuestionDraftGenerateResponseSerializer
+from .serializers import DocumentQuestionDraftGenerateRequestSerializer
 from .serializers import AddQuestionFromBankInputSerializer
 from .serializers import AssessmentDetailSerializer
 from .serializers import AssessmentDuplicateInputSerializer
@@ -1618,6 +1632,13 @@ AI_DRAFT_GENERATION_UNAVAILABLE_CODE = "ai_draft.generation_unavailable"
 AI_DRAFT_GENERATION_UNAVAILABLE_MESSAGE = (
     "Question generation is temporarily unavailable. Please try again."
 )
+DOCUMENT_DRAFT_INVALID_REQUEST_CODE = "document_generation.invalid_request"
+DOCUMENT_DRAFT_INVALID_REQUEST_MESSAGE = "The document generation request is invalid."
+DOCUMENT_DRAFT_INVALID_FILE_MESSAGE = "Upload one valid DOCX or PDF file."
+DOCUMENT_DRAFT_INVALID_RESPONSE_CODE = "document_generation.invalid_response"
+DOCUMENT_DRAFT_INVALID_RESPONSE_MESSAGE = (
+    "The question generator returned an invalid response. Please try again."
+)
 
 # Fixed, safe code/message pairs for a generate-request field failure. Only
 # one pair is ever returned per request — the first field below (in this
@@ -1648,6 +1669,47 @@ GENERATE_FIELD_ERROR_PRIORITY = (
     "count",
     "non_field_errors",
 )
+
+DOCUMENT_GENERATE_FIELD_ERROR_DETAILS = {
+    "file": (ERROR_INVALID_FILE, DOCUMENT_DRAFT_INVALID_FILE_MESSAGE),
+    "skill_id": (AI_DRAFT_INVALID_SKILL_CODE, AI_DRAFT_INVALID_SKILL_MESSAGE),
+    "difficulty": (
+        "ai_draft.invalid_difficulty",
+        "Select easy, medium, or hard difficulty.",
+    ),
+    "count": (
+        "ai_draft.invalid_count",
+        "Select a draft count from 1 to 3.",
+    ),
+    "non_field_errors": (
+        DOCUMENT_DRAFT_INVALID_REQUEST_CODE,
+        DOCUMENT_DRAFT_INVALID_REQUEST_MESSAGE,
+    ),
+}
+DOCUMENT_GENERATE_FIELD_ERROR_PRIORITY = (
+    "file",
+    "skill_id",
+    "difficulty",
+    "count",
+    "non_field_errors",
+)
+
+_DOCUMENT_UPLOAD_TYPES = {
+    ".docx": (
+        DOCUMENT_TYPE_DOCX,
+        frozenset(
+            {
+                "application/vnd.openxmlformats-officedocument."
+                "wordprocessingml.document",
+                "application/octet-stream",
+            }
+        ),
+    ),
+    ".pdf": (
+        DOCUMENT_TYPE_PDF,
+        frozenset({"application/pdf", "application/octet-stream"}),
+    ),
+}
 
 # Same convention for the approve-request field failures.
 APPROVE_FIELD_ERROR_DETAILS = {
@@ -1692,6 +1754,93 @@ def _first_field_error(errors, *, details, priority):
         if field in errors:
             return details[field]
     return AI_DRAFT_INVALID_REQUEST_CODE, AI_DRAFT_INVALID_REQUEST_MESSAGE
+
+
+def _document_generation_error(
+    code,
+    detail,
+    response_status=status.HTTP_400_BAD_REQUEST,
+):
+    return Response({"code": code, "detail": detail}, status=response_status)
+
+
+def _document_multipart_payload(request):
+    allowed_fields = DocumentQuestionDraftGenerateRequestSerializer.ALLOWED_FIELDS
+    keys = set(request.data.keys()) | set(request.FILES.keys())
+    if keys - allowed_fields:
+        return None, _document_generation_error(
+            DOCUMENT_DRAFT_INVALID_REQUEST_CODE,
+            DOCUMENT_DRAFT_INVALID_REQUEST_MESSAGE,
+        )
+
+    file_values = request.FILES.getlist("file")
+    all_file_values = request.data.getlist("file")
+    if len(file_values) != 1 or len(all_file_values) != 1:
+        return None, _document_generation_error(
+            ERROR_INVALID_FILE,
+            DOCUMENT_DRAFT_INVALID_FILE_MESSAGE,
+        )
+
+    scalar_values = {}
+    for field in ("skill_id", "difficulty", "count"):
+        if field in request.FILES:
+            return None, _document_generation_error(
+                DOCUMENT_DRAFT_INVALID_REQUEST_CODE,
+                DOCUMENT_DRAFT_INVALID_REQUEST_MESSAGE,
+            )
+        values = request.data.getlist(field)
+        if len(values) > 1:
+            return None, _document_generation_error(
+                DOCUMENT_DRAFT_INVALID_REQUEST_CODE,
+                DOCUMENT_DRAFT_INVALID_REQUEST_MESSAGE,
+            )
+        if values:
+            scalar_values[field] = values[0]
+
+    return {"file": file_values[0], **scalar_values}, None
+
+
+def _document_upload_type(upload):
+    extension = Path(upload.name or "").suffix.casefold()
+    configuration = _DOCUMENT_UPLOAD_TYPES.get(extension)
+    if configuration is None:
+        return None, _document_generation_error(
+            ERROR_UNSUPPORTED_TYPE,
+            "This document type is not supported.",
+        )
+
+    document_type, allowed_mime_types = configuration
+    mime_type = (upload.content_type or "").split(";", 1)[0].strip().casefold()
+    if mime_type not in allowed_mime_types:
+        return None, _document_generation_error(
+            ERROR_INVALID_FILE,
+            DOCUMENT_DRAFT_INVALID_FILE_MESSAGE,
+        )
+    if isinstance(upload.size, int) and upload.size > MAX_DOCUMENT_BYTES:
+        return None, _document_generation_error(
+            ERROR_TOO_LARGE,
+            "The document must be 4 MiB or smaller.",
+        )
+    return document_type, None
+
+
+def _assessment_curriculum_context(assessment, skill):
+    offering = assessment.curriculum_subject
+    if offering is None:
+        return None
+    context = {
+        "framework_code": offering.framework.code,
+        "subject": offering.subject.name,
+        "grade_level": offering.grade_level.name,
+        "skill": skill.name,
+    }
+    if offering.course_type:
+        context["course_type"] = offering.course_type
+    if offering.track:
+        context["track"] = offering.track
+    if offering.cluster:
+        context["cluster"] = offering.cluster
+    return context
 
 
 def _ai_draft_error_response(exc):
@@ -1757,21 +1906,7 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
             )
         skill_code = skill_code_for(skill.name)
 
-        curriculum_context = None
-        offering = assessment.curriculum_subject
-        if offering is not None:
-            curriculum_context = {
-                "framework_code": offering.framework.code,
-                "subject": offering.subject.name,
-                "grade_level": offering.grade_level.name,
-                "skill": skill.name,
-            }
-            if offering.course_type:
-                curriculum_context["course_type"] = offering.course_type
-            if offering.track:
-                curriculum_context["track"] = offering.track
-            if offering.cluster:
-                curriculum_context["cluster"] = offering.cluster
+        curriculum_context = _assessment_curriculum_context(assessment, skill)
 
         try:
             drafts, source, fallback_reason = generate_question_drafts(
@@ -1813,6 +1948,113 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
             ],
         }
         return Response(AiQuestionDraftGenerateResponseSerializer(payload).data)
+
+
+class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
+    parser_classes = (MultiPartParser,)
+
+    def post(self, request, assessment_id):
+        assessment = self.get_assessment(assessment_id)
+
+        content_type = (request.content_type or "").split(";", 1)[0].strip().casefold()
+        if content_type != "multipart/form-data":
+            return _document_generation_error(
+                DOCUMENT_DRAFT_INVALID_REQUEST_CODE,
+                DOCUMENT_DRAFT_INVALID_REQUEST_MESSAGE,
+            )
+        try:
+            payload, contract_error = _document_multipart_payload(request)
+        except ParseError:
+            return _document_generation_error(
+                DOCUMENT_DRAFT_INVALID_REQUEST_CODE,
+                DOCUMENT_DRAFT_INVALID_REQUEST_MESSAGE,
+            )
+        if contract_error is not None:
+            return contract_error
+
+        serializer = DocumentQuestionDraftGenerateRequestSerializer(data=payload)
+        if not serializer.is_valid():
+            code, detail = _first_field_error(
+                serializer.errors,
+                details=DOCUMENT_GENERATE_FIELD_ERROR_DETAILS,
+                priority=DOCUMENT_GENERATE_FIELD_ERROR_PRIORITY,
+            )
+            return _document_generation_error(code, detail)
+        data = serializer.validated_data
+
+        skill = Skill.objects.get(pk=data["skill_id"])
+        if not skill_is_compatible_with_assessment(assessment, skill):
+            return _document_generation_error(
+                AI_DRAFT_INCOMPATIBLE_SKILL_CODE,
+                AI_DRAFT_INCOMPATIBLE_SKILL_MESSAGE,
+            )
+
+        document_type, metadata_error = _document_upload_type(data["file"])
+        if metadata_error is not None:
+            return metadata_error
+
+        try:
+            document = validate_and_extract_document(
+                data["file"],
+                document_type=document_type,
+            )
+        except DocumentExtractionError as exc:
+            return _document_generation_error(exc.code, exc.detail)
+
+        curriculum_context = _assessment_curriculum_context(assessment, skill)
+        offering = assessment.curriculum_subject
+        subject = offering.subject.name if offering is not None else assessment.subject
+        grade_level = (
+            offering.grade_level.name if offering is not None else assessment.grade_level
+        )
+        skill_code = skill_code_for(skill.name)
+        try:
+            drafts = generate_document_question_drafts(
+                document,
+                skill_name=skill.name,
+                skill_code=skill_code,
+                difficulty=data["difficulty"],
+                count=data["count"],
+                subject=subject,
+                grade_level=grade_level,
+                curriculum_context=curriculum_context,
+            )
+        except DocumentQuestionDraftGenerationError as exc:
+            if exc.reason in PROVIDER_INVALID_REASONS:
+                return _document_generation_error(
+                    DOCUMENT_DRAFT_INVALID_RESPONSE_CODE,
+                    DOCUMENT_DRAFT_INVALID_RESPONSE_MESSAGE,
+                    status.HTTP_502_BAD_GATEWAY,
+                )
+            return _document_generation_error(
+                AI_DRAFT_GENERATION_UNAVAILABLE_CODE,
+                AI_DRAFT_GENERATION_UNAVAILABLE_MESSAGE,
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        response_payload = {
+            "source": "GEMINI",
+            "fallback_reason": None,
+            "drafts": [
+                {
+                    "draft_id": str(uuid.uuid4()),
+                    "prompt": draft["prompt"],
+                    "points": 1,
+                    "explanation": draft["explanation"],
+                    "difficulty": data["difficulty"],
+                    "skill": {
+                        "id": skill.id,
+                        "code": skill_code,
+                        "name": skill.name,
+                    },
+                    "choices": draft["choices"],
+                }
+                for draft in drafts
+            ],
+        }
+        return Response(
+            AiQuestionDraftGenerateResponseSerializer(response_payload).data
+        )
 
 
 class AiQuestionDraftApproveView(AiQuestionDraftAPIView):

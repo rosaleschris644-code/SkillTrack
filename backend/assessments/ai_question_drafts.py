@@ -136,33 +136,20 @@ def _gemini_client():
     return client, model
 
 
-def generate_with_gemini(
-    *, topic, learner_level, skill_name, skill_code, difficulty, count,
-    curriculum_context=None,
-):
-    """Attempt exactly one bounded, non-retried Gemini request.
+def generate_validated_batch_with_gemini(*, prompt, count):
+    """Attempt one bounded Gemini request and strictly validate its batch.
 
-    Returns ``(drafts, None)`` on success, or ``(None, fallback_reason)`` on
+    Returns ``(drafts, None)`` on success, or ``(None, failure_reason)`` on
     any failure — missing configuration, an unavailable provider package, a
     network/timeout/quota error, an empty response, malformed JSON, or a
-    schema-validation failure — so the caller always has one uniform "fall
-    back" signal with a truthful, safe reason code. Never raises. Never logs
+    schema-validation failure. Callers decide whether fallback is appropriate;
+    the document-grounded path deliberately fails instead. Never raises or logs
     the prompt, the topic, the API key, or the raw provider response; only a
     generic failure category is ever recorded.
     """
     client, model = _gemini_client()
     if client is None:
         return None, FALLBACK_REASON_NOT_CONFIGURED
-
-    prompt = build_generation_prompt(
-        topic=topic,
-        learner_level=learner_level,
-        skill_name=skill_name,
-        skill_code=skill_code,
-        difficulty=difficulty,
-        count=count,
-        curriculum_context=curriculum_context,
-    )
 
     try:
         from google.genai import types
@@ -200,6 +187,23 @@ def generate_with_gemini(
         return None, FALLBACK_REASON_INVALID_SCHEMA
 
     return drafts, None
+
+
+def generate_with_gemini(
+    *, topic, learner_level, skill_name, skill_code, difficulty, count,
+    curriculum_context=None,
+):
+    """Generate a normal topic-based batch through the shared provider path."""
+    prompt = build_generation_prompt(
+        topic=topic,
+        learner_level=learner_level,
+        skill_name=skill_name,
+        skill_code=skill_code,
+        difficulty=difficulty,
+        count=count,
+        curriculum_context=curriculum_context,
+    )
+    return generate_validated_batch_with_gemini(prompt=prompt, count=count)
 
 
 _RULE_BASED_DISTRACTOR_TEMPLATES = (

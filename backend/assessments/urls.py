@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import AiQuestionDraftApproveView
 from .views import AiQuestionDraftGenerateView
+from .views import DocumentQuestionDraftGenerateView
 from .views import AddQuestionFromBankView
 from .views import AssessmentDetailView
 from .views import AssessmentDuplicateView
@@ -108,6 +109,11 @@ urlpatterns = [
         "<int:assessment_id>/ai-question-drafts/generate/",
         AiQuestionDraftGenerateView.as_view(),
         name="ai-question-draft-generate",
+    ),
+    path(
+        "<int:assessment_id>/ai-question-drafts/generate-from-document/",
+        DocumentQuestionDraftGenerateView.as_view(),
+        name="ai-question-draft-generate-from-document",
     ),
     path(
         "<int:assessment_id>/ai-question-drafts/approve/",
