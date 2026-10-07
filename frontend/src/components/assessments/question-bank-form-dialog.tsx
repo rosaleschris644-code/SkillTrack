@@ -308,8 +308,12 @@ export function QuestionBankFormDialog({
             </div>
           </DialogBody>
         ) : contentReady ? (
-          <form noValidate onSubmit={(event) => void handleSubmit(event)}>
-            <DialogBody>
+          <form
+            noValidate
+            onSubmit={(event) => void handleSubmit(event)}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <DialogBody className="min-h-0 flex-1">
               {formError ? (
                 <div ref={summaryRef} role="alert" tabIndex={-1} className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 outline-none dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
                   {formError}

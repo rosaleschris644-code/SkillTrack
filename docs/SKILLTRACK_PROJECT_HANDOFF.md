@@ -3883,13 +3883,29 @@ Phase 2 Area 11 is complete: Result Release Rules v1 (Section 12.41), Retakes v1
 
 **Checkpoint.** Current branch `main`, source checkpoint `e7a5aed`.
 
+### 12.46 Phase 2 Area 12 completion: Question Bank and Assessment Reuse
+
+Phase 2 Area 12 is complete through `ccc41cb feat: duplicate assessments as drafts`. The implementation chain is `8c69996 feat: add question bank foundation`, `245dea1 feat: add question bank api`, `cf8f340 feat: add question bank management ui`, `83cafb5 feat: add question bank reuse`, `469dbb6 feat: save approved ai questions to bank`, and `ccc41cb feat: duplicate assessments as drafts`.
+
+**Implemented behavior.** Teachers have an owner-scoped Question Bank with strict CRUD, search, curriculum/skill filtering, and same-origin BFF contracts. A bank item is an independently mutable question snapshot with its own choices, exact curriculum offering, optional difficulty, ownership, timestamps, and idempotency protection. Teachers can copy a bank item into an owned Draft assessment, explicitly save an approved AI-generated question to the bank, and duplicate an assessment from any lifecycle state into a new independent Draft. Reuse copies content into new mutable rows rather than creating a live link: subsequent edits do not alter the source bank item, source assessment, or prior delivery/history. Assessment duplication does not copy assignments, attempts, drafts, submissions, recommendations, or result-release history.
+
+**Authoritative contracts and scope.** Existing assessment ownership, DRAFT-only authoring, curriculum compatibility, MCQ validation, lifecycle, randomization, scoring, autosave, Result Release, Retakes, and Parent-report behavior remain authoritative. The normal Question Bank surface is Teacher-only; stable resource IDs and strict parsers remain in use across Django, the BFF, and the browser. Shared or school-wide banks, teacher-to-teacher sharing, random pools/subset sampling, folders, tags, and a marketplace remain deferred.
+
+**Production QA for reuse.** For Slice 5, an approved AI-generated question was first persisted into its assessment and then explicitly saved to the Question Bank; the saved item retained its expected difficulty, and a later edit to the source assessment Question left the bank snapshot unchanged, confirming source/bank independence. For Slice 6, a Teacher duplicated an existing `PUBLISHED` assessment into a separate `DRAFT` with copied authoring content; the source's operational and Student history remained intact, the duplicate was edited without mutating the source, and the temporary duplicate QA data was removed after verification.
+
+**Final responsive correction and verification.** Production QA across the Area 12 workflows identified that the Question Bank Edit question dialog could clip its lower fields and actions on shorter viewports. The completion correction gives the existing viewport-capped dialog a constrained flex form, a bounded internally scrollable body, and a fixed reachable footer without changing shared dialog behavior or the form contract. Focused regression passed `220/220` backend tests and `197/197` frontend tests; the directly affected Question Bank page suite passed `19/19`. TypeScript, targeted ESLint, Django system check, migration consistency, and Git whitespace checks passed. The short-viewport structure is automated-test covered; final manual viewport confirmation remains part of post-deployment smoke testing.
+
+**Roadmap status.** Area 12 is complete. No subsequent Phase 2 feature area is selected by this milestone; any next implementation requires explicit roadmap authorization.
+
+**Checkpoint.** Current branch `main`, committed Area 12 source checkpoint `ccc41cb`; the final short-viewport dialog correction and this handoff update remain unstaged pending independent review.
+
 ## 13. Work Currently in Progress
 
-### 13.1 Phase 2 Area 11 complete; Area 12 Question Bank pending
+### 13.1 Phase 2 Area 12 complete; no next feature selected
 
 #### Current state
 
-Phase 2 Area 11 is complete and production-verified through `e7a5aed fix: include randomization in assessment lists`: Result Release Rules v1, Retakes v1 Slices 1-3, and Randomization v1. The completed path includes the Attempt 1 foundation, teacher/admin Attempt 2 grant with isolated timing/draft/submission/recommendation context, computed official-result selection with cross-role visibility rules, and deterministic per-Attempt question/choice delivery order. Assignment-based public identity, existing timer/autosave/scoring, assessment-wide Result Release behavior, and canonical Teacher authoring remain compatible. Phase 2 Area 12 Question Bank is next and remains pending; its scope is not selected by this status update. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred.
+Phase 2 Area 12 Question Bank and Assessment Reuse is complete through `ccc41cb feat: duplicate assessments as drafts`, with the final short-viewport Question Bank dialog correction pending independent review in the current unstaged completion diff. Section 12.46 records the owner-scoped bank, strict CRUD/search/filter contracts, copy-to-Draft reuse, explicit approved-AI save, independent assessment duplication, verification, and bounded deferred scope. Phase 2 Area 11 remains complete as recorded in Sections 12.41-12.45. No next feature is selected by this status update.
 
 #### Historical status through Section 12.39
 
@@ -3917,9 +3933,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Immediate next task
 
-#### A. Phase 2 Area 11 complete; Area 12 Question Bank pending
+#### A. Phase 2 Area 12 complete; next work requires explicit authorization
 
-**Superseding roadmap status.** Sections 12.41-12.45 complete Phase 2 Area 11: Result Release Rules v1, Retakes v1, and Randomization v1. Phase 2 Area 12 Question Bank is the next pending area; this update does not select or define its implementation scope. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake scheduling, Attempt 3, revoke, broad UI redesign, and analytics redesign remain deferred.
+**Superseding roadmap status.** Sections 12.41-12.45 complete Phase 2 Area 11, and Section 12.46 completes Phase 2 Area 12 Question Bank and Assessment Reuse. No subsequent feature area is selected here. Shared or school-wide banks, teacher sharing, random pools/subset sampling, folders, tags, and a marketplace remain deferred, alongside the broader Retakes and analytics extensions already deferred in Section 12.45. Any next implementation requires a separately approved bounded scope.
 
 #### Historical roadmap through Section 12.39
 
@@ -5444,7 +5460,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest completed work is **Phase 2 Area 11 Randomization v1**, recorded in Section 12.45 and completed at `e7a5aed fix: include randomization in assessment lists`. Together, Result Release Rules v1, Retakes v1, and Randomization v1 now form the completed Area 11 path. Randomization uses the DRAFT-only `randomize_delivery_order` setting to derive stable per-Attempt question and choice presentation order while retaining stable IDs for autosave, submission, scoring, and official-result selection. Section 12.45 records its production QA and the assessment-list serializer hotfix.
+The latest completed work is **Phase 2 Area 12 Question Bank and Assessment Reuse**, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
 Before the current Timer milestone, the latest completed work was **backend production-readiness and the live Vercel/Render/Neon deployment** in Section 12.39, committed as `c70d2da12a2ae135f34748bbfa24afcc053fd739 chore: prepare backend for Render and Neon deployment`. That historical milestone remains the deployment record; see Section 12.39 for its architecture and QA evidence.
 
@@ -5462,7 +5478,7 @@ Before that, the latest completed work was **Basic Role Dashboards and Presentat
 
 Chronology: before AI Assessment Assistant v1, the latest completed work was Basic Role Dashboards and Presentation Polish v1 (Milestone 2I), recorded in Section 12.31. The detailed historical paragraph below is retained.
 
-No implementation work is currently in progress. Phase 2 Area 11 is complete through `e7a5aed`; Phase 2 Area 12 Question Bank is the next pending area, and this summary does not select or define its scope.
+No feature implementation is currently in progress. Phase 2 Area 12 is complete through the committed `ccc41cb` checkpoint plus the final unstaged short-viewport dialog correction under independent review. No next feature area has been selected.
 
 Before that, the latest completed work was **Teacher Results Review v1** recorded in Section 12.29: a teacher-facing, strictly read-only workflow (built on the pre-existing `Submission`/`StudentAssessmentAssignment` models and the existing `compute_skill_breakdown` service, with no new migration) that lets a TEACHER or ADMIN list submitted results for, and view the detail of, only the assessments they personally created. ADMIN remains owner-scoped, not globally scoped. Cross-owner access, a nonexistent assessment, a mismatched assignment/assessment pair, and an unsubmitted assignment's detail all return the same generic unavailable/not-found response; STUDENT and PARENT are denied. Targeted backend tests passed 17/17, the full Django suite passed 562/562, Django system check passed with 0 issues, frontend lint passed with zero errors/warnings, the frontend production build passed, and controlled browser QA passed for the teacher submitted-results list, teacher individual result detail, the Administrator cross-owner generic unavailable state, and the Student role guard (Parent denial was not separately browser-tested; see Section 12.29). The committed source checkpoint for that milestone was `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow` (16 files changed, 1,593 insertions, 2 deletions).
 
@@ -5592,7 +5608,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No implementation work is currently in progress. Phase 2 Area 11 is complete through `e7a5aed fix: include randomization in assessment lists`; Phase 2 Area 12 Question Bank is next and remains pending.
+No feature implementation is currently in progress. Phase 2 Area 12 Question Bank and Assessment Reuse is complete through the committed `ccc41cb feat: duplicate assessments as drafts` checkpoint plus the final unstaged short-viewport dialog correction under independent review. No next feature area has been selected.
 
 #### Historical status before Section 12.40
 
@@ -5600,7 +5616,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Phase 2 Area 11 is complete through `e7a5aed fix: include randomization in assessment lists`. The next pending area is Area 12 Question Bank; inspect the current repository and approved roadmap before selecting its exact bounded scope. Broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, or Randomization behavior without a confirmed defect.
+Phase 2 Area 12 Question Bank and Assessment Reuse is complete through Section 12.46. No next feature area has been authorized; inspect the current repository and approved roadmap before selecting another bounded scope. Shared or school-wide banks, teacher sharing, random pools/subset sampling, folders, tags, and a marketplace remain deferred. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, Randomization, or Question Bank behavior without a confirmed defect.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6076,10 +6092,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Backend production-readiness and live Vercel/Render/Neon deployment (Section 12.39)
 - Student Assessment Experience: scheduling, timer, autosave, and hard-stop expiry (Section 12.40)
 - Phase 2 Area 11: Result Release Rules v1, Retakes v1, and Randomization v1 (Sections 12.41-12.45)
+- Phase 2 Area 12: Question Bank and Assessment Reuse (Section 12.46)
 
 ### Current status
 
-Current source checkpoint: `e7a5aed fix: include randomization in assessment lists` (Section 12.45). Assessment lifecycle, scheduling, timer/autosave, hard-stop expiry, Result Release Rules v1, Retakes v1, and Randomization v1 are complete and production-verified. Render is LIVE and Vercel is ready on `e7a5aed`. Section 12.45 records the randomization production QA, the Teacher-list parser/serializer contract regression, and its successful same-commit redeploy after an initial platform/startup port-scan timeout. Phase 2 Area 12 Question Bank is next and remains pending; this does not authorize additional scope.
+Current committed source checkpoint: `ccc41cb feat: duplicate assessments as drafts` (Section 12.46). Phase 2 Area 12 Question Bank and Assessment Reuse is complete across its six bounded slices, with the final unstaged short-viewport Question Bank dialog correction under independent review. The owner-scoped bank, strict API/BFF contracts, Teacher management UI, copy-to-Draft reuse, approved-AI save, and independent assessment duplication are implemented and verified. No next feature area is selected by this status update.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6167,7 +6184,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Phase 2 Area 11 is complete: lifecycle -> scheduling -> individual assignment -> Start -> timer -> autosave -> expiry hard stop -> Result Release Rules v1 -> Attempt 1 foundation -> teacher/admin Attempt 2 grant with isolated attempt state -> computed official result selection and cross-role visibility -> deterministic Randomization v1. The next pending area is Area 12 Question Bank. Do not infer or add scope beyond the approved roadmap; broad Student attempt history, manual official-result override, score editing/manual grading, per-retake schedule overrides, Attempt 3, and revoke remain deferred.
+Phase 2 Area 12 Question Bank and Assessment Reuse is complete. No next feature area has been selected; do not infer or add scope without explicit roadmap authorization. Shared or school-wide banks, teacher sharing, random pools/subset sampling, folders, tags, and a marketplace remain deferred, as do the broader Retakes extensions already recorded in Section 12.45.
 
 #### Historical immediate-next-step guidance through Section 12.39
 

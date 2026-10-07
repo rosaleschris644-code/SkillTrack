@@ -186,6 +186,37 @@ describe("QuestionBankPage list and filters", () => {
 });
 
 describe("QuestionBankPage mutations", () => {
+  it("keeps the editor within the viewport with a scrollable body and reachable actions", async () => {
+    const user = userEvent.setup();
+    render(<QuestionBankPage />);
+    await screen.findByRole("heading", { name: listItem.prompt });
+    await user.click(screen.getByRole("button", { name: "New question" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("max-h-[85vh]", "overflow-hidden");
+    expect(dialog.querySelector("form")).toHaveClass(
+      "flex",
+      "min-h-0",
+      "flex-1",
+      "flex-col",
+      "overflow-hidden",
+    );
+    expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveClass(
+      "min-h-0",
+      "flex-1",
+      "overflow-y-auto",
+    );
+    expect(dialog.querySelector('[data-slot="dialog-footer"]')).toHaveClass(
+      "shrink-0",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Create question" }),
+    ).toBeInTheDocument();
+  });
+
   it("validates the create aggregate and submits a hidden stable UUID with contiguous choices", async () => {
     const user = userEvent.setup();
     render(<QuestionBankPage />);
