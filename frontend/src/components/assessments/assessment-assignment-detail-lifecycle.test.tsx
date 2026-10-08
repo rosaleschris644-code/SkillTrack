@@ -92,6 +92,9 @@ describe("AssessmentAssignmentDetailPage lifecycle controls", () => {
     expect(
       await screen.findByRole("button", { name: "Unassign Student One" }),
     ).toBeEnabled();
+    expect(
+      screen.getByRole("link", { name: "Back to assessments" }),
+    ).toHaveAttribute("href", "/workspace/assessments");
   });
 
   it("preserves closed assignments without exposing Unassign", async () => {

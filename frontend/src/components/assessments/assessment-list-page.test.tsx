@@ -8,7 +8,7 @@ vi.mock("@/components/assessments/assessment-list", () => ({
 import { AssessmentListPage } from "@/components/assessments/assessment-list-page";
 
 describe("AssessmentListPage", () => {
-  it("uses a compact assessment header with the existing routes", () => {
+  it("uses a compact assessment header with one page-level action", () => {
     render(<AssessmentListPage />);
 
     expect(
@@ -27,10 +27,9 @@ describe("AssessmentListPage", () => {
       "href",
       "/workspace/assessments/new",
     );
-    expect(screen.getByRole("link", { name: "Manage assignments" })).toHaveAttribute(
-      "href",
-      "/workspace/assessments/assign",
-    );
+    expect(
+      screen.queryByRole("link", { name: "Manage assignments" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("Assessment Drafts")).not.toBeInTheDocument();
     expect(screen.queryByText("Assessment authoring")).not.toBeInTheDocument();
   });

@@ -26,12 +26,12 @@ beforeEach(() => {
 });
 
 describe("AssessmentResultsListPage lifecycle metadata", () => {
-  it("returns unavailable results to the assignment-management area", () => {
+  it("returns unavailable results to the Assessment management hub", () => {
     render(<AssessmentResultsListPage assessmentId="" />);
 
     expect(
-      screen.getByRole("link", { name: "Back to assignments" }),
-    ).toHaveAttribute("href", "/workspace/assessments/assign");
+      screen.getAllByRole("link", { name: "Back to assessments" })[0],
+    ).toHaveAttribute("href", "/workspace/assessments");
     expect(
       screen.queryByRole("link", { name: "Back to assignable assessments" }),
     ).not.toBeInTheDocument();
@@ -47,5 +47,8 @@ describe("AssessmentResultsListPage lifecycle metadata", () => {
     render(<AssessmentResultsListPage assessmentId="9" />);
     expect(await screen.findByRole("heading", { name: "Historical science quiz" })).toBeInTheDocument();
     expect(screen.queryByText("Assessment #9 results")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Back to assessments" }),
+    ).toHaveAttribute("href", "/workspace/assessments");
   });
 });

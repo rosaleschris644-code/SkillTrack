@@ -110,8 +110,8 @@ export function AssessmentResultsListPage({
             </p>
           </div>
         </div>
-        <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignments
+        <Link href="/workspace/assessments" className={BACK_LINK_CLASS}>
+          Back to assessments
         </Link>
       </section>
     );
@@ -145,8 +145,8 @@ export function AssessmentResultsListPage({
             </p>
           </div>
         </div>
-        <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignments
+        <Link href="/workspace/assessments" className={BACK_LINK_CLASS}>
+          Back to assessments
         </Link>
       </section>
     );
@@ -190,12 +190,8 @@ export function AssessmentResultsListPage({
       eyebrow="Results review"
       title={title ?? `Assessment #${assessmentId ?? "?"} results`}
       description="Review submitted results for the students assigned to this assessment."
-      backHref={
-        assessmentId
-          ? `/workspace/assessments/assign/${assessmentId}`
-          : "/workspace/assessments/assign"
-      }
-      backLabel="Back to assignment management"
+      backHref="/workspace/assessments"
+      backLabel="Back to assessments"
     >
       {content}
     </AssessmentPageShell>

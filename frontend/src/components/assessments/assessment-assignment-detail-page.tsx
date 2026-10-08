@@ -451,8 +451,8 @@ export function AssessmentAssignmentDetailPage({
             </p>
           </div>
         </div>
-        <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignments
+        <Link href="/workspace/assessments" className={BACK_LINK_CLASS}>
+          Back to assessments
         </Link>
       </section>
     );
@@ -486,8 +486,8 @@ export function AssessmentAssignmentDetailPage({
             </p>
           </div>
         </div>
-        <Link href="/workspace/assessments/assign" className={BACK_LINK_CLASS}>
-          Back to assignments
+        <Link href="/workspace/assessments" className={BACK_LINK_CLASS}>
+          Back to assessments
         </Link>
       </section>
     );
@@ -640,8 +640,8 @@ export function AssessmentAssignmentDetailPage({
       eyebrow="Manage assignments"
       title={title}
       description={description}
-      backHref="/workspace/assessments/assign"
-      backLabel="Back to assignments"
+      backHref="/workspace/assessments"
+      backLabel="Back to assessments"
     >
       {content}
     </AssessmentPageShell>

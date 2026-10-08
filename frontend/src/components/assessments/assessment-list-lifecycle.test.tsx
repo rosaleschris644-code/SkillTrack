@@ -77,8 +77,46 @@ function rowContaining(element: HTMLElement): HTMLElement {
   return row;
 }
 
+async function openMoreActions(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+) {
+  await user.click(
+    screen.getByRole("button", { name: `More actions for ${title}` }),
+  );
+  await screen.findByRole("menu");
+}
+
+async function closeMoreActions(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+}
+
 describe("AssessmentList lifecycle management", () => {
+  it("keeps loading, retryable error, and empty-list states", async () => {
+    mocks.loadManagedAssessments.mockReturnValueOnce(new Promise(() => {}));
+    const loading = render(<AssessmentList />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading assessments.");
+    loading.unmount();
+
+    mocks.loadManagedAssessments.mockReset();
+    mocks.loadManagedAssessments
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [] });
+    const user = userEvent.setup();
+    render(<AssessmentList />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "SkillTrack is temporarily unavailable. Please try again.",
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("heading", { name: "Create your first assessment." }),
+    ).toBeInTheDocument();
+  });
+
   it("renders the intended action hierarchy for every visible lifecycle status", async () => {
+    const user = userEvent.setup();
     render(<AssessmentList />);
 
     const publishedCard = rowContaining(await screen.findByText("Published quiz"));
@@ -88,34 +126,102 @@ describe("AssessmentList lifecycle management", () => {
         name: "Actions for Published quiz",
       }),
     ).toBeInTheDocument();
-    expect(within(publishedCard).getByRole("button", { name: /close assessment/i })).toBeInTheDocument();
-    expect(within(publishedCard).getByRole("link", { name: /manage assignments/i })).toBeInTheDocument();
-    expect(within(publishedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
-    expect(within(publishedCard).getByRole("button", { name: /duplicate assessment published quiz/i })).toBeInTheDocument();
-    expect(within(publishedCard).queryByRole("button", { name: /archive assessment/i })).not.toBeInTheDocument();
+    expect(within(publishedCard).getByRole("link", { name: "Manage assignments" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/assign/11",
+    );
+    await openMoreActions(user, "Published quiz");
+    expect(screen.getByRole("menuitem", { name: "Review results" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/assign/11/results",
+    );
+    expect(screen.getByRole("menuitem", { name: /close assessment/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /duplicate assessment published quiz/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /archive assessment/i })).not.toBeInTheDocument();
+    await closeMoreActions(user);
 
     const draftCard = rowContaining(screen.getByText("Draft quiz"));
-    expect(within(draftCard).getByRole("link", { name: /edit assessment/i })).toBeInTheDocument();
-    expect(within(draftCard).getByRole("button", { name: /remove assessment/i })).toBeInTheDocument();
-    expect(within(draftCard).getByRole("button", { name: /duplicate assessment draft quiz/i })).toBeInTheDocument();
-    expect(within(draftCard).queryByRole("link", { name: /manage assignments|view assignments|review results/i })).not.toBeInTheDocument();
-    expect(within(draftCard).queryByRole("button", { name: /close assessment|archive assessment/i })).not.toBeInTheDocument();
+    expect(within(draftCard).getByRole("link", { name: "Edit" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/12/edit",
+    );
+    await openMoreActions(user, "Draft quiz");
+    expect(screen.getByRole("menuitem", { name: /remove assessment draft quiz/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /duplicate assessment draft quiz/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /close assessment|archive assessment|review results/i })).not.toBeInTheDocument();
+    await closeMoreActions(user);
 
     const closedCard = rowContaining(screen.getByText("Closed quiz"));
     expect(within(closedCard).getByText("Closed")).toBeInTheDocument();
-    expect(within(closedCard).queryByRole("button", { name: /close assessment/i })).not.toBeInTheDocument();
-    expect(within(closedCard).queryByRole("link", { name: /edit assessment/i })).not.toBeInTheDocument();
-    expect(within(closedCard).queryByRole("button", { name: /remove assessment/i })).not.toBeInTheDocument();
-    expect(within(closedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
-    expect(within(closedCard).getByRole("link", { name: /view assignments/i })).toBeInTheDocument();
-    expect(within(closedCard).getByRole("button", { name: /archive assessment/i })).toBeInTheDocument();
-    expect(within(closedCard).getByRole("button", { name: /duplicate assessment closed quiz/i })).toBeInTheDocument();
+    expect(within(closedCard).getByRole("link", { name: "Review results" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/assign/13/results",
+    );
+    await openMoreActions(user, "Closed quiz");
+    expect(screen.getByRole("menuitem", { name: "View assignments" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/assign/13",
+    );
+    expect(screen.getByRole("menuitem", { name: /archive assessment/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /duplicate assessment closed quiz/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /remove assessment|close assessment/i })).not.toBeInTheDocument();
+    await closeMoreActions(user);
 
+    await user.click(screen.getByRole("button", { name: /Archived\s*1/i }));
     const archivedCard = rowContaining(screen.getByText("Archived quiz"));
-    expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
-    expect(within(archivedCard).getByRole("button", { name: /duplicate assessment archived quiz/i })).toBeInTheDocument();
-    expect(within(archivedCard).queryByRole("link", { name: /manage assignments|view assignments|edit assessment/i })).not.toBeInTheDocument();
-    expect(within(archivedCard).queryByRole("button", { name: /remove assessment|close assessment|archive assessment/i })).not.toBeInTheDocument();
+    expect(within(archivedCard).getByRole("link", { name: "Review results" })).toBeInTheDocument();
+    await openMoreActions(user, "Archived quiz");
+    expect(screen.getByRole("menuitem", { name: /duplicate assessment archived quiz/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /remove assessment|close assessment|archive assessment|view assignments/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the secondary action menu accessibly and restores trigger focus", async () => {
+    const user = userEvent.setup();
+    render(<AssessmentList />);
+
+    const trigger = await screen.findByRole("button", {
+      name: "More actions for Published quiz",
+    });
+    await user.click(trigger);
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Review results" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  it("keeps an active confirmation visible and restores menu-trigger focus", async () => {
+    const user = userEvent.setup();
+    render(<AssessmentList />);
+
+    const trigger = await screen.findByRole("button", {
+      name: "More actions for Published quiz",
+    });
+    await openMoreActions(user, "Published quiz");
+    await user.click(
+      screen.getByRole("menuitem", {
+        name: /close assessment published quiz/i,
+      }),
+    );
+
+    const confirm = screen.getByRole("button", { name: "Confirm close" });
+    await waitFor(() => expect(confirm).toHaveFocus());
+    const search = screen.getByRole("searchbox", { name: "Search assessments" });
+    const draftFilter = screen.getByRole("button", { name: /Draft\s*1/i });
+    expect(search).toBeDisabled();
+    expect(draftFilter).toBeDisabled();
+
+    await user.type(search, "missing");
+    await user.click(draftFilter);
+    expect(search).toHaveValue("");
+    expect(screen.getByText("Published quiz")).toBeInTheDocument();
+    expect(confirm).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(search).toBeEnabled();
+    expect(draftFilter).toBeEnabled();
   });
 
   it("suppresses duplicate dispatch and opens the new draft rather than the source", async () => {
@@ -142,10 +248,11 @@ describe("AssessmentList lifecycle management", () => {
     );
     render(<AssessmentList />);
 
-    const duplicateButton = await screen.findByRole("button", {
+    await user.click(await screen.findByRole("button", { name: /Archived\s*1/i }));
+    await openMoreActions(user, "Archived quiz");
+    const duplicateButton = screen.getByRole("menuitem", {
       name: /duplicate assessment archived quiz/i,
     });
-    await user.click(duplicateButton);
     await user.click(duplicateButton);
 
     expect(mocks.duplicateAssessment).toHaveBeenCalledTimes(1);
@@ -153,7 +260,9 @@ describe("AssessmentList lifecycle management", () => {
       archived.id,
       expect.any(AbortSignal),
     );
-    expect(screen.getByRole("button", { name: /duplicate assessment archived quiz/i })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /more actions for archived quiz/i }),
+    ).toBeDisabled();
 
     resolveDuplicate?.({
       ok: true,
@@ -168,7 +277,6 @@ describe("AssessmentList lifecycle management", () => {
     expect(mocks.push).not.toHaveBeenCalledWith(
       `/workspace/assessments/${archived.id}/edit`,
     );
-    await user.click(duplicateButton);
     expect(mocks.duplicateAssessment).toHaveBeenCalledTimes(1);
     expect(mocks.closeAssessment).not.toHaveBeenCalled();
     expect(mocks.archiveAssessment).not.toHaveBeenCalled();
@@ -193,8 +301,10 @@ describe("AssessmentList lifecycle management", () => {
     });
     render(<AssessmentList />);
 
+    await screen.findByText("Published quiz");
+    await openMoreActions(user, "Published quiz");
     await user.click(
-      await screen.findByRole("button", {
+      screen.getByRole("menuitem", {
         name: /duplicate assessment published quiz/i,
       }),
     );
@@ -204,7 +314,7 @@ describe("AssessmentList lifecycle management", () => {
     );
     expect(mocks.push).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("button", { name: /close assessment published quiz/i }),
+      screen.getByRole("button", { name: /more actions for published quiz/i }),
     ).toBeInTheDocument();
   });
 
@@ -225,7 +335,9 @@ describe("AssessmentList lifecycle management", () => {
       });
     render(<AssessmentList />);
 
-    await user.click(await screen.findByRole("button", { name: /close assessment published quiz/i }));
+    await screen.findByText("Published quiz");
+    await openMoreActions(user, "Published quiz");
+    await user.click(screen.getByRole("menuitem", { name: /close assessment published quiz/i }));
     expect(screen.getByText(/students who have not submitted/i)).toBeInTheDocument();
     const confirm = screen.getByRole("button", { name: "Confirm close" });
     await user.click(confirm);
@@ -235,31 +347,104 @@ describe("AssessmentList lifecycle management", () => {
     resolveClose?.({ ok: true, status: 200, data: { id: 11, status: "CLOSED" } });
     expect(await screen.findByText("Assessment closed.")).toBeInTheDocument();
     await waitFor(() => expect(mocks.loadManagedAssessments).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole("button", { name: /close assessment/i })).not.toBeInTheDocument();
+    const reviewResults = screen.getByRole("link", { name: "Review results" });
+    expect(reviewResults).toBeInTheDocument();
+    await waitFor(() => expect(reviewResults).toHaveFocus());
+  });
+
+  it("focuses lifecycle feedback when closing removes the row from the active filter", async () => {
+    const user = userEvent.setup();
+    mocks.loadManagedAssessments
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [published] })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: [{ ...published, status: "CLOSED" }],
+      });
+    mocks.closeAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: { id: published.id, status: "CLOSED" },
+    });
+    render(<AssessmentList />);
+
+    await user.click(await screen.findByRole("button", { name: /Published\s*1/i }));
+    await openMoreActions(user, "Published quiz");
+    await user.click(
+      screen.getByRole("menuitem", {
+        name: /close assessment published quiz/i,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Confirm close" }));
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("Assessment closed.");
+    await waitFor(() => expect(status).toHaveFocus());
+    expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
+    expect(screen.getByText("No matching assessments")).toBeInTheDocument();
   });
 
   it("archives a closed assessment into the historical section after authoritative reload", async () => {
     const user = userEvent.setup();
+    const archivedClosed: AssessmentListItem = {
+      ...closed,
+      status: "ARCHIVED",
+    };
     mocks.loadManagedAssessments.mockResolvedValue({ ok: true, status: 200, data: [closed] });
     let resolveArchive: ((value: { ok: true; status: number; data: { id: number; status: "ARCHIVED" } }) => void) | undefined;
     mocks.archiveAssessment.mockReturnValueOnce(new Promise((resolve) => { resolveArchive = resolve; }));
     render(<AssessmentList />);
-    await user.click(await screen.findByRole("button", { name: /archive assessment closed quiz/i }));
+    await screen.findByText("Closed quiz");
+    await openMoreActions(user, "Closed quiz");
+    await user.click(screen.getByRole("menuitem", { name: /archive assessment closed quiz/i }));
     expect(screen.getByText(/finalizes the assessment as a historical record/i)).toBeInTheDocument();
     expect(screen.getByText(/submitted students keep their results/i)).toBeInTheDocument();
     expect(screen.getByText(/approved recommendations remain available/i)).toBeInTheDocument();
     expect(screen.getByText(/no new assignments, submissions, or recommendation review/i)).toBeInTheDocument();
     expect(screen.getByText(/cannot be reopened/i)).toBeInTheDocument();
-    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [archived] });
+    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [archivedClosed] });
     const confirmArchive = screen.getByRole("button", { name: "Confirm archive" });
     await user.click(confirmArchive);
     await user.click(confirmArchive);
     expect(mocks.archiveAssessment).toHaveBeenCalledTimes(1);
     resolveArchive?.({ ok: true, status: 200, data: { id: closed.id, status: "ARCHIVED" } });
-    expect(await screen.findByRole("heading", { name: "Archived assessments" })).toBeInTheDocument();
-    const archivedCard = rowContaining(screen.getByText("Archived quiz"));
-    expect(within(archivedCard).getByRole("link", { name: /review results/i })).toBeInTheDocument();
-    expect(within(archivedCard).queryByRole("link", { name: /manage assignments/i })).not.toBeInTheDocument();
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("Assessment archived.");
+    await waitFor(() => expect(status).toHaveFocus());
+    await user.click(await screen.findByRole("button", { name: /Archived\s*1/i }));
+    const archivedCard = rowContaining(screen.getByText("Closed quiz"));
+    expect(within(archivedCard).getByRole("link", { name: "Review results" })).toBeInTheDocument();
+    expect(within(archivedCard).queryByRole("link", { name: /assignments/i })).not.toBeInTheDocument();
+  });
+
+  it("focuses removal feedback instead of a row hidden by the active filter", async () => {
+    const user = userEvent.setup();
+    mocks.loadManagedAssessments
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [draft, published] })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [published] });
+    mocks.deleteAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 204,
+      data: undefined,
+    });
+    render(<AssessmentList />);
+
+    await user.click(await screen.findByRole("button", { name: /Draft\s*1/i }));
+    await openMoreActions(user, "Draft quiz");
+    await user.click(
+      screen.getByRole("menuitem", { name: /remove assessment draft quiz/i }),
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: /confirm removal of assessment draft quiz/i,
+      }),
+    );
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("Assessment removed.");
+    await waitFor(() => expect(status).toHaveFocus());
+    expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
+    expect(screen.getByText("No matching assessments")).toBeInTheDocument();
   });
 
   it("shows manual release states, confirms one release, and reloads authoritatively", async () => {
@@ -278,8 +463,11 @@ describe("AssessmentList lifecycle management", () => {
     render(<AssessmentList />);
     const publishedCard = rowContaining(await screen.findByText("Manual published"));
     expect(within(publishedCard).getByText("Results release after closing")).toBeInTheDocument();
-    expect(within(publishedCard).queryByRole("button", { name: /release results/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /release results for manual closed/i }));
+    await openMoreActions(user, "Manual published");
+    expect(screen.queryByRole("menuitem", { name: /release results/i })).not.toBeInTheDocument();
+    await closeMoreActions(user);
+    await openMoreActions(user, "Manual closed");
+    await user.click(screen.getByRole("menuitem", { name: /release results for manual closed/i }));
     expect(screen.getByText(/students and parents will be able to view submitted results/i)).toBeInTheDocument();
     const confirm = screen.getByRole("button", { name: "Release results" });
     await user.click(confirm);
@@ -288,7 +476,8 @@ describe("AssessmentList lifecycle management", () => {
     expect(await screen.findByText("Results released.")).toBeInTheDocument();
     const releasedCard = rowContaining(screen.getByText("Manual closed"));
     expect(within(releasedCard).getByText("Results released")).toBeInTheDocument();
-    expect(within(releasedCard).queryByRole("button", { name: /release results/i })).not.toBeInTheDocument();
+    await openMoreActions(user, "Manual closed");
+    expect(screen.queryByRole("menuitem", { name: /release results/i })).not.toBeInTheDocument();
   });
 
   it("shows the exact unreleased-results archive guard", async () => {
@@ -301,7 +490,9 @@ describe("AssessmentList lifecycle management", () => {
       error: { code: "assessment.results_unreleased", detail: "Release results before archiving this assessment." },
     });
     render(<AssessmentList />);
-    await user.click(await screen.findByRole("button", { name: /archive assessment closed quiz/i }));
+    await screen.findByText("Closed quiz");
+    await openMoreActions(user, "Closed quiz");
+    await user.click(screen.getByRole("menuitem", { name: /archive assessment closed quiz/i }));
     await user.click(screen.getByRole("button", { name: "Confirm archive" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Release results before archiving this assessment.");
   });
@@ -323,7 +514,9 @@ describe("AssessmentList lifecycle management", () => {
     });
     render(<AssessmentList />);
 
-    await user.click(await screen.findByRole("button", { name: /close assessment published quiz/i }));
+    await screen.findByText("Published quiz");
+    await openMoreActions(user, "Published quiz");
+    await user.click(screen.getByRole("menuitem", { name: /close assessment published quiz/i }));
     await user.click(screen.getByRole("button", { name: "Confirm close" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -332,7 +525,7 @@ describe("AssessmentList lifecycle management", () => {
     expect(screen.queryByText("Assessment closed.")).not.toBeInTheDocument();
   });
 
-  it("uses semantic rows with concise metadata and omits absent duration", async () => {
+  it("uses a responsive semantic table with concise row metadata", async () => {
     const singularDraft: AssessmentListItem = {
       ...draft,
       id: 15,
@@ -349,13 +542,64 @@ describe("AssessmentList lifecycle management", () => {
     render(<AssessmentList />);
 
     expect(await screen.findByRole("heading", { name: "Your assessments" })).toBeInTheDocument();
-    expect(screen.getAllByRole("list")[0]).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Current assessments" })).toBeInTheDocument();
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
     const publishedRow = rowContaining(screen.getByText("Published quiz"));
-    expect(publishedRow).toHaveTextContent("Science · Grade 8 · 30 min · 2 questions · 10 points");
-    expect(publishedRow).toHaveTextContent(/Last updated/i);
+    expect(publishedRow).toHaveTextContent("2 questions · 10 points · 30 min");
+    expect(publishedRow).toHaveTextContent("Science");
+    expect(publishedRow).toHaveTextContent("Grade 8");
+    expect(publishedRow.querySelector("time")).toHaveAttribute(
+      "datetime",
+      published.updated_at,
+    );
 
     const singularRow = rowContaining(screen.getByText("Single-question draft"));
-    expect(singularRow).toHaveTextContent("Science · Grade 8 · 1 question · 1 point");
+    expect(singularRow).toHaveTextContent("1 question · 1 point");
     expect(singularRow).not.toHaveTextContent("min");
+  });
+
+  it("searches key fields and exposes archived records from the top filters", async () => {
+    const user = userEvent.setup();
+    mocks.loadManagedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [
+        published,
+        { ...draft, subject: "Mathematics", grade_level: "Grade 7" },
+        closed,
+        archived,
+      ],
+    });
+    render(<AssessmentList />);
+
+    const search = await screen.findByRole("searchbox", {
+      name: "Search assessments",
+    });
+    expect(screen.getByRole("button", { name: /Current\s*3/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByText("Archived quiz")).not.toBeInTheDocument();
+
+    await user.type(search, "draft quiz");
+    expect(screen.getByText("Draft quiz")).toBeInTheDocument();
+    expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, "mathematics");
+    expect(screen.getByText("Draft quiz")).toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, "grade 7");
+    expect(screen.getByText("Draft quiz")).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.click(screen.getByRole("button", { name: /Archived\s*1/i }));
+    expect(screen.getByText("Archived quiz")).toBeInTheDocument();
+    expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "missing title");
+    expect(screen.getByText("No matching assessments")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Published quiz")).toBeInTheDocument();
   });
 });

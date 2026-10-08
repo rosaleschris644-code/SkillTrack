@@ -2,17 +2,18 @@
 
 import {
   Archive,
-  CalendarClock,
   CircleAlert,
   CircleCheck,
   ClipboardList,
   CopyPlus,
   FilePlus2,
+  Ellipsis,
   LineChart,
   LoaderCircle,
   LockKeyhole,
   Pencil,
   RotateCw,
+  Search,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
@@ -21,6 +22,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   archiveAssessment,
@@ -131,10 +141,40 @@ function formatUpdatedAt(value: string): string {
   }).format(date);
 }
 
-const SECONDARY_ACTION_CLASS =
-  "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40";
-const LIFECYCLE_ACTION_CLASS =
-  "h-11 w-full rounded-xl border-slate-300 bg-white px-4 text-slate-800 hover:bg-slate-50 hover:text-slate-950 sm:w-auto dark:border-slate-700 dark:bg-card dark:text-slate-200 dark:hover:bg-slate-900";
+function primaryActionId(assessment: AssessmentListItem): string {
+  if (assessment.status === "DRAFT") return `assessment-${assessment.id}-edit`;
+  if (assessment.status === "PUBLISHED") {
+    return `assessment-${assessment.id}-manage`;
+  }
+  return `assessment-${assessment.id}-primary`;
+}
+
+function assessmentMatchesView(
+  assessment: AssessmentListItem,
+  filter: AssessmentFilter,
+  normalizedQuery: string,
+): boolean {
+  const matchesFilter =
+    filter === "CURRENT"
+      ? assessment.status !== "ARCHIVED"
+      : assessment.status === filter;
+  if (!matchesFilter) return false;
+  if (!normalizedQuery) return true;
+  return [assessment.title, assessment.subject, assessment.grade_level]
+    .filter((value): value is string => Boolean(value))
+    .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
+}
+
+const PRIMARY_ACTION_CLASS =
+  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-sky-900 px-3 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400";
+const MENU_ITEM_CLASS = "min-h-10 cursor-pointer gap-2 px-3 py-2";
+
+type AssessmentFilter =
+  | "CURRENT"
+  | "DRAFT"
+  | "PUBLISHED"
+  | "CLOSED"
+  | "ARCHIVED";
 
 function AssessmentListSkeleton() {
   return (
@@ -209,59 +249,81 @@ function AssessmentCard({
   onStartRelease,
   onStartRemoval,
 }: AssessmentCardProps) {
-  const metadata = [
-    assessment.subject,
-    assessment.grade_level,
-    assessment.duration_minutes === null
-      ? null
-      : `${assessment.duration_minutes} min`,
-    `${assessment.question_count} ${
-      assessment.question_count === 1 ? "question" : "questions"
-    }`,
-    `${assessment.total_points} ${
-      assessment.total_points === 1 ? "point" : "points"
-    }`,
-  ].filter((value): value is string => Boolean(value));
-
   return (
-    <li>
+    <div role="rowgroup">
       <article
-        className={
-          assessment.status === "ARCHIVED"
-            ? "border-b border-slate-200 py-5 dark:border-slate-800"
-            : "border-b border-sky-100 py-5 dark:border-sky-900/40"
-        }
+        role="row"
+        data-assessment-row
+        className="grid gap-3 border-b border-slate-200 px-4 py-4 transition hover:bg-sky-50/60 focus-within:bg-sky-50/60 xl:grid-cols-[minmax(14rem,2fr)_minmax(8rem,1fr)_minmax(7rem,.8fr)_auto_minmax(9rem,1fr)_minmax(13rem,auto)] xl:items-center xl:gap-4 dark:border-slate-800 dark:hover:bg-sky-950/20 dark:focus-within:bg-sky-950/20"
       >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <AssessmentStatusBadge status={assessment.status} />
-            </div>
-            <h3 className="mt-2 break-words text-lg font-semibold tracking-tight text-foreground">
-              {assessment.title}
-            </h3>
-            <p className="mt-2 flex flex-wrap gap-x-2 text-sm text-muted-foreground">
-              {metadata.map((item, index) => (
-                <span key={item}>
-                  {index > 0 ? <span aria-hidden="true"> · </span> : null}
-                  {item}
-                </span>
-              ))}
+        <div role="cell" className="min-w-0">
+          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+            Assessment
+          </span>
+          <h3 className="break-words text-base font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
+            {assessment.title}
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {assessment.question_count}{" "}
+            {assessment.question_count === 1 ? "question" : "questions"}
+            <span aria-hidden="true"> · </span>
+            {assessment.total_points}{" "}
+            {assessment.total_points === 1 ? "point" : "points"}
+            {assessment.duration_minutes === null ? null : (
+              <>
+                <span aria-hidden="true"> · </span>
+                {assessment.duration_minutes} min
+              </>
+            )}
+          </p>
+          {assessment.result_release_mode === "MANUAL" ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {assessment.results_released_at
+                ? "Results released"
+                : assessment.status === "PUBLISHED"
+                  ? "Results release after closing"
+                  : "Results awaiting release"}
             </p>
-            {assessment.result_release_mode === "MANUAL" ? (
-              <p className="mt-2 text-sm text-muted-foreground">
-                {assessment.results_released_at
-                  ? "Results released"
-                  : assessment.status === "PUBLISHED"
-                    ? "Results release after closing"
-                    : "Results awaiting release"}
-              </p>
-            ) : null}
-          </div>
+          ) : null}
+        </div>
+        <div role="cell" className="min-w-0 text-sm text-foreground">
+          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+            Subject
+          </span>
+          <span className="break-words [overflow-wrap:anywhere]">
+            {assessment.subject || "Not specified"}
+          </span>
+        </div>
+        <div role="cell" className="min-w-0 text-sm text-foreground">
+          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+            Grade
+          </span>
+          <span className="break-words [overflow-wrap:anywhere]">
+            {assessment.grade_level || "Not specified"}
+          </span>
+        </div>
+        <div role="cell">
+          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+            Status
+          </span>
+          <AssessmentStatusBadge status={assessment.status} />
+        </div>
+        <div role="cell" className="text-sm text-muted-foreground">
+          <span className="mr-2 text-xs font-semibold tracking-wide uppercase xl:hidden">
+            Updated
+          </span>
+          <time dateTime={assessment.updated_at}>
+            {formatUpdatedAt(assessment.updated_at)}
+          </time>
+        </div>
+        <div role="cell">
+          <span className="mb-2 block text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+            Actions
+          </span>
           <div
             role="group"
             aria-label={`Actions for ${assessment.title}`}
-            className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end"
+            className="flex items-center gap-2 xl:justify-end"
           >
             {assessment.status === "DRAFT" ? (
               <Link
@@ -272,143 +334,159 @@ function AssessmentCard({
                 onClick={(event) => {
                   if (editDisabled) event.preventDefault();
                 }}
-                className={`${SECONDARY_ACTION_CLASS} ${
-                  editDisabled
-                    ? "pointer-events-none opacity-50"
-                    : ""
+                className={`${PRIMARY_ACTION_CLASS} ${
+                  editDisabled ? "pointer-events-none opacity-50" : ""
                 }`}
               >
                 <Pencil aria-hidden="true" className="size-4" />
-                Edit assessment
+                Edit
               </Link>
             ) : assessment.status === "PUBLISHED" ? (
-              <>
-                <Link
-                  id={`assessment-${assessment.id}-manage`}
-                  href={`/workspace/assessments/assign/${assessment.id}`}
-                  className={SECONDARY_ACTION_CLASS}
-                >
-                  <ClipboardList aria-hidden="true" className="size-4" />
-                  Manage assignments
-                </Link>
-                <Link
-                  href={`/workspace/assessments/assign/${assessment.id}/results`}
-                  className={SECONDARY_ACTION_CLASS}
-                >
-                  <LineChart aria-hidden="true" className="size-4" />
-                  Review results
-                </Link>
-              </>
-            ) : assessment.status === "CLOSED" ? (
-              <>
-                <Link
-                  href={`/workspace/assessments/assign/${assessment.id}/results`}
-                  className={SECONDARY_ACTION_CLASS}
-                >
-                  <LineChart aria-hidden="true" className="size-4" />
-                  Review results
-                </Link>
-                <Link
-                  id={`assessment-${assessment.id}-manage`}
-                  href={`/workspace/assessments/assign/${assessment.id}`}
-                  className={SECONDARY_ACTION_CLASS}
-                >
-                  <ClipboardList aria-hidden="true" className="size-4" />
-                  View assignments
-                </Link>
-              </>
-            ) : assessment.status === "ARCHIVED" ? (
               <Link
+                id={`assessment-${assessment.id}-manage`}
+                href={`/workspace/assessments/assign/${assessment.id}`}
+                className={PRIMARY_ACTION_CLASS}
+              >
+                <ClipboardList aria-hidden="true" className="size-4" />
+                Manage assignments
+              </Link>
+            ) : (
+              <Link
+                id={`assessment-${assessment.id}-primary`}
                 href={`/workspace/assessments/assign/${assessment.id}/results`}
-                className={SECONDARY_ACTION_CLASS}
+                className={PRIMARY_ACTION_CLASS}
               >
                 <LineChart aria-hidden="true" className="size-4" />
                 Review results
               </Link>
-            ) : null}
-            <Button
-              id={`assessment-${assessment.id}-duplicate`}
-              type="button"
-              variant="outline"
-              disabled={removeDisabled}
-              aria-label={`Duplicate assessment ${assessment.title}`}
-              onClick={onDuplicate}
-              className={SECONDARY_ACTION_CLASS}
-            >
-              {duplicatePending ? (
-                <LoaderCircle
-                  aria-hidden="true"
-                  className="size-4 animate-spin"
-                />
-              ) : (
-                <CopyPlus aria-hidden="true" className="size-4" />
-              )}
-              {duplicatePending ? "Duplicating..." : "Duplicate assessment"}
-            </Button>
-            {assessment.status === "PUBLISHED" ? (
-              <Button
-                id={`assessment-${assessment.id}-close`}
-                type="button"
-                variant="outline"
-                disabled={removeDisabled || closeConfirmationOpen}
-                aria-label={`Close assessment ${assessment.title}`}
-                onClick={onStartClose}
-                className={LIFECYCLE_ACTION_CLASS}
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    id={`assessment-${assessment.id}-more`}
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    disabled={removeDisabled}
+                    aria-label={`More actions for ${assessment.title}`}
+                    className="size-10 rounded-lg"
+                  />
+                }
               >
-                <LockKeyhole aria-hidden="true" className="size-4" />
-                Close assessment
-              </Button>
-            ) : null}
-            {assessment.status === "CLOSED" ? (
-              assessment.result_release_mode === "MANUAL" &&
-              !assessment.results_released_at ? (
-                <Button
-                  id={`assessment-${assessment.id}-release-results`}
-                  type="button"
-                  variant="outline"
-                  disabled={removeDisabled || releaseConfirmationOpen}
-                  aria-label={`Release results for ${assessment.title}`}
-                  onClick={onStartRelease}
-                  className={LIFECYCLE_ACTION_CLASS}
-                >
-                  Release results
-                </Button>
-              ) : null
-            ) : null}
-            {assessment.status === "CLOSED" ? (
-              <Button
-                id={`assessment-${assessment.id}-archive`}
-                type="button"
-                variant="outline"
-                disabled={removeDisabled || archiveConfirmationOpen}
-                aria-label={`Archive assessment ${assessment.title}`}
-                onClick={onStartArchive}
-                className={LIFECYCLE_ACTION_CLASS}
-              >
-                <Archive aria-hidden="true" className="size-4" />
-                Archive assessment
-              </Button>
-            ) : null}
-            {assessment.status === "DRAFT" ? (
-              <Button
-                id={`assessment-${assessment.id}-remove`}
-                type="button"
-                variant="outline"
-                disabled={removeDisabled || confirmationOpen}
-                aria-label={`Remove assessment ${assessment.title}`}
-                onClick={onStartRemoval}
-                className="h-11 w-full rounded-xl border-red-200 bg-white px-4 text-red-800 hover:bg-red-50 hover:text-red-900 sm:w-auto dark:border-red-900/50 dark:bg-card dark:text-red-300 dark:hover:bg-red-950/40 dark:hover:text-red-200"
-              >
-                <Trash2 aria-hidden="true" className="size-4" />
-                Remove assessment
-              </Button>
-            ) : null}
+                <Ellipsis aria-hidden="true" className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 p-2">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Assessment actions</DropdownMenuLabel>
+                  {assessment.status === "PUBLISHED" ? (
+                    <DropdownMenuItem
+                      render={
+                        <Link
+                          href={`/workspace/assessments/assign/${assessment.id}/results`}
+                        />
+                      }
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <LineChart aria-hidden="true" className="size-4" />
+                      Review results
+                    </DropdownMenuItem>
+                  ) : null}
+                  {assessment.status === "CLOSED" ? (
+                    <DropdownMenuItem
+                      render={
+                        <Link
+                          id={`assessment-${assessment.id}-manage`}
+                          href={`/workspace/assessments/assign/${assessment.id}`}
+                        />
+                      }
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <ClipboardList aria-hidden="true" className="size-4" />
+                      View assignments
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem
+                    id={`assessment-${assessment.id}-duplicate`}
+                    disabled={removeDisabled}
+                    onClick={onDuplicate}
+                    className={MENU_ITEM_CLASS}
+                    aria-label={`Duplicate assessment ${assessment.title}`}
+                  >
+                    {duplicatePending ? (
+                      <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                    ) : (
+                      <CopyPlus aria-hidden="true" className="size-4" />
+                    )}
+                    {duplicatePending ? "Duplicating..." : "Duplicate"}
+                  </DropdownMenuItem>
+                  {assessment.status === "PUBLISHED" ? (
+                    <DropdownMenuItem
+                      id={`assessment-${assessment.id}-close`}
+                      disabled={removeDisabled || closeConfirmationOpen}
+                      onClick={onStartClose}
+                      className={MENU_ITEM_CLASS}
+                      aria-label={`Close assessment ${assessment.title}`}
+                    >
+                      <LockKeyhole aria-hidden="true" className="size-4" />
+                      Close assessment
+                    </DropdownMenuItem>
+                  ) : null}
+                  {assessment.status === "CLOSED" &&
+                  assessment.result_release_mode === "MANUAL" &&
+                  !assessment.results_released_at ? (
+                    <DropdownMenuItem
+                      id={`assessment-${assessment.id}-release-results`}
+                      disabled={removeDisabled || releaseConfirmationOpen}
+                      onClick={onStartRelease}
+                      className={MENU_ITEM_CLASS}
+                      aria-label={`Release results for ${assessment.title}`}
+                    >
+                      <CircleCheck aria-hidden="true" className="size-4" />
+                      Release results
+                    </DropdownMenuItem>
+                  ) : null}
+                  {assessment.status === "CLOSED" ? (
+                    <DropdownMenuItem
+                      id={`assessment-${assessment.id}-archive`}
+                      disabled={removeDisabled || archiveConfirmationOpen}
+                      onClick={onStartArchive}
+                      className={MENU_ITEM_CLASS}
+                      aria-label={`Archive assessment ${assessment.title}`}
+                    >
+                      <Archive aria-hidden="true" className="size-4" />
+                      Archive assessment
+                    </DropdownMenuItem>
+                  ) : null}
+                  {assessment.status === "DRAFT" ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        id={`assessment-${assessment.id}-remove`}
+                        variant="destructive"
+                        disabled={removeDisabled || confirmationOpen}
+                        onClick={onStartRemoval}
+                        className={MENU_ITEM_CLASS}
+                        aria-label={`Remove assessment ${assessment.title}`}
+                      >
+                        <Trash2 aria-hidden="true" className="size-4" />
+                        Remove draft
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
-        <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-          <CalendarClock aria-hidden="true" className="size-4" />
-          Last updated {formatUpdatedAt(assessment.updated_at)}
-        </p>
+      </article>
+      {confirmationOpen ||
+      closeConfirmationOpen ||
+      archiveConfirmationOpen ||
+      releaseConfirmationOpen ? (
+        <div role="row">
+          <div role="cell" className="px-4 pb-4">
         {confirmationOpen ? (
           <div
             role="group"
@@ -566,8 +644,10 @@ function AssessmentCard({
             </div>
           </div>
         ) : null}
-      </article>
-    </li>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -624,9 +704,11 @@ function AssessmentOperationFeedback({
   if (message) {
     return (
       <div
+        id="assessment-list-operation-status"
         role="status"
         aria-live="polite"
-        className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
+        tabIndex={-1}
+        className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 outline-none focus-visible:ring-3 focus-visible:ring-emerald-300 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
       >
         <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
         {message}
@@ -688,6 +770,9 @@ function AssessmentOperationFeedback({
 export function AssessmentList() {
   const router = useRouter();
   const [items, setItems] = useState<AssessmentListItem[] | null>(null);
+  const [activeFilter, setActiveFilter] =
+    useState<AssessmentFilter>("CURRENT");
+  const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const [activeRemoval, setActiveRemoval] =
@@ -780,7 +865,7 @@ export function AssessmentList() {
 
     const frame = window.requestAnimationFrame(() => {
       const element = document.getElementById(target);
-      if (!element || element.getClientRects().length === 0) return;
+      if (!element) return;
       if (element instanceof HTMLButtonElement && element.disabled) return;
       if (element.getAttribute("aria-disabled") === "true") return;
       focusTargetRef.current = null;
@@ -890,14 +975,31 @@ export function AssessmentList() {
     target: AssessmentRemovalTarget,
     latestItems: AssessmentListItem[],
   ) {
-    const availableIds = new Set(latestItems.map((assessment) => assessment.id));
-    const nextId = target.nextIds.find((id) => availableIds.has(id));
-    const previousId = target.previousIds.find((id) => availableIds.has(id));
-    focusTargetRef.current = nextId
-      ? `assessment-${nextId}-edit`
-      : previousId
-        ? `assessment-${previousId}-edit`
-        : "assessment-list-primary-create";
+    const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+    const assessmentsById = new Map(
+      latestItems
+        .filter((assessment) =>
+          assessmentMatchesView(assessment, activeFilter, normalizedQuery),
+        )
+        .map((assessment) => [assessment.id, assessment]),
+    );
+    const nextId = target.nextIds.find((id) => assessmentsById.has(id));
+    const previousId = target.previousIds.find((id) => assessmentsById.has(id));
+    const focusAssessment = assessmentsById.get(nextId ?? previousId ?? -1);
+    focusTargetRef.current = focusAssessment
+      ? primaryActionId(focusAssessment)
+      : "assessment-list-operation-status";
+  }
+
+  function focusAfterLifecycleUpdate(assessment: AssessmentListItem) {
+    const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+    focusTargetRef.current = assessmentMatchesView(
+      assessment,
+      activeFilter,
+      normalizedQuery,
+    )
+      ? primaryActionId(assessment)
+      : "assessment-list-operation-status";
   }
 
   function startRemoval(assessment: AssessmentListItem) {
@@ -932,7 +1034,7 @@ export function AssessmentList() {
 
   function cancelRemoval() {
     if (pendingRef.current || !activeRemoval) return;
-    focusTargetRef.current = `assessment-${activeRemoval.id}-remove`;
+    focusTargetRef.current = `assessment-${activeRemoval.id}-more`;
     setActiveRemoval(null);
   }
 
@@ -955,7 +1057,7 @@ export function AssessmentList() {
 
   function cancelClose() {
     if (pendingRef.current || activeCloseId === null) return;
-    focusTargetRef.current = `assessment-${activeCloseId}-close`;
+    focusTargetRef.current = `assessment-${activeCloseId}-more`;
     setActiveCloseId(null);
   }
 
@@ -969,7 +1071,7 @@ export function AssessmentList() {
 
   function cancelArchive() {
     if (pendingRef.current || activeArchiveId === null) return;
-    focusTargetRef.current = `assessment-${activeArchiveId}-archive`;
+    focusTargetRef.current = `assessment-${activeArchiveId}-more`;
     setActiveArchiveId(null);
   }
 
@@ -993,7 +1095,7 @@ export function AssessmentList() {
 
   function cancelRelease() {
     if (pendingRef.current || activeReleaseId === null) return;
-    focusTargetRef.current = `assessment-${activeReleaseId}-release-results`;
+    focusTargetRef.current = `assessment-${activeReleaseId}-more`;
     setActiveReleaseId(null);
   }
 
@@ -1091,13 +1193,25 @@ export function AssessmentList() {
         else showOperationError(result.error?.detail ?? archiveError(result.status));
         return;
       }
-      setActiveArchiveId(null);
       const authoritative = await loadAuthoritativeList(controller);
       if (!operationIsCurrent(controller)) return;
       archiveGuardRef.current = null;
-      if (authoritative.kind === "failure" && isAuthorizationFailure(authoritative.status)) showListAuthorizationFailure(authoritative.status);
-      else if (authoritative.kind !== "success" || authoritative.items.find((item) => item.id === assessment.id)?.status !== "ARCHIVED") showOperationError("Assessment archived, but the latest assessment list could not confirm the archived status. Refresh the page before making another lifecycle change.");
-      else showOperationMessage("Assessment archived.");
+      if (authoritative.kind === "failure" && isAuthorizationFailure(authoritative.status)) {
+        showListAuthorizationFailure(authoritative.status);
+      } else {
+        setActiveArchiveId(null);
+        const archivedItem =
+          authoritative.kind === "success"
+            ? authoritative.items.find((item) => item.id === assessment.id)
+            : null;
+        if (archivedItem?.status !== "ARCHIVED") {
+          showOperationError("Assessment archived, but the latest assessment list could not confirm the archived status. Refresh the page before making another lifecycle change.");
+          focusTargetRef.current = "assessment-list-operation-error";
+        } else {
+          showOperationMessage("Assessment archived.");
+          focusAfterLifecycleUpdate(archivedItem);
+        }
+      }
     } catch (reason: unknown) {
       if (operationIsCurrent(controller) && !(reason instanceof DOMException && reason.name === "AbortError")) {
         setActiveArchiveId(null);
@@ -1140,13 +1254,6 @@ export function AssessmentList() {
         return;
       }
 
-      setItems((current) =>
-        current?.map((item) =>
-          item.id === result.data.id ? { ...item, status: "CLOSED" } : item,
-        ) ?? null,
-      );
-      setActiveCloseId(null);
-
       const authoritative = await loadAuthoritativeList(controller);
       if (!operationIsCurrent(controller)) return;
       closeGuardRef.current = null;
@@ -1158,6 +1265,7 @@ export function AssessmentList() {
         return;
       }
       if (authoritative.kind !== "success") {
+        setActiveCloseId(null);
         showOperationError(
           "Assessment closed, but the latest assessment list could not be reloaded. Refresh the page before making another lifecycle change.",
         );
@@ -1169,14 +1277,16 @@ export function AssessmentList() {
         (item) => item.id === assessment.id,
       );
       if (closedItem?.status !== "CLOSED") {
+        setActiveCloseId(null);
         showOperationError(
           "The latest assessment list did not confirm the closed status. Refresh the page before trying again.",
         );
         focusTargetRef.current = "assessment-list-operation-error";
         return;
       }
+      setActiveCloseId(null);
       showOperationMessage("Assessment closed.");
-      focusTargetRef.current = `assessment-${assessment.id}-manage`;
+      focusAfterLifecycleUpdate(closedItem);
     } catch (reason: unknown) {
       if (
         operationIsCurrent(controller) &&
@@ -1442,143 +1552,206 @@ export function AssessmentList() {
     );
   }
 
-  const activeAssessments = items.filter(
-    (assessment) => assessment.status !== "ARCHIVED",
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+  const confirmationOpen =
+    activeRemoval !== null ||
+    activeCloseId !== null ||
+    activeArchiveId !== null ||
+    activeReleaseId !== null;
+  const viewControlsDisabled = confirmationOpen || pendingOperation !== null;
+  const counts: Record<AssessmentFilter, number> = {
+    CURRENT: items.filter((assessment) => assessment.status !== "ARCHIVED")
+      .length,
+    DRAFT: items.filter((assessment) => assessment.status === "DRAFT").length,
+    PUBLISHED: items.filter((assessment) => assessment.status === "PUBLISHED")
+      .length,
+    CLOSED: items.filter((assessment) => assessment.status === "CLOSED").length,
+    ARCHIVED: items.filter((assessment) => assessment.status === "ARCHIVED")
+      .length,
+  };
+  const filteredAssessments = items.filter((assessment) =>
+    assessmentMatchesView(assessment, activeFilter, normalizedQuery),
   );
-  const archivedAssessments = items.filter(
-    (assessment) => assessment.status === "ARCHIVED",
-  );
+  const filters: ReadonlyArray<{
+    value: AssessmentFilter;
+    label: string;
+  }> = [
+    { value: "CURRENT", label: "Current" },
+    { value: "DRAFT", label: "Draft" },
+    { value: "PUBLISHED", label: "Published" },
+    { value: "CLOSED", label: "Closed" },
+    { value: "ARCHIVED", label: "Archived" },
+  ];
+
+  function renderAssessmentRow(assessment: AssessmentListItem) {
+    const confirmationOpen = activeRemoval?.id === assessment.id;
+    const closeConfirmationOpen = activeCloseId === assessment.id;
+    const closePending =
+      pendingCloseId === assessment.id && pendingOperation === "close";
+    const archiveConfirmationOpen = activeArchiveId === assessment.id;
+    const archivePending =
+      pendingArchiveId === assessment.id && pendingOperation === "archive";
+    const releaseConfirmationOpen = activeReleaseId === assessment.id;
+    const releasePending =
+      pendingReleaseId === assessment.id && pendingOperation === "release";
+    const deletePending =
+      pendingDeletionId === assessment.id && pendingOperation === "delete";
+    const duplicatePending =
+      pendingDuplicateId === assessment.id && pendingOperation === "duplicate";
+    const uncertainTarget = uncertainRemoval?.id === assessment.id;
+
+    return (
+      <AssessmentCard
+        key={assessment.id}
+        assessment={assessment}
+        confirmationOpen={confirmationOpen}
+        closeConfirmationOpen={closeConfirmationOpen}
+        archiveConfirmationOpen={archiveConfirmationOpen}
+        releaseConfirmationOpen={releaseConfirmationOpen}
+        closePending={closePending}
+        archivePending={archivePending}
+        releasePending={releasePending}
+        deletePending={deletePending}
+        duplicatePending={duplicatePending}
+        editDisabled={pendingDeletionId === assessment.id || uncertainTarget}
+        removeDisabled={
+          activeRemoval !== null ||
+          activeCloseId !== null ||
+          activeArchiveId !== null ||
+          activeReleaseId !== null ||
+          uncertainRemoval !== null ||
+          pendingOperation !== null
+        }
+        onStartClose={() => startClose(assessment)}
+        onCancelClose={cancelClose}
+        onConfirmClose={() => void confirmClose(assessment)}
+        onStartArchive={() => startArchive(assessment)}
+        onCancelArchive={cancelArchive}
+        onConfirmArchive={() => void confirmArchive(assessment)}
+        onStartRelease={() => startRelease(assessment)}
+        onCancelRelease={cancelRelease}
+        onConfirmRelease={() => void confirmRelease(assessment)}
+        onStartRemoval={() => startRemoval(assessment)}
+        onCancelRemoval={cancelRemoval}
+        onConfirmRemoval={() => {
+          if (activeRemoval?.id === assessment.id) {
+            void confirmRemoval(activeRemoval);
+          }
+        }}
+        onDuplicate={() => void duplicate(assessment)}
+      />
+    );
+  }
 
   return (
     <section aria-labelledby="assessments-heading">
-      <div className="flex items-end justify-between gap-4">
-        <h2
-          id="assessments-heading"
-          className="text-xl font-semibold text-foreground"
+      <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 dark:border-slate-800">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2
+              id="assessments-heading"
+              className="text-xl font-semibold text-foreground"
+            >
+              Your assessments
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {items.length} {items.length === 1 ? "assessment" : "assessments"}
+            </p>
+          </div>
+          <label className="relative block w-full sm:max-w-sm">
+            <span className="sr-only">Search assessments</span>
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              disabled={viewControlsDisabled}
+              onChange={(event) => {
+                if (!viewControlsDisabled) setSearchQuery(event.target.value);
+              }}
+              placeholder="Search title, subject, or grade"
+              className="h-11 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-sm outline-none transition placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+            />
+          </label>
+        </div>
+        <div
+          role="group"
+          aria-label="Filter assessments by status"
+          className="flex gap-2 overflow-x-auto pb-1"
         >
-          Your assessments
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {items.length} {items.length === 1 ? "assessment" : "assessments"}
-        </p>
+          {filters.map((filter) => (
+            <Button
+              key={filter.value}
+              type="button"
+              variant={activeFilter === filter.value ? "default" : "outline"}
+              aria-pressed={activeFilter === filter.value}
+              disabled={viewControlsDisabled}
+              onClick={() => {
+                if (!viewControlsDisabled) setActiveFilter(filter.value);
+              }}
+              className="h-10 shrink-0 rounded-lg px-3"
+            >
+              {filter.label}
+              <span
+                className={
+                  activeFilter === filter.value
+                    ? "rounded-full bg-white/20 px-1.5 py-0.5 text-xs"
+                    : "rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                }
+              >
+                {counts[filter.value]}
+              </span>
+            </Button>
+          ))}
+        </div>
       </div>
       {hasOperationFeedback ? (
         <div className="mt-4">{operationFeedback}</div>
       ) : null}
-      {activeAssessments.length > 0 ? (
-        <ul className="mt-2">
-          {activeAssessments.map((assessment) => {
-          const confirmationOpen = activeRemoval?.id === assessment.id;
-          const closeConfirmationOpen = activeCloseId === assessment.id;
-          const closePending =
-            pendingCloseId === assessment.id && pendingOperation === "close";
-          const archiveConfirmationOpen = activeArchiveId === assessment.id;
-          const archivePending =
-            pendingArchiveId === assessment.id && pendingOperation === "archive";
-          const releaseConfirmationOpen = activeReleaseId === assessment.id;
-          const releasePending =
-            pendingReleaseId === assessment.id && pendingOperation === "release";
-          const deletePending =
-            pendingDeletionId === assessment.id && pendingOperation === "delete";
-          const duplicatePending =
-            pendingDuplicateId === assessment.id &&
-            pendingOperation === "duplicate";
-          const uncertainTarget = uncertainRemoval?.id === assessment.id;
-          return (
-            <AssessmentCard
-              key={assessment.id}
-              assessment={assessment}
-              confirmationOpen={confirmationOpen}
-              closeConfirmationOpen={closeConfirmationOpen}
-              archiveConfirmationOpen={archiveConfirmationOpen}
-              releaseConfirmationOpen={releaseConfirmationOpen}
-              closePending={closePending}
-              archivePending={archivePending}
-              releasePending={releasePending}
-              deletePending={deletePending}
-              duplicatePending={duplicatePending}
-              editDisabled={pendingDeletionId === assessment.id || uncertainTarget}
-              removeDisabled={
-                activeRemoval !== null ||
-                activeCloseId !== null ||
-                activeArchiveId !== null ||
-                activeReleaseId !== null ||
-                uncertainRemoval !== null ||
-                pendingOperation !== null
-              }
-              onStartClose={() => startClose(assessment)}
-              onCancelClose={cancelClose}
-              onConfirmClose={() => void confirmClose(assessment)}
-              onStartArchive={() => startArchive(assessment)}
-              onCancelArchive={cancelArchive}
-              onConfirmArchive={() => void confirmArchive(assessment)}
-              onStartRelease={() => startRelease(assessment)}
-              onCancelRelease={cancelRelease}
-              onConfirmRelease={() => void confirmRelease(assessment)}
-              onStartRemoval={() => startRemoval(assessment)}
-              onCancelRemoval={cancelRemoval}
-              onConfirmRemoval={() => {
-                if (activeRemoval?.id === assessment.id) {
-                  void confirmRemoval(activeRemoval);
-                }
-              }}
-              onDuplicate={() => void duplicate(assessment)}
-            />
-          );
-          })}
-        </ul>
-      ) : null}
-      {archivedAssessments.length > 0 ? (
-        <section aria-labelledby="archived-assessments-heading" className="mt-8">
-          <div className="flex items-baseline justify-between gap-4">
-            <h2
-              id="archived-assessments-heading"
-              className="text-lg font-semibold text-foreground"
+      {filteredAssessments.length > 0 ? (
+        <div
+          role="table"
+          aria-label={`${filters.find((filter) => filter.value === activeFilter)?.label ?? "Assessment"} assessments`}
+          className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-card dark:border-slate-800"
+        >
+          <div role="rowgroup" className="hidden bg-muted/50 xl:block">
+            <div
+              role="row"
+              className="grid grid-cols-[minmax(14rem,2fr)_minmax(8rem,1fr)_minmax(7rem,.8fr)_auto_minmax(9rem,1fr)_minmax(13rem,auto)] items-center gap-4 px-4 py-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
             >
-              Archived assessments
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {archivedAssessments.length}{" "}
-              {archivedAssessments.length === 1 ? "assessment" : "assessments"}
-            </p>
+              <span role="columnheader">Assessment</span>
+              <span role="columnheader">Subject</span>
+              <span role="columnheader">Grade</span>
+              <span role="columnheader">Status</span>
+              <span role="columnheader">Updated</span>
+              <span role="columnheader" className="text-right">
+                Actions
+              </span>
+            </div>
           </div>
-          <ul className="mt-2">
-            {archivedAssessments.map((assessment) => (
-              <AssessmentCard
-                key={assessment.id}
-                assessment={assessment}
-                confirmationOpen={false}
-                closeConfirmationOpen={false}
-                archiveConfirmationOpen={false}
-                releaseConfirmationOpen={false}
-                closePending={false}
-                archivePending={false}
-                releasePending={false}
-                deletePending={false}
-                duplicatePending={
-                  pendingDuplicateId === assessment.id &&
-                  pendingOperation === "duplicate"
-                }
-                editDisabled={false}
-                removeDisabled={pendingOperation !== null}
-                onCancelRemoval={() => undefined}
-                onCancelClose={() => undefined}
-                onCancelArchive={() => undefined}
-                onCancelRelease={() => undefined}
-                onConfirmClose={() => undefined}
-                onConfirmArchive={() => undefined}
-                onConfirmRelease={() => undefined}
-                onConfirmRemoval={() => undefined}
-                onDuplicate={() => void duplicate(assessment)}
-                onStartClose={() => undefined}
-                onStartArchive={() => undefined}
-                onStartRelease={() => undefined}
-                onStartRemoval={() => undefined}
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
+          {filteredAssessments.map(renderAssessmentRow)}
+        </div>
+      ) : (
+        <div className="mt-4 rounded-xl border border-dashed border-slate-300 px-6 py-10 text-center dark:border-slate-700">
+          <h3 className="font-semibold text-foreground">No matching assessments</h3>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Try another search or status filter.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setSearchQuery("");
+              setActiveFilter("CURRENT");
+            }}
+            className="mt-4 h-10 rounded-lg"
+          >
+            Clear filters
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
