@@ -87,6 +87,9 @@ export function AssessmentEditPage({
   const [manualSkillState, setManualSkillState] =
     useState<SkillLoadState>("loading");
   const [manualSkillError, setManualSkillError] = useState<string | null>(null);
+  const [manualSkillStateContext, setManualSkillStateContext] = useState<
+    string | null
+  >(null);
   const [manualSkillRetry, setManualSkillRetry] = useState(0);
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishReport, setPublishReport] =
@@ -97,6 +100,17 @@ export function AssessmentEditPage({
   const publishingRef = useRef(false);
   const manualAssessmentId = assessment?.id;
   const manualCurriculumSubjectId = assessment?.curriculum_subject?.id;
+  const manualSkillContext = manualAssessmentId
+    ? `${manualAssessmentId}:${manualCurriculumSubjectId ?? "global"}`
+    : null;
+  const manualSkillsForCurrentContext =
+    manualSkillStateContext === manualSkillContext ? manualSkills : [];
+  const manualSkillStateForCurrentContext =
+    manualSkillStateContext === manualSkillContext
+      ? manualSkillState
+      : "loading";
+  const manualSkillErrorForCurrentContext =
+    manualSkillStateContext === manualSkillContext ? manualSkillError : null;
 
   useEffect(() => {
     if (!assessmentId) {
@@ -112,9 +126,6 @@ export function AssessmentEditPage({
           return;
         }
         if (result.ok && result.data.status === "DRAFT") {
-          setManualSkills([]);
-          setManualSkillState("loading");
-          setManualSkillError(null);
           setAssessment(result.data);
         } else {
           setLoadError(editLoadError(result.ok ? 404 : result.status));
@@ -140,7 +151,7 @@ export function AssessmentEditPage({
   }, [assessmentId, requestVersion]);
 
   useEffect(() => {
-    if (!manualAssessmentId) return;
+    if (!manualAssessmentId || !manualSkillContext) return;
 
     const controller = new AbortController();
     const generation = manualSkillGenerationRef.current + 1;
@@ -156,9 +167,11 @@ export function AssessmentEditPage({
         ) {
           return;
         }
+        setManualSkillStateContext(manualSkillContext);
         if (result.ok) {
           setManualSkills(result.data);
           setManualSkillState("loaded");
+          setManualSkillError(null);
           return;
         }
         setManualSkills([]);
@@ -173,13 +186,19 @@ export function AssessmentEditPage({
         ) {
           return;
         }
+        setManualSkillStateContext(manualSkillContext);
         setManualSkills([]);
         setManualSkillState("error");
         setManualSkillError(skillLoadError(0));
       });
 
     return () => controller.abort();
-  }, [manualAssessmentId, manualCurriculumSubjectId, manualSkillRetry]);
+  }, [
+    manualAssessmentId,
+    manualCurriculumSubjectId,
+    manualSkillContext,
+    manualSkillRetry,
+  ]);
 
   async function handlePublish() {
     if (!assessment || publishingRef.current) {
@@ -404,9 +423,9 @@ export function AssessmentEditPage({
         <AssessmentAiQuestionAssistant
           key={assessment.id}
           assessmentId={assessment.id}
-          availableSkills={manualSkills}
-          skillLoadState={manualSkillState}
-          skillLoadError={manualSkillError}
+          availableSkills={manualSkillsForCurrentContext}
+          skillLoadState={manualSkillStateForCurrentContext}
+          skillLoadError={manualSkillErrorForCurrentContext}
           onRetrySkillLoad={() => {
             setManualSkills([]);
             setManualSkillState("loading");
@@ -424,9 +443,9 @@ export function AssessmentEditPage({
 
         <AssessmentQuestionAuthoring
           assessment={assessment}
-          availableSkills={manualSkills}
-          skillLoadState={manualSkillState}
-          skillLoadError={manualSkillError}
+          availableSkills={manualSkillsForCurrentContext}
+          skillLoadState={manualSkillStateForCurrentContext}
+          skillLoadError={manualSkillErrorForCurrentContext}
           onRetrySkillLoad={() => {
             setManualSkills([]);
             setManualSkillState("loading");
