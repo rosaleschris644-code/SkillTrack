@@ -3,37 +3,31 @@ import type { SkillTrackRole } from "@/lib/auth/types";
 export interface RoleWorkspaceConfig {
   roleLabel: string;
   eyebrow: string;
-  heading: string;
   description: string;
 }
 
 export const ROLE_WORKSPACE_CONFIG = {
   ADMIN: {
     roleLabel: "Administrator",
-    eyebrow: "School administration",
-    heading: "Keep your school structure ready.",
-    description:
-      "Manage accounts, school setup, and the curriculum teachers use.",
+    eyebrow: "Admin dashboard",
+    description: "Manage your school's setup, users, and curriculum.",
   },
   TEACHER: {
     roleLabel: "Teacher",
-    eyebrow: "Teaching",
-    heading: "Plan, deliver, and review assessments.",
+    eyebrow: "Teacher dashboard",
     description:
-      "Create assessments, manage your question bank, and follow up on submitted work and parent requests.",
+      "Review assessment activity and continue your teaching tasks.",
   },
   STUDENT: {
     roleLabel: "Student",
-    eyebrow: "Your learning",
-    heading: "Continue your assigned assessments.",
+    eyebrow: "Student dashboard",
     description:
-      "Open assigned work and return to results and teacher-approved guidance when they are available.",
+      "Check your assessment progress and continue your learning.",
   },
   PARENT: {
     roleLabel: "Parent",
-    eyebrow: "Learner reports",
-    heading: "Request and review learner reports.",
+    eyebrow: "Parent dashboard",
     description:
-      "Access the protected workflow for requesting and viewing approved reports for learners connected to your account.",
+      "Access approved reports and stay informed about your learner's progress.",
   },
 } satisfies Record<SkillTrackRole, RoleWorkspaceConfig>;

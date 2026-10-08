@@ -470,11 +470,35 @@ describe("WorkspaceShell users navigation", () => {
 
 describe("WorkspaceShell dashboard terminology and current navigation", () => {
   it.each([
-    ["ADMIN", "Administrator"],
-    ["TEACHER", "Teacher"],
-    ["STUDENT", "Student"],
-    ["PARENT", "Parent"],
-  ] as const)("presents /workspace as the %s Dashboard", (role, roleLabel) => {
+    [
+      "ADMIN",
+      "Administrator",
+      "Admin",
+      "Ada",
+      "Manage your school's setup, users, and curriculum.",
+    ],
+    [
+      "TEACHER",
+      "Teacher",
+      "Teacher",
+      "Terry",
+      "Review assessment activity and continue your teaching tasks.",
+    ],
+    [
+      "STUDENT",
+      "Student",
+      "Student",
+      "Sam",
+      "Check your assessment progress and continue your learning.",
+    ],
+    [
+      "PARENT",
+      "Parent",
+      "Parent",
+      "Pat",
+      "Access approved reports and stay informed about your learner's progress.",
+    ],
+  ] as const)("personalizes the %s dashboard greeting", (role, roleLabel, dashboardLabel, firstName, description) => {
     const { container } = renderWithAuth(<WorkspaceShell />, {
       user: MOCK_USERS[role],
     });
@@ -482,9 +506,37 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
     const dashboard = screen.getByRole("link", { name: /dashboard/i });
     expect(dashboard).toHaveAttribute("href", "/workspace");
     expect(dashboard).toHaveAttribute("aria-current", "page");
-    expect(screen.getByText(`${roleLabel} dashboard`)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("main")).getByText(`${dashboardLabel} dashboard`, {
+        selector: "p",
+      }),
+    ).toHaveClass("uppercase");
+    expect(
+      screen.getByRole("heading", { name: `Welcome back, ${firstName}.` }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(description)).toBeInTheDocument();
     expect(container).not.toHaveTextContent(/\bworkspace\b/i);
   });
+
+  it.each([
+    ["ADMIN", "Administrator"],
+    ["TEACHER", "Teacher"],
+    ["STUDENT", "Student"],
+    ["PARENT", "Parent"],
+  ] as const)(
+    "falls back to the %s role label when the first name is blank",
+    (role, roleLabel) => {
+      renderWithAuth(<WorkspaceShell />, {
+        user: { ...MOCK_USERS[role], first_name: "   " },
+      });
+
+      expect(
+        screen.getByRole("heading", {
+          name: `Welcome back, ${roleLabel}.`,
+        }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it.each([
     ["ADMIN", "/workspace/users", "Users"],
@@ -546,6 +598,11 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
       expect(capabilities).toBeInTheDocument();
       expect(primaryActions).toHaveLength(1);
       expect(primaryActions[0]).toHaveTextContent(primaryLabel);
+      const workflowLayout = container.querySelector(
+        "[data-primary-workflow-layout]",
+      );
+      expect(workflowLayout).toBeInTheDocument();
+      expect(workflowLayout).not.toHaveClass("max-w-4xl");
       expect(container.querySelector("[data-planned-modules]")).toBeNull();
     },
   );

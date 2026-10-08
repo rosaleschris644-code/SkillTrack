@@ -236,7 +236,7 @@ function ToolsSection({ role }: { role: SafeUser["role"] }) {
       >
         {TOOLS_SECTION_HEADING[role]}
       </h2>
-      <div className="mt-4 max-w-4xl">
+      <div data-primary-workflow-layout className="mt-4">
         <PrimaryWorkflow tool={primaryTool} />
       </div>
       {supportingTools.length > 0 ? (
@@ -274,6 +274,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
   const config = ROLE_WORKSPACE_CONFIG[user.role];
   const displayName = getDisplayName(user);
+  const greetingName = user.first_name.trim() || config.roleLabel;
   const fullName = [user.first_name.trim(), user.last_name.trim()]
     .filter(Boolean)
     .join(" ");
@@ -667,7 +668,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                   {config.eyebrow}
                 </p>
                 <h1 className="mt-2 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-4xl">
-                  {config.heading}
+                  Welcome back, {greetingName}.
                 </h1>
                 <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
                   {config.description}
