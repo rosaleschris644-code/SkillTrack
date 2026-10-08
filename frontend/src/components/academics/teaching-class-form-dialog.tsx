@@ -373,8 +373,12 @@ export function TeachingClassFormDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form noValidate onSubmit={(event) => void handleSubmit(event)}>
-          <DialogBody className="grid gap-5">
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+          onSubmit={(event) => void handleSubmit(event)}
+        >
+          <DialogBody className="grid min-h-0 flex-1 gap-5">
             {formError ? (
               <Alert
                 ref={summaryRef}

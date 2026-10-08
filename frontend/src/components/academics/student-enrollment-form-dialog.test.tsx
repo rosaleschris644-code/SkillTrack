@@ -52,6 +52,21 @@ function renderEdit(onSaved = vi.fn()) {
 }
 
 describe("StudentEnrollmentFormDialog", () => {
+  it("keeps the form body scrollable between a fixed header and footer", () => {
+    renderCreate();
+
+    const dialog = screen.getByRole("dialog");
+    const form = dialog.querySelector<HTMLFormElement>("form");
+    const body = dialog.querySelector<HTMLElement>('[data-slot="dialog-body"]');
+    const footer = dialog.querySelector<HTMLElement>('[data-slot="dialog-footer"]');
+
+    expect(form).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+    expect(footer).toHaveClass("shrink-0");
+    expect(form).toContainElement(body);
+    expect(form).toContainElement(footer);
+  });
+
   it("loads active Students and Sections and exposes only eligible create choices", async () => {
     renderCreate();
     await screen.findByRole("option", { name: /Grace Hopper/ });

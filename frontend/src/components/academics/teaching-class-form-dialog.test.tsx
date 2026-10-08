@@ -173,6 +173,21 @@ function renderEdit(teachingClass = HISTORICAL_CLASS, onSaved = vi.fn()) {
 }
 
 describe("TeachingClassFormDialog create mode", () => {
+  it("keeps the form body scrollable between a fixed header and footer", () => {
+    renderCreate();
+
+    const dialog = screen.getByRole("dialog");
+    const form = dialog.querySelector<HTMLFormElement>("form");
+    const body = dialog.querySelector<HTMLElement>('[data-slot="dialog-body"]');
+    const footer = dialog.querySelector<HTMLElement>('[data-slot="dialog-footer"]');
+
+    expect(form).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
+    expect(footer).toHaveClass("shrink-0");
+    expect(form).toContainElement(body);
+    expect(form).toContainElement(footer);
+  });
+
   it("offers only operational parents and submits numeric ids active by default", async () => {
     mockCreateTeachingClass.mockResolvedValue({
       ok: true,
