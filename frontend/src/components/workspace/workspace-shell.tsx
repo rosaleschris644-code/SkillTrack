@@ -7,9 +7,9 @@ import {
   BookOpenText,
   CalendarRange,
   ChevronDown,
-  CircleDashed,
   ClipboardCheck,
   ClipboardList,
+  FilePlus2,
   FileText,
   GraduationCap,
   Inbox,
@@ -24,14 +24,10 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useAuth } from "@/components/auth/use-auth";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
-import {
-  ROLE_WORKSPACE_CONFIG,
-  type RoleWorkspaceConfig,
-} from "@/components/workspace/role-workspace-config";
+import { ROLE_WORKSPACE_CONFIG } from "@/components/workspace/role-workspace-config";
 import { StudentDashboardSummaryPanel } from "@/components/workspace/student-dashboard-summary";
 import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -75,10 +71,20 @@ interface WorkspaceTool {
   description: string;
   ctaLabel: string;
   href: string;
+  isPrimary?: boolean;
 }
 
 const WORKSPACE_TOOLS: Record<SafeUser["role"], readonly WorkspaceTool[]> = {
   ADMIN: [
+    {
+      icon: CalendarRange,
+      title: "School setup",
+      description:
+        "Manage school years, sections, teaching classes, and enrollment records.",
+      ctaLabel: "Open school setup",
+      href: "/workspace/school-setup",
+      isPrimary: true,
+    },
     {
       icon: Users,
       title: "User administration",
@@ -97,11 +103,27 @@ const WORKSPACE_TOOLS: Record<SafeUser["role"], readonly WorkspaceTool[]> = {
   ],
   TEACHER: [
     {
+      icon: FilePlus2,
+      title: "Create assessment",
+      description:
+        "Start a draft, add questions, and prepare it for assignment.",
+      ctaLabel: "Create assessment",
+      href: "/workspace/assessments/new",
+      isPrimary: true,
+    },
+    {
       icon: ClipboardList,
       title: "Assessments",
       description: "Create, manage, assign, and review assessments.",
       ctaLabel: "Open assessments",
       href: "/workspace/assessments",
+    },
+    {
+      icon: BookOpenText,
+      title: "Question Bank",
+      description: "Create and reuse questions across assessment drafts.",
+      ctaLabel: "Open Question Bank",
+      href: "/workspace/question-bank",
     },
     {
       icon: Inbox,
@@ -118,6 +140,7 @@ const WORKSPACE_TOOLS: Record<SafeUser["role"], readonly WorkspaceTool[]> = {
       description: "Complete assigned assessments and review submitted results.",
       ctaLabel: "View assigned assessments",
       href: "/workspace/assigned",
+      isPrimary: true,
     },
   ],
   PARENT: [
@@ -127,6 +150,7 @@ const WORKSPACE_TOOLS: Record<SafeUser["role"], readonly WorkspaceTool[]> = {
       description: "Request and review approved learner assessment reports.",
       ctaLabel: "View reports",
       href: "/workspace/reports",
+      isPrimary: true,
     },
   ],
 };
@@ -143,23 +167,42 @@ function CapabilityCard({ tool }: { tool: WorkspaceTool }) {
   return (
     <Card
       data-workspace-tool
-      className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-32px_rgba(8,47,73,0.45)] ring-0 dark:border-sky-900/40 dark:shadow-none"
+      data-primary-action={tool.isPrimary ? "true" : undefined}
+      className={`gap-0 rounded-2xl py-0 ring-0 ${
+        tool.isPrimary
+          ? "border-sky-900 bg-sky-950 text-white shadow-[0_20px_45px_-28px_rgba(8,47,73,0.75)] sm:col-span-2 dark:border-sky-700 dark:bg-sky-950"
+          : "border-sky-100 bg-card shadow-[0_18px_42px_-34px_rgba(8,47,73,0.4)] dark:border-sky-900/40 dark:shadow-none"
+      }`}
     >
-      <CardHeader className="gap-4 px-5 pt-5 pb-3">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-sky-100 text-sky-800 ring-1 ring-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:ring-sky-800/60">
+      <CardHeader className="gap-4 px-5 pt-5 pb-3 sm:px-6 sm:pt-6">
+        <span
+          className={`flex size-10 items-center justify-center rounded-xl ring-1 ${
+            tool.isPrimary
+              ? "bg-white/10 text-sky-100 ring-white/20"
+              : "bg-sky-100 text-sky-800 ring-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:ring-sky-800/60"
+          }`}
+        >
           <Icon aria-hidden="true" className="size-5" />
         </span>
-        <CardTitle className="text-base font-semibold text-foreground">
+        <CardTitle
+          className={`text-base font-semibold ${tool.isPrimary ? "text-white" : "text-foreground"}`}
+        >
           <h3>{tool.title}</h3>
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex h-full flex-col px-5 pb-5">
-        <CardDescription className="flex-1 leading-6">
+      <CardContent className="flex h-full flex-col px-5 pb-5 sm:px-6 sm:pb-6">
+        <CardDescription
+          className={`flex-1 leading-6 ${tool.isPrimary ? "text-sky-100" : ""}`}
+        >
           {tool.description}
         </CardDescription>
         <Link
           href={tool.href}
-          className="mt-4 inline-flex min-h-10 w-fit items-center gap-2 rounded-xl bg-sky-900 px-4 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+          className={`mt-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-xl px-4 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/40 ${
+            tool.isPrimary
+              ? "bg-white text-sky-950 hover:bg-sky-50"
+              : "border border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-900/60"
+          }`}
         >
           {tool.ctaLabel}
           <ArrowRight aria-hidden="true" className="size-4" />
@@ -176,86 +219,25 @@ function ToolsSection({ role }: { role: SafeUser["role"] }) {
     <section
       data-dashboard-capabilities
       aria-labelledby="workspace-tools-heading"
-      className="mt-7 sm:mt-8"
+      className="mt-6 sm:mt-7"
     >
-      <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
-        Available now
-      </p>
       <h2
         id="workspace-tools-heading"
-        className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+        className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
       >
         {TOOLS_SECTION_HEADING[role]}
       </h2>
       <div
         className={
           tools.length > 1
-            ? "mt-5 grid items-stretch gap-4 sm:grid-cols-2"
-            : "mt-5 grid items-stretch gap-4 sm:max-w-md"
+            ? "mt-4 grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            : "mt-4 grid items-stretch gap-4 sm:max-w-3xl sm:grid-cols-2"
         }
       >
         {tools.map((tool) => (
           <CapabilityCard key={tool.title} tool={tool} />
         ))}
       </div>
-    </section>
-  );
-}
-
-function PlannedModules({
-  modules,
-}: {
-  modules: RoleWorkspaceConfig["plannedModules"];
-}) {
-  return (
-    <section
-      data-planned-modules
-      aria-labelledby="planned-modules-heading"
-      className="mt-10 border-t border-sky-100 pt-7 dark:border-sky-900/40"
-    >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-            Looking ahead
-          </p>
-          <h2
-            id="planned-modules-heading"
-            className="mt-1 text-lg font-semibold tracking-tight text-foreground"
-          >
-            Planned modules
-          </h2>
-        </div>
-        <p className="max-w-md text-sm leading-6 text-muted-foreground">
-          These features are planned for a future SkillTrack update.
-        </p>
-      </div>
-
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {modules.map((module) => (
-          <li
-            key={module.name}
-            data-planned-module
-            className="flex min-w-0 gap-3 rounded-xl border border-dashed border-border/80 bg-muted/25 px-4 py-4"
-          >
-            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-background text-muted-foreground ring-1 ring-border">
-              <CircleDashed aria-hidden="true" className="size-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <h3 className="break-words text-sm font-semibold text-foreground">
-                  {module.name}
-                </h3>
-                <span className="text-xs font-medium text-muted-foreground">
-                  Planned
-                </span>
-              </div>
-              <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                {module.description}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
@@ -666,18 +648,15 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
           <div className="mx-auto max-w-6xl">
             {children === undefined ? (
               <>
-            <section className="border-b border-sky-100 pb-7 sm:pb-8 dark:border-sky-900/40">
+            <section className="border-b border-sky-100 pb-5 sm:pb-6 dark:border-sky-900/40">
               <div className="max-w-3xl">
-                <Badge
-                  variant="outline"
-                  className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
-                >
+                <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
                   {config.eyebrow}
-                </Badge>
-                <h1 className="mt-4 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-4xl">
+                </p>
+                <h1 className="mt-2 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-4xl">
                   {config.heading}
                 </h1>
-                <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
                   {config.description}
                 </p>
               </div>
@@ -687,14 +666,14 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             {user.role === "TEACHER" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
-                <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
-                  Your dashboard at a glance
+                <p className="text-xs font-semibold tracking-[0.12em] text-sky-800 uppercase dark:text-sky-300">
+                  Live summary
                 </p>
                 <h2
                   id="workspace-summary-heading"
                   className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
-                  Live summary
+                  Assessment activity
                 </h2>
                 <div className="mt-5">
                   <TeacherDashboardSummaryPanel />
@@ -704,14 +683,14 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             {user.role === "STUDENT" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
-                <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
-                  Your dashboard at a glance
+                <p className="text-xs font-semibold tracking-[0.12em] text-sky-800 uppercase dark:text-sky-300">
+                  Live summary
                 </p>
                 <h2
                   id="workspace-summary-heading"
                   className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
-                  Live summary
+                  Assessment progress
                 </h2>
                 <div className="mt-5">
                   <StudentDashboardSummaryPanel />
@@ -719,15 +698,12 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               </section>
             ) : null}
 
-            <PlannedModules modules={config.plannedModules} />
-
             <section
               aria-labelledby="identity-heading"
-              className="mt-8 rounded-2xl border border-border bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-6 dark:shadow-none"
+              className="mt-10 border-t border-border/80 pt-6"
             >
               <div className="flex items-center gap-3">
                 <Avatar
-                  size="lg"
                   aria-label={`Initials for ${displayName}`}
                   className="bg-sky-100 text-sky-900 after:border-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
                 >
@@ -748,7 +724,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 </div>
               </div>
 
-              <dl className="mt-5 grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
+              <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-3">
                 {fullName ? (
                   <div>
                     <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -788,10 +764,6 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               </p>
             ) : null}
 
-            <p className="mt-6 text-xs leading-5 text-muted-foreground">
-              Use the dashboard navigation to access the features available to
-              your role.
-            </p>
               </>
             ) : (
               children

@@ -180,6 +180,17 @@ describe("WorkspaceShell Question Bank navigation", () => {
 });
 
 describe("WorkspaceShell administrator workspace overview", () => {
+  it("shows School Setup as a real dashboard action", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
+
+    expect(
+      screen.getByRole("heading", { name: "School setup", level: 3 }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open school setup" }),
+    ).toHaveAttribute("href", "/workspace/school-setup");
+  });
+
   it("describes user administration as an implemented SkillTrack capability card, not Django-Admin-only or Planned", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
 
@@ -210,9 +221,12 @@ describe("WorkspaceShell administrator workspace overview", () => {
     ).toBeInTheDocument();
   });
 
-  it("links Manage users to /workspace/users and Manage curriculum to /workspace/curriculum", () => {
+  it("links all three administration actions to their existing routes", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
 
+    expect(
+      screen.getByRole("link", { name: /open school setup/i }),
+    ).toHaveAttribute("href", "/workspace/school-setup");
     expect(
       screen.getByRole("link", { name: /manage users/i }),
     ).toHaveAttribute("href", "/workspace/users");
@@ -221,11 +235,11 @@ describe("WorkspaceShell administrator workspace overview", () => {
     ).toHaveAttribute("href", "/workspace/curriculum");
   });
 
-  it("still lists the remaining admin modules as planned", () => {
+  it("does not show speculative administration modules", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
 
-    expect(screen.getByText("Assessment governance")).toBeInTheDocument();
-    expect(screen.getByText("System reports")).toBeInTheDocument();
+    expect(screen.queryByText("Assessment governance")).not.toBeInTheDocument();
+    expect(screen.queryByText("System reports")).not.toBeInTheDocument();
   });
 
   it("does not render a Teacher, Student, or Parent capability card", () => {
@@ -244,9 +258,12 @@ describe("WorkspaceShell administrator workspace overview", () => {
 });
 
 describe("WorkspaceShell teacher workspace overview", () => {
-  it("shows the Assessments and Parent requests capability cards with correct routes", () => {
+  it("shows all four Teacher actions with their existing routes", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
 
+    expect(
+      screen.getByRole("link", { name: /^create assessment$/i }),
+    ).toHaveAttribute("href", "/workspace/assessments/new");
     expect(
       screen.getByRole("heading", { name: /^assessments$/i }),
     ).toBeInTheDocument();
@@ -255,11 +272,27 @@ describe("WorkspaceShell teacher workspace overview", () => {
     ).toHaveAttribute("href", "/workspace/assessments");
 
     expect(
+      screen.getByRole("link", { name: /open question bank/i }),
+    ).toHaveAttribute("href", "/workspace/question-bank");
+
+    expect(
       screen.getByRole("heading", { name: /^parent requests$/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /review requests/i }),
     ).toHaveAttribute("href", "/workspace/parent-requests");
+  });
+
+  it("makes Create assessment the single primary Teacher action", () => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.TEACHER,
+    });
+
+    const primaryActions = container.querySelectorAll(
+      '[data-primary-action="true"]',
+    );
+    expect(primaryActions).toHaveLength(1);
+    expect(primaryActions[0]).toHaveTextContent("Create assessment");
   });
 
   it("still renders the live Teacher summary panel", () => {
@@ -287,7 +320,10 @@ describe("WorkspaceShell student workspace overview", () => {
     });
 
     expect(
-      screen.getByRole("heading", { name: /assigned assessments/i }),
+      screen.getByRole("heading", {
+        name: /^assigned assessments$/i,
+        level: 3,
+      }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /view assigned assessments/i }),
@@ -432,14 +468,14 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
     },
   );
 
-  it("keeps capability cards, live summaries, and planned-module status intact", () => {
+  it("keeps capability cards and live summaries while removing planned-module promotion", () => {
     const { unmount } = renderWithAuth(<WorkspaceShell />, {
       user: MOCK_USERS.TEACHER,
     });
     expect(screen.getByRole("heading", { name: "Assessments" })).toBeInTheDocument();
     expect(screen.getByText("Live summary")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Planned modules" })).toBeInTheDocument();
-    expect(screen.getAllByText("Planned").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("heading", { name: "Planned modules" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Looking ahead")).not.toBeInTheDocument();
     unmount();
 
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.STUDENT });
@@ -448,13 +484,13 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
   });
 
   it.each([
-    ["ADMIN", "Administration tools"],
-    ["TEACHER", "Teaching tools"],
-    ["STUDENT", "Learning tools"],
-    ["PARENT", "Family tools"],
+    ["ADMIN", "Administration tools", "School setup"],
+    ["TEACHER", "Teaching tools", "Create assessment"],
+    ["STUDENT", "Learning tools", "Assigned assessments"],
+    ["PARENT", "Family tools", "Reports"],
   ] as const)(
-    "gives %s implemented capabilities priority over a non-interactive planned list",
-    (role, toolsHeading) => {
+    "gives %s one clear primary action and no planned-module section",
+    (role, toolsHeading, primaryLabel) => {
       const { container } = renderWithAuth(<WorkspaceShell />, {
         user: MOCK_USERS[role],
       });
@@ -462,24 +498,14 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
       const capabilities = screen.getByRole("region", {
         name: toolsHeading,
       });
-      const planned = screen.getByRole("region", {
-        name: "Planned modules",
-      });
-      const plannedItems = Array.from(
-        container.querySelectorAll("[data-planned-module]"),
+      const primaryActions = Array.from(
+        container.querySelectorAll('[data-primary-action="true"]'),
       );
 
-      expect(capabilities).toHaveTextContent("Available now");
-      expect(
-        capabilities.compareDocumentPosition(planned) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(plannedItems.length).toBeGreaterThan(0);
-      for (const item of plannedItems) {
-        expect(item.tagName).toBe("LI");
-        expect(item).toHaveTextContent("Planned");
-        expect(item.querySelector("a, button")).toBeNull();
-      }
+      expect(capabilities).toBeInTheDocument();
+      expect(primaryActions).toHaveLength(1);
+      expect(primaryActions[0]).toHaveTextContent(primaryLabel);
+      expect(container.querySelector("[data-planned-modules]")).toBeNull();
     },
   );
 });
