@@ -3899,13 +3899,49 @@ Phase 2 Area 12 is complete through `ccc41cb feat: duplicate assessments as draf
 
 **Checkpoint.** Current branch `main`, committed Area 12 source checkpoint `ccc41cb`; the final short-viewport dialog correction and this handoff update remain unstaged pending independent review.
 
+### 12.47 Phase 2 Area 13 completion: AI Document-to-Assessment
+
+**Status:** Implementation complete, committed, deployed, and production-verified as of October 8, 2026.
+
+**Implementation commits:**
+- `052bd89` — `feat: add document extraction foundation`
+- `6f54a81` — `feat: add document grounded ai generation`
+- `cab429b` — `feat: add document generation bff contracts`
+- `19dc268` — `feat: add document upload and AI draft review UI`
+- `3452b7d` — `fix: add safe Gemini provider error diagnostics`
+- `7e51ff6` — `fix: preserve compatible skills after assessment refresh`
+
+**Implemented functionality.** Teacher assessment authoring now supports three modes: Blank question, Generate with AI, and Upload learning material. The document workflow accepts text-readable PDF and DOCX files, extracts and normalizes source text, selects bounded relevant content, and requests source-grounded multiple-choice question drafts from Gemini. Teachers select a compatible Skill, difficulty (Easy, Medium, or Hard), and question count (1–3). Generated questions remain temporary until the Teacher explicitly reviews and approves them. Each draft can be edited, regenerated, or removed independently. Approval uses the existing question persistence workflow; generation does not automatically save or publish questions.
+
+**Security and validation.** Document uploads are limited to 4 MiB, with bounded extraction and segmentation, PDF page limits, DOCX archive safeguards, strict multipart validation, Teacher ownership, DRAFT-only authoring, exact-offering Skill compatibility, and strict MCQ response validation. Extracted documents are not persisted. Document generation does not silently switch to an unrelated AI or template fallback when Gemini fails. Existing assessment lifecycle, scoring, authorization, and result-release contracts remain unchanged.
+
+**Production fixes.** Safe provider diagnostics were added to classify upstream failures without logging credentials, source documents, prompts, or private content. Intermittent Gemini HTTP 504 errors were observed during production QA; subsequent successful requests confirmed recovery. A separate frontend state-refresh issue was corrected so compatible Skills remain available after an AI question is approved, while genuinely incompatible Skills still receive the appropriate warning.
+
+**Final verification.**
+- Frontend assessment regression: **239/239 tests passed** across 27 test files.
+- Backend document extraction and AI question generation regression: **149/149 tests passed**.
+- Django system check: **0 issues**.
+- TypeScript verification: **passed** using `tsc --noEmit`.
+- Production DOCX question generation: **passed**.
+- Production text-readable PDF question generation: **passed**.
+- Teacher edit, approval, individual regenerate, and remove workflows: **passed**.
+- Skill refresh hotfix: **production-verified**.
+- Mobile upload interface: **visually checked at 390px viewport**, with no observed horizontal overflow or inaccessible upload controls.
+- Git working tree: no pending tracked changes before documentation; only the two known protected unrelated untracked frontend files remained.
+
+A nonblocking React controlled/uncontrolled input warning appeared in an existing assessment creation test; it did not cause a test failure and is not part of Area 13's document workflow.
+
+**Deferred scope.** OCR for scanned or image-only PDFs, non-MCQ document generation, persistent uploaded-source storage, document-source libraries, alternate-provider fallback for this mode, and broader Area 14/15 AI capabilities are excluded from Area 13 v1.
+
+**Roadmap status.** Phase 2 Area 13 AI Document-to-Assessment is complete at the implementation and production-QA level. This entry supersedes older handoff statements that Area 12 is the latest completed feature. Phase 2 Area 14 Explainable AI is the next planned roadmap area, subject to its own bounded implementation scope.
+
 ## 13. Work Currently in Progress
 
-### 13.1 Phase 2 Area 12 complete; no next feature selected
+### 13.1 Phase 2 Area 13 complete; Area 14 next
 
 #### Current state
 
-Phase 2 Area 12 Question Bank and Assessment Reuse is complete through `ccc41cb feat: duplicate assessments as drafts`, with the final short-viewport Question Bank dialog correction pending independent review in the current unstaged completion diff. Section 12.46 records the owner-scoped bank, strict CRUD/search/filter contracts, copy-to-Draft reuse, explicit approved-AI save, independent assessment duplication, verification, and bounded deferred scope. Phase 2 Area 11 remains complete as recorded in Sections 12.41-12.45. No next feature is selected by this status update.
+Phase 2 Area 13 AI Document-to-Assessment is complete, committed, deployed, and production-verified as of October 8, 2026. Section 12.47 records the completed DOCX/PDF extraction and Gemini-grounded MCQ generation workflow, Teacher review and approval controls, production fixes, regression results, and deferred scope. The latest implementation checkpoint is `7e51ff6`, following the Area 13 feature commits and provider-diagnostics fix. Phase 2 Areas 11 and 12 remain complete. Phase 2 Area 14 Explainable AI is the next planned roadmap area and requires its own bounded implementation scope.
 
 #### Historical status through Section 12.39
 
