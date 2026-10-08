@@ -402,6 +402,7 @@ export function AssessmentEditPage({
         </div>
 
         <AssessmentAiQuestionAssistant
+          key={assessment.id}
           assessmentId={assessment.id}
           availableSkills={manualSkills}
           skillLoadState={manualSkillState}

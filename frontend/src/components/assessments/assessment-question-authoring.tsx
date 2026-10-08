@@ -1561,7 +1561,7 @@ export function AssessmentQuestionAuthoring({
                 className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
               >
                 <ListPlus aria-hidden="true" className="size-4" />
-                Add question
+                Add blank question
               </Button>
             </div>
           ) : null}

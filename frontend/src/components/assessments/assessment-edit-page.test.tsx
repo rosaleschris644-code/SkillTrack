@@ -25,7 +25,9 @@ vi.mock("@/components/assessments/assessment-metadata-form", () => ({
   ),
 }));
 vi.mock("@/components/assessments/assessment-ai-question-assistant", () => ({
-  AssessmentAiQuestionAssistant: () => null,
+  AssessmentAiQuestionAssistant: () => (
+    <button type="button">Upload learning material</button>
+  ),
 }));
 vi.mock("@/components/assessments/assessment-question-authoring", () => ({
   AssessmentQuestionAuthoring: () => null,
@@ -100,6 +102,32 @@ describe("AssessmentEditPage curriculum context", () => {
       expect(mockLoadSkills).toHaveBeenCalledWith(expect.any(AbortSignal), {
         curriculumSubjectId: 17,
       }),
+    );
+  });
+
+  it("exposes document authoring only after an editable Draft loads", async () => {
+    mockLoadAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: { ...baseAssessment, curriculum_subject: activeOffering },
+    });
+    const view = render(<AssessmentEditPage assessmentId="1" created={false} />);
+
+    expect(
+      await screen.findByRole("button", { name: "Upload learning material" }),
+    ).toBeInTheDocument();
+
+    mockLoadAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: { ...baseAssessment, status: "PUBLISHED" },
+    });
+    view.rerender(<AssessmentEditPage assessmentId="2" created={false} />);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Upload learning material" }),
+      ).not.toBeInTheDocument(),
     );
   });
 

@@ -221,7 +221,7 @@ describe("AssessmentQuestionAuthoring manual Skill loading states", () => {
     expect(
       screen.getByText("No active Skills are configured for this Curriculum Offering."),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add question" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add blank question" }));
     expect(
       screen.getAllByText(
         "No active Skills are configured for this Curriculum Offering.",

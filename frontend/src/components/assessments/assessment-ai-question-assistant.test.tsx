@@ -3,11 +3,14 @@ import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockGenerate = vi.fn();
+const mockGenerateFromDocument = vi.fn();
 const mockApprove = vi.fn();
 const mockSaveToBank = vi.fn();
 
 vi.mock("@/lib/assessments/client", () => ({
   generateAiQuestionDrafts: (...args: unknown[]) => mockGenerate(...args),
+  generateAssessmentQuestionDraftsFromDocument: (...args: unknown[]) =>
+    mockGenerateFromDocument(...args),
   approveAiQuestionDraft: (...args: unknown[]) => mockApprove(...args),
 }));
 vi.mock("@/lib/assessments/question-bank-client", () => ({
@@ -48,6 +51,7 @@ const persistedQuestion = {
 
 beforeEach(() => {
   mockGenerate.mockReset();
+  mockGenerateFromDocument.mockReset();
   mockApprove.mockReset();
   mockSaveToBank.mockReset();
 });

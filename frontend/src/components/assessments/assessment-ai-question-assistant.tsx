@@ -3,6 +3,7 @@
 import {
   CircleAlert,
   CircleCheck,
+  FileUp,
   LoaderCircle,
   RotateCw,
   Sparkles,
@@ -18,6 +19,7 @@ import type { SkillRecord } from "@/lib/academics/types";
 import type { SkillLoadState } from "@/components/assessments/assessment-question-editor";
 import {
   approveAiQuestionDraft,
+  generateAssessmentQuestionDraftsFromDocument,
   generateAiQuestionDrafts,
 } from "@/lib/assessments/client";
 import { saveQuestionToBank } from "@/lib/assessments/question-bank-client";
@@ -38,6 +40,18 @@ const SELECT_CLASS =
 
 const TEXTAREA_CLASS =
   "mt-2 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
+
+const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+const DOCUMENT_MIME_TYPES = {
+  ".docx": new Set([
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/octet-stream",
+  ]),
+  ".pdf": new Set(["application/pdf", "application/octet-stream"]),
+} as const;
+
+type QuestionDraftMode = "topic" | "document";
+type DocumentExtension = keyof typeof DOCUMENT_MIME_TYPES;
 
 const KNOWN_AI_DRAFT_ERROR_CODES = new Set([
   "ai_draft.invalid_request",
@@ -70,6 +84,97 @@ function aiDraftErrorMessage(
     return "Question generation is temporarily unavailable. Please try again.";
   }
   return "We could not complete this action. Please try again.";
+}
+
+function documentDraftErrorMessage(
+  status: number,
+  error: AiQuestionDraftApiError | null,
+): string {
+  if (error?.code === "document.invalid_file") {
+    return "Choose a valid DOCX or PDF file.";
+  }
+  if (error?.code === "document.unsupported_type") {
+    return "Choose a DOCX or PDF file.";
+  }
+  if (error?.code === "document.too_large") {
+    return "This file is too large. Choose a file up to 4 MB.";
+  }
+  if (error?.code === "document.malformed") {
+    return "This document could not be read. Choose another DOCX or PDF.";
+  }
+  if (error?.code === "document.encrypted") {
+    return "Password-protected documents are not supported.";
+  }
+  if (error?.code === "document.page_limit_exceeded") {
+    return "This PDF is too long. Choose one with 100 pages or fewer.";
+  }
+  if (error?.code === "document.no_extractable_text") {
+    return "This PDF doesn't contain readable text. Try a text-based PDF or DOCX.";
+  }
+  if (error?.code === "document.extracted_text_too_large") {
+    return "This document contains too much text. Choose a shorter document.";
+  }
+  if (error?.code === "document.unsafe_container") {
+    return "This document contains unsupported content. Choose another file.";
+  }
+  if (
+    error?.code === "ai_draft.invalid_skill" ||
+    error?.code === "ai_draft.incompatible_skill"
+  ) {
+    return "The selected Skill is no longer available for this assessment.";
+  }
+  if (
+    error?.code === "ai_draft.invalid_difficulty" ||
+    error?.code === "ai_draft.invalid_count" ||
+    error?.code === "document_generation.invalid_request"
+  ) {
+    return "Check the selected file and generation settings, then try again.";
+  }
+  if (error?.code === "document_generation.invalid_response") {
+    return "The generated questions could not be validated. Try again.";
+  }
+  if (error?.code === "ai_draft.generation_unavailable") {
+    return "Question generation is temporarily unavailable. Try again.";
+  }
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) {
+    return "Document question generation is available only to the teacher who owns this draft.";
+  }
+  if (status === 404) {
+    return "This draft assessment is unavailable or no longer editable.";
+  }
+  if (status === 503) {
+    return "Question generation is temporarily unavailable. Try again.";
+  }
+  return "We could not generate questions from this document. Try again.";
+}
+
+function documentExtension(filename: string): DocumentExtension | null {
+  const lastSeparator = Math.max(
+    filename.lastIndexOf("/"),
+    filename.lastIndexOf("\\"),
+  );
+  const basename = filename.slice(lastSeparator + 1);
+  const dot = basename.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const extension = basename.slice(dot).toLowerCase();
+  return extension === ".docx" || extension === ".pdf" ? extension : null;
+}
+
+function validateDocumentFile(file: File): string | null {
+  if (file.size === 0) {
+    return "This file is empty. Choose another DOCX or PDF.";
+  }
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    return "This file is too large. Choose a file up to 4 MB.";
+  }
+  const extension = documentExtension(file.name);
+  if (!extension) return "Choose a DOCX or PDF file.";
+  const mimeType = file.type.split(";", 1)[0].trim().toLowerCase();
+  if (!DOCUMENT_MIME_TYPES[extension].has(mimeType)) {
+    return "This file does not match its DOCX or PDF type.";
+  }
+  return null;
 }
 
 interface DraftForm {
@@ -111,6 +216,7 @@ function canSubmitDraft(draft: DraftForm): boolean {
 
 type PendingAction =
   | { kind: "generate" }
+  | { kind: "generate-document" }
   | { kind: "add"; draftId: string }
   | { kind: "save-to-bank"; questionId: number };
 
@@ -164,11 +270,24 @@ export function AssessmentAiQuestionAssistant({
   curriculumContext,
   onQuestionAdded,
 }: AssessmentAiQuestionAssistantProps) {
+  const [mode, setMode] = useState<QuestionDraftMode>("topic");
   const [topic, setTopic] = useState("");
   const [learnerLevel, setLearnerLevel] = useState("");
   const [skillId, setSkillId] = useState("");
   const [difficulty, setDifficulty] = useState<AiQuestionDraftDifficulty>("medium");
   const [count, setCount] = useState<AiQuestionDraftCount>(1);
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentFileError, setDocumentFileError] = useState<string | null>(null);
+  const [documentResetMessage, setDocumentResetMessage] = useState<string | null>(
+    null,
+  );
+  const [documentReviewStarted, setDocumentReviewStarted] = useState(false);
+  const [regeneratingDraftIds, setRegeneratingDraftIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [regenerateErrors, setRegenerateErrors] = useState<
+    Record<string, string>
+  >({});
 
   const [source, setSource] = useState<AiQuestionDraftSource | null>(null);
   const [drafts, setDrafts] = useState<DraftForm[]>([]);
@@ -180,15 +299,32 @@ export function AssessmentAiQuestionAssistant({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   const mountedRef = useRef(true);
+  const modeRef = useRef<QuestionDraftMode>("topic");
   const originalsRef = useRef<Map<string, DraftForm>>(new Map());
+  const topicGenerationControllerRef = useRef<AbortController | null>(null);
+  const topicGenerationVersionRef = useRef(0);
+  const documentGenerationControllerRef = useRef<AbortController | null>(null);
+  const documentContextVersionRef = useRef(0);
+  const regenerationControllersRef = useRef<Map<string, AbortController>>(
+    new Map(),
+  );
   const bankSavePendingRef = useRef(false);
   const bankSaveGenerationRef = useRef(0);
   const bankSaveControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
+    const regenerationControllers = regenerationControllersRef.current;
     return () => {
       mountedRef.current = false;
+      topicGenerationVersionRef.current += 1;
+      topicGenerationControllerRef.current?.abort();
+      documentContextVersionRef.current += 1;
+      documentGenerationControllerRef.current?.abort();
+      for (const controller of regenerationControllers.values()) {
+        controller.abort();
+      }
+      regenerationControllers.clear();
       bankSaveGenerationRef.current += 1;
       bankSaveControllerRef.current?.abort();
     };
@@ -205,13 +341,121 @@ export function AssessmentAiQuestionAssistant({
   // first available skill is used as the select's value without an extra
   // render pass.
   const defaultSkillId = availableSkills.length > 0 ? String(availableSkills[0].id) : "";
-  const selectedSkillId = skillId || defaultSkillId;
+  const selectedSkillId = availableSkills.some(
+    (skill) => String(skill.id) === skillId,
+  )
+    ? skillId
+    : defaultSkillId;
 
   const disabled = pendingAction !== null;
+  const documentControlsDisabled =
+    pendingAction?.kind === "add" || pendingAction?.kind === "save-to-bank";
   const skillLoadBlocked =
     skillLoadState !== "loaded" || availableSkills.length === 0;
   const canGenerate =
     Boolean(topic.trim()) && Boolean(selectedSkillId) && !skillLoadBlocked;
+  const canGenerateFromDocument =
+    documentFile !== null &&
+    documentFileError === null &&
+    Boolean(selectedSkillId) &&
+    !skillLoadBlocked;
+
+  function abortDocumentRequests() {
+    documentContextVersionRef.current += 1;
+    documentGenerationControllerRef.current?.abort();
+    documentGenerationControllerRef.current = null;
+    for (const controller of regenerationControllersRef.current.values()) {
+      controller.abort();
+    }
+    regenerationControllersRef.current.clear();
+    setRegeneratingDraftIds(new Set());
+  }
+
+  function clearDraftReview(message: string | null = null) {
+    originalsRef.current.clear();
+    setSource(null);
+    setDrafts([]);
+    setAddErrors({});
+    setRegenerateErrors({});
+    setDocumentReviewStarted(false);
+    setDocumentResetMessage(message);
+  }
+
+  function resetDocumentContext(message: string | null) {
+    const hadDrafts = drafts.length > 0 || documentReviewStarted;
+    abortDocumentRequests();
+    if (pendingAction?.kind === "generate-document") {
+      setPendingAction(null);
+    }
+    setGenerateError(null);
+    clearDraftReview(hadDrafts ? message : null);
+  }
+
+  function changeMode(nextMode: QuestionDraftMode) {
+    if (nextMode === modeRef.current) return;
+
+    topicGenerationVersionRef.current += 1;
+    topicGenerationControllerRef.current?.abort();
+    topicGenerationControllerRef.current = null;
+    abortDocumentRequests();
+    if (
+      pendingAction?.kind === "generate" ||
+      pendingAction?.kind === "generate-document"
+    ) {
+      setPendingAction(null);
+    }
+    clearDraftReview();
+    setGenerateError(null);
+    if (nextMode === "topic") {
+      setDocumentFile(null);
+      setDocumentFileError(null);
+    }
+    modeRef.current = nextMode;
+    setMode(nextMode);
+  }
+
+  function handleDocumentFileChange(file: File | null) {
+    resetDocumentContext(
+      "Previous generated questions were cleared for the new file.",
+    );
+    if (!file) {
+      setDocumentFile(null);
+      setDocumentFileError(null);
+      return;
+    }
+    const error = validateDocumentFile(file);
+    if (error) {
+      setDocumentFile(null);
+      setDocumentFileError(error);
+      return;
+    }
+    setDocumentFile(file);
+    setDocumentFileError(null);
+  }
+
+  function changeDocumentSkill(value: string) {
+    if (value === selectedSkillId) return;
+    resetDocumentContext(
+      "Previous generated questions were cleared because the Skill changed.",
+    );
+    setSkillId(value);
+  }
+
+  function changeDocumentDifficulty(value: AiQuestionDraftDifficulty) {
+    if (value === difficulty) return;
+    resetDocumentContext(
+      "Previous generated questions were cleared because the difficulty changed.",
+    );
+    setDifficulty(value);
+  }
+
+  function changeDocumentCount(value: AiQuestionDraftCount) {
+    if (value === count) return;
+    resetDocumentContext(
+      "Previous generated questions were cleared because the question count changed.",
+    );
+    setCount(value);
+  }
 
   async function runGenerate() {
     if (pendingAction) return;
@@ -221,9 +465,13 @@ export function AssessmentAiQuestionAssistant({
       return;
     }
 
+    const generation = topicGenerationVersionRef.current + 1;
+    topicGenerationVersionRef.current = generation;
+    topicGenerationControllerRef.current?.abort();
+    const controller = new AbortController();
+    topicGenerationControllerRef.current = controller;
     setPendingAction({ kind: "generate" });
     setGenerateError(null);
-    const controller = new AbortController();
     try {
       const trimmedLevel = learnerLevel.trim();
       const result = await generateAiQuestionDrafts(
@@ -237,7 +485,14 @@ export function AssessmentAiQuestionAssistant({
         },
         controller.signal,
       );
-      if (!mountedRef.current) return;
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        generation !== topicGenerationVersionRef.current ||
+        modeRef.current !== "topic"
+      ) {
+        return;
+      }
       if (result.ok) {
         const forms = result.data.drafts.map(toDraftForm);
         originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
@@ -251,12 +506,211 @@ export function AssessmentAiQuestionAssistant({
       if (reason instanceof DOMException && reason.name === "AbortError") {
         return;
       }
-      if (mountedRef.current) {
+      if (
+        mountedRef.current &&
+        generation === topicGenerationVersionRef.current &&
+        modeRef.current === "topic"
+      ) {
         setGenerateError(aiDraftErrorMessage(0, null));
       }
     } finally {
-      if (mountedRef.current) {
+      if (
+        generation === topicGenerationVersionRef.current &&
+        topicGenerationControllerRef.current === controller
+      ) {
+        topicGenerationControllerRef.current = null;
+      }
+      if (
+        mountedRef.current &&
+        generation === topicGenerationVersionRef.current &&
+        modeRef.current === "topic"
+      ) {
         setPendingAction(null);
+      }
+    }
+  }
+
+  async function runDocumentGenerate() {
+    if (
+      pendingAction ||
+      documentGenerationControllerRef.current ||
+      !documentFile
+    ) {
+      return;
+    }
+    const parsedSkillId = Number(selectedSkillId);
+    if (
+      !Number.isSafeInteger(parsedSkillId) ||
+      parsedSkillId < 1 ||
+      validateDocumentFile(documentFile)
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const contextVersion = documentContextVersionRef.current;
+    documentGenerationControllerRef.current = controller;
+    setPendingAction({ kind: "generate-document" });
+    setGenerateError(null);
+    setDocumentResetMessage(null);
+
+    try {
+      const result = await generateAssessmentQuestionDraftsFromDocument(
+        assessmentId,
+        {
+          file: documentFile,
+          skillId: parsedSkillId,
+          difficulty,
+          count,
+        },
+        controller.signal,
+      );
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        contextVersion !== documentContextVersionRef.current ||
+        modeRef.current !== "document"
+      ) {
+        return;
+      }
+      if (result.ok) {
+        const forms = result.data.drafts.map(toDraftForm);
+        originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
+        setSource(result.data.source);
+        setDrafts(forms);
+        setAddErrors({});
+        setRegenerateErrors({});
+        setDocumentReviewStarted(true);
+      } else {
+        setGenerateError(documentDraftErrorMessage(result.status, result.error));
+      }
+    } catch (reason: unknown) {
+      if (
+        controller.signal.aborted ||
+        (reason instanceof DOMException && reason.name === "AbortError") ||
+        contextVersion !== documentContextVersionRef.current
+      ) {
+        return;
+      }
+      if (mountedRef.current && modeRef.current === "document") {
+        setGenerateError(documentDraftErrorMessage(0, null));
+      }
+    } finally {
+      if (documentGenerationControllerRef.current === controller) {
+        documentGenerationControllerRef.current = null;
+        if (
+          mountedRef.current &&
+          contextVersion === documentContextVersionRef.current &&
+          modeRef.current === "document"
+        ) {
+          setPendingAction(null);
+        }
+      }
+    }
+  }
+
+  async function regenerateDocumentDraft(draftId: string) {
+    if (
+      modeRef.current !== "document" ||
+      pendingAction ||
+      regenerationControllersRef.current.has(draftId) ||
+      !documentFile
+    ) {
+      return;
+    }
+    const target = drafts.find((draft) => draft.draftId === draftId);
+    if (!target) return;
+
+    const parsedSkillId = target.skillId;
+    const contextVersion = documentContextVersionRef.current;
+    const controller = new AbortController();
+    regenerationControllersRef.current.set(draftId, controller);
+    setRegeneratingDraftIds((current) => new Set(current).add(draftId));
+    setRegenerateErrors((current) => {
+      const next = { ...current };
+      delete next[draftId];
+      return next;
+    });
+
+    try {
+      const result = await generateAssessmentQuestionDraftsFromDocument(
+        assessmentId,
+        {
+          file: documentFile,
+          skillId: parsedSkillId,
+          difficulty: target.difficulty,
+          count: 1,
+        },
+        controller.signal,
+      );
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        contextVersion !== documentContextVersionRef.current ||
+        regenerationControllersRef.current.get(draftId) !== controller ||
+        modeRef.current !== "document"
+      ) {
+        return;
+      }
+      if (!result.ok) {
+        setRegenerateErrors((current) => ({
+          ...current,
+          [draftId]: documentDraftErrorMessage(result.status, result.error),
+        }));
+        return;
+      }
+
+      const generated = result.data.drafts[0];
+      if (!generated) {
+        setRegenerateErrors((current) => ({
+          ...current,
+          [draftId]: "The generated question could not be validated. Try again.",
+        }));
+        return;
+      }
+      const replacement = toDraftForm(generated);
+      setDrafts((current) => {
+        if (!current.some((draft) => draft.draftId === draftId)) return current;
+        originalsRef.current.delete(draftId);
+        originalsRef.current.set(replacement.draftId, replacement);
+        return current.map((draft) =>
+          draft.draftId === draftId ? replacement : draft,
+        );
+      });
+      setRegenerateErrors((current) => {
+        const next = { ...current };
+        delete next[draftId];
+        return next;
+      });
+      setAddErrors((current) => {
+        const next = { ...current };
+        delete next[draftId];
+        return next;
+      });
+    } catch (reason: unknown) {
+      if (
+        controller.signal.aborted ||
+        (reason instanceof DOMException && reason.name === "AbortError") ||
+        contextVersion !== documentContextVersionRef.current
+      ) {
+        return;
+      }
+      if (mountedRef.current) {
+        setRegenerateErrors((current) => ({
+          ...current,
+          [draftId]: documentDraftErrorMessage(0, null),
+        }));
+      }
+    } finally {
+      if (regenerationControllersRef.current.get(draftId) === controller) {
+        regenerationControllersRef.current.delete(draftId);
+        if (mountedRef.current) {
+          setRegeneratingDraftIds((current) => {
+            const next = new Set(current);
+            next.delete(draftId);
+            return next;
+          });
+        }
       }
     }
   }
@@ -428,9 +882,24 @@ export function AssessmentAiQuestionAssistant({
 
   function handleDiscard(draftId: string) {
     if (pendingAction) return;
+    const regeneration = regenerationControllersRef.current.get(draftId);
+    if (regeneration) {
+      regeneration.abort();
+      regenerationControllersRef.current.delete(draftId);
+      setRegeneratingDraftIds((current) => {
+        const next = new Set(current);
+        next.delete(draftId);
+        return next;
+      });
+    }
     originalsRef.current.delete(draftId);
     setDrafts((prev) => prev.filter((item) => item.draftId !== draftId));
     setAddErrors((prev) => {
+      const next = { ...prev };
+      delete next[draftId];
+      return next;
+    });
+    setRegenerateErrors((prev) => {
       const next = { ...prev };
       delete next[draftId];
       return next;
@@ -498,6 +967,42 @@ export function AssessmentAiQuestionAssistant({
         added until you review a draft and choose to add it.
       </p>
 
+      <div
+        aria-label="Question creation method"
+        className="mt-5 flex flex-wrap gap-2"
+      >
+        <a
+          href="#assessment-add-question"
+          className="inline-flex min-h-11 items-center justify-center rounded-xl border border-input bg-background px-4 text-sm font-medium text-foreground outline-none transition hover:bg-muted focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20"
+        >
+          Blank question
+        </a>
+        <Button
+          type="button"
+          variant={mode === "topic" ? "default" : "outline"}
+          size="lg"
+          aria-pressed={mode === "topic"}
+          disabled={documentControlsDisabled}
+          onClick={() => changeMode("topic")}
+          className="h-11 rounded-xl"
+        >
+          <Sparkles aria-hidden="true" className="size-4" />
+          Generate with AI
+        </Button>
+        <Button
+          type="button"
+          variant={mode === "document" ? "default" : "outline"}
+          size="lg"
+          aria-pressed={mode === "document"}
+          disabled={documentControlsDisabled}
+          onClick={() => changeMode("document")}
+          className="h-11 rounded-xl"
+        >
+          <FileUp aria-hidden="true" className="size-4" />
+          Upload learning material
+        </Button>
+      </div>
+
       {curriculumContext ? (
         <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-950 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-100">
           <p>
@@ -516,13 +1021,14 @@ export function AssessmentAiQuestionAssistant({
         </p>
       )}
 
-      <form
-        className="mt-5 grid gap-4 sm:grid-cols-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void runGenerate();
-        }}
-      >
+      {mode === "topic" ? (
+        <form
+          className="mt-5 grid gap-4 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void runGenerate();
+          }}
+        >
         <div className="sm:col-span-2">
           <Label htmlFor="ai-draft-topic">Topic</Label>
           <Input
@@ -645,7 +1151,162 @@ export function AssessmentAiQuestionAssistant({
             {pendingAction?.kind === "generate" ? "Generating drafts..." : "Generate drafts"}
           </Button>
         </div>
-      </form>
+        </form>
+      ) : (
+        <form
+          className="mt-5 grid gap-4 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void runDocumentGenerate();
+          }}
+        >
+          <div className="sm:col-span-2">
+            <Label htmlFor="document-draft-file">Learning material</Label>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choose one DOCX or text-based PDF up to 4 MB. The document is used
+              only to generate reviewable question drafts.
+            </p>
+            <Input
+              id="document-draft-file"
+              type="file"
+              accept=".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf"
+              disabled={documentControlsDisabled}
+              aria-invalid={documentFileError ? true : undefined}
+              aria-describedby={
+                documentFileError ? "document-draft-file-error" : undefined
+              }
+              onChange={(event) =>
+                handleDocumentFileChange(event.target.files?.[0] ?? null)
+              }
+              className="mt-2 h-11 cursor-pointer file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-medium"
+            />
+            {documentFile ? (
+              <p className="mt-2 break-all text-sm text-foreground">
+                Selected: {documentFile.name}
+              </p>
+            ) : null}
+            {documentFileError ? (
+              <p
+                id="document-draft-file-error"
+                role="alert"
+                className="mt-2 text-sm text-red-800 dark:text-red-300"
+              >
+                {documentFileError}
+              </p>
+            ) : null}
+          </div>
+
+          <div>
+            <Label htmlFor="document-draft-skill">Skill</Label>
+            {availableSkills.length === 0 ? (
+              <div className="mt-2 space-y-2">
+                <p
+                  role={skillLoadState === "error" ? "alert" : "status"}
+                  className="text-sm text-muted-foreground"
+                >
+                  {skillLoadState === "loading"
+                    ? "Loading compatible Skills…"
+                    : curriculumContext
+                      ? skillLoadState === "error"
+                        ? skillLoadError ??
+                          "We could not load compatible Skills. Please try again."
+                        : "No active Skills are configured for this Curriculum Offering."
+                      : "No active skills are available yet."}
+                </p>
+                {skillLoadState === "error" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={documentControlsDisabled}
+                    onClick={onRetrySkillLoad}
+                  >
+                    <RotateCw aria-hidden="true" className="size-3.5" />
+                    Retry
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <select
+                id="document-draft-skill"
+                value={selectedSkillId}
+                disabled={documentControlsDisabled}
+                onChange={(event) => changeDocumentSkill(event.target.value)}
+                className={SELECT_CLASS}
+              >
+                {availableSkills.map((skill) => (
+                  <option key={skill.id} value={skill.id}>
+                    {skill.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div>
+            <Label htmlFor="document-draft-difficulty">Difficulty</Label>
+            <select
+              id="document-draft-difficulty"
+              value={difficulty}
+              disabled={documentControlsDisabled}
+              onChange={(event) =>
+                changeDocumentDifficulty(
+                  event.target.value as AiQuestionDraftDifficulty,
+                )
+              }
+              className={SELECT_CLASS}
+            >
+              {AI_QUESTION_DRAFT_DIFFICULTIES.map((value) => (
+                <option key={value} value={value}>
+                  {value.charAt(0).toUpperCase() + value.slice(1)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <Label htmlFor="document-draft-count">Number of questions</Label>
+            <select
+              id="document-draft-count"
+              value={count}
+              disabled={documentControlsDisabled}
+              onChange={(event) =>
+                changeDocumentCount(
+                  Number(event.target.value) as AiQuestionDraftCount,
+                )
+              }
+              className={SELECT_CLASS}
+            >
+              {AI_QUESTION_DRAFT_COUNTS.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-end sm:col-span-2">
+            <Button
+              type="submit"
+              size="lg"
+              disabled={
+                !canGenerateFromDocument ||
+                pendingAction !== null
+              }
+              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            >
+              {pendingAction?.kind === "generate-document" ? (
+                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+              ) : (
+                <FileUp aria-hidden="true" className="size-4" />
+              )}
+              {pendingAction?.kind === "generate-document"
+                ? "Generating questions..."
+                : "Generate questions"}
+            </Button>
+          </div>
+        </form>
+      )}
 
       {pendingAction?.kind === "generate" ? (
         <div
@@ -656,6 +1317,27 @@ export function AssessmentAiQuestionAssistant({
           <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700 dark:text-sky-300" />
           Generating question drafts.
         </div>
+      ) : null}
+
+      {pendingAction?.kind === "generate-document" ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700 dark:text-sky-300" />
+          Generating questions from the learning material.
+        </div>
+      ) : null}
+
+      {documentResetMessage ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="mt-4 text-sm text-muted-foreground"
+        >
+          {documentResetMessage}
+        </p>
       ) : null}
 
       {generateError ? (
@@ -671,7 +1353,9 @@ export function AssessmentAiQuestionAssistant({
             variant="outline"
             size="sm"
             disabled={disabled}
-            onClick={() => void runGenerate()}
+            onClick={() =>
+              void (mode === "document" ? runDocumentGenerate() : runGenerate())
+            }
             className="h-8 rounded-lg border-red-300 bg-white px-3 text-red-900 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
           >
             <RotateCw aria-hidden="true" className="size-3.5" />
@@ -710,12 +1394,22 @@ export function AssessmentAiQuestionAssistant({
                 pending={
                   pendingAction?.kind === "add" && pendingAction.draftId === draft.draftId
                 }
+                regenerating={regeneratingDraftIds.has(draft.draftId)}
                 disabled={disabled}
-                error={addErrors[draft.draftId] ?? null}
+                error={
+                  addErrors[draft.draftId] ??
+                  regenerateErrors[draft.draftId] ??
+                  null
+                }
                 canSubmit={canSubmitDraft(draft)}
                 onEdit={() => updateDraft(draft.draftId, { editing: true })}
                 onCancelEdit={() => cancelEditing(draft.draftId)}
                 onDiscard={() => handleDiscard(draft.draftId)}
+                onRegenerate={
+                  mode === "document"
+                    ? () => void regenerateDocumentDraft(draft.draftId)
+                    : undefined
+                }
                 onAdd={() => void handleAdd(draft.draftId)}
                 onChangePrompt={(value) => updateDraft(draft.draftId, { prompt: value })}
                 onChangePoints={(value) => updateDraft(draft.draftId, { points: value })}
@@ -727,6 +1421,18 @@ export function AssessmentAiQuestionAssistant({
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {mode === "document" &&
+      documentReviewStarted &&
+      drafts.length === 0 &&
+      pendingAction?.kind !== "generate-document" ? (
+        <p
+          role="status"
+          className="mt-5 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+        >
+          No generated questions remain. Generate a new set when you are ready.
+        </p>
       ) : null}
 
       {approvedQuestions.some((item) => item.assessmentId === assessmentId) ? (
@@ -790,12 +1496,14 @@ interface DraftCardProps {
   draft: DraftForm;
   source: AiQuestionDraftSource | null;
   pending: boolean;
+  regenerating: boolean;
   disabled: boolean;
   error: string | null;
   canSubmit: boolean;
   onEdit: () => void;
   onCancelEdit: () => void;
   onDiscard: () => void;
+  onRegenerate?: () => void;
   onAdd: () => void;
   onChangePrompt: (value: string) => void;
   onChangePoints: (value: number) => void;
@@ -807,12 +1515,14 @@ function DraftCard({
   draft,
   source,
   pending,
+  regenerating,
   disabled,
   error,
   canSubmit,
   onEdit,
   onCancelEdit,
   onDiscard,
+  onRegenerate,
   onAdd,
   onChangePrompt,
   onChangePoints,
@@ -844,7 +1554,7 @@ function DraftCard({
               id={`ai-draft-prompt-${draft.draftId}`}
               rows={2}
               maxLength={500}
-              disabled={disabled}
+              disabled={disabled || regenerating}
               value={draft.prompt}
               onChange={(event) => onChangePrompt(event.target.value)}
               className={TEXTAREA_CLASS}
@@ -858,7 +1568,7 @@ function DraftCard({
               type="number"
               min={1}
               max={100}
-              disabled={disabled}
+              disabled={disabled || regenerating}
               value={draft.points}
               onChange={(event) => onChangePoints(Number(event.target.value))}
               className="mt-2 w-24"
@@ -877,14 +1587,14 @@ function DraftCard({
                     name={`ai-draft-correct-${draft.draftId}`}
                     aria-label={`Choice ${index + 1} is correct`}
                     checked={choice.is_correct}
-                    disabled={disabled}
+                    disabled={disabled || regenerating}
                     onChange={() => onSelectCorrectChoice(index)}
                     className="size-4 shrink-0 accent-sky-800"
                   />
                   <Input
                     aria-label={`Choice ${index + 1} text`}
                     maxLength={200}
-                    disabled={disabled}
+                    disabled={disabled || regenerating}
                     value={choice.text}
                     onChange={(event) => onChangeChoiceText(index, event.target.value)}
                   />
@@ -899,7 +1609,7 @@ function DraftCard({
             <Button
               type="button"
               size="lg"
-              disabled={disabled || !canSubmit}
+              disabled={disabled || regenerating || !canSubmit}
               onClick={onAdd}
               className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
             >
@@ -912,7 +1622,7 @@ function DraftCard({
               type="button"
               variant="outline"
               size="lg"
-              disabled={disabled}
+              disabled={disabled || regenerating}
               onClick={onCancelEdit}
               className="h-11 rounded-xl border-slate-200 bg-white px-5 text-slate-700 hover:bg-slate-50 dark:border-input dark:bg-input/30 dark:text-foreground dark:hover:bg-input/50"
             >
@@ -946,7 +1656,7 @@ function DraftCard({
               <Button
                 type="button"
                 size="lg"
-                disabled={disabled}
+                disabled={disabled || regenerating}
                 onClick={onEdit}
                 className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
               >
@@ -957,7 +1667,7 @@ function DraftCard({
                 <Button
                   type="button"
                   size="lg"
-                  disabled={disabled || !canSubmit}
+                  disabled={disabled || regenerating || !canSubmit}
                   onClick={onAdd}
                   className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
                 >
@@ -970,7 +1680,7 @@ function DraftCard({
                   type="button"
                   variant="outline"
                   size="lg"
-                  disabled={disabled}
+                  disabled={disabled || regenerating}
                   onClick={onEdit}
                   className="h-11 rounded-xl border-sky-200 bg-white px-5 text-sky-900 hover:bg-sky-50 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
                 >
@@ -978,6 +1688,23 @@ function DraftCard({
                 </Button>
               </>
             )}
+            {onRegenerate ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={disabled || regenerating}
+                onClick={onRegenerate}
+                className="h-11 rounded-xl"
+              >
+                {regenerating ? (
+                  <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                ) : (
+                  <RotateCw aria-hidden="true" className="size-4" />
+                )}
+                {regenerating ? "Regenerating..." : "Regenerate"}
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -987,7 +1714,7 @@ function DraftCard({
               className="h-11 rounded-xl border-red-200 bg-white px-5 text-red-800 hover:bg-red-50 dark:border-red-900/50 dark:bg-card dark:text-red-300 dark:hover:bg-red-950/40"
             >
               <Trash2 aria-hidden="true" className="size-4" />
-              Discard
+              {onRegenerate ? "Remove" : "Discard"}
             </Button>
           </div>
         </div>
