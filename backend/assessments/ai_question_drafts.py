@@ -61,6 +61,70 @@ class AiQuestionDraftGenerationError(Exception):
     """
 
 
+def _provider_failure_diagnostic(exc):
+    """Return a safe category and optional HTTP status for provider logs.
+
+    Provider imports remain lazy so an unavailable SDK still follows the
+    existing provider-unavailable fallback. Only trusted exception types and
+    the SDK's numeric HTTP status are inspected; exception text and response
+    details are deliberately ignored.
+    """
+    if isinstance(exc, TimeoutError):
+        return "timeout", None
+
+    try:
+        import httpx
+    except ImportError:  # pragma: no cover - google-genai installs httpx
+        httpx = None
+
+    if httpx is not None:
+        if isinstance(exc, httpx.TimeoutException):
+            return "timeout", None
+        if isinstance(exc, httpx.TransportError):
+            return "network", None
+
+    try:
+        from google.genai import errors as genai_errors
+    except ImportError:  # pragma: no cover - handled by _gemini_client
+        genai_errors = None
+
+    if genai_errors is not None and isinstance(exc, genai_errors.APIError):
+        status = (
+            exc.code
+            if type(exc.code) is int and 100 <= exc.code <= 599
+            else None
+        )
+        if status in (401, 403):
+            return "authentication", status
+        if status == 400:
+            return "invalid_request_or_model", status
+        if status == 404:
+            return "model_not_found", status
+        if status == 429:
+            return "rate_limited", status
+        if status == 408:
+            return "timeout", status
+        if status is not None and 500 <= status <= 599:
+            return "provider_server_error", status
+
+    return "unexpected", None
+
+
+def _log_provider_request_failure(exc):
+    category, status = _provider_failure_diagnostic(exc)
+    if status is None:
+        logger.warning(
+            "ai_question_draft.provider_request_failed category=%s",
+            category,
+        )
+        return
+    logger.warning(
+        "ai_question_draft.provider_request_failed category=%s status=%d",
+        category,
+        status,
+    )
+
+
 def skill_code_for(skill_name: str) -> str:
     """A short, non-numeric, display-safe label derived from a skill's name.
 
@@ -161,8 +225,8 @@ def generate_validated_batch_with_gemini(*, prompt, count):
                 response_mime_type="application/json",
             ),
         )
-    except Exception:  # noqa: BLE001 - network/timeout/quota/provider errors all fall back
-        logger.warning("ai_question_draft.provider_request_failed")
+    except Exception as exc:  # noqa: BLE001 - every provider failure falls back
+        _log_provider_request_failure(exc)
         return None, FALLBACK_REASON_REQUEST_FAILED
 
     raw_text = getattr(response, "text", None)

@@ -2,8 +2,10 @@ import json
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import httpx
 from django.test import SimpleTestCase
 from django.test import override_settings
+from google.genai import errors as genai_errors
 
 from .ai_question_draft_content import AiQuestionDraftContentError
 from .ai_question_draft_content import validate_question_draft
@@ -279,31 +281,196 @@ class GenerateWithGeminiTests(SimpleTestCase):
 
     @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
     @patch("assessments.ai_question_drafts._gemini_client")
-    def test_provider_exception_returns_request_failed(self, mock_client_factory):
+    def test_provider_http_errors_are_safely_categorized(self, mock_client_factory):
         mock_client = MagicMock()
-        mock_client.models.generate_content.side_effect = RuntimeError("network down")
         mock_client_factory.return_value = (mock_client, "test-model")
 
-        drafts, reason = generate_with_gemini(
-            topic="Fractions", learner_level="", skill_name="Skill",
-            skill_code="SKILL", difficulty="easy", count=1,
+        cases = (
+            (400, "invalid_request_or_model"),
+            (401, "authentication"),
+            (403, "authentication"),
+            (404, "model_not_found"),
+            (408, "timeout"),
+            (429, "rate_limited"),
+            (500, "provider_server_error"),
+            (503, "provider_server_error"),
         )
-        self.assertIsNone(drafts)
-        self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+        for status, category in cases:
+            with self.subTest(status=status):
+                sensitive = f"sensitive-provider-detail-{status}"
+                error_class = (
+                    genai_errors.ServerError if status >= 500 else genai_errors.ClientError
+                )
+                mock_client.models.generate_content.side_effect = error_class(
+                    status,
+                    {"error": {"message": sensitive}},
+                )
+
+                with self.assertLogs(
+                    "assessments.ai_question_drafts", level="WARNING"
+                ) as captured:
+                    drafts, reason = generate_with_gemini(
+                        topic="Fractions", learner_level="", skill_name="Skill",
+                        skill_code="SKILL", difficulty="easy", count=1,
+                    )
+
+                self.assertIsNone(drafts)
+                self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+                self.assertEqual(len(captured.output), 1)
+                self.assertIn(
+                    "ai_question_draft.provider_request_failed "
+                    f"category={category} status={status}",
+                    captured.output[0],
+                )
+                self.assertNotIn(sensitive, captured.output[0])
+
+    @override_settings(
+        GEMINI_API_KEY="private-api-key",
+        GEMINI_MODEL="private-model-id",
+    )
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_malformed_provider_statuses_fail_closed(self, mock_client_factory):
+        sensitive_prompt = (
+            "private-upload.docx extracted-private-text teacher@example.test"
+        )
+        mock_client = MagicMock()
+        mock_client_factory.return_value = (mock_client, "private-model-id")
+
+        for malformed_status in ("429", True, None, 99, 600):
+            with self.subTest(status=malformed_status):
+                sensitive_detail = f"private-provider-detail-{malformed_status!r}"
+                mock_client.models.generate_content.side_effect = (
+                    genai_errors.APIError(
+                        malformed_status,
+                        {
+                            "error": {
+                                "message": sensitive_detail,
+                                "metadata": "private-upstream-metadata",
+                            }
+                        },
+                    )
+                )
+
+                with self.assertLogs(
+                    "assessments.ai_question_drafts", level="WARNING"
+                ) as captured:
+                    drafts, reason = generate_with_gemini(
+                        topic=sensitive_prompt,
+                        learner_level="",
+                        skill_name="Skill",
+                        skill_code="SKILL",
+                        difficulty="easy",
+                        count=1,
+                    )
+
+                self.assertIsNone(drafts)
+                self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+                self.assertEqual(len(captured.output), 1)
+                self.assertIn(
+                    "ai_question_draft.provider_request_failed "
+                    "category=unexpected",
+                    captured.output[0],
+                )
+                self.assertNotIn("status=", captured.output[0])
+                for private_value in (
+                    sensitive_detail,
+                    "private-upstream-metadata",
+                    sensitive_prompt,
+                    "private-upload.docx",
+                    "teacher@example.test",
+                    "private-api-key",
+                    "private-model-id",
+                ):
+                    self.assertNotIn(private_value, captured.output[0])
 
     @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
     @patch("assessments.ai_question_drafts._gemini_client")
-    def test_provider_timeout_returns_request_failed(self, mock_client_factory):
+    def test_timeout_exceptions_are_safely_categorized(self, mock_client_factory):
         mock_client = MagicMock()
-        mock_client.models.generate_content.side_effect = TimeoutError("timed out")
         mock_client_factory.return_value = (mock_client, "test-model")
 
-        drafts, reason = generate_with_gemini(
-            topic="Fractions", learner_level="", skill_name="Skill",
-            skill_code="SKILL", difficulty="easy", count=1,
-        )
+        for error in (
+            TimeoutError("sensitive-built-in-timeout"),
+            httpx.ReadTimeout("sensitive-httpx-timeout"),
+        ):
+            with self.subTest(error_type=type(error).__name__):
+                mock_client.models.generate_content.side_effect = error
+                with self.assertLogs(
+                    "assessments.ai_question_drafts", level="WARNING"
+                ) as captured:
+                    drafts, reason = generate_with_gemini(
+                        topic="Fractions", learner_level="", skill_name="Skill",
+                        skill_code="SKILL", difficulty="easy", count=1,
+                    )
+
+                self.assertIsNone(drafts)
+                self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+                self.assertIn(
+                    "ai_question_draft.provider_request_failed category=timeout",
+                    captured.output[0],
+                )
+                self.assertNotIn(str(error), captured.output[0])
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_transport_errors_are_safely_categorized(self, mock_client_factory):
+        mock_client = MagicMock()
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        for error in (
+            httpx.ConnectError("sensitive-connect-detail"),
+            httpx.ReadError("sensitive-transport-detail"),
+        ):
+            with self.subTest(error_type=type(error).__name__):
+                mock_client.models.generate_content.side_effect = error
+                with self.assertLogs(
+                    "assessments.ai_question_drafts", level="WARNING"
+                ) as captured:
+                    drafts, reason = generate_with_gemini(
+                        topic="Fractions", learner_level="", skill_name="Skill",
+                        skill_code="SKILL", difficulty="easy", count=1,
+                    )
+
+                self.assertIsNone(drafts)
+                self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+                self.assertIn(
+                    "ai_question_draft.provider_request_failed category=network",
+                    captured.output[0],
+                )
+                self.assertNotIn(str(error), captured.output[0])
+
+    @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_unexpected_exception_is_safely_categorized(self, mock_client_factory):
+        sensitive = "sensitive-unexpected-detail"
+        sensitive_prompt_data = "private-upload.docx extracted-private-text teacher@example.test"
+        mock_client = MagicMock()
+        mock_client.models.generate_content.side_effect = RuntimeError(sensitive)
+        mock_client_factory.return_value = (mock_client, "test-model")
+
+        with self.assertLogs(
+            "assessments.ai_question_drafts", level="WARNING"
+        ) as captured:
+            drafts, reason = generate_with_gemini(
+                topic=sensitive_prompt_data, learner_level="", skill_name="Skill",
+                skill_code="SKILL", difficulty="easy", count=1,
+            )
+
         self.assertIsNone(drafts)
         self.assertEqual(reason, FALLBACK_REASON_REQUEST_FAILED)
+        self.assertIn(
+            "ai_question_draft.provider_request_failed category=unexpected",
+            captured.output[0],
+        )
+        for private_value in (
+            sensitive,
+            sensitive_prompt_data,
+            "private-upload.docx",
+            "teacher@example.test",
+            "test-key",
+            "test-model",
+        ):
+            self.assertNotIn(private_value, captured.output[0])
 
     @override_settings(GEMINI_API_KEY="test-key", GEMINI_MODEL="test-model")
     @patch("assessments.ai_question_drafts._gemini_client")
