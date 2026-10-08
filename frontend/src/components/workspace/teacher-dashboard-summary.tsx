@@ -1,18 +1,14 @@
 "use client";
 
 import {
-  ClipboardCheck,
   ClipboardList,
   FileText,
   RotateCw,
-  Sparkles,
-  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadTeacherDashboardSummary } from "@/lib/assessments/client";
 import type { TeacherDashboardSummary } from "@/lib/assessments/types";
@@ -46,11 +42,11 @@ function TeacherDashboardSummarySkeleton() {
     <div
       role="status"
       aria-live="polite"
-      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      className="grid gap-px overflow-hidden rounded-2xl border border-sky-100 bg-sky-100 sm:grid-cols-2 lg:grid-cols-4 dark:border-sky-900/40 dark:bg-sky-900/40"
     >
       <span className="sr-only">Loading your dashboard summary.</span>
       {[0, 1, 2, 3].map((item) => (
-        <div key={item} className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40">
+        <div key={item} className="bg-card p-5">
           <Skeleton className="h-4 w-1/2 bg-sky-100 dark:bg-sky-900/30" />
           <Skeleton className="mt-3 h-8 w-1/3" />
         </div>
@@ -59,29 +55,32 @@ function TeacherDashboardSummarySkeleton() {
   );
 }
 
-function SummaryCard({
-  icon: Icon,
+function SummaryMetric({
   label,
   value,
+  detail,
+  emphasis = false,
 }: {
-  icon: React.ComponentType<{ "aria-hidden"?: boolean; className?: string }>;
   label: string;
   value: number;
+  detail?: string;
+  emphasis?: boolean;
 }) {
   return (
-    <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
-      <CardContent className="flex items-start gap-3 p-5">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-800 ring-1 ring-sky-100 dark:bg-sky-950/40 dark:text-sky-200 dark:ring-sky-900/50">
-          <Icon aria-hidden className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-2xl font-semibold tracking-tight text-foreground">
-            {value}
-          </p>
-          <p className="mt-1 text-sm leading-5 text-muted-foreground">{label}</p>
-        </div>
-      </CardContent>
-    </Card>
+    <div
+      data-attention-metric={emphasis ? "true" : undefined}
+      className={`min-w-0 p-5 ${
+        emphasis ? "bg-sky-50/80 dark:bg-sky-950/40" : "bg-card"
+      }`}
+    >
+      <dt className="text-sm leading-5 text-muted-foreground">{label}</dt>
+      <dd className="mt-2 text-3xl font-semibold tracking-[-0.03em] text-foreground">
+        {value}
+      </dd>
+      {detail ? (
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">{detail}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -180,28 +179,27 @@ export function TeacherDashboardSummaryPanel() {
       >
         Your dashboard summary
       </h2>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard
-          icon={FileText}
-          label={`Assessments (${summary.assessments_draft} draft, ${summary.assessments_published} published)`}
+      <dl className="grid gap-px overflow-hidden rounded-2xl border border-sky-100 bg-sky-100 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.4)] sm:grid-cols-2 lg:grid-cols-4 dark:border-sky-900/40 dark:bg-sky-900/40 dark:shadow-none">
+        <SummaryMetric
+          label="Assessments"
           value={summary.assessments_total}
+          detail={`${summary.assessments_draft} draft, ${summary.assessments_published} published`}
         />
-        <SummaryCard
-          icon={Users}
+        <SummaryMetric
           label="Students assigned"
           value={summary.assignments_total}
         />
-        <SummaryCard
-          icon={ClipboardCheck}
+        <SummaryMetric
           label="Submitted results"
           value={summary.submissions_total}
         />
-        <SummaryCard
-          icon={Sparkles}
+        <SummaryMetric
           label="Recommendations awaiting review"
           value={summary.recommendations_pending}
+          detail="Open a submitted result to review"
+          emphasis
         />
-      </div>
+      </dl>
     </section>
   );
 }

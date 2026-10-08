@@ -31,10 +31,15 @@ describe("TeacherDashboardSummaryPanel actions", () => {
 
     render(<TeacherDashboardSummaryPanel />);
 
-    expect(await screen.findByText("Assessments (1 draft, 2 published)")).toBeInTheDocument();
+    expect(await screen.findByText("Assessments")).toBeInTheDocument();
+    expect(screen.getByText("1 draft, 2 published")).toBeInTheDocument();
     expect(screen.getByText("Students assigned")).toBeInTheDocument();
     expect(screen.getByText("Submitted results")).toBeInTheDocument();
     expect(screen.getByText("Recommendations awaiting review")).toBeInTheDocument();
+    expect(screen.getByText("Recommendations awaiting review").closest("div")).toHaveAttribute(
+      "data-attention-metric",
+      "true",
+    );
     expect(
       screen.queryByRole("link", { name: "Open assessments" }),
     ).not.toBeInTheDocument();

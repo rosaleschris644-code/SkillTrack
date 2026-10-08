@@ -1,10 +1,9 @@
 "use client";
 
-import { ClipboardCheck, ClipboardList, Hourglass, RotateCw } from "lucide-react";
+import { ClipboardList, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadAssignedAssessments } from "@/lib/assessments/client";
 import type { StudentAssignmentListItem } from "@/lib/assessments/types";
@@ -25,11 +24,11 @@ function StudentDashboardSummarySkeleton() {
     <div
       role="status"
       aria-live="polite"
-      className="grid gap-4 sm:grid-cols-3"
+      className="grid gap-px overflow-hidden rounded-2xl border border-sky-100 bg-sky-100 sm:grid-cols-3 dark:border-sky-900/40 dark:bg-sky-900/40"
     >
       <span className="sr-only">Loading your dashboard summary.</span>
       {[0, 1, 2].map((item) => (
-        <div key={item} className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40">
+        <div key={item} className="bg-card p-5">
           <Skeleton className="h-4 w-1/2 bg-sky-100 dark:bg-sky-900/30" />
           <Skeleton className="mt-3 h-8 w-1/3" />
         </div>
@@ -38,29 +37,27 @@ function StudentDashboardSummarySkeleton() {
   );
 }
 
-function SummaryCard({
-  icon: Icon,
+function SummaryMetric({
   label,
   value,
+  emphasis = false,
 }: {
-  icon: React.ComponentType<{ "aria-hidden"?: boolean; className?: string }>;
   label: string;
   value: number;
+  emphasis?: boolean;
 }) {
   return (
-    <Card className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none">
-      <CardContent className="flex items-start gap-3 p-5">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-800 ring-1 ring-sky-100 dark:bg-sky-950/40 dark:text-sky-200 dark:ring-sky-900/50">
-          <Icon aria-hidden className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-2xl font-semibold tracking-tight text-foreground">
-            {value}
-          </p>
-          <p className="mt-1 text-sm leading-5 text-muted-foreground">{label}</p>
-        </div>
-      </CardContent>
-    </Card>
+    <div
+      data-attention-metric={emphasis ? "true" : undefined}
+      className={`min-w-0 p-5 ${
+        emphasis ? "bg-sky-50/80 dark:bg-sky-950/40" : "bg-card"
+      }`}
+    >
+      <dt className="text-sm leading-5 text-muted-foreground">{label}</dt>
+      <dd className="mt-2 text-3xl font-semibold tracking-[-0.03em] text-foreground">
+        {value}
+      </dd>
+    </div>
   );
 }
 
@@ -156,23 +153,15 @@ export function StudentDashboardSummaryPanel() {
       <h2 id="student-dashboard-summary-heading" className="sr-only">
         Your dashboard summary
       </h2>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <SummaryCard
-          icon={ClipboardList}
-          label="Assigned to you"
-          value={items.length}
-        />
-        <SummaryCard
-          icon={Hourglass}
+      <dl className="grid gap-px overflow-hidden rounded-2xl border border-sky-100 bg-sky-100 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.4)] sm:grid-cols-3 dark:border-sky-900/40 dark:bg-sky-900/40 dark:shadow-none">
+        <SummaryMetric label="Assigned to you" value={items.length} />
+        <SummaryMetric
           label="Not submitted"
           value={awaitingCount}
+          emphasis
         />
-        <SummaryCard
-          icon={ClipboardCheck}
-          label="Submitted"
-          value={submittedCount}
-        />
-      </div>
+        <SummaryMetric label="Submitted" value={submittedCount} />
+      </dl>
     </section>
   );
 }

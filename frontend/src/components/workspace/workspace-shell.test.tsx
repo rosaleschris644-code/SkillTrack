@@ -233,6 +233,12 @@ describe("WorkspaceShell administrator workspace overview", () => {
     expect(
       screen.getByRole("link", { name: /manage curriculum/i }),
     ).toHaveAttribute("href", "/workspace/curriculum");
+
+    const supportingActions = screen.getByRole("navigation", {
+      name: "Administration tools supporting actions",
+    });
+    expect(supportingActions).toHaveClass("sm:grid-cols-2");
+    expect(supportingActions).not.toHaveClass("lg:grid-cols-3");
   });
 
   it("does not show speculative administration modules", () => {
@@ -293,12 +299,32 @@ describe("WorkspaceShell teacher workspace overview", () => {
     );
     expect(primaryActions).toHaveLength(1);
     expect(primaryActions[0]).toHaveTextContent("Create assessment");
+    expect(
+      screen.getByRole("navigation", {
+        name: "Teaching tools supporting actions",
+      }),
+    ).toHaveClass("sm:grid-cols-2", "lg:grid-cols-3");
   });
 
   it("still renders the live Teacher summary panel", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
 
     expect(screen.getByText("Live summary")).toBeInTheDocument();
+  });
+
+  it("places the live Teacher summary before Teacher workflows", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
+
+    const summary = screen
+      .getByRole("heading", { name: "Assessment activity" })
+      .closest("section");
+    const workflows = screen.getByRole("region", { name: "Teaching tools" });
+
+    expect(summary).not.toBeNull();
+    expect(
+      summary!.compareDocumentPosition(workflows) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("does not render an Admin or Parent capability card", () => {
@@ -338,6 +364,21 @@ describe("WorkspaceShell student workspace overview", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.STUDENT });
 
     expect(screen.getByText("Live summary")).toBeInTheDocument();
+  });
+
+  it("places live Student progress before the Assigned Assessments workflow", () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.STUDENT });
+
+    const summary = screen
+      .getByRole("heading", { name: "Assessment progress" })
+      .closest("section");
+    const workflows = screen.getByRole("region", { name: "Learning tools" });
+
+    expect(summary).not.toBeNull();
+    expect(
+      summary!.compareDocumentPosition(workflows) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("does not render an Admin or Teacher capability card", () => {

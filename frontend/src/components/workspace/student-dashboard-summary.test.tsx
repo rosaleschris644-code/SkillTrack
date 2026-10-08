@@ -43,6 +43,10 @@ describe("StudentDashboardSummaryPanel actions", () => {
 
     expect(await screen.findByText("Assigned to you")).toBeInTheDocument();
     expect(screen.getByText("Not submitted")).toBeInTheDocument();
+    expect(screen.getByText("Not submitted").closest("div")).toHaveAttribute(
+      "data-attention-metric",
+      "true",
+    );
     expect(screen.getByText("Submitted")).toBeInTheDocument();
     expect(
       screen.queryByRole("link", { name: "View assigned assessments" }),

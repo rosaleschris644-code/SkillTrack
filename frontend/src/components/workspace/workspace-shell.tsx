@@ -30,13 +30,6 @@ import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-das
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -162,64 +155,80 @@ const TOOLS_SECTION_HEADING: Record<SafeUser["role"], string> = {
   PARENT: "Family tools",
 };
 
-function CapabilityCard({ tool }: { tool: WorkspaceTool }) {
+function PrimaryWorkflow({ tool }: { tool: WorkspaceTool }) {
   const Icon = tool.icon;
+
   return (
-    <Card
+    <article
       data-workspace-tool
-      data-primary-action={tool.isPrimary ? "true" : undefined}
-      className={`gap-0 rounded-2xl py-0 ring-0 ${
-        tool.isPrimary
-          ? "border-sky-900 bg-sky-950 text-white shadow-[0_20px_45px_-28px_rgba(8,47,73,0.75)] sm:col-span-2 dark:border-sky-700 dark:bg-sky-950"
-          : "border-sky-100 bg-card shadow-[0_18px_42px_-34px_rgba(8,47,73,0.4)] dark:border-sky-900/40 dark:shadow-none"
-      }`}
+      data-primary-action="true"
+      className="relative overflow-hidden rounded-2xl border border-sky-900 bg-sky-950 px-5 py-5 text-white shadow-[0_22px_48px_-30px_rgba(8,47,73,0.8)] sm:px-6 sm:py-6 dark:border-sky-700"
     >
-      <CardHeader className="gap-4 px-5 pt-5 pb-3 sm:px-6 sm:pt-6">
-        <span
-          className={`flex size-10 items-center justify-center rounded-xl ring-1 ${
-            tool.isPrimary
-              ? "bg-white/10 text-sky-100 ring-white/20"
-              : "bg-sky-100 text-sky-800 ring-sky-200 dark:bg-sky-900/40 dark:text-sky-200 dark:ring-sky-800/60"
-          }`}
-        >
-          <Icon aria-hidden="true" className="size-5" />
-        </span>
-        <CardTitle
-          className={`text-base font-semibold ${tool.isPrimary ? "text-white" : "text-foreground"}`}
-        >
-          <h3>{tool.title}</h3>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex h-full flex-col px-5 pb-5 sm:px-6 sm:pb-6">
-        <CardDescription
-          className={`flex-1 leading-6 ${tool.isPrimary ? "text-sky-100" : ""}`}
-        >
-          {tool.description}
-        </CardDescription>
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 max-w-2xl">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-white/10 text-sky-100 ring-1 ring-white/20">
+            <Icon aria-hidden="true" className="size-5" />
+          </span>
+          <h3 className="mt-4 text-xl font-semibold tracking-tight sm:text-2xl">
+            {tool.title}
+          </h3>
+          <p className="mt-2 text-sm leading-6 text-sky-100">
+            {tool.description}
+          </p>
+        </div>
         <Link
           href={tool.href}
-          className={`mt-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-xl px-4 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/40 ${
-            tool.isPrimary
-              ? "bg-white text-sky-950 hover:bg-sky-50"
-              : "border border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/50 dark:text-sky-100 dark:hover:bg-sky-900/60"
-          }`}
+          className="inline-flex min-h-11 w-fit shrink-0 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-sky-950 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-300/60"
         >
           {tool.ctaLabel}
           <ArrowRight aria-hidden="true" className="size-4" />
         </Link>
-      </CardContent>
-    </Card>
+      </div>
+    </article>
+  );
+}
+
+function SupportingAction({ tool }: { tool: WorkspaceTool }) {
+  const Icon = tool.icon;
+
+  return (
+    <Link
+      data-workspace-tool
+      href={tool.href}
+      aria-label={tool.ctaLabel}
+      className="group flex min-h-24 items-start gap-3 rounded-xl border border-sky-100 bg-card p-4 shadow-[0_14px_35px_-32px_rgba(8,47,73,0.55)] outline-none transition hover:border-sky-200 hover:bg-sky-50/70 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-900/40 dark:shadow-none dark:hover:border-sky-800 dark:hover:bg-sky-950/30"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
+        <Icon aria-hidden="true" className="size-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <h3 className="text-sm font-semibold text-foreground">
+          {tool.title}
+        </h3>
+        <span className="mt-1 block text-sm leading-5 text-muted-foreground">
+          {tool.description}
+        </span>
+      </span>
+      <ArrowRight
+        aria-hidden="true"
+        className="mt-2 size-4 shrink-0 text-sky-700 transition-transform group-hover:translate-x-0.5 dark:text-sky-300"
+      />
+    </Link>
   );
 }
 
 function ToolsSection({ role }: { role: SafeUser["role"] }) {
   const tools = WORKSPACE_TOOLS[role];
+  const primaryTool = tools.find((tool) => tool.isPrimary);
+  const supportingTools = tools.filter((tool) => !tool.isPrimary);
+
+  if (!primaryTool) return null;
 
   return (
     <section
       data-dashboard-capabilities
       aria-labelledby="workspace-tools-heading"
-      className="mt-6 sm:mt-7"
+      className="mt-8"
     >
       <h2
         id="workspace-tools-heading"
@@ -227,17 +236,21 @@ function ToolsSection({ role }: { role: SafeUser["role"] }) {
       >
         {TOOLS_SECTION_HEADING[role]}
       </h2>
-      <div
-        className={
-          tools.length > 1
-            ? "mt-4 grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3"
-            : "mt-4 grid items-stretch gap-4 sm:max-w-3xl sm:grid-cols-2"
-        }
-      >
-        {tools.map((tool) => (
-          <CapabilityCard key={tool.title} tool={tool} />
-        ))}
+      <div className="mt-4 max-w-4xl">
+        <PrimaryWorkflow tool={primaryTool} />
       </div>
+      {supportingTools.length > 0 ? (
+        <nav
+          aria-label={`${TOOLS_SECTION_HEADING[role]} supporting actions`}
+          className={`mt-4 grid gap-3 sm:grid-cols-2 ${
+            supportingTools.length >= 3 ? "lg:grid-cols-3" : ""
+          }`}
+        >
+          {supportingTools.map((tool) => (
+            <SupportingAction key={tool.title} tool={tool} />
+          ))}
+        </nav>
+      ) : null}
     </section>
   );
 }
@@ -662,8 +675,6 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               </div>
             </section>
 
-            <ToolsSection role={user.role} />
-
             {user.role === "TEACHER" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
                 <p className="text-xs font-semibold tracking-[0.12em] text-sky-800 uppercase dark:text-sky-300">
@@ -697,6 +708,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 </div>
               </section>
             ) : null}
+
+            <ToolsSection role={user.role} />
 
             <section
               aria-labelledby="identity-heading"
