@@ -22,7 +22,7 @@ export type AssessmentMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 interface AssessmentBackendRequest<T> {
   path: string;
   method: AssessmentMethod;
-  body?: Record<string, unknown>;
+  body?: Record<string, unknown> | FormData;
   parseSuccess?: SuccessParser<T>;
   expectsEmpty?: boolean;
   // Statuses whose sanitized JSON body should reach the caller as-is, for
@@ -34,6 +34,10 @@ interface AssessmentBackendRequest<T> {
     value: unknown,
     status: number,
   ) => unknown | null;
+  // Strictly parsed error bodies may be preserved even for selected 5xx
+  // domain responses. This remains opt-in so ordinary upstream failures keep
+  // the generic service-unavailable boundary.
+  typedPassthroughErrorStatuses?: ReadonlySet<number>;
   expectedSuccessStatuses?: ReadonlySet<number>;
 }
 
@@ -140,7 +144,28 @@ function safeBackendFailure<T>(
   response: DjangoResponse,
   request: AssessmentBackendRequest<T>,
 ): Response {
-  if (response.failure || response.status >= 500) {
+  if (response.failure) {
+    return apiError(
+      "SkillTrack is temporarily unavailable. Please try again.",
+      503,
+    );
+  }
+  if (request.typedPassthroughErrorStatuses?.has(response.status)) {
+    const parsedError = request.parsePassthroughError?.(
+      response.data,
+      response.status,
+    );
+    if (parsedError !== null && parsedError !== undefined) {
+      return authJsonResponse(parsedError, { status: response.status });
+    }
+    return response.status === 503
+      ? apiError(
+          "SkillTrack is temporarily unavailable. Please try again.",
+          503,
+        )
+      : apiError("SkillTrack returned an invalid response.", 502);
+  }
+  if (response.status >= 500) {
     return apiError(
       "SkillTrack is temporarily unavailable. Please try again.",
       503,

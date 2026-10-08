@@ -1,5 +1,7 @@
 import {
   parseAiQuestionDraftApiError,
+  parseDocumentQuestionDraftApiError,
+  parseDocumentQuestionDraftGenerateResult,
   parseAssessmentArchiveApiError,
   parseAssessmentArchiveResult,
   parseAssessmentResultReleaseApiError,
@@ -42,6 +44,7 @@ import {
   type AiQuestionDraftApproveInput,
   type AiQuestionDraftGenerateInput,
   type AiQuestionDraftGenerateResult,
+  type DocumentQuestionDraftGenerateInput,
   type AssessmentDetail,
   type AssessmentDuplicateApiError,
   type AssessmentFieldErrors,
@@ -1370,6 +1373,61 @@ export function generateAiQuestionDrafts(
     parseAiQuestionDraftGenerateResult,
     { body: input, signal },
   );
+}
+
+export async function generateAssessmentQuestionDraftsFromDocument(
+  assessmentId: number,
+  input: DocumentQuestionDraftGenerateInput,
+  signal: AbortSignal,
+): Promise<AiQuestionDraftResult<AiQuestionDraftGenerateResult>> {
+  const body = new FormData();
+  body.set("file", input.file, input.file.name);
+  body.set("skill_id", String(input.skillId));
+  body.set("difficulty", input.difficulty);
+  body.set("count", String(input.count));
+
+  const response = await fetch(
+    `/api/assessments/${assessmentId}/ai-question-drafts/generate-from-document`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+      body,
+    },
+  );
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      error: null,
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseDocumentQuestionDraftApiError(value, response.status),
+    };
+  }
+
+  if (response.status !== 200) {
+    return { ok: false, status: 502, error: null };
+  }
+
+  const data = parseDocumentQuestionDraftGenerateResult(value, {
+    skillId: input.skillId,
+    difficulty: input.difficulty,
+    count: input.count,
+  });
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
 }
 
 export function approveAiQuestionDraft(

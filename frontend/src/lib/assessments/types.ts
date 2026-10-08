@@ -2518,6 +2518,19 @@ export interface AiQuestionDraftGenerateInput {
   count: AiQuestionDraftCount;
 }
 
+export interface DocumentQuestionDraftGenerateInput {
+  file: File;
+  skillId: number;
+  difficulty: AiQuestionDraftDifficulty;
+  count: AiQuestionDraftCount;
+}
+
+export interface DocumentQuestionDraftGenerateExpectation {
+  skillId: number;
+  difficulty: AiQuestionDraftDifficulty;
+  count: AiQuestionDraftCount;
+}
+
 export interface AiQuestionDraftChoice {
   text: string;
   is_correct: boolean;
@@ -2726,6 +2739,177 @@ export function parseAiQuestionDraftGenerateResult(
   }
 
   return { source, fallback_reason: fallback_reason as string | null, drafts };
+}
+
+const DOCUMENT_DRAFT_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isBoundedTrimmedText(value: string, maximum: number): boolean {
+  return value.length > 0 && value.length <= maximum && value.trim() === value;
+}
+
+export function parseDocumentQuestionDraftGenerateResult(
+  value: unknown,
+  expected: DocumentQuestionDraftGenerateExpectation,
+): AiQuestionDraftGenerateResult | null {
+  const parsed = parseAiQuestionDraftGenerateResult(value);
+  if (
+    !parsed ||
+    parsed.source !== "GEMINI" ||
+    parsed.fallback_reason !== null ||
+    parsed.drafts.length !== expected.count
+  ) {
+    return null;
+  }
+
+  const draftIds = new Set<string>();
+  for (const draft of parsed.drafts) {
+    if (
+      !DOCUMENT_DRAFT_UUID_PATTERN.test(draft.draft_id) ||
+      draftIds.has(draft.draft_id) ||
+      draft.points !== 1 ||
+      draft.difficulty !== expected.difficulty ||
+      !Number.isSafeInteger(draft.skill.id) ||
+      draft.skill.id !== expected.skillId ||
+      !isBoundedTrimmedText(draft.prompt, 500) ||
+      !isBoundedTrimmedText(draft.explanation, 400) ||
+      !isBoundedTrimmedText(draft.skill.code, 255) ||
+      !isBoundedTrimmedText(draft.skill.name, 255)
+    ) {
+      return null;
+    }
+    draftIds.add(draft.draft_id);
+
+    const choiceTexts = new Set<string>();
+    for (const choice of draft.choices) {
+      if (!isBoundedTrimmedText(choice.text, 200)) {
+        return null;
+      }
+      const normalized = choice.text.toLowerCase();
+      if (choiceTexts.has(normalized)) {
+        return null;
+      }
+      choiceTexts.add(normalized);
+    }
+  }
+
+  return parsed;
+}
+
+const DOCUMENT_QUESTION_DRAFT_ERROR_CONTRACTS = [
+  {
+    status: 400,
+    code: "document_generation.invalid_request",
+    details: ["The document generation request is invalid."],
+  },
+  {
+    status: 400,
+    code: "document.invalid_file",
+    details: [
+      "Upload one valid DOCX or PDF file.",
+      "The uploaded file does not match the selected document type.",
+    ],
+  },
+  {
+    status: 400,
+    code: "document.unsupported_type",
+    details: ["This document type is not supported."],
+  },
+  {
+    status: 400,
+    code: "document.too_large",
+    details: ["The document must be 4 MiB or smaller."],
+  },
+  {
+    status: 400,
+    code: "document.malformed",
+    details: ["The document could not be read."],
+  },
+  {
+    status: 400,
+    code: "document.encrypted",
+    details: ["Encrypted or password-protected documents are not supported."],
+  },
+  {
+    status: 400,
+    code: "document.page_limit_exceeded",
+    details: ["PDF documents may contain at most 100 pages."],
+  },
+  {
+    status: 400,
+    code: "document.no_extractable_text",
+    details: ["Upload a document containing readable text."],
+  },
+  {
+    status: 400,
+    code: "document.extracted_text_too_large",
+    details: ["The document contains too much extracted text."],
+  },
+  {
+    status: 400,
+    code: "document.unsafe_container",
+    details: ["The document contains an unsupported or unsafe package."],
+  },
+  {
+    status: 400,
+    code: "ai_draft.invalid_skill",
+    details: ["Select an active skill."],
+  },
+  {
+    status: 400,
+    code: "ai_draft.incompatible_skill",
+    details: [
+      "Select a Skill linked to this assessment's Curriculum Offering.",
+    ],
+  },
+  {
+    status: 400,
+    code: "ai_draft.invalid_difficulty",
+    details: ["Select easy, medium, or hard difficulty."],
+  },
+  {
+    status: 400,
+    code: "ai_draft.invalid_count",
+    details: ["Select a draft count from 1 to 3."],
+  },
+  {
+    status: 502,
+    code: "document_generation.invalid_response",
+    details: [
+      "The question generator returned an invalid response. Please try again.",
+    ],
+  },
+  {
+    status: 503,
+    code: "ai_draft.generation_unavailable",
+    details: [
+      "Question generation is temporarily unavailable. Please try again.",
+    ],
+  },
+] as const;
+
+export function parseDocumentQuestionDraftApiError(
+  value: unknown,
+  status: number,
+): AiQuestionDraftApiError | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const keys = Object.keys(value);
+  if (keys.length !== 2 || !("code" in value) || !("detail" in value)) {
+    return null;
+  }
+  if (typeof value.code !== "string" || typeof value.detail !== "string") {
+    return null;
+  }
+
+  const contract = DOCUMENT_QUESTION_DRAFT_ERROR_CONTRACTS.find(
+    (candidate) =>
+      candidate.status === status &&
+      candidate.code === value.code &&
+      candidate.details.some((detail) => detail === value.detail),
+  );
+  return contract ? { code: value.code, detail: value.detail } : null;
 }
 
 export function parseAiQuestionDraftApiError(
