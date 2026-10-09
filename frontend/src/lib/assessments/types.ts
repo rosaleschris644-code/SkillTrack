@@ -566,6 +566,11 @@ export type StudentAssessmentStartApiError =
   | { code: "assignment.not_timed"; detail: string }
   | { code: "submission.already_submitted"; detail: string };
 
+export type StudentTimeoutFinalizationApiError =
+  | { code: "assignment.not_timed"; detail: string }
+  | { code: "assignment.not_started"; detail: string }
+  | { code: "assignment.not_expired"; detail: string };
+
 export type SuccessParser<T> = (value: unknown) => T | null;
 
 const SAFE_VALIDATION_ERROR_CODE = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -1604,6 +1609,40 @@ export function parseStudentAssessmentStartApiError(
         code: code as StudentAssessmentStartApiError["code"],
         detail,
       } as StudentAssessmentStartApiError
+    : null;
+}
+
+const STUDENT_TIMEOUT_FINALIZATION_ERROR_DETAILS = {
+  "assignment.not_timed": "This assessment does not require a timed start.",
+  "assignment.not_started": "Start this assessment before answering.",
+  "assignment.not_expired": "This timed assessment has not expired yet.",
+} as const satisfies Record<StudentTimeoutFinalizationApiError["code"], string>;
+
+export function parseStudentTimeoutFinalizationApiError(
+  value: unknown,
+  status: number,
+): StudentTimeoutFinalizationApiError | null {
+  if (!isRecord(value) || Object.keys(value).length !== 2) return null;
+  const { code, detail } = value;
+  if (
+    !isString(code) ||
+    !isString(detail) ||
+    !(code in STUDENT_TIMEOUT_FINALIZATION_ERROR_DETAILS) ||
+    detail !==
+      STUDENT_TIMEOUT_FINALIZATION_ERROR_DETAILS[
+        code as StudentTimeoutFinalizationApiError["code"]
+      ]
+  ) {
+    return null;
+  }
+  const expectedStatus =
+    code === "assignment.not_timed"
+      ? 400
+      : code === "assignment.not_started"
+        ? 403
+        : 409;
+  return status === expectedStatus
+    ? { code: code as StudentTimeoutFinalizationApiError["code"], detail }
     : null;
 }
 

@@ -117,6 +117,8 @@ from .services import ASSIGNMENT_NOT_STARTED_CODE
 from .services import ASSIGNMENT_NOT_STARTED_MESSAGE
 from .services import ASSIGNMENT_EXPIRED_CODE
 from .services import ASSIGNMENT_EXPIRED_MESSAGE
+from .services import ASSIGNMENT_NOT_EXPIRED_CODE
+from .services import ASSIGNMENT_NOT_EXPIRED_MESSAGE
 from .services import TIMED_ASSESSMENT_REQUIRED_CODE
 from .services import TIMED_ASSESSMENT_REQUIRED_MESSAGE
 from .services import DRAFT_CHOICE_QUESTION_MISMATCH_CODE
@@ -172,6 +174,7 @@ from .services import duplicate_assessment
 from .services import current_assessment_attempt
 from .services import current_submission_for_assignment
 from .services import enforce_assignment_access
+from .services import finalize_expired_assessment_attempt
 from .services import generate_recommendation
 from .services import grant_assessment_retake
 from .services import get_recommendation
@@ -1579,6 +1582,58 @@ class StudentSubmitAssignmentView(StudentDeliveryAPIView):
         ):
             return Response(WithheldSubmissionReceiptSerializer(submission).data)
         # 200, not 201: the useful payload is the score, not the new row.
+        return _result_response(
+            official_submission_for_assignment(submission.assignment)
+        )
+
+
+class StudentFinalizeExpiredAssignmentView(StudentDeliveryAPIView):
+    def post(self, request, assignment_id):
+        if not isinstance(request.data, dict) or request.data:
+            return Response(
+                {
+                    "code": ASSIGNMENT_INVALID_CODE,
+                    "detail": ASSIGNMENT_INVALID_MESSAGE,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            submission = finalize_expired_assessment_attempt(
+                assignment_id,
+                request.user,
+            )
+        except Http404:
+            return _timing_not_found_response()
+        except DjangoValidationError as exc:
+            code = getattr(exc, "code", None)
+            details = {
+                TIMED_ASSESSMENT_REQUIRED_CODE: TIMED_ASSESSMENT_REQUIRED_MESSAGE,
+                ASSIGNMENT_NOT_STARTED_CODE: ASSIGNMENT_NOT_STARTED_MESSAGE,
+                ASSIGNMENT_NOT_EXPIRED_CODE: ASSIGNMENT_NOT_EXPIRED_MESSAGE,
+            }
+            detail = details.get(code)
+            if detail is None:
+                return Response(
+                    {
+                        "code": ASSIGNMENT_INVALID_CODE,
+                        "detail": ASSIGNMENT_INVALID_MESSAGE,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            response_status = (
+                status.HTTP_409_CONFLICT
+                if code == ASSIGNMENT_NOT_EXPIRED_CODE
+                else status.HTTP_403_FORBIDDEN
+                if code == ASSIGNMENT_NOT_STARTED_CODE
+                else status.HTTP_400_BAD_REQUEST
+            )
+            return Response(
+                {"code": code, "detail": detail},
+                status=response_status,
+            )
+
+        if not assessment_results_are_visible(submission.assignment.assessment):
+            return Response(WithheldSubmissionReceiptSerializer(submission).data)
         return _result_response(
             official_submission_for_assignment(submission.assignment)
         )

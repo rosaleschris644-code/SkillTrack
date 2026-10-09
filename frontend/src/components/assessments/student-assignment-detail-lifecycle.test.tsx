@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { StudentSubmissionResponse } from "@/lib/assessments/types";
+import type { StudentSubmissionResponse, SubmissionResult } from "@/lib/assessments/types";
 
 const mocks = vi.hoisted(() => ({
   loadDetail: vi.fn(),
@@ -8,8 +8,10 @@ const mocks = vi.hoisted(() => ({
   loadTiming: vi.fn(),
   loadAssignments: vi.fn(),
   recommendationPanelRendered: vi.fn(),
+  resultRendered: vi.fn(),
   startAssessment: vi.fn(),
   submitAssessment: vi.fn(),
+  finalizeExpired: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", async (importOriginal) => {
@@ -22,13 +24,17 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
     loadAssignedAssessments: (...args: unknown[]) => mocks.loadAssignments(...args),
     startStudentAssessment: (...args: unknown[]) => mocks.startAssessment(...args),
     submitAssignedAssessment: (...args: unknown[]) => mocks.submitAssessment(...args),
+    finalizeExpiredStudentAssessment: (...args: unknown[]) => mocks.finalizeExpired(...args),
   };
 });
 vi.mock("@/components/assessments/student-assessment-take-form", () => ({
   StudentAssessmentTakeForm: ({ onSubmitted, onResultWithheld, onTimerGate }: { onSubmitted?: (result: StudentSubmissionResponse) => void; onResultWithheld?: () => void; onTimerGate?: (code: "assignment.expired") => void }) => <div>Take form rendered<label>Local answer<input /></label><button type="button" onClick={() => onSubmitted?.({ assignment_id: 4, submitted_at: "2026-10-02T10:00:00Z", result_available: false })}>Report withheld receipt</button><button type="button" onClick={onResultWithheld}>Report already-submitted recovery</button><button type="button" onClick={() => onTimerGate?.("assignment.expired")}>Report expired timer gate</button></div>,
 }));
 vi.mock("@/components/assessments/student-assessment-result", () => ({
-  StudentAssessmentResult: () => <div>Result rendered</div>,
+  StudentAssessmentResult: ({ result }: { result: SubmissionResult }) => {
+    mocks.resultRendered(result);
+    return <div>Result rendered</div>;
+  },
 }));
 vi.mock("@/components/assessments/student-recommendation-panel", () => ({
   StudentRecommendationPanel: () => {
@@ -59,7 +65,7 @@ const notSubmittedResult = {
   },
 };
 
-const scoredResult = {
+const scoredResult: SubmissionResult = {
   id: 1,
   assignment_id: 4,
   assessment_id: 9,
@@ -70,6 +76,17 @@ const scoredResult = {
   total_points: 1,
   percentage: 100,
   skill_breakdown: [],
+};
+
+const expiredAttemptTiming = {
+  status: "EXPIRED" as const,
+  availability_code: "assignment.deadline_passed",
+  available_from: null,
+  due_at: "2026-10-01T08:00:00Z",
+  started_at: "2026-10-01T07:30:00Z",
+  expires_at: "2026-10-01T08:15:00Z",
+  effective_cutoff: "2026-10-01T08:00:00Z",
+  server_now: "2026-10-01T08:00:00Z",
 };
 
 beforeEach(() => {
@@ -90,6 +107,7 @@ beforeEach(() => {
     },
   });
   mocks.loadAssignments.mockResolvedValue({ ok: true, status: 200, data: [] });
+  mocks.finalizeExpired.mockResolvedValue({ ok: true, status: 201, data: scoredResult });
 });
 
 afterEach(() => {
@@ -227,7 +245,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(mocks.loadDetail).toHaveBeenCalledTimes(1);
   });
 
-  it("renders a non-retryable hard-stop state for an authoritative expired timing state", async () => {
+  it("finalizes an authoritative expired timing state and renders only the confirmed result", async () => {
     mocks.loadTiming.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -245,19 +263,365 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Time has ended");
-    expect(alert).toHaveTextContent("This assessment can no longer be edited or submitted.");
-    expect(alert).toHaveTextContent("answers that were successfully saved before time ended");
-    expect(alert).toHaveTextContent("No final submission or result was created automatically.");
-    expect(screen.getByText("The time limit has ended. This assessment can no longer be edited or submitted.")).toBeInTheDocument();
-    expect(screen.queryByText("Complete the assessment your teacher assigned to you.")).not.toBeInTheDocument();
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.finalizeExpired).toHaveBeenCalledWith(4, expect.any(AbortSignal));
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start assessment" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
-    const assignmentLinks = screen.getAllByRole("link", { name: "Back to assigned assessments" });
-    expect(assignmentLinks.at(-1)).toHaveAttribute("href", "/workspace/assigned");
+    expect(screen.getByText("Recommendation rendered")).toBeInTheDocument();
     expect(mocks.loadDetail).not.toHaveBeenCalled();
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("reconciles an expired current retake before rendering an existing Attempt 1 result", async () => {
+    const attemptTwoResult = {
+      ...scoredResult,
+      id: 2,
+      submitted_at: "2026-10-01T08:00:00Z",
+      earned_points: 2,
+      total_points: 2,
+    };
+    type FinalizationSuccess = {
+      ok: true;
+      status: 201;
+      data: SubmissionResult;
+    };
+    let resolveFinalization: (outcome: FinalizationSuccess) => void = () => undefined;
+    mocks.loadResult.mockResolvedValueOnce({ ok: true, status: 200, data: scoredResult });
+    mocks.loadTiming.mockResolvedValueOnce({ ok: true, status: 200, data: expiredAttemptTiming });
+    mocks.finalizeExpired.mockReturnValueOnce(
+      new Promise<FinalizationSuccess>((resolve) => {
+        resolveFinalization = resolve;
+      }),
+    );
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByRole("heading", { name: "Time has ended" })).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.resultRendered).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveFinalization({ ok: true, status: 201, data: attemptTwoResult });
+    });
+
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
+    expect(mocks.resultRendered).toHaveBeenCalledTimes(1);
+    expect(mocks.resultRendered).toHaveBeenCalledWith(attemptTwoResult);
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("renders the higher Attempt 2 result returned by expired-retake reconciliation", async () => {
+    const attemptTwoHigherResult = {
+      ...scoredResult,
+      id: 2,
+      submitted_at: "2026-10-01T08:00:00Z",
+      earned_points: 2,
+      total_points: 2,
+    };
+    mocks.loadResult.mockResolvedValueOnce({ ok: true, status: 200, data: scoredResult });
+    mocks.loadTiming.mockResolvedValueOnce({ ok: true, status: 200, data: expiredAttemptTiming });
+    mocks.finalizeExpired.mockResolvedValueOnce({ ok: true, status: 201, data: attemptTwoHigherResult });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.resultRendered).toHaveBeenCalledTimes(1);
+    expect(mocks.resultRendered).toHaveBeenCalledWith(attemptTwoHigherResult);
+  });
+
+  it("keeps the higher Attempt 1 result returned after a lower Attempt 2 is finalized", async () => {
+    mocks.loadResult.mockResolvedValueOnce({ ok: true, status: 200, data: scoredResult });
+    mocks.loadTiming.mockResolvedValueOnce({ ok: true, status: 200, data: expiredAttemptTiming });
+    mocks.finalizeExpired.mockResolvedValueOnce({ ok: true, status: 201, data: scoredResult });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.resultRendered).toHaveBeenCalledTimes(1);
+    expect(mocks.resultRendered).toHaveBeenCalledWith(scoredResult);
+  });
+
+  it("reconciles an expired retake before preserving manual result-release privacy", async () => {
+    mocks.loadResult.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: {
+        code: "result.not_released",
+        detail: "Your result has been submitted and is awaiting teacher release.",
+      },
+    });
+    mocks.loadTiming.mockResolvedValueOnce({ ok: true, status: 200, data: expiredAttemptTiming });
+    mocks.finalizeExpired.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      data: {
+        assignment_id: 4,
+        submitted_at: "2026-10-01T08:00:00Z",
+        result_available: false,
+      },
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText(/submitted.*awaiting teacher release/i)).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.resultRendered).not.toHaveBeenCalled();
+    expect(screen.queryByText("Recommendation rendered")).not.toBeInTheDocument();
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("does not reconcile an already-finalized current Attempt 2", async () => {
+    const finalizedAttemptTwoResult = {
+      ...scoredResult,
+      id: 2,
+      submitted_at: "2026-10-01T08:00:00Z",
+    };
+    mocks.loadResult.mockResolvedValueOnce({ ok: true, status: 200, data: finalizedAttemptTwoResult });
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        ...expiredAttemptTiming,
+        status: "SUBMITTED",
+        availability_code: null,
+      },
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
+    expect(mocks.finalizeExpired).not.toHaveBeenCalled();
+    expect(mocks.resultRendered).toHaveBeenCalledWith(finalizedAttemptTwoResult);
+  });
+
+  it("prioritizes finalization for a started expiry at the assignment deadline", async () => {
+    mocks.finalizeExpired.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        assignment_id: 4,
+        submitted_at: "2026-10-01T08:00:00Z",
+        result_available: false,
+      },
+    });
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "EXPIRED",
+        availability_code: "assignment.deadline_passed",
+        available_from: null,
+        due_at: "2026-10-01T08:00:00Z",
+        started_at: "2026-10-01T07:50:00Z",
+        expires_at: "2026-10-01T08:10:00Z",
+        effective_cutoff: "2026-10-01T08:00:00Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText(/submitted.*awaiting teacher release/i)).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("heading", { name: "Deadline passed" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recommendation rendered")).not.toBeInTheDocument();
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it.each(["NOT_STARTED", "UNTIMED"] as const)(
+    "keeps %s deadline denial out of timeout finalization",
+    async (timingStatus) => {
+      mocks.loadTiming.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: {
+          status: timingStatus,
+          availability_code: "assignment.deadline_passed",
+          available_from: null,
+          due_at: "2026-10-01T08:00:00Z",
+          started_at: null,
+          expires_at: null,
+          effective_cutoff: "2026-10-01T08:00:00Z",
+          server_now: "2026-10-01T08:00:00Z",
+        },
+      });
+
+      render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+      expect(await screen.findByRole("heading", { name: "Deadline passed" })).toBeInTheDocument();
+      expect(mocks.finalizeExpired).not.toHaveBeenCalled();
+      expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
+      expect(mocks.submitAssessment).not.toHaveBeenCalled();
+    },
+  );
+
+  it("moves a confirmed withheld timeout submission into the awaiting-release state", async () => {
+    mocks.finalizeExpired.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      data: {
+        assignment_id: 4,
+        submitted_at: "2026-10-01T08:00:00Z",
+        result_available: false,
+      },
+    });
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "EXPIRED",
+        availability_code: null,
+        available_from: null,
+        due_at: null,
+        started_at: "2026-10-01T07:00:00Z",
+        expires_at: "2026-10-01T08:00:00Z",
+        effective_cutoff: "2026-10-01T08:00:00Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText(/submitted.*awaiting teacher release/i)).toBeInTheDocument();
+    expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recommendation rendered")).not.toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("shows a bounded safe failure and retries timeout finalization explicitly", async () => {
+    mocks.finalizeExpired
+      .mockResolvedValueOnce({ ok: false, status: 503, error: null })
+      .mockResolvedValueOnce({ ok: true, status: 201, data: scoredResult });
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "EXPIRED",
+        availability_code: null,
+        available_from: null,
+        due_at: null,
+        started_at: "2026-10-01T07:00:00Z",
+        expires_at: "2026-10-01T08:00:00Z",
+        effective_cutoff: "2026-10-01T08:00:00Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByRole("heading", { name: "Finalization needs another try" })).toBeInTheDocument();
+    expect(screen.getByText("SkillTrack is temporarily unavailable. Your saved answers have not been lost.")).toBeInTheDocument();
+    expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try finalization again" }));
+
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(2);
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("reloads authoritative state when a concurrent retake replaces the expired attempt", async () => {
+    mocks.finalizeExpired.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: {
+        code: "assignment.not_started",
+        detail: "Start this assessment before answering.",
+      },
+    });
+    mocks.loadTiming
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: {
+          status: "EXPIRED",
+          availability_code: null,
+          available_from: null,
+          due_at: null,
+          started_at: "2026-10-01T07:00:00Z",
+          expires_at: "2026-10-01T08:00:00Z",
+          effective_cutoff: "2026-10-01T08:00:00Z",
+          server_now: "2026-10-01T08:00:00Z",
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        data: {
+          status: "NOT_STARTED",
+          availability_code: null,
+          available_from: null,
+          due_at: null,
+          started_at: null,
+          expires_at: null,
+          effective_cutoff: null,
+          server_now: "2026-10-01T08:00:01Z",
+        },
+      });
+    mocks.loadAssignments.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [{ id: 4, assessment_title: "Lifecycle quiz" }],
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByRole("heading", { name: "Ready to start?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start assessment" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Finalization needs another try" })).not.toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.loadTiming).toHaveBeenCalledTimes(2);
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
+  });
+
+  it("ends delayed finalization feedback after the bounded client timeout", async () => {
+    vi.useFakeTimers();
+    mocks.finalizeExpired.mockImplementationOnce(
+      (_assignmentId: number, signal: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+    mocks.loadTiming.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        status: "EXPIRED",
+        availability_code: null,
+        available_from: null,
+        due_at: null,
+        started_at: "2026-10-01T07:00:00Z",
+        expires_at: "2026-10-01T08:00:00Z",
+        effective_cutoff: "2026-10-01T08:00:00Z",
+        server_now: "2026-10-01T08:00:00Z",
+      },
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Finalizing the answers saved before the cutoff.");
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Finalization is taking longer than expected.");
+    expect(screen.getByRole("button", { name: "Try finalization again" })).toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
+    expect(mocks.submitAssessment).not.toHaveBeenCalled();
   });
 
   it("uses the authoritative snapshot and transitions to a non-answerable state exactly at zero", async () => {
@@ -270,6 +634,10 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
       intervalCallback = () => handler();
       return intervalHandle;
     });
+    let resolveFinalization: (value: { ok: true; status: number; data: typeof scoredResult }) => void;
+    mocks.finalizeExpired.mockReturnValueOnce(new Promise((resolve) => {
+      resolveFinalization = resolve;
+    }));
     mocks.loadTiming.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -304,12 +672,16 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     act(() => intervalCallback?.());
 
     expect(await screen.findByRole("heading", { name: "Time has ended" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Finalizing the answers saved before the cutoff.");
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
     expect(mocks.submitAssessment).not.toHaveBeenCalled();
+
+    await act(async () => resolveFinalization!({ ok: true, status: 201, data: scoredResult }));
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
   });
 
-  it("uses the same hard-stop state when the take form reports an authoritative expiry", async () => {
+  it("uses the same finalization path when the take form reports an authoritative expiry", async () => {
     mocks.loadTiming.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -330,9 +702,9 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Report expired timer gate" }));
 
-    expect(await screen.findByRole("heading", { name: "Time has ended" })).toBeInTheDocument();
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
     expect(mocks.submitAssessment).not.toHaveBeenCalled();
   });
 
@@ -376,7 +748,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(mocks.loadDetail).toHaveBeenCalledTimes(1);
   });
 
-  it("moves an active tab to the expired state when focus revalidation says it expired", async () => {
+  it("finalizes an active tab when focus revalidation says it expired", async () => {
     const active = {
       status: "ACTIVE" as const,
       availability_code: null,
@@ -401,8 +773,9 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
     act(() => window.dispatchEvent(new Event("focus")));
 
-    expect(await screen.findByRole("heading", { name: "Time has ended" })).toBeInTheDocument();
+    expect(await screen.findByText("Result rendered")).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
   });
 
   it("reconciles an active tab to the submitted result after focus revalidation", async () => {

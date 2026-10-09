@@ -33,6 +33,7 @@ from .views import StudentRecommendationView
 from .views import StudentResultView
 from .views import StudentStartTimedAssessmentView
 from .views import StudentSubmitAssignmentView
+from .views import StudentFinalizeExpiredAssignmentView
 from .views import TeacherAssignmentDetailView
 from .views import TeacherAssignmentListCreateView
 from .views import TeacherDashboardSummaryView
@@ -227,6 +228,11 @@ urlpatterns = [
         "assigned/<int:assignment_id>/submit/",
         StudentSubmitAssignmentView.as_view(),
         name="assigned-submit",
+    ),
+    path(
+        "assigned/<int:assignment_id>/finalize-expired/",
+        StudentFinalizeExpiredAssignmentView.as_view(),
+        name="assigned-finalize-expired",
     ),
     path(
         "assigned/<int:assignment_id>/result/",

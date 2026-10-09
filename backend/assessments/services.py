@@ -545,6 +545,43 @@ def close_assessment(assessment_id, actor) -> Assessment:
                 code=ASSESSMENT_INVALID_TRANSITION_CODE,
             )
 
+        # Closing is another authoritative reconciliation boundary. Finalize
+        # only timed Attempts whose cutoff has already elapsed; active timers,
+        # untimed assignments, and never-started work retain the established
+        # close behavior. Locks continue in canonical Assessment -> Assignment
+        # -> Attempt -> Draft -> Submission order.
+        if assessment.duration_minutes is not None:
+            closed_at = timezone.now()
+            candidates = (
+                StudentAssessmentAssignment.objects.select_for_update()
+                .select_related("student")
+                .filter(
+                    assessment=assessment,
+                    started_at__isnull=False,
+                    expires_at__isnull=False,
+                )
+                .order_by("id")
+            )
+            for assignment in candidates:
+                attempt = current_assessment_attempt(
+                    assignment,
+                    for_update=True,
+                )
+                effective_cutoff = calculate_effective_assignment_cutoff(
+                    due_at=assignment.due_at,
+                    expires_at=attempt.expires_at,
+                )
+                if (
+                    attempt.started_at is not None
+                    and effective_cutoff is not None
+                    and closed_at >= effective_cutoff
+                    and _submission_for_attempt(attempt) is None
+                ):
+                    finalize_expired_assessment_attempt(
+                        assignment.pk,
+                        assignment.student,
+                    )
+
         assessment.status = Assessment.Status.CLOSED
         assessment.save(update_fields=["status", "updated_at"])
         return assessment
@@ -953,6 +990,8 @@ ASSIGNMENT_NOT_STARTED_CODE = "assignment.not_started"
 ASSIGNMENT_NOT_STARTED_MESSAGE = "Start this assessment before answering."
 ASSIGNMENT_EXPIRED_CODE = "assignment.expired"
 ASSIGNMENT_EXPIRED_MESSAGE = "The time limit for this assessment has expired."
+ASSIGNMENT_NOT_EXPIRED_CODE = "assignment.not_expired"
+ASSIGNMENT_NOT_EXPIRED_MESSAGE = "This timed assessment has not expired yet."
 TIMED_ASSESSMENT_REQUIRED_CODE = "assignment.not_timed"
 TIMED_ASSESSMENT_REQUIRED_MESSAGE = (
     "This assessment does not require a timed start."
@@ -1416,6 +1455,126 @@ def start_timed_assessment_assignment(assignment_id, student):
         return assignment
 
 
+def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
+    """Finalize one expired timed Attempt from its committed draft snapshot.
+
+    The request carries no answers. Assessment questions and the selected
+    choices already committed by autosave are read under the canonical
+    Assessment -> Assignment -> Attempt -> Draft lock order. Repeated calls
+    return the one existing Submission for the Attempt.
+    """
+    with transaction.atomic():
+        discovered = (
+            StudentAssessmentAssignment.objects.filter(
+                pk=assignment_id,
+                student=student,
+            )
+            .values("assessment_id")
+            .first()
+        )
+        if discovered is None:
+            raise Http404
+
+        assessment = (
+            Assessment.objects.select_for_update()
+            .prefetch_related("questions")
+            .filter(pk=discovered["assessment_id"])
+            .first()
+        )
+        if assessment is None:
+            raise Http404
+
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .filter(
+                pk=assignment_id,
+                student=student,
+                assessment=assessment,
+            )
+            .first()
+        )
+        if assignment is None:
+            raise Http404
+
+        attempt = current_assessment_attempt(assignment, for_update=True)
+        draft = _draft_for_attempt(attempt, for_update=True)
+
+        existing = _submission_for_attempt(attempt)
+        if existing is not None:
+            return existing
+
+        if assessment.status != Assessment.Status.PUBLISHED:
+            raise Http404
+
+        if assessment.duration_minutes is None:
+            raise ValidationError(
+                TIMED_ASSESSMENT_REQUIRED_MESSAGE,
+                code=TIMED_ASSESSMENT_REQUIRED_CODE,
+            )
+        if attempt.started_at is None or attempt.expires_at is None:
+            raise ValidationError(
+                ASSIGNMENT_NOT_STARTED_MESSAGE,
+                code=ASSIGNMENT_NOT_STARTED_CODE,
+            )
+
+        effective_cutoff = calculate_effective_assignment_cutoff(
+            due_at=assignment.due_at,
+            expires_at=attempt.expires_at,
+        )
+        if effective_cutoff is None or timezone.now() < effective_cutoff:
+            raise ValidationError(
+                ASSIGNMENT_NOT_EXPIRED_MESSAGE,
+                code=ASSIGNMENT_NOT_EXPIRED_CODE,
+            )
+
+        questions = {question.pk: question for question in assessment.questions.all()}
+        selections = []
+        if draft is not None:
+            selections = list(
+                StudentAssessmentDraftAnswer.objects.select_for_update()
+                .select_related("selected_choice")
+                .filter(draft=draft)
+                .order_by("question_id", "id")
+            )
+
+        earned_points = 0
+        scored = []
+        for selection in selections:
+            question = questions.get(selection.question_id)
+            choice = selection.selected_choice
+            if question is None or choice.question_id != selection.question_id:
+                raise ValidationError(
+                    "The saved draft cannot be finalized.",
+                    code="answers.invalid",
+                )
+            points_awarded = question.points if choice.is_correct else 0
+            earned_points += points_awarded
+            scored.append((question, choice, points_awarded))
+
+        submission = Submission.objects.create(
+            assignment=assignment,
+            attempt=attempt,
+            status=Submission.Status.SCORED,
+            earned_points=earned_points,
+            total_points=sum(question.points for question in questions.values()),
+        )
+        StudentAnswer.objects.bulk_create(
+            StudentAnswer(
+                submission=submission,
+                question=question,
+                selected_choice=choice,
+                is_correct=choice.is_correct,
+                points_awarded=points_awarded,
+            )
+            for question, choice, points_awarded in scored
+        )
+        if draft is not None:
+            draft.delete()
+        attempt.status = StudentAssessmentAttempt.Status.COMPLETED
+        attempt.save(update_fields=("status",))
+        return submission
+
+
 MAX_DRAFT_ANSWERS = 200
 MAX_DATABASE_ID = (1 << 63) - 1
 DRAFT_VERSION_CONFLICT_CODE = "draft.version_conflict"
@@ -1866,6 +2025,23 @@ def grant_assessment_retake(
         if effective_status == StudentAssessmentAttempt.Status.EXPIRED:
             current.status = effective_status
             current.save(update_fields=("status",))
+
+            # A timed Attempt can reach expiry before the Student's browser
+            # reconciles it. Finalize that committed draft while the existing
+            # Assessment -> Assignment -> Attempt locks are held so granting
+            # Attempt 2 cannot strand Attempt 1 without its authoritative
+            # timeout Submission. Deadline-only/never-started assignments keep
+            # their established retake behavior.
+            if (
+                assessment.duration_minutes is not None
+                and current.started_at is not None
+                and current.expires_at is not None
+                and _submission_for_attempt(current) is None
+            ):
+                finalize_expired_assessment_attempt(
+                    assignment.pk,
+                    assignment.student,
+                )
         if effective_status not in {
             StudentAssessmentAttempt.Status.COMPLETED,
             StudentAssessmentAttempt.Status.EXPIRED,

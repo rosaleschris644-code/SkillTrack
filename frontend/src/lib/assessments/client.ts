@@ -23,6 +23,7 @@ import {
   parseRetakeGrantRecord,
   parseStudentAssessmentDetail,
   parseStudentAssessmentStartApiError,
+  parseStudentTimeoutFinalizationApiError,
   parseStudentAssessmentTiming,
   parseStudentAssignmentList,
   parseStudentDeliveryApiError,
@@ -788,6 +789,22 @@ export async function startStudentAssessment(
     },
   );
   return result;
+}
+
+export function finalizeExpiredStudentAssessment(
+  assignmentId: number,
+  signal: AbortSignal,
+): Promise<StudentDeliveryResult<StudentSubmissionResponse>> {
+  return requestStudentDelivery(
+    `/api/assessments/assigned/${assignmentId}/finalize-expired`,
+    parseStudentSubmissionResponse,
+    {
+      method: "POST",
+      body: {},
+      signal,
+      parseError: parseStudentTimeoutFinalizationApiError,
+    },
+  );
 }
 
 export type StudentDeliveryResult<T> =

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   assignStudentToAssessment,
+  finalizeExpiredStudentAssessment,
   grantAssessmentRetake,
   loadAssignedAssessmentDetail,
   loadAssignedAssessments,
@@ -83,6 +84,62 @@ describe("assessment scheduling client contracts", () => {
         body: "{}",
       }),
     );
+  });
+
+  it("finalizes expiry with no client answers and strict timeout errors", async () => {
+    const receipt = {
+      assignment_id: 4,
+      submitted_at: "2026-10-01T08:20:00Z",
+      result_available: false,
+    };
+    const early = {
+      code: "assignment.not_expired",
+      detail: "This timed assessment has not expired yet.",
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(receipt))
+      .mockResolvedValueOnce(Response.json(early, { status: 409 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      finalizeExpiredStudentAssessment(4, new AbortController().signal),
+    ).resolves.toMatchObject({ ok: true, data: receipt });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/assessments/assigned/4/finalize-expired",
+      expect.objectContaining({ method: "POST", body: "{}" }),
+    );
+    await expect(
+      finalizeExpiredStudentAssessment(4, new AbortController().signal),
+    ).resolves.toEqual({ ok: false, status: 409, error: early });
+  });
+
+  it.each([
+    [400, { code: "assignment.not_timed", detail: "This assessment does not require a timed start." }],
+    [403, { code: "assignment.not_started", detail: "Start this assessment before answering." }],
+  ] as const)("preserves only the exact timeout finalization error for HTTP %s", async (status, error) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(error, { status })));
+
+    await expect(
+      finalizeExpiredStudentAssessment(4, new AbortController().signal),
+    ).resolves.toEqual({ ok: false, status, error });
+  });
+
+  it("rejects malformed timeout finalization errors without forwarding their detail", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          { code: "assignment.not_expired", detail: "Private upstream detail." },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    await expect(
+      finalizeExpiredStudentAssessment(4, new AbortController().signal),
+    ).resolves.toEqual({ ok: false, status: 409, error: null });
   });
 
   it("turns malformed timing success payloads into a safe client failure", async () => {
