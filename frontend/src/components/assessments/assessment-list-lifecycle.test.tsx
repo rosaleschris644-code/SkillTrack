@@ -131,6 +131,10 @@ describe("AssessmentList lifecycle management", () => {
       "/workspace/assessments/assign/11",
     );
     await openMoreActions(user, "Published quiz");
+    expect(screen.getByRole("menuitem", { name: "View assessment" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/11",
+    );
     expect(screen.getByRole("menuitem", { name: "Review results" })).toHaveAttribute(
       "href",
       "/workspace/assessments/assign/11/results",
@@ -146,6 +150,7 @@ describe("AssessmentList lifecycle management", () => {
       "/workspace/assessments/12/edit",
     );
     await openMoreActions(user, "Draft quiz");
+    expect(screen.queryByRole("menuitem", { name: "View assessment" })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /remove assessment draft quiz/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /duplicate assessment draft quiz/i })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /close assessment|archive assessment|review results/i })).not.toBeInTheDocument();
@@ -158,6 +163,10 @@ describe("AssessmentList lifecycle management", () => {
       "/workspace/assessments/assign/13/results",
     );
     await openMoreActions(user, "Closed quiz");
+    expect(screen.getByRole("menuitem", { name: "View assessment" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/13",
+    );
     expect(screen.getByRole("menuitem", { name: "View assignments" })).toHaveAttribute(
       "href",
       "/workspace/assessments/assign/13",
@@ -171,6 +180,10 @@ describe("AssessmentList lifecycle management", () => {
     const archivedCard = rowContaining(screen.getByText("Archived quiz"));
     expect(within(archivedCard).getByRole("link", { name: "Review results" })).toBeInTheDocument();
     await openMoreActions(user, "Archived quiz");
+    expect(screen.getByRole("menuitem", { name: "View assessment" })).toHaveAttribute(
+      "href",
+      "/workspace/assessments/14",
+    );
     expect(screen.getByRole("menuitem", { name: /duplicate assessment archived quiz/i })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /remove assessment|close assessment|archive assessment|view assignments/i })).not.toBeInTheDocument();
   });

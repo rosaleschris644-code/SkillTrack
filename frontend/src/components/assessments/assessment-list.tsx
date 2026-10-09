@@ -8,6 +8,7 @@ import {
   CopyPlus,
   FilePlus2,
   Ellipsis,
+  Eye,
   LineChart,
   LoaderCircle,
   LockKeyhole,
@@ -380,6 +381,17 @@ function AssessmentCard({
               <DropdownMenuContent align="end" className="w-56 p-2">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>Assessment actions</DropdownMenuLabel>
+                  {assessment.status !== "DRAFT" ? (
+                    <DropdownMenuItem
+                      render={
+                        <Link href={`/workspace/assessments/${assessment.id}`} />
+                      }
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <Eye aria-hidden="true" className="size-4" />
+                      View assessment
+                    </DropdownMenuItem>
+                  ) : null}
                   {assessment.status === "PUBLISHED" ? (
                     <DropdownMenuItem
                       render={

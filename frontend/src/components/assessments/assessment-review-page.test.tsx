@@ -1,0 +1,196 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  loadAssessment: vi.fn(),
+}));
+
+vi.mock("@/lib/assessments/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/assessments/client")>();
+  return {
+    ...actual,
+    loadAssessment: (...args: unknown[]) => mocks.loadAssessment(...args),
+  };
+});
+
+import { AssessmentReviewPage } from "@/components/assessments/assessment-review-page";
+import type { AssessmentDetail } from "@/lib/assessments/types";
+
+const assessment: AssessmentDetail = {
+  id: 42,
+  created_by: 7,
+  title: "Read-only science review",
+  description: "Review cell structures.",
+  instructions: "Choose the best answer.",
+  subject: "Legacy Science",
+  grade_level: "Legacy Grade",
+  curriculum_subject: {
+    id: 8,
+    is_active: true,
+    framework: { id: 1, code: "K12", name: "K–12 Curriculum" },
+    grade_level: { id: 2, name: "Grade 8" },
+    subject: { id: 3, name: "Science" },
+    course_type: null,
+    track: null,
+    cluster: "",
+  },
+  status: "PUBLISHED",
+  duration_minutes: 30,
+  randomize_delivery_order: true,
+  result_release_mode: "MANUAL",
+  results_released_at: null,
+  total_points: 3,
+  created_at: "2026-10-01T00:00:00Z",
+  updated_at: "2026-10-02T00:00:00Z",
+  questions: [
+    {
+      id: 102,
+      prompt: "Second question",
+      position: 2,
+      points: 2,
+      explanation: "Second explanation",
+      skills: [],
+      choices: [
+        { id: 203, text: "Later choice", position: 2, is_correct: false },
+        { id: 204, text: "Earlier correct choice", position: 1, is_correct: true },
+      ],
+    },
+    {
+      id: 101,
+      prompt: "First question",
+      position: 1,
+      points: 1,
+      explanation: "First explanation",
+      skills: [{ id: 11, name: "Scientific reasoning", is_active: true }],
+      choices: [
+        { id: 202, text: "Second choice", position: 2, is_correct: false },
+        { id: 201, text: "First correct choice", position: 1, is_correct: true },
+      ],
+    },
+  ],
+};
+
+beforeEach(() => {
+  mocks.loadAssessment.mockReset();
+  mocks.loadAssessment.mockResolvedValue({
+    ok: true,
+    status: 200,
+    data: assessment,
+  });
+});
+
+describe("AssessmentReviewPage", () => {
+  it("renders the complete answer key in canonical position order without mutation controls", async () => {
+    const user = userEvent.setup();
+    render(<AssessmentReviewPage assessmentId="42" />);
+
+    expect(await screen.findByRole("heading", { name: assessment.title })).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Read-only");
+    expect(screen.getByText("Published")).toBeInTheDocument();
+    expect(screen.getByText("K–12 Curriculum")).toBeInTheDocument();
+    expect(screen.getByText("Science")).toBeInTheDocument();
+    expect(screen.getByText("Grade 8")).toBeInTheDocument();
+    expect(screen.getByText("30 minutes")).toBeInTheDocument();
+    expect(screen.getByText("Manual — awaiting release")).toBeInTheDocument();
+    expect(screen.getByText("On")).toBeInTheDocument();
+    expect(screen.getByText("Review cell structures.")).toBeInTheDocument();
+    expect(screen.getByText("Choose the best answer.")).toBeInTheDocument();
+    expect(screen.getByText("Scientific reasoning")).toBeInTheDocument();
+
+    const questionLabels = screen.getAllByText(/^Question [12]$/);
+    expect(questionLabels.map((label) => label.textContent)).toEqual([
+      "Question 1",
+      "Question 2",
+    ]);
+    const firstChoices = screen.getByRole("list", {
+      name: "Answer choices for Question 1",
+    });
+    expect(
+      within(firstChoices)
+        .getAllByRole("listitem")
+        .map((choice) => choice.textContent),
+    ).toEqual([
+      expect.stringContaining("First correct choice"),
+      expect.stringContaining("Second choice"),
+    ]);
+    expect(within(firstChoices).getByText("Correct answer")).toBeInTheDocument();
+
+    expect(screen.queryByRole("button", { name: /edit|save|delete|remove/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /edit|delete|remove/i })).not.toBeInTheDocument();
+    expect(document.querySelector("[data-assessment-review]")).toHaveClass("min-w-0");
+
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Back to assessments" })).toHaveFocus();
+  });
+
+  it("keeps a visible loading state and renders an explicit empty-question state", async () => {
+    mocks.loadAssessment.mockReturnValueOnce(new Promise(() => undefined));
+    const loading = render(<AssessmentReviewPage assessmentId="42" />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading assessment review.");
+    loading.unmount();
+
+    mocks.loadAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: { ...assessment, questions: [], total_points: 0 },
+    });
+    render(<AssessmentReviewPage assessmentId="42" />);
+
+    expect(await screen.findByRole("heading", { name: "No questions saved" })).toBeInTheDocument();
+    expect(screen.getByText("This assessment does not contain any questions.")).toBeInTheDocument();
+  });
+
+  it("shows a safe error and retries the existing strict detail request", async () => {
+    const user = userEvent.setup();
+    mocks.loadAssessment
+      .mockResolvedValueOnce({ ok: false, status: 503, fieldErrors: {}, nonFieldError: null })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: assessment });
+    render(<AssessmentReviewPage assessmentId="42" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "SkillTrack is temporarily unavailable. Please try again.",
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("heading", { name: assessment.title })).toBeInTheDocument();
+    expect(mocks.loadAssessment).toHaveBeenCalledTimes(2);
+    expect(mocks.loadAssessment).toHaveBeenLastCalledWith(42, expect.any(AbortSignal));
+  });
+
+  it("rejects an invalid route identifier without making a request", async () => {
+    render(<AssessmentReviewPage assessmentId="unsafe" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This assessment link is invalid.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(mocks.loadAssessment).not.toHaveBeenCalled();
+  });
+
+  it("hides the prior answer key while a changed route loads", async () => {
+    let resolveSecond:
+      | ((value: { ok: true; status: 200; data: AssessmentDetail }) => void)
+      | undefined;
+    mocks.loadAssessment
+      .mockResolvedValueOnce({ ok: true, status: 200, data: assessment })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveSecond = resolve;
+        }),
+      );
+    const view = render(<AssessmentReviewPage assessmentId="42" />);
+
+    expect(await screen.findByRole("heading", { name: assessment.title })).toBeInTheDocument();
+    view.rerender(<AssessmentReviewPage assessmentId="43" />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading assessment review.");
+    expect(screen.queryByText("First correct choice")).not.toBeInTheDocument();
+    resolveSecond?.({
+      ok: true,
+      status: 200,
+      data: { ...assessment, id: 43, title: "Current assessment" },
+    });
+    expect(await screen.findByRole("heading", { name: "Current assessment" })).toBeInTheDocument();
+  });
+});

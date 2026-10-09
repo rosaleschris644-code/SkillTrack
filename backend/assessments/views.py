@@ -733,8 +733,27 @@ class AssessmentDuplicateView(APIView):
 
 
 class AssessmentDetailView(AuthoringAPIView):
+    def get_readable_assessment(self, assessment_id):
+        return get_object_or_404(
+            Assessment.objects.filter(
+                created_by=self.request.user,
+                status__in=(
+                    Assessment.Status.DRAFT,
+                    Assessment.Status.PUBLISHED,
+                    Assessment.Status.CLOSED,
+                    Assessment.Status.ARCHIVED,
+                ),
+            )
+            .select_related("created_by", "curriculum_subject")
+            .prefetch_related(
+                "questions__choices",
+                "questions__skills",
+            ),
+            pk=assessment_id,
+        )
+
     def get(self, request, assessment_id):
-        assessment = self.get_assessment(assessment_id, nested=True)
+        assessment = self.get_readable_assessment(assessment_id)
         return Response(AssessmentDetailSerializer(assessment).data)
 
     def put(self, request, assessment_id):

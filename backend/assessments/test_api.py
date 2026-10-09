@@ -1582,15 +1582,22 @@ class AssessmentAuthoringAPITests(APITestCase):
         self.assertEqual(first.status_code, status.HTTP_200_OK)
         self.assertEqual(second.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_published_assessment_is_no_longer_editable(self):
+    def test_published_assessment_is_readable_but_no_longer_editable(self):
         assessment = self.make_assessment()
         self.make_publishable_question(assessment)
         self.authenticate()
 
         self.client.post(self.publish_url(assessment))
-        response = self.client.get(self.assessment_url(assessment))
+        read_response = self.client.get(self.assessment_url(assessment))
+        update_response = self.client.patch(
+            self.assessment_url(assessment),
+            {"title": "Changed after publish"},
+            format="json",
+        )
 
-        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(read_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(read_response.data["status"], Assessment.Status.PUBLISHED)
+        self.assertEqual(update_response.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_publish_response_does_not_expose_sensitive_fields(self):
         assessment = self.make_assessment()
