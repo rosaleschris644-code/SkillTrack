@@ -64,7 +64,7 @@ function actionErrorMessage(
   }
   if (status === 404) return "This result is no longer available.";
   if (status === 503) {
-    return "SkillTrack is temporarily unavailable. Please try again.";
+    return "We could not save this recommendation review because SkillTrack is temporarily unavailable. Please try again.";
   }
   return "We could not complete this action. Please try again.";
 }

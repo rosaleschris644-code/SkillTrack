@@ -166,6 +166,28 @@ describe("TeacherRecommendationPanel review semantics", () => {
     expect(approve).toBeDisabled();
   });
 
+  it("shows a bounded review-specific message when submission approval is unavailable", async () => {
+    mocks.loadTeacherSubmissionRecommendation.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: pendingRecommendation,
+    });
+    mocks.approveSubmissionRecommendation.mockResolvedValue({
+      ok: false,
+      status: 503,
+      error: null,
+    });
+    renderPanel({ submissionId: 9 });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not save this recommendation review because SkillTrack is temporarily unavailable. Please try again.",
+    );
+    expect(screen.getByText("Needs teacher review")).toBeInTheDocument();
+    expect(mocks.approveSubmissionRecommendation).toHaveBeenCalledTimes(1);
+  });
+
   it("retains optional editing before sending the existing approval request", async () => {
     mocks.approveRecommendationWithEdits.mockResolvedValue({
       ok: true,

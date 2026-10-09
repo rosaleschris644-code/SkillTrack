@@ -22,6 +22,7 @@ from .models import QuestionSkill
 from .models import ResultRecommendation
 from .models import StudentAnswer
 from .models import StudentAssessmentAssignment
+from .models import StudentAssessmentAttempt
 from .models import Submission
 
 SAMPLE_CONTENT = {
@@ -331,6 +332,20 @@ class TeacherRecommendationAPITests(APITestCase):
             kwargs={"assessment_id": assessment_id, "assignment_id": assignment_id},
         )
 
+    def submission_detail_url(self, assessment_id, submission_id):
+        return reverse(
+            "assessments:submission-recommendation-detail",
+            kwargs={"assessment_id": assessment_id, "submission_id": submission_id},
+        )
+
+    def pending_recommendation(self, submission):
+        return ResultRecommendation.objects.create(
+            submission=submission,
+            status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
+            source=ResultRecommendation.Source.RULE_BASED,
+            generated_content=SAMPLE_CONTENT,
+        )
+
     def generate(self, assessment_id, assignment_id):
         with patch(
             "assessments.recommendations.generate_recommendation_content",
@@ -527,6 +542,121 @@ class TeacherRecommendationAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     # --- approve / edit-approve / reject ---
+
+    def test_submission_specific_approve_without_edits_supports_nullable_attempt(self):
+        assessment = self.make_assessment()
+        _assignment, submission = self.submit(assessment, self.student)
+        recommendation = self.pending_recommendation(submission)
+        submitted_at = submission.submitted_at
+        self.assertIsNone(submission.attempt_id)
+        self.authenticate(self.teacher)
+
+        response = self.client.patch(
+            self.submission_detail_url(assessment.pk, submission.pk),
+            {"action": "approve"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], "APPROVED")
+        self.assertEqual(response.data["final_content"], SAMPLE_CONTENT)
+        self.assertFalse(response.data["is_teacher_revised"])
+        recommendation.refresh_from_db()
+        submission.refresh_from_db()
+        self.assertEqual(recommendation.generated_content, SAMPLE_CONTENT)
+        self.assertEqual(recommendation.final_content, SAMPLE_CONTENT)
+        self.assertEqual(recommendation.reviewed_by_id, self.teacher.pk)
+        self.assertIsNotNone(recommendation.reviewed_at)
+        self.assertEqual(submission.submitted_at, submitted_at)
+        self.assertEqual((submission.earned_points, submission.total_points), (1, 1))
+
+    def test_submission_specific_edit_and_approve_preserves_result_data(self):
+        assessment = self.make_assessment()
+        assignment, submission = self.submit(assessment, self.student)
+        attempt = StudentAssessmentAttempt.objects.create(
+            assignment=assignment,
+            attempt_number=1,
+            status=StudentAssessmentAttempt.Status.COMPLETED,
+        )
+        submission.attempt = attempt
+        submission.save(update_fields=["attempt"])
+        recommendation = self.pending_recommendation(submission)
+        answer = StudentAnswer.objects.get(submission=submission)
+        original_answer = (
+            answer.question_id,
+            answer.selected_choice_id,
+            answer.is_correct,
+            answer.points_awarded,
+        )
+        self.authenticate(self.teacher)
+
+        response = self.client.patch(
+            self.submission_detail_url(assessment.pk, submission.pk),
+            {"action": "approve", "content": EDITED_CONTENT},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["final_content"], EDITED_CONTENT)
+        self.assertTrue(response.data["is_teacher_revised"])
+        recommendation.refresh_from_db()
+        submission.refresh_from_db()
+        answer.refresh_from_db()
+        self.assertEqual(recommendation.generated_content, SAMPLE_CONTENT)
+        self.assertEqual(recommendation.final_content, EDITED_CONTENT)
+        self.assertEqual(recommendation.reviewed_by_id, self.teacher.pk)
+        self.assertEqual((submission.earned_points, submission.total_points), (1, 1))
+        self.assertEqual(
+            (
+                answer.question_id,
+                answer.selected_choice_id,
+                answer.is_correct,
+                answer.points_awarded,
+            ),
+            original_answer,
+        )
+
+    def test_submission_specific_repeated_approval_is_conflict(self):
+        assessment = self.make_assessment()
+        _assignment, submission = self.submit(assessment, self.student)
+        self.pending_recommendation(submission)
+        self.authenticate(self.teacher)
+        url = self.submission_detail_url(assessment.pk, submission.pk)
+
+        first = self.client.patch(url, {"action": "approve"}, format="json")
+        second = self.client.patch(url, {"action": "approve"}, format="json")
+
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertEqual(second.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(
+            second.data,
+            {
+                "code": "recommendation.invalid_transition",
+                "detail": "This recommendation has already been reviewed.",
+            },
+        )
+
+    def test_submission_specific_rejection_remains_terminal(self):
+        assessment = self.make_assessment()
+        _assignment, submission = self.submit(assessment, self.student)
+        recommendation = self.pending_recommendation(submission)
+        self.authenticate(self.teacher)
+        url = self.submission_detail_url(assessment.pk, submission.pk)
+
+        rejected = self.client.patch(url, {"action": "reject"}, format="json")
+        repeated = self.client.patch(url, {"action": "approve"}, format="json")
+
+        self.assertEqual(rejected.status_code, status.HTTP_200_OK)
+        self.assertEqual(rejected.data["status"], "REJECTED")
+        self.assertIsNone(rejected.data["final_content"])
+        self.assertEqual(repeated.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(repeated.data["code"], "recommendation.invalid_transition")
+        recommendation.refresh_from_db()
+        self.assertEqual(recommendation.status, ResultRecommendation.Status.REJECTED)
+        self.assertEqual(recommendation.generated_content, SAMPLE_CONTENT)
+        self.assertIsNone(recommendation.final_content)
+        self.assertEqual(recommendation.reviewed_by_id, self.teacher.pk)
+        self.assertIsNotNone(recommendation.reviewed_at)
 
     def test_approve_without_edits(self):
         assessment = self.make_assessment()

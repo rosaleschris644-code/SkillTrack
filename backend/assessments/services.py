@@ -2382,7 +2382,11 @@ def _locked_pending_recommendation(
     assessment = _locked_owned_assessment_for_recommendation(assessment_id, actor)
     if submission_id is not None:
         submission = (
-            Submission.objects.select_for_update()
+            # ``attempt`` is nullable for legacy Attempt 1 compatibility, so
+            # select_related() uses an OUTER JOIN. PostgreSQL cannot lock the
+            # nullable side of that join; only the Submission row is part of
+            # this review transaction's lock contract.
+            Submission.objects.select_for_update(of=("self",))
             .select_related("attempt")
             .filter(pk=submission_id, assignment__assessment=assessment)
             .first()
