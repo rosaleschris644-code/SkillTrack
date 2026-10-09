@@ -64,7 +64,11 @@ export const QUESTION_LIMITS = {
   maximum_points: 100,
 } as const;
 
+export const QUESTION_TYPES = ["MCQ", "TRUE_FALSE"] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+
 export interface QuestionInput {
+  questionType: QuestionType;
   prompt: string;
   position: number;
   points: number;
@@ -116,6 +120,7 @@ export interface ChoiceRecord {
 
 export interface QuestionRecord {
   id: number;
+  question_type: QuestionType;
   prompt: string;
   position: number;
   points: number;
@@ -274,6 +279,7 @@ export interface StudentChoiceRecord {
 
 export interface StudentQuestionRecord {
   id: number;
+  question_type: QuestionType;
   prompt: string;
   position: number;
   points: number;
@@ -827,11 +833,12 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
     return null;
   }
 
-  const { id, prompt, position, points, explanation } = value;
+  const { id, question_type, prompt, position, points, explanation } = value;
   const choices = parseChoiceList(value.choices);
   const skills = parseQuestionSkillList(value.skills);
   if (
     !isIntegerAtLeast(id, 1) ||
+    !QUESTION_TYPES.includes(question_type as QuestionType) ||
     !isString(prompt) ||
     !isIntegerAtLeast(position, 1) ||
     !isIntegerAtLeast(points, 1) ||
@@ -843,7 +850,16 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
     return null;
   }
 
-  return { id, prompt, position, points, explanation, choices, skills };
+  return {
+    id,
+    question_type: question_type as QuestionType,
+    prompt,
+    position,
+    points,
+    explanation,
+    choices,
+    skills,
+  };
 }
 
 export function parseQuestionList(value: unknown): QuestionRecord[] | null {
@@ -2260,10 +2276,11 @@ export function parseStudentQuestionRecord(
     return null;
   }
 
-  const { id, prompt, position, points } = value;
+  const { id, question_type, prompt, position, points } = value;
   const choices = parseStudentChoiceList(value.choices);
   if (
     !isIntegerAtLeast(id, 1) ||
+    !QUESTION_TYPES.includes(question_type as QuestionType) ||
     !isString(prompt) ||
     !isIntegerAtLeast(position, 1) ||
     !isIntegerAtLeast(points, 1) ||
@@ -2273,7 +2290,14 @@ export function parseStudentQuestionRecord(
     return null;
   }
 
-  return { id, prompt, position, points, choices };
+  return {
+    id,
+    question_type: question_type as QuestionType,
+    prompt,
+    position,
+    points,
+    choices,
+  };
 }
 
 function parseStudentQuestionList(

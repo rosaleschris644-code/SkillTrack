@@ -63,6 +63,7 @@ describe("Question Bank browser client", () => {
   it("posts only the bank item id and strictly parses the ordinary question", async () => {
     const question = {
       id: 11,
+      question_type: "MCQ",
       prompt: "Copied question",
       position: 2,
       points: 1,

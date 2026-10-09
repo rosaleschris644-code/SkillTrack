@@ -41,6 +41,7 @@ import type {
   ChoiceRecord,
   QuestionInputField,
   QuestionRecord,
+  QuestionType,
 } from "@/lib/assessments/types";
 
 interface AssessmentQuestionAuthoringProps {
@@ -822,6 +823,7 @@ export function AssessmentQuestionAuthoring({
   }
 
   async function saveNewQuestion(values: {
+    questionType: QuestionType;
     prompt: string;
     points: number;
     skillIds: number[];
@@ -1528,8 +1530,9 @@ export function AssessmentQuestionAuthoring({
               Questions
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Add and manage the saved multiple-choice questions for this
-              draft. Questions and choices stay in their server-provided order.
+              Add and manage Multiple Choice and True / False questions for
+              this draft. Questions and choices stay in their server-provided
+              order.
             </p>
           </div>
           {activeEditor?.kind !== "new-question" ? (
@@ -1719,7 +1722,7 @@ export function AssessmentQuestionAuthoring({
                 No questions saved yet.
               </p>
               <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
-                Add the first MCQ question, then save its answer choices.
+                Add the first question, then complete its answer choices.
               </p>
             </div>
           ) : null}

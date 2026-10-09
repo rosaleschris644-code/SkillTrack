@@ -39,6 +39,7 @@ const assessment: StudentAssessmentDetail = {
   questions: [
     {
       id: 11,
+      question_type: "MCQ",
       position: 1,
       prompt: "Which material conducts electricity?",
       points: 1,
@@ -49,6 +50,7 @@ const assessment: StudentAssessmentDetail = {
     },
     {
       id: 12,
+      question_type: "MCQ",
       position: 2,
       prompt: "Which planet is closest to the Sun?",
       points: 1,

@@ -155,6 +155,11 @@ class AssessmentDuplicateServiceTests(AssessmentDuplicateFixtureMixin, TestCase)
 
     def test_copies_authoring_configuration_and_independent_question_aggregate(self):
         source = self.make_source()
+        true_false = source.questions.get(position=2)
+        true_false.question_type = Question.QuestionType.TRUE_FALSE
+        true_false.save(update_fields=("question_type",))
+        true_false.choices.filter(position=1).update(text="True")
+        true_false.choices.filter(position=2).update(text="False")
 
         duplicate = duplicate_assessment(source.pk, self.teacher)
         duplicate = Assessment.objects.prefetch_related(
@@ -185,8 +190,20 @@ class AssessmentDuplicateServiceTests(AssessmentDuplicateFixtureMixin, TestCase)
         )
         for original, copied in zip(source_questions, copied_questions, strict=True):
             self.assertEqual(
-                (copied.prompt, copied.explanation, copied.points, copied.position),
-                (original.prompt, original.explanation, original.points, original.position),
+                (
+                    copied.question_type,
+                    copied.prompt,
+                    copied.explanation,
+                    copied.points,
+                    copied.position,
+                ),
+                (
+                    original.question_type,
+                    original.prompt,
+                    original.explanation,
+                    original.points,
+                    original.position,
+                ),
             )
             original_choices = list(original.choices.all())
             copied_choices = list(copied.choices.all())

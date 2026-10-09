@@ -291,8 +291,18 @@ class QuestionBankReuseTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(
             set(response.data),
-            {"id", "prompt", "position", "points", "explanation", "choices", "skills"},
+            {
+                "id",
+                "question_type",
+                "prompt",
+                "position",
+                "points",
+                "explanation",
+                "choices",
+                "skills",
+            },
         )
+        self.assertEqual(response.data["question_type"], Question.QuestionType.MULTIPLE_CHOICE)
         self.assertEqual(response.data["prompt"], self.item.prompt)
 
     def test_api_rejects_malformed_or_unknown_request_fields(self):

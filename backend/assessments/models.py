@@ -155,12 +155,21 @@ class Assessment(models.Model):
 
 
 class Question(models.Model):
+    class QuestionType(models.TextChoices):
+        MULTIPLE_CHOICE = "MCQ", "Multiple choice"
+        TRUE_FALSE = "TRUE_FALSE", "True / False"
+
     assessment = models.ForeignKey(
         Assessment,
         on_delete=models.CASCADE,
         related_name="questions",
     )
     prompt = models.TextField()
+    question_type = models.CharField(
+        max_length=16,
+        choices=QuestionType.choices,
+        default=QuestionType.MULTIPLE_CHOICE,
+    )
     position = models.PositiveIntegerField(
         validators=[MinValueValidator(1)],
     )
@@ -194,6 +203,10 @@ class Question(models.Model):
             models.CheckConstraint(
                 condition=Q(points__lte=100),
                 name="question_points_lte_100",
+            ),
+            models.CheckConstraint(
+                condition=Q(question_type__in=("MCQ", "TRUE_FALSE")),
+                name="question_type_valid",
             ),
         ]
 

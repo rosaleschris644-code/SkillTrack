@@ -81,6 +81,7 @@ describe("Question Bank backend boundary", () => {
   it("enforces the add-from-bank status, response, and operation-specific error boundary", async () => {
     const question = {
       id: 11,
+      question_type: "MCQ",
       prompt: "Copied question",
       position: 2,
       points: 1,

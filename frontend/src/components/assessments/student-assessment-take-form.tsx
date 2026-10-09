@@ -914,6 +914,11 @@ export function StudentAssessmentTakeForm({
               >
                 Question {question.position}
               </p>
+              {question.question_type === "TRUE_FALSE" ? (
+                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
+                  True / False
+                </p>
+              ) : null}
               <h2 className="break-words text-base leading-7 font-semibold">
                 {question.prompt}
               </h2>

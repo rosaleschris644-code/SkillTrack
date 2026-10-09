@@ -27,6 +27,7 @@ import {
   type QuestionInputField,
   type QuestionRecord,
   type QuestionSkillRecord,
+  type QuestionType,
 } from "@/lib/assessments/types";
 
 export type SkillLoadState = "loading" | "loaded" | "error";
@@ -47,6 +48,7 @@ export interface EditorSubmitResult<TField extends string> {
 }
 
 interface QuestionValues {
+  questionType: QuestionType;
   prompt: string;
   points: string;
   skillIds: number[];
@@ -62,8 +64,10 @@ interface QuestionFormProps {
   isPending: boolean;
   submitLabel: string;
   pendingLabel: string;
+  allowQuestionTypeSelection?: boolean;
   onCancel: () => void;
   onSubmit: (values: {
+    questionType: QuestionType;
     prompt: string;
     points: number;
     skillIds: number[];
@@ -80,6 +84,7 @@ function QuestionForm({
   isPending,
   submitLabel,
   pendingLabel,
+  allowQuestionTypeSelection = false,
   onCancel,
   onSubmit,
 }: QuestionFormProps) {
@@ -107,6 +112,11 @@ function QuestionForm({
   function updateValue(field: "prompt" | "points", value: string) {
     setValues((current) => ({ ...current, [field]: value }));
     clearFieldError(field);
+  }
+
+  function updateQuestionType(questionType: QuestionType) {
+    setValues((current) => ({ ...current, questionType }));
+    clearFieldError("questionType");
   }
 
   function toggleSkill(skillId: number) {
@@ -145,6 +155,7 @@ function QuestionForm({
     }
 
     const result = await onSubmit({
+      questionType: values.questionType,
       prompt,
       points,
       skillIds: values.skillIds,
@@ -157,6 +168,7 @@ function QuestionForm({
   }
 
   const promptError = fieldErrors.prompt;
+  const questionTypeError = fieldErrors.questionType;
   const pointsError = fieldErrors.points;
   const skillsError = fieldErrors.skillIds;
   const skillOptions = useMemo(() => {
@@ -193,6 +205,36 @@ function QuestionForm({
         >
           <p className="font-semibold">We could not save the question.</p>
           <p>{formError}</p>
+        </div>
+      ) : null}
+
+      {allowQuestionTypeSelection ? (
+        <div className="mb-4 max-w-sm">
+          <Label htmlFor={`${idPrefix}-question-type`}>Question type</Label>
+          <select
+            id={`${idPrefix}-question-type`}
+            value={values.questionType}
+            disabled={isPending}
+            aria-invalid={Boolean(questionTypeError)}
+            aria-describedby={
+              questionTypeError ? `${idPrefix}-question-type-error` : undefined
+            }
+            onChange={(event) =>
+              updateQuestionType(event.target.value as QuestionType)
+            }
+            className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-background px-3 text-sm text-foreground outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70 dark:border-input"
+          >
+            <option value="MCQ">Multiple choice</option>
+            <option value="TRUE_FALSE">True / False</option>
+          </select>
+          {questionTypeError ? (
+            <p
+              id={`${idPrefix}-question-type-error`}
+              className="mt-2 text-sm text-red-700"
+            >
+              {questionTypeError}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -448,6 +490,7 @@ interface NewQuestionEditorProps {
   isPending: boolean;
   onCancel: () => void;
   onSave: (values: {
+    questionType: QuestionType;
     prompt: string;
     points: number;
     skillIds: number[];
@@ -466,19 +509,26 @@ export function NewQuestionEditor({
     <section className="rounded-2xl border border-sky-200 bg-card p-5 shadow-sm sm:p-6 dark:border-sky-900/50 dark:shadow-none">
       <h3 className="text-lg font-semibold text-foreground">Add question</h3>
       <p className="mt-1 text-sm leading-6 text-muted-foreground">
-        Add the prompt and points first. Choices can be added after the
-        question has been saved.
+        Choose a question type, then add the prompt, points, and skill tags.
+        Multiple-choice answers can be added after saving; True / False uses
+        two fixed answers.
       </p>
       <div className="mt-5">
         <QuestionForm
           idPrefix="new-question"
-          initialValues={{ prompt: "", points: "1", skillIds: [] }}
+          initialValues={{
+            questionType: "MCQ",
+            prompt: "",
+            points: "1",
+            skillIds: [],
+          }}
           availableSkills={availableSkills}
           existingSkills={[]}
           skillLoadState="loaded"
           emptySkillsMessage={emptySkillsMessage}
           isPending={isPending}
           submitLabel="Save question"
+          allowQuestionTypeSelection
           pendingLabel="Saving question…"
           onCancel={onCancel}
           onSubmit={onSave}
@@ -556,6 +606,7 @@ export function AssessmentQuestionEditor({
     activeEditor.questionId === question.id;
   const hasActiveInteraction = activeEditor !== null;
   const controlsDisabled = isPending || isContentDisabled;
+  const isTrueFalse = question.question_type === "TRUE_FALSE";
 
   return (
     <article id={`assessment-question-${question.id}`} tabIndex={-1} className="rounded-2xl border border-slate-200 bg-card p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6 dark:border-border dark:shadow-none">
@@ -564,6 +615,9 @@ export function AssessmentQuestionEditor({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
               Question {question.position}
+            </Badge>
+            <Badge variant="outline">
+              {isTrueFalse ? "True / False" : "Multiple choice"}
             </Badge>
             <span className="text-sm font-semibold text-muted-foreground">
               {question.points} {question.points === 1 ? "point" : "points"}
@@ -668,6 +722,7 @@ export function AssessmentQuestionEditor({
           <QuestionForm
             idPrefix={`question-${question.id}`}
             initialValues={{
+              questionType: question.question_type,
               prompt: question.prompt,
               points: question.points.toString(),
               skillIds: question.skills.map((skill) => skill.id),
@@ -680,7 +735,13 @@ export function AssessmentQuestionEditor({
             submitLabel="Save changes"
             pendingLabel="Saving changes…"
             onCancel={onCancelEditor}
-            onSubmit={onSaveQuestion}
+            onSubmit={(values) =>
+              onSaveQuestion({
+                prompt: values.prompt,
+                points: values.points,
+                skillIds: values.skillIds,
+              })
+            }
           />
         </div>
       ) : null}
@@ -710,12 +771,14 @@ export function AssessmentQuestionEditor({
               Answer choices
             </h4>
             <p className="mt-1 text-sm text-muted-foreground">
-              {question.choices.length === 0
+              {isTrueFalse
+                ? "True and False are fixed. Select the correct answer."
+                : question.choices.length === 0
                 ? "No choices saved yet."
                 : `${question.choices.length} saved ${question.choices.length === 1 ? "choice" : "choices"}.`}
             </p>
           </div>
-          {!addingChoice ? (
+          {!isTrueFalse && !addingChoice ? (
             <Button
               type="button"
               variant="outline"
@@ -730,7 +793,7 @@ export function AssessmentQuestionEditor({
           ) : null}
         </div>
 
-        {addingChoice ? (
+        {!isTrueFalse && addingChoice ? (
           <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/50 p-4 dark:border-sky-900/40 dark:bg-sky-950/20">
             <ChoiceForm
               idPrefix={`question-${question.id}-new-choice`}
@@ -806,31 +869,35 @@ export function AssessmentQuestionEditor({
                               Set as correct
                             </Button>
                           ) : null}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={controlsDisabled || hasActiveInteraction}
-                            onClick={() => onStartEditChoice(choice.id)}
-                            className="h-11 rounded-xl"
-                          >
-                            <Pencil aria-hidden="true" className="size-4" />
-                            Edit choice
-                          </Button>
-                          <Button
-                            id={`choice-${choice.id}-remove`}
-                            type="button"
-                            variant="destructive"
-                            disabled={
-                              controlsDisabled ||
-                              hasActiveInteraction ||
-                              isRemovalDisabled
-                            }
-                            onClick={() => onStartRemoveChoice(choice.id)}
-                            className="h-11 rounded-xl"
-                          >
-                            <Trash2 aria-hidden="true" className="size-4" />
-                            Remove choice
-                          </Button>
+                          {!isTrueFalse ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={controlsDisabled || hasActiveInteraction}
+                                onClick={() => onStartEditChoice(choice.id)}
+                                className="h-11 rounded-xl"
+                              >
+                                <Pencil aria-hidden="true" className="size-4" />
+                                Edit choice
+                              </Button>
+                              <Button
+                                id={`choice-${choice.id}-remove`}
+                                type="button"
+                                variant="destructive"
+                                disabled={
+                                  controlsDisabled ||
+                                  hasActiveInteraction ||
+                                  isRemovalDisabled
+                                }
+                                onClick={() => onStartRemoveChoice(choice.id)}
+                                className="h-11 rounded-xl"
+                              >
+                                <Trash2 aria-hidden="true" className="size-4" />
+                                Remove choice
+                              </Button>
+                            </>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>

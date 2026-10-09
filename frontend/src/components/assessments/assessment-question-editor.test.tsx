@@ -11,6 +11,7 @@ import type { QuestionInputField, QuestionRecord } from "@/lib/assessments/types
 
 const question: QuestionRecord = {
   id: 11,
+  question_type: "MCQ",
   prompt: "Which fraction is larger?",
   position: 1,
   points: 2,
@@ -63,6 +64,67 @@ function renderEditor(
 }
 
 describe("AssessmentQuestionEditor manual Skill alignment", () => {
+  it("creates a True / False question through the accessible type selector", () => {
+    const onSave = vi.fn().mockResolvedValue({
+      ok: true,
+      fieldErrors: {},
+      message: null,
+    });
+    render(
+      <NewQuestionEditor
+        availableSkills={[{ id: 7, name: "Fractions" }]}
+        isPending={false}
+        onCancel={() => undefined}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Question type"), {
+      target: { value: "TRUE_FALSE" },
+    });
+    fireEvent.change(screen.getByLabelText("Question prompt"), {
+      target: { value: "One half equals 0.5." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Fractions/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      questionType: "TRUE_FALSE",
+      prompt: "One half equals 0.5.",
+      points: 1,
+      skillIds: [7],
+    });
+  });
+
+  it("keeps True / False choices fixed while allowing a correct answer selection", () => {
+    const onSetCorrect = vi.fn();
+    renderEditor({
+      activeEditor: null,
+      question: {
+        ...question,
+        question_type: "TRUE_FALSE",
+        choices: [
+          { id: 21, text: "True", position: 1, is_correct: false },
+          { id: 22, text: "False", position: 2, is_correct: true },
+        ],
+      },
+      onSetCorrect,
+    });
+
+    expect(screen.getByText("True / False")).toBeInTheDocument();
+    expect(
+      screen.getByText("True and False are fixed. Select the correct answer."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add choice" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit choice" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove choice" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Set as correct" }));
+    expect(onSetCorrect).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 21, text: "True" }),
+    );
+  });
+
   it("keeps the established global empty wording for legacy forms", () => {
     render(
       <NewQuestionEditor

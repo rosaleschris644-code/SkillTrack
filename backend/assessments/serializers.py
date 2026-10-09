@@ -43,6 +43,16 @@ class ChoiceWriteSerializer(serializers.ModelSerializer):
         question = self.context["question"]
         instance = self.instance
 
+        if question.question_type == Question.QuestionType.TRUE_FALSE:
+            if instance is None:
+                raise serializers.ValidationError(
+                    "True / False choices are created automatically."
+                )
+            if "text" in attrs or "position" in attrs:
+                raise serializers.ValidationError(
+                    "True / False choice text and order cannot be changed."
+                )
+
         position = attrs.get(
             "position",
             instance.position if instance is not None else None,
@@ -83,6 +93,7 @@ class QuestionReadSerializer(serializers.ModelSerializer):
         model = Question
         fields = (
             "id",
+            "question_type",
             "prompt",
             "position",
             "points",
@@ -239,8 +250,22 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ("prompt", "position", "points", "explanation", "skill_ids")
+        fields = (
+            "question_type",
+            "prompt",
+            "position",
+            "points",
+            "explanation",
+            "skill_ids",
+        )
         validators = ()
+
+    def validate_question_type(self, value):
+        if self.instance is not None and value != self.instance.question_type:
+            raise serializers.ValidationError(
+                "Question type cannot be changed after creation."
+            )
+        return value
 
     def validate_position(self, value):
         assessment = self.context["assessment"]
@@ -304,6 +329,13 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         skill_ids = validated_data.pop("skill_ids", None)
         question = super().create(validated_data)
+        if question.question_type == Question.QuestionType.TRUE_FALSE:
+            Choice.objects.bulk_create(
+                (
+                    Choice(question=question, text="True", position=1),
+                    Choice(question=question, text="False", position=2),
+                )
+            )
         if skill_ids is not None:
             question.skills.set(skill_ids)
         return question
@@ -535,7 +567,14 @@ class StudentQuestionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ("id", "prompt", "position", "points", "choices")
+        fields = (
+            "id",
+            "question_type",
+            "prompt",
+            "position",
+            "points",
+            "choices",
+        )
         read_only_fields = fields
 
 
@@ -590,6 +629,15 @@ class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
             data = StudentQuestionSerializer(question, context=self.context).data
             choices = list(question.choices.all())
             choices_by_id = {choice.pk: choice for choice in choices}
+            ordered_choice_ids = (
+                tuple(choices_by_id)
+                if question.question_type == Question.QuestionType.TRUE_FALSE
+                else deterministic_choice_order(
+                    choices_by_id,
+                    attempt_id=attempt.pk,
+                    question_id=question.pk,
+                )
+            )
             data["choices"] = [
                 {
                     **StudentChoiceSerializer(
@@ -599,11 +647,7 @@ class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
                     "position": choice_position,
                 }
                 for choice_position, choice_id in enumerate(
-                    deterministic_choice_order(
-                        choices_by_id,
-                        attempt_id=attempt.pk,
-                        question_id=question.pk,
-                    ),
+                    ordered_choice_ids,
                     start=1,
                 )
             ]

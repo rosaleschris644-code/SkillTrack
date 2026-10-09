@@ -259,13 +259,18 @@ async function requestAssessmentNoContent(
 // The backend names this field `skill_ids`; every other authoring field already
 // shares its wire name, so this is the one key that needs translating.
 const BACKEND_SKILL_IDS_FIELD = "skill_ids";
+const BACKEND_QUESTION_TYPE_FIELD = "question_type";
 
-type QuestionWireField = QuestionInputField | typeof BACKEND_SKILL_IDS_FIELD;
+type QuestionWireField =
+  | Exclude<QuestionInputField, "skillIds" | "questionType">
+  | typeof BACKEND_SKILL_IDS_FIELD
+  | typeof BACKEND_QUESTION_TYPE_FIELD;
 
 const QUESTION_FIELDS = new Set<QuestionWireField>([
   "prompt",
   "position",
   "points",
+  BACKEND_QUESTION_TYPE_FIELD,
   BACKEND_SKILL_IDS_FIELD,
 ]);
 
@@ -276,12 +281,17 @@ function withTranslatedSkillErrors<T>(
     return result;
   }
 
-  const { skill_ids: skillIdsError, ...rest } = result.fieldErrors;
+  const {
+    skill_ids: skillIdsError,
+    question_type: questionTypeError,
+    ...rest
+  } = result.fieldErrors;
   return {
     ...result,
     fieldErrors: {
       ...(rest as Partial<Record<QuestionInputField, string>>),
       ...(skillIdsError ? { skillIds: skillIdsError } : {}),
+      ...(questionTypeError ? { questionType: questionTypeError } : {}),
     },
   };
 }
@@ -556,13 +566,17 @@ export async function createQuestion(
   input: QuestionInput,
   signal: AbortSignal,
 ): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
-  const { skillIds, ...rest } = input;
+  const { skillIds, questionType, ...rest } = input;
   const result = await requestAssessment(
     `/api/assessments/${assessmentId}/questions`,
     parseQuestionRecord,
     {
       method: "POST",
-      body: { ...rest, [BACKEND_SKILL_IDS_FIELD]: skillIds },
+      body: {
+        ...rest,
+        [BACKEND_QUESTION_TYPE_FIELD]: questionType,
+        [BACKEND_SKILL_IDS_FIELD]: skillIds,
+      },
       signal,
       errorFields: QUESTION_FIELDS,
     },

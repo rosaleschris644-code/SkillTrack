@@ -142,6 +142,10 @@ class AssessmentReadOnlyReviewAPITests(APITestCase):
                 self.assertEqual(response.data["status"], lifecycle)
                 self.assertEqual(response.data["questions"][0]["position"], 1)
                 self.assertEqual(
+                    response.data["questions"][0]["question_type"],
+                    Question.QuestionType.MULTIPLE_CHOICE,
+                )
+                self.assertEqual(
                     [choice["is_correct"] for choice in response.data["questions"][0]["choices"]],
                     [True, False],
                 )

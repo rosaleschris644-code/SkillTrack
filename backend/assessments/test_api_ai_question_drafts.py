@@ -853,8 +853,18 @@ class AiQuestionDraftApproveViewTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(
             set(response.data.keys()),
-            {"id", "prompt", "position", "points", "explanation", "choices", "skills"},
+            {
+                "id",
+                "question_type",
+                "prompt",
+                "position",
+                "points",
+                "explanation",
+                "choices",
+                "skills",
+            },
         )
+        self.assertEqual(response.data["question_type"], Question.QuestionType.MULTIPLE_CHOICE)
 
     def test_transaction_rolls_back_on_forced_mid_write_failure(self):
         self.client.force_authenticate(user=self.teacher)

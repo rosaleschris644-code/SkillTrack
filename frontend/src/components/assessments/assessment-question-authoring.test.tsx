@@ -69,6 +69,7 @@ const bankItem = {
 };
 const copiedQuestion = {
   id: 11,
+  question_type: "MCQ" as const,
   prompt: bankItem.prompt,
   position: 1,
   points: 2,
@@ -195,7 +196,7 @@ describe("AssessmentQuestionAuthoring manual Skill loading states", () => {
       screen.getByRole("heading", { name: "Questions" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Add and manage the saved multiple-choice questions/i),
+      screen.getByText(/Multiple Choice and True \/ False questions/i),
     ).toBeInTheDocument();
   });
 

@@ -39,6 +39,7 @@ const assessment: StudentAssessmentDetail = {
   questions: [
     {
       id: 11,
+      question_type: "MCQ",
       position: 1,
       prompt: "Which material conducts electricity?",
       points: 1,
@@ -49,6 +50,7 @@ const assessment: StudentAssessmentDetail = {
     },
     {
       id: 12,
+      question_type: "MCQ",
       position: 2,
       prompt: "Which planet is closest to the Sun?",
       points: 2,
@@ -95,6 +97,34 @@ beforeEach(() => {
 });
 
 describe("StudentAssessmentTakeForm", () => {
+  it("identifies True / False questions while preserving native radio choices", () => {
+    const trueFalseAssessment: StudentAssessmentDetail = {
+      ...assessment,
+      questions: [
+        {
+          ...assessment.questions[0],
+          question_type: "TRUE_FALSE",
+          choices: [
+            { id: 101, text: "True", position: 1 },
+            { id: 102, text: "False", position: 2 },
+          ],
+        },
+      ],
+    };
+
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={trueFalseAssessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("True / False")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "True" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "False" })).toBeInTheDocument();
+  });
+
   it("keeps the existing questions and choices readable with assessment context", () => {
     render(
       <StudentAssessmentTakeForm

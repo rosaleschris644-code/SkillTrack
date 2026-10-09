@@ -106,6 +106,21 @@ class SaveQuestionToBankMixin:
 
 
 class SaveQuestionToBankServiceTests(SaveQuestionToBankMixin, TestCase):
+    def test_true_false_question_is_not_coerced_into_the_mcq_only_bank(self):
+        question = self.make_question()
+        question.question_type = Question.QuestionType.TRUE_FALSE
+        question.save(update_fields=("question_type",))
+
+        with self.assertRaises(ValidationError) as raised:
+            save_question_to_bank(
+                question.pk,
+                self.teacher,
+                creation_request_id=uuid4(),
+            )
+
+        self.assertEqual(raised.exception.code, QUESTION_BANK_ADD_INVALID_SOURCE_CODE)
+        self.assertFalse(QuestionBankItem.objects.exists())
+
     def test_owned_persisted_question_is_snapshotted_with_difficulty(self):
         question = self.make_question()
         item = save_question_to_bank(

@@ -46,6 +46,7 @@ const assessment: AssessmentDetail = {
   questions: [
     {
       id: 102,
+      question_type: "MCQ",
       prompt: "Second question",
       position: 2,
       points: 2,
@@ -58,6 +59,7 @@ const assessment: AssessmentDetail = {
     },
     {
       id: 101,
+      question_type: "TRUE_FALSE",
       prompt: "First question",
       position: 1,
       points: 1,
@@ -97,6 +99,8 @@ describe("AssessmentReviewPage", () => {
     expect(screen.getByText("Review cell structures.")).toBeInTheDocument();
     expect(screen.getByText("Choose the best answer.")).toBeInTheDocument();
     expect(screen.getByText("Scientific reasoning")).toBeInTheDocument();
+    expect(screen.getByText("True / False")).toBeInTheDocument();
+    expect(screen.getByText("Multiple choice")).toBeInTheDocument();
 
     const questionLabels = screen.getAllByText(/^Question [12]$/);
     expect(questionLabels.map((label) => label.textContent)).toEqual([

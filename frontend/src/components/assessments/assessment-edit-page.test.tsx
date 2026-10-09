@@ -173,6 +173,7 @@ const activeOffering: NonNullable<AssessmentDetail["curriculum_subject"]> = {
 const compatibleSkill = { id: 7, name: "Balarila at Gramatika" };
 const savedQuestion: QuestionRecord = {
   id: 11,
+  question_type: "MCQ",
   prompt: "Alin ang wastong pangungusap?",
   position: 1,
   points: 1,

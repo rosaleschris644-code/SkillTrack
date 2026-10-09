@@ -248,6 +248,24 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
             question.choices.all(),
             key=lambda choice: (choice.position, choice.pk or 0),
         )
+        if (
+            question.question_type == Question.QuestionType.TRUE_FALSE
+            and [
+                (choice.position, choice.text)
+                for choice in choices
+            ]
+            != [(1, "True"), (2, "False")]
+        ):
+            errors.append(
+                AssessmentStructureError(
+                    code="question.invalid_true_false_choices",
+                    message=(
+                        f"Question {question.position} must use the fixed "
+                        "True and False choices."
+                    ),
+                    **identity,
+                )
+            )
         if len(choices) < 2:
             errors.append(
                 AssessmentStructureError(
@@ -434,6 +452,7 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
             for source_question in source.questions.all():
                 duplicate_question = Question.objects.create(
                     assessment=duplicate,
+                    question_type=source_question.question_type,
                     prompt=source_question.prompt,
                     position=source_question.position,
                     points=source_question.points,
@@ -3150,6 +3169,12 @@ def save_question_to_bank(
         )
         if question is None:
             raise Http404
+
+        if question.question_type != Question.QuestionType.MULTIPLE_CHOICE:
+            raise ValidationError(
+                QUESTION_BANK_ADD_INVALID_SOURCE_MESSAGE,
+                code=QUESTION_BANK_ADD_INVALID_SOURCE_CODE,
+            )
 
         if assessment.curriculum_subject_id is None:
             raise ValidationError(

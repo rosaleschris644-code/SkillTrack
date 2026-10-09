@@ -9,7 +9,9 @@ import {
   parseAssessmentResultReleaseApiError,
   parseAssessmentResultReleaseResult,
   parseManagedAssessmentList,
+  parseQuestionRecord,
   parseStudentAssessmentDetail,
+  parseStudentQuestionRecord,
   parseStudentAssignmentListItem,
   parseStudentDraftApiError,
   parseStudentDraftSnapshot,
@@ -27,6 +29,53 @@ import {
   parseTeacherResultDetail,
   parseTeacherResultListItem,
 } from "@/lib/assessments/types";
+
+describe("question type parsers", () => {
+  const authoringQuestion = {
+    id: 1,
+    question_type: "TRUE_FALSE",
+    prompt: "The statement is true.",
+    position: 1,
+    points: 1,
+    explanation: "",
+    choices: [
+      { id: 2, text: "True", position: 1, is_correct: true },
+      { id: 3, text: "False", position: 2, is_correct: false },
+    ],
+    skills: [{ id: 4, name: "Reasoning", is_active: true }],
+  };
+
+  it("accepts only the supported authoring and student question types", () => {
+    expect(parseQuestionRecord(authoringQuestion)?.question_type).toBe("TRUE_FALSE");
+    expect(
+      parseQuestionRecord({ ...authoringQuestion, question_type: "MCQ" })
+        ?.question_type,
+    ).toBe("MCQ");
+    expect(parseQuestionRecord({ ...authoringQuestion, question_type: "ESSAY" })).toBeNull();
+    expect(
+      parseStudentQuestionRecord({
+        id: 1,
+        question_type: "TRUE_FALSE",
+        prompt: "The statement is true.",
+        position: 1,
+        points: 1,
+        choices: [
+          { id: 2, text: "True", position: 1 },
+          { id: 3, text: "False", position: 2 },
+        ],
+      })?.question_type,
+    ).toBe("TRUE_FALSE");
+    expect(
+      parseStudentQuestionRecord({
+        id: 1,
+        prompt: "Missing type",
+        position: 1,
+        points: 1,
+        choices: [],
+      }),
+    ).toBeNull();
+  });
+});
 
 describe("student draft wire parsers", () => {
   const answer = { question_id: 11, choice_id: 23 };

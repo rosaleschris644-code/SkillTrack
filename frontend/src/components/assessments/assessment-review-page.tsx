@@ -225,9 +225,16 @@ function AssessmentReview({ assessment }: { assessment: AssessmentDetail }) {
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold tracking-wide text-sky-800 uppercase dark:text-sky-300">
-                          Question {question.position}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-semibold tracking-wide text-sky-800 uppercase dark:text-sky-300">
+                            Question {question.position}
+                          </p>
+                          <Badge variant="outline">
+                            {question.question_type === "TRUE_FALSE"
+                              ? "True / False"
+                              : "Multiple choice"}
+                          </Badge>
+                        </div>
                         <h3
                           id={`assessment-question-${question.id}`}
                           className="mt-2 break-words text-lg font-semibold leading-7 text-foreground [overflow-wrap:anywhere]"

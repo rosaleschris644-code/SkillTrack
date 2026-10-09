@@ -123,7 +123,14 @@ class RandomizedStudentDeliveryTests(StudentDeliveryAPITestCase):
         for serialized in first["questions"]:
             self.assertEqual(
                 set(serialized),
-                {"id", "prompt", "position", "points", "choices"},
+                {
+                    "id",
+                    "question_type",
+                    "prompt",
+                    "position",
+                    "points",
+                    "choices",
+                },
             )
             question = next(
                 item for item in questions if item.pk == serialized["id"]

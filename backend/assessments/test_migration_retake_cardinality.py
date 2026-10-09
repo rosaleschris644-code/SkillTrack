@@ -59,6 +59,11 @@ class RetakeCardinalityMigrationTests(TransactionTestCase):
         executor.migrate([self.migrate_to])
         self.apps = executor.loader.project_state([self.migrate_to]).apps
 
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
     def test_forward_preserves_attempt_one_and_allows_attempt_two_rows(self):
         Attempt = self.apps.get_model("assessments", "StudentAssessmentAttempt")
         Draft = self.apps.get_model("assessments", "StudentAssessmentDraft")

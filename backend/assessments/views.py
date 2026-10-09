@@ -1310,6 +1310,14 @@ class ChoiceDetailView(AuthoringAPIView):
     def delete(self, request, assessment_id, question_id, choice_id):
         assessment = self.get_assessment(assessment_id)
         question = self.get_question(assessment, question_id)
+        if question.question_type == Question.QuestionType.TRUE_FALSE:
+            raise serializers.ValidationError(
+                {
+                    "non_field_errors": [
+                        "True / False choices cannot be removed."
+                    ]
+                }
+            )
         choice = self.get_choice(question, choice_id)
         with transaction.atomic():
             choice.delete()
