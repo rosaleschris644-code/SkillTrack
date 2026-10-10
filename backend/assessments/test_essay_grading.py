@@ -21,8 +21,10 @@ from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentAttempt
 from .models import Submission
 from .serializers import QuestionWriteSerializer
-from .services import finalize_expired_assessment_attempt
+from .services import close_assessment
 from .services import current_assessment_attempt
+from .services import finalize_expired_assessment_attempt
+from .services import release_assessment_results
 from .services import review_pending_student_answer
 from .services import save_student_assessment_draft
 from .services import submit_assessment_answers
@@ -352,7 +354,7 @@ class EssaySubmissionAndReviewTests(EssayFixtureMixin, APITestCase):
         submission.refresh_from_db()
         self.assertEqual((submission.status, submission.earned_points), ("SCORED", 6))
 
-    def test_finalized_essay_rubric_readback_is_teacher_only(self):
+    def test_finalized_essay_rubric_readback_is_teacher_endpoint_only(self):
         assessment, assignment, question, criteria = self.make_essay()
         submission = submit_assessment_answers(
             assignment.pk,
@@ -404,6 +406,82 @@ class EssaySubmissionAndReviewTests(EssayFixtureMixin, APITestCase):
         self.assertEqual(self.client.get(detail_url).status_code, status.HTTP_404_NOT_FOUND)
         self.client.force_authenticate(self.student)
         self.assertEqual(self.client.get(detail_url).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_released_student_result_exposes_only_finalized_essay_grading(self):
+        assessment, assignment, question, criteria = self.make_essay()
+        assessment.result_release_mode = Assessment.ResultReleaseMode.MANUAL
+        assessment.save(update_fields=("result_release_mode",))
+        submission = submit_assessment_answers(
+            assignment.pk,
+            self.student,
+            [{"question_id": question.pk, "text_response": "Essay response"}],
+        )
+        answer = submission.answers.get()
+        self.client.force_authenticate(self.teacher)
+        reviewed = self.client.patch(
+            self.review_url(assessment, submission, answer),
+            {
+                "rubric_scores": [
+                    {"criterion_id": criteria[0].pk, "points_awarded": 5},
+                    {"criterion_id": criteria[1].pk, "points_awarded": 3},
+                ],
+                "feedback": "Good explanation; add one more example.",
+            },
+            format="json",
+        )
+        self.assertEqual(reviewed.status_code, status.HTTP_200_OK)
+
+        result_url = reverse(
+            "assessments:assigned-result",
+            kwargs={"assignment_id": assignment.pk},
+        )
+        self.client.force_authenticate(self.student)
+        withheld = self.client.get(result_url)
+        self.assertEqual(withheld.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(withheld.data["code"], "result.not_released")
+        self.assertNotIn("graded_essays", withheld.data)
+
+        close_assessment(assessment.pk, self.teacher)
+        release_assessment_results(assessment.pk, self.teacher)
+        released = self.client.get(result_url)
+        self.assertEqual(released.status_code, status.HTTP_200_OK)
+        self.assertEqual(released.data["id"], submission.pk)
+        self.assertEqual(len(released.data["graded_essays"]), 1)
+        essay = released.data["graded_essays"][0]
+        self.assertEqual(
+            set(essay),
+            {
+                "id", "question_id", "question_prompt", "question_points",
+                "text_response", "points_awarded", "teacher_feedback",
+                "reviewed_at", "rubric_scores",
+            },
+        )
+        self.assertEqual(essay["question_prompt"], "Explain your reasoning.")
+        self.assertEqual(essay["points_awarded"], 8)
+        self.assertEqual(essay["question_points"], 10)
+        self.assertEqual(
+            [
+                (row["title"], row["points_awarded"], row["max_points"])
+                for row in essay["rubric_scores"]
+            ],
+            [("Reasoning", 5, 6), ("Clarity", 3, 4)],
+        )
+        self.assertEqual(
+            essay["teacher_feedback"],
+            "Good explanation; add one more example.",
+        )
+        self.assertNotIn("suggestion", str(released.data).lower())
+        self.assertNotIn("justification", str(released.data).lower())
+
+        other_student = get_user_model().objects.create_user(
+            username="essay-other-student",
+            role=get_user_model().Role.STUDENT,
+        )
+        self.client.force_authenticate(other_student)
+        self.assertEqual(
+            self.client.get(result_url).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
 
     def test_student_pending_result_does_not_expose_rubric(self):
         assessment, assignment, question, _criteria = self.make_essay()

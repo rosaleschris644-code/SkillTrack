@@ -75,6 +75,7 @@ const submittedResult: SubmissionResult = {
   total_points: 3,
   percentage: 100,
   skill_breakdown: [],
+  graded_essays: [],
 };
 
 beforeEach(() => {

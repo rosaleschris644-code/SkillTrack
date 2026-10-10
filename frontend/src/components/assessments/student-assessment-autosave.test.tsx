@@ -75,6 +75,7 @@ const submittedResult: SubmissionResult = {
   total_points: 2,
   percentage: 100,
   skill_breakdown: [],
+  graded_essays: [],
 };
 
 function deferred<T>() {

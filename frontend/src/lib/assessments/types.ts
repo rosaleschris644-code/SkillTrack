@@ -378,6 +378,7 @@ export interface SubmissionResult {
   total_points: number;
   percentage: number;
   skill_breakdown: SkillBreakdownEntry[];
+  graded_essays: FinalizedEssayAnswer[];
 }
 
 export interface WithheldSubmissionReceipt {
@@ -2964,6 +2965,7 @@ export function parseSubmissionResult(value: unknown): SubmissionResult | null {
   }
 
   const skillBreakdown = parseSkillBreakdown(value.skill_breakdown);
+  const gradedEssays = parseFinalizedEssayAnswers(value.graded_essays);
   const {
     id,
     assignment_id,
@@ -2985,7 +2987,8 @@ export function parseSubmissionResult(value: unknown): SubmissionResult | null {
     !isIntegerAtLeast(earned_points, 0) ||
     !isIntegerAtLeast(total_points, 0) ||
     !isIntegerAtLeast(percentage, 0) ||
-    !skillBreakdown
+    !skillBreakdown ||
+    gradedEssays === null
   ) {
     return null;
   }
@@ -3001,6 +3004,7 @@ export function parseSubmissionResult(value: unknown): SubmissionResult | null {
     total_points,
     percentage,
     skill_breakdown: skillBreakdown,
+    graded_essays: gradedEssays,
   };
 }
 
@@ -3015,6 +3019,7 @@ const SUBMISSION_RESULT_KEYS = [
   "total_points",
   "percentage",
   "skill_breakdown",
+  "graded_essays",
 ] as const;
 
 const WITHHELD_SUBMISSION_RECEIPT_KEYS = [

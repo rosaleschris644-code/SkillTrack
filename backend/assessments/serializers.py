@@ -1134,6 +1134,7 @@ class SubmissionResultSerializer(serializers.ModelSerializer):
     )
     percentage = serializers.SerializerMethodField()
     skill_breakdown = serializers.SerializerMethodField()
+    graded_essays = serializers.SerializerMethodField()
 
     class Meta:
         model = Submission
@@ -1148,6 +1149,7 @@ class SubmissionResultSerializer(serializers.ModelSerializer):
             "total_points",
             "percentage",
             "skill_breakdown",
+            "graded_essays",
         )
         read_only_fields = fields
 
@@ -1159,6 +1161,19 @@ class SubmissionResultSerializer(serializers.ModelSerializer):
             self.context["skill_breakdown"],
             many=True,
         ).data
+
+    def get_graded_essays(self, obj):
+        """Return only finalized Teacher-reviewed Essay grading."""
+        graded = (
+            obj.answers.filter(
+                question__question_type=Question.QuestionType.ESSAY,
+                reviewed_by__isnull=False,
+            )
+            .select_related("question")
+            .prefetch_related("rubric_scores__criterion")
+            .order_by("question__position", "id")
+        )
+        return FinalizedEssayAnswerSerializer(graded, many=True).data
 
 
 class WithheldSubmissionReceiptSerializer(serializers.ModelSerializer):
@@ -1350,7 +1365,6 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
     is_official = serializers.SerializerMethodField()
     grading_pending = serializers.SerializerMethodField()
     pending_answers = serializers.SerializerMethodField()
-    graded_essays = serializers.SerializerMethodField()
 
     class Meta(SubmissionResultSerializer.Meta):
         fields = (
@@ -1407,20 +1421,6 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
             ),
             many=True,
         ).data
-
-    def get_graded_essays(self, obj):
-        """Teacher-only immutable score/feedback readback; never student data."""
-        graded = (
-            obj.answers.filter(
-                question__question_type=Question.QuestionType.ESSAY,
-                reviewed_by__isnull=False,
-            )
-            .select_related("question")
-            .prefetch_related("rubric_scores__criterion")
-            .order_by("question__position", "id")
-        )
-        return FinalizedEssayAnswerSerializer(graded, many=True).data
-
 
 class StudentAnswerInputSerializer(ExactFieldsSerializer):
     question_id = serializers.JSONField()

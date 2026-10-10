@@ -35,6 +35,7 @@ describe("assessment result presentation", () => {
           submitted_at: "2026-01-01T00:00:00Z",
           ...score,
           skill_breakdown: skillBreakdown,
+          graded_essays: [],
         }}
       />,
     );
@@ -44,6 +45,108 @@ describe("assessment result presentation", () => {
     expect(screen.getByText("Percentage")).toBeInTheDocument();
     expect(screen.getByText("67%")).toBeInTheDocument();
     expect(screen.getByText("Evidence")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Essay grading" })).not.toBeInTheDocument();
+  });
+
+  it("shows finalized Essay rubric points and Teacher feedback", () => {
+    render(
+      <StudentAssessmentResult
+        result={{
+          id: 4,
+          assignment_id: 5,
+          assessment_id: 6,
+          assessment_title: "Writing assessment",
+          status: "SCORED",
+          submitted_at: "2026-01-01T00:00:00Z",
+          earned_points: 4,
+          total_points: 5,
+          percentage: 80,
+          skill_breakdown: [],
+          graded_essays: [
+            {
+              id: 20,
+              question_id: 30,
+              question_prompt: "Explain your conclusion.",
+              question_points: 5,
+              text_response: "My conclusion.",
+              points_awarded: 4,
+              teacher_feedback: "Strong reasoning. Add a final example.",
+              reviewed_at: "2026-01-02T00:00:00Z",
+              rubric_scores: [
+                {
+                  criterion_id: 40,
+                  position: 1,
+                  title: "Reasoning",
+                  description: "Uses sound reasoning.",
+                  max_points: 3,
+                  points_awarded: 3,
+                },
+                {
+                  criterion_id: 41,
+                  position: 2,
+                  title: "Evidence",
+                  description: "Supports the conclusion.",
+                  max_points: 2,
+                  points_awarded: 1,
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "Essay grading" })).toBeInTheDocument();
+    expect(screen.getByText("Explain your conclusion.")).toBeInTheDocument();
+    expect(screen.getByText("Score 4 / 5")).toBeInTheDocument();
+    expect(screen.getByText("Reasoning")).toBeInTheDocument();
+    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Teacher feedback" })).toBeInTheDocument();
+    expect(screen.getByText("Strong reasoning. Add a final example.")).toBeInTheDocument();
+    expect(screen.queryByText("My conclusion.")).not.toBeInTheDocument();
+  });
+
+  it("handles finalized Essay grading without written feedback", () => {
+    render(
+      <StudentAssessmentResult
+        result={{
+          id: 4,
+          assignment_id: 5,
+          assessment_id: 6,
+          assessment_title: "Writing assessment",
+          status: "SCORED",
+          submitted_at: "2026-01-01T00:00:00Z",
+          earned_points: 5,
+          total_points: 5,
+          percentage: 100,
+          skill_breakdown: [],
+          graded_essays: [
+            {
+              id: 20,
+              question_id: 30,
+              question_prompt: "Explain your conclusion.",
+              question_points: 5,
+              text_response: "My conclusion.",
+              points_awarded: 5,
+              teacher_feedback: "",
+              reviewed_at: "2026-01-02T00:00:00Z",
+              rubric_scores: [
+                {
+                  criterion_id: 40,
+                  position: 1,
+                  title: "Reasoning",
+                  description: "Uses sound reasoning.",
+                  max_points: 5,
+                  points_awarded: 5,
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("No written feedback was provided.")).toBeInTheDocument();
   });
 
   it("keeps teacher results readable with the assessment title and score", () => {

@@ -879,6 +879,7 @@ describe("student result release parsers", () => {
     total_points: 5,
     percentage: 80,
     skill_breakdown: [],
+    graded_essays: [],
   } as const;
   const withheld = {
     assignment_id: 3,
@@ -892,6 +893,47 @@ describe("student result release parsers", () => {
     expect(parseStudentSubmissionResponse(withheld)).toEqual(withheld);
     expect(parseStudentSubmissionResponse({ ...withheld, earned_points: 4 })).toBeNull();
     expect(parseStudentSubmissionResponse({ ...withheld, result_available: true })).toBeNull();
+  });
+
+  it("strictly parses finalized Essay grading without accepting private fields", () => {
+    const essay = {
+      id: 44,
+      question_id: 12,
+      question_prompt: "Explain the water cycle.",
+      question_points: 5,
+      text_response: "Water evaporates and condenses.",
+      points_awarded: 3,
+      teacher_feedback: "Add a little more detail.",
+      reviewed_at: "2026-10-10T10:00:00Z",
+      rubric_scores: [
+        {
+          criterion_id: 91,
+          position: 1,
+          title: "Accuracy",
+          description: "Correct science",
+          max_points: 3,
+          points_awarded: 2,
+        },
+        {
+          criterion_id: 92,
+          position: 2,
+          title: "Clarity",
+          description: "Clear writing",
+          max_points: 2,
+          points_awarded: 1,
+        },
+      ],
+    };
+    const result = { ...scored, earned_points: 3, percentage: 60, graded_essays: [essay] };
+
+    expect(parseStudentSubmissionResponse(result)).toEqual(result);
+    expect(parseStudentSubmissionResponse({ ...result, graded_essays: undefined })).toBeNull();
+    expect(
+      parseStudentSubmissionResponse({
+        ...result,
+        graded_essays: [{ ...essay, ai_suggestion: "private" }],
+      }),
+    ).toBeNull();
   });
 
   it("only recognizes safe not-submitted and withheld-result errors", () => {

@@ -76,6 +76,7 @@ const scoredResult: SubmissionResult = {
   total_points: 1,
   percentage: 100,
   skill_breakdown: [],
+  graded_essays: [],
 };
 
 const expiredAttemptTiming = {

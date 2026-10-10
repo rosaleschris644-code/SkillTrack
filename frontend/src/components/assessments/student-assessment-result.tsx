@@ -62,6 +62,59 @@ export function StudentAssessmentResult({
         </dl>
       </div>
 
+      {result.graded_essays.length > 0 ? (
+        <section aria-labelledby="essay-grading-heading" className="mt-6">
+          <h2
+            id="essay-grading-heading"
+            className="text-lg font-semibold text-foreground"
+          >
+            Essay grading
+          </h2>
+          <div className="mt-4 space-y-4">
+            {result.graded_essays.map((essay) => (
+              <article
+                key={essay.id}
+                className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
+              >
+                <h3 className="font-semibold text-foreground">
+                  {essay.question_prompt}
+                </h3>
+                <p className="mt-1 text-sm font-medium text-muted-foreground">
+                  Score {essay.points_awarded} / {essay.question_points}
+                </p>
+                <h4 className="mt-4 text-sm font-semibold text-foreground">
+                  Rubric scores
+                </h4>
+                <dl className="mt-2 divide-y divide-border rounded-lg border border-border">
+                  {essay.rubric_scores.map((criterion) => (
+                    <div
+                      key={criterion.criterion_id}
+                      className="flex flex-wrap items-start justify-between gap-3 p-3"
+                    >
+                      <dt className="min-w-0 flex-1 text-sm font-medium text-foreground">
+                        {criterion.title}
+                      </dt>
+                      <dd className="shrink-0 text-sm font-semibold text-foreground">
+                        {criterion.points_awarded} / {criterion.max_points}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="mt-4">
+                  <h4 className="text-sm font-semibold text-foreground">
+                    Teacher feedback
+                  </h4>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">
+                    {essay.teacher_feedback.trim() ||
+                      "No written feedback was provided."}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {result.skill_breakdown.length > 0 ? (
         <section aria-labelledby="skill-breakdown-heading" className="mt-6">
           <h2
