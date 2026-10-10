@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { TeacherResultList } from "@/components/assessments/teacher-result-list";
+import { TeacherReviewQueue } from "@/components/assessments/teacher-review-queue";
 import { Button } from "@/components/ui/button";
 import {
   loadManagedAssessments,
@@ -46,6 +47,7 @@ export function AssessmentResultsListPage({
   const [title, setTitle] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
+  const [reviewing, setReviewing] = useState(false);
 
   useEffect(() => {
     if (!assessmentId) {
@@ -181,7 +183,22 @@ export function AssessmentResultsListPage({
     );
   } else {
     content = (
-      <TeacherResultList assessmentId={assessmentId} results={phase.results} />
+      reviewing ? (
+        <TeacherReviewQueue assessmentId={assessmentId} onExit={() => {
+          setReviewing(false);
+          setPhase({ kind: "loading" });
+          setRequestVersion((value) => value + 1);
+        }} />
+      ) : (
+        <>
+          {phase.results.some((result) => result.grading_pending) ? (
+            <Button className="mb-5" onClick={() => setReviewing(true)}>
+              Review queue ({phase.results.filter((result) => result.grading_pending).length})
+            </Button>
+          ) : null}
+          <TeacherResultList assessmentId={assessmentId} results={phase.results} />
+        </>
+      )
     );
   }
 

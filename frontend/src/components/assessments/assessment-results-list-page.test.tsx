@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +18,11 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
 vi.mock("@/components/assessments/teacher-result-list", () => ({
   TeacherResultList: () => <div>Results rendered</div>,
 }));
+vi.mock("@/components/assessments/teacher-review-queue", () => ({
+  TeacherReviewQueue: ({ assessmentId, onExit }: { assessmentId: number; onExit: () => void }) => (
+    <div>Queue for {assessmentId}<button onClick={onExit}>Back to results</button></div>
+  ),
+}));
 
 import { AssessmentResultsListPage } from "@/components/assessments/assessment-results-list-page";
 
@@ -26,6 +32,24 @@ beforeEach(() => {
 });
 
 describe("AssessmentResultsListPage lifecycle metadata", () => {
+  it("offers the queue only for pending submissions and refreshes results on return", async () => {
+    const user = userEvent.setup();
+    mocks.loadTeacherResults.mockResolvedValue({ ok: true, status: 200, data: [
+      { submission_id: 1, grading_pending: true },
+      { submission_id: 2, grading_pending: true },
+      { submission_id: 3, grading_pending: false },
+    ] });
+    mocks.loadManagedAssessments.mockResolvedValue({ ok: true, data: [] });
+    render(<AssessmentResultsListPage assessmentId="9" />);
+    await user.click(await screen.findByRole("button", { name: "Review queue (2)" }));
+    expect(screen.getByText("Queue for 9")).toBeInTheDocument();
+    expect(screen.queryByText("Results rendered")).not.toBeInTheDocument();
+    mocks.loadTeacherResults.mockResolvedValue({ ok: true, status: 200, data: [] });
+    await user.click(screen.getByRole("button", { name: "Back to results" }));
+    expect(await screen.findByText("Results rendered")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Review queue/ })).not.toBeInTheDocument();
+    expect(mocks.loadTeacherResults).toHaveBeenCalledTimes(2);
+  });
   it("returns unavailable results to the Assessment management hub", () => {
     render(<AssessmentResultsListPage assessmentId="" />);
 

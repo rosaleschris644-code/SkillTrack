@@ -1,9 +1,10 @@
 "use client";
 
 import { Check, CircleAlert, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { clearGradingDraft, readGradingDraft, writeGradingDraft } from "@/lib/assessments/teacher-grading-drafts";
 import {
   requestEssayGradingSuggestion,
   reviewPendingStudentAnswer,
@@ -27,6 +28,9 @@ interface TeacherPendingGradingPanelProps {
   result: TeacherResultDetail;
   onResultChange: (result: TeacherResultDetail) => void;
   onReload: () => void;
+  onUnsavedChange?: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
+  recoveryTeacherId?: number;
 }
 
 function responseLines(answer: PendingStudentAnswer): string[] {
@@ -46,6 +50,8 @@ interface EssayGradingFormProps {
   isPending: boolean;
   onReload: () => void;
   onSubmit: (input: TeacherGradingInput) => void;
+  onWorkChange: (answerId: number, dirty: boolean) => void;
+  recoveryTeacherId?: number;
 }
 
 function suggestionErrorMessage(
@@ -70,9 +76,14 @@ function EssayGradingForm({
   isPending,
   onReload,
   onSubmit,
+  onWorkChange,
+  recoveryTeacherId,
 }: EssayGradingFormProps) {
-  const [scores, setScores] = useState<Record<number, string>>({});
-  const [feedback, setFeedback] = useState("");
+  const scope = recoveryTeacherId ? { teacherId: recoveryTeacherId, assessmentId, submissionId } : null;
+  const [recovered] = useState(() => scope ? readGradingDraft(scope, answer) : null);
+  const [scores, setScores] = useState<Record<number, string>>(recovered?.scores ?? {});
+  const [feedback, setFeedback] = useState(recovered?.feedback ?? "");
+  const [storageFailed, setStorageFailed] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
   const [suggestion, setSuggestion] = useState<EssayGradingSuggestion | null>(null);
@@ -81,7 +92,16 @@ function EssayGradingForm({
   const [suggestionApplied, setSuggestionApplied] = useState(false);
   const suggestionControllerRef = useRef<AbortController | null>(null);
 
+  function persist(nextScores: Record<number, string>, nextFeedback: string) {
+    if (scope) setStorageFailed(!writeGradingDraft(scope, answer.id, { scores: nextScores, feedback: nextFeedback }));
+  }
+
   useEffect(() => () => suggestionControllerRef.current?.abort(), []);
+  const dirty = Object.values(scores).some((value) => value !== "") || feedback !== "" || isConfirming;
+  useEffect(() => {
+    onWorkChange(answer.id, dirty);
+    return () => onWorkChange(answer.id, false);
+  }, [answer.id, dirty, onWorkChange]);
 
   async function generateSuggestion() {
     if (suggestionControllerRef.current || isPending) return;
@@ -119,15 +139,15 @@ function EssayGradingForm({
 
   function applySuggestion() {
     if (!suggestion) return;
-    setScores(
-      Object.fromEntries(
+    const nextScores = Object.fromEntries(
         suggestion.criterion_suggestions.map((item) => [
           item.criterion_id,
           String(item.points_awarded),
         ]),
-      ),
     );
+    setScores(nextScores);
     setFeedback(suggestion.overall_feedback);
+    persist(nextScores, suggestion.overall_feedback);
     setValidationError(null);
     setSuggestionApplied(true);
   }
@@ -205,6 +225,8 @@ function EssayGradingForm({
 
   return (
     <div className="mt-4">
+      {recovered ? <p role="status" className="mb-3 text-sm text-muted-foreground">Unsaved grading edits restored. Review them before confirming the final grade.</p> : null}
+      {storageFailed ? <p role="status" className="mb-3 text-sm text-muted-foreground">Draft recovery is unavailable in this browser. Keep this page open until you save the grade.</p> : null}
       <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/20">
         <p className="text-sm font-semibold text-foreground">
           Optional AI grading suggestion
@@ -337,10 +359,12 @@ function EssayGradingForm({
                   value={scores[criterion.id] ?? ""}
                   disabled={isPending}
                   onChange={(event) => {
-                    setScores((current) => ({
-                      ...current,
+                    const nextScores = {
+                      ...scores,
                       [criterion.id]: event.target.value,
-                    }));
+                    };
+                    setScores(nextScores);
+                    persist(nextScores, feedback);
                     setValidationError(null);
                   }}
                   className="mt-2 h-11 w-full rounded-xl border border-input bg-background px-3 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:opacity-70"
@@ -356,7 +380,10 @@ function EssayGradingForm({
           value={feedback}
           maxLength={5000}
           disabled={isPending}
-          onChange={(event) => setFeedback(event.target.value)}
+          onChange={(event) => {
+            setFeedback(event.target.value);
+            persist(scores, event.target.value);
+          }}
           className="mt-2 min-h-28 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:opacity-70"
         />
       </label>
@@ -404,20 +431,37 @@ export function TeacherPendingGradingPanel({
   result,
   onResultChange,
   onReload,
+  onUnsavedChange,
+  onBusyChange,
+  recoveryTeacherId,
 }: TeacherPendingGradingPanelProps) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [pendingAnswerId, setPendingAnswerId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const [editedAnswers, setEditedAnswers] = useState<Set<number>>(() => new Set());
+  const onWorkChange = useCallback((answerId: number, dirty: boolean) => {
+    setEditedAnswers((current) => {
+      if (current.has(answerId) === dirty) return current;
+      const next = new Set(current);
+      if (dirty) next.add(answerId);
+      else next.delete(answerId);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    onUnsavedChange?.(editedAnswers.size > 0 || confirmation !== null);
+  }, [editedAnswers, confirmation, onUnsavedChange]);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
   async function submitDecision(answerId: number, input: TeacherGradingInput) {
-    if (pendingAnswerId !== null) return;
+    if (controllerRef.current) return;
 
     const controller = new AbortController();
     controllerRef.current = controller;
     setPendingAnswerId(answerId);
+    onBusyChange?.(true);
     setError(null);
     try {
       const response = await reviewPendingStudentAnswer(
@@ -429,6 +473,12 @@ export function TeacherPendingGradingPanel({
       );
       if (controller.signal.aborted) return;
       if (response.ok) {
+        if (recoveryTeacherId && response.data.id === result.id &&
+          response.data.assessment_id === assessmentId &&
+          response.data.assignment_id === result.assignment_id &&
+          !response.data.pending_answers.some((answer) => answer.id === answerId)) {
+          clearGradingDraft({ teacherId: recoveryTeacherId, assessmentId, submissionId: result.id }, answerId);
+        }
         setConfirmation(null);
         onResultChange(response.data);
       } else {
@@ -439,6 +489,7 @@ export function TeacherPendingGradingPanel({
     } finally {
       if (!controller.signal.aborted) setPendingAnswerId(null);
       if (controllerRef.current === controller) controllerRef.current = null;
+      if (!controller.signal.aborted) onBusyChange?.(false);
     }
   }
 
@@ -563,6 +614,8 @@ export function TeacherPendingGradingPanel({
                   isPending={pendingAnswerId !== null}
                   onReload={onReload}
                   onSubmit={(input) => void submitDecision(answer.id, input)}
+                  onWorkChange={onWorkChange}
+                  recoveryTeacherId={recoveryTeacherId}
                 />
               ) : selected ? (
                 <div

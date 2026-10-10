@@ -16,6 +16,7 @@ vi.mock("@/lib/assessments/client", () => ({
 
 import { TeacherPendingGradingPanel } from "@/components/assessments/teacher-pending-grading-panel";
 import type { TeacherResultDetail } from "@/lib/assessments/types";
+import { writeGradingDraft } from "@/lib/assessments/teacher-grading-drafts";
 
 const pendingResult: TeacherResultDetail = {
   id: 44,
@@ -140,6 +141,49 @@ describe("TeacherPendingGradingPanel", () => {
       expect.any(AbortSignal),
     );
     expect(onResultChange).toHaveBeenCalledWith(finalizedResult);
+  });
+
+  it("restores an over-maximum draft score and blocks finalization until corrected", async () => {
+    const user = userEvent.setup();
+    const result: TeacherResultDetail = {
+      ...pendingEssayResult,
+      pending_answers: [{
+        ...pendingEssayResult.pending_answers[0],
+        rubric_criteria: [{ ...pendingEssayResult.pending_answers[0].rubric_criteria[0], max_points: 5 }],
+      }],
+    };
+    writeGradingDraft({ teacherId: 9, assessmentId: 7, submissionId: result.id }, 56, {
+      scores: { 91: "6" },
+      feedback: "Preserve this Teacher feedback.",
+    });
+    mocks.reviewPendingStudentAnswer.mockResolvedValue({ ok: true, status: 200, data: finalizedResult });
+    render(
+      <TeacherPendingGradingPanel
+        assessmentId={7}
+        result={result}
+        recoveryTeacherId={9}
+        onResultChange={vi.fn()}
+        onReload={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/Unsaved grading edits restored/)).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton")).toHaveValue(6);
+    expect(screen.getByRole("textbox", { name: "Teacher feedback" })).toHaveValue("Preserve this Teacher feedback.");
+    await user.click(screen.getByRole("button", { name: "Review final grade" }));
+    expect(await screen.findByText(/Enter a whole-number score/)).toBeInTheDocument();
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "5");
+    await user.click(screen.getByRole("button", { name: "Review final grade" }));
+    await user.click(screen.getByRole("button", { name: "Confirm final grade" }));
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledWith(
+      7,
+      result.id,
+      56,
+      { rubric_scores: [{ criterion_id: 91, points_awarded: 5 }], feedback: "Preserve this Teacher feedback." },
+      expect.any(AbortSignal),
+    );
   });
 
   it("prevents duplicate grading dispatch while a request is pending", async () => {
