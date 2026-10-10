@@ -6,6 +6,10 @@ vi.mock("@/lib/assessments/handlers", () => ({
   handleAssessmentMutation: vi.fn(),
 }));
 
+vi.mock("@/lib/assessments/backend", () => ({
+  requestAssessmentBackend: vi.fn(),
+}));
+
 import * as resultRoute from "@/app/api/assessments/[assessmentId]/submissions/[submissionId]/result/route";
 import * as recommendationRoute from "@/app/api/assessments/[assessmentId]/submissions/[submissionId]/recommendation/route";
 import * as generateRoute from "@/app/api/assessments/[assessmentId]/submissions/[submissionId]/recommendation/generate/route";
@@ -15,6 +19,7 @@ import {
   handleAssessmentGet,
   handleAssessmentMutation,
 } from "@/lib/assessments/handlers";
+import { requestAssessmentBackend } from "@/lib/assessments/backend";
 import {
   parseTeacherRecommendation,
   parseTeacherResultDetail,
@@ -24,6 +29,7 @@ import {
 const mockAction = vi.mocked(handleAssessmentAction);
 const mockGet = vi.mocked(handleAssessmentGet);
 const mockMutation = vi.mocked(handleAssessmentMutation);
+const mockBackend = vi.mocked(requestAssessmentBackend);
 const context = {
   params: Promise.resolve({ assessmentId: "12", submissionId: "34" }),
 };
@@ -32,6 +38,7 @@ beforeEach(() => {
   mockAction.mockReset();
   mockGet.mockReset();
   mockMutation.mockReset();
+  mockBackend.mockReset();
 });
 
 describe("official result submission-specific BFF routes", () => {
@@ -72,8 +79,15 @@ describe("official result submission-specific BFF routes", () => {
 
   it("forwards answer grading through strict IDs, success, and conflict parsers", async () => {
     const sentinel = new Response(null, { status: 200 });
-    mockMutation.mockResolvedValueOnce(sentinel);
-    const request = new Request("http://localhost", { method: "PATCH" });
+    mockBackend.mockResolvedValueOnce(sentinel);
+    const request = new Request("http://localhost:3000/api", {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+      },
+      body: JSON.stringify({ decision: "accept" }),
+    });
 
     await expect(
       gradingRoute.PATCH(request, {
@@ -85,14 +99,97 @@ describe("official result submission-specific BFF routes", () => {
       }),
     ).resolves.toBe(sentinel);
 
-    expect(mockMutation).toHaveBeenCalledWith(
-      request,
-      "/api/assessments/12/submissions/34/answers/56/review/",
-      "PATCH",
-      parseTeacherResultDetail,
-      new Set([409]),
-      parseGradingApiError,
+    expect(mockBackend).toHaveBeenCalledWith({
+      path: "/api/assessments/12/submissions/34/answers/56/review/",
+      method: "PATCH",
+      body: { decision: "accept" },
+      parseSuccess: parseTeacherResultDetail,
+      passthroughErrorStatuses: new Set([409]),
+      parsePassthroughError: parseGradingApiError,
+    });
+  });
+
+  it("strictly forwards a complete Essay rubric grading body", async () => {
+    const sentinel = new Response(null, { status: 200 });
+    mockBackend.mockResolvedValueOnce(sentinel);
+    const body = {
+      rubric_scores: [
+        { criterion_id: 91, points_awarded: 2 },
+        { criterion_id: 92, points_awarded: 1 },
+      ],
+      feedback: "Clear but incomplete.",
+    };
+
+    await expect(
+      gradingRoute.PATCH(
+        new Request("http://localhost:3000/api", {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            origin: "http://localhost:3000",
+          },
+          body: JSON.stringify(body),
+        }),
+        {
+          params: Promise.resolve({
+            assessmentId: "12",
+            submissionId: "34",
+            answerId: "56",
+          }),
+        },
+      ),
+    ).resolves.toBe(sentinel);
+    expect(mockBackend).toHaveBeenCalledWith(
+      expect.objectContaining({ body }),
     );
+  });
+
+  it("rejects incomplete or mixed grading requests before forwarding", async () => {
+    const response = await gradingRoute.PATCH(
+      new Request("http://localhost:3000/api", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({
+          decision: "accept",
+          rubric_scores: [{ criterion_id: 91, points_awarded: 2 }],
+          feedback: "",
+        }),
+      }),
+      {
+        params: Promise.resolve({
+          assessmentId: "12",
+          submissionId: "34",
+          answerId: "56",
+        }),
+      },
+    );
+    expect(response.status).toBe(400);
+    expect(mockBackend).not.toHaveBeenCalled();
+  });
+
+  it("rejects cross-origin grading mutations before reading or forwarding them", async () => {
+    const response = await gradingRoute.PATCH(
+      new Request("http://localhost:3000/api", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://attacker.example",
+        },
+        body: JSON.stringify({ decision: "accept" }),
+      }),
+      {
+        params: Promise.resolve({
+          assessmentId: "12",
+          submissionId: "34",
+          answerId: "56",
+        }),
+      },
+    );
+    expect(response.status).toBe(403);
+    expect(mockBackend).not.toHaveBeenCalled();
   });
 
   it.each(["0", "-1", "bad"])(

@@ -305,6 +305,7 @@ class AuthoringAPIView(APIView):
             queryset = queryset.prefetch_related(
                 "questions__choices",
                 "questions__accepted_answer_groups__alternatives",
+                "questions__rubric_criteria",
                 "questions__skills",
             )
         return get_object_or_404(queryset, pk=assessment_id)
@@ -733,6 +734,7 @@ class AssessmentDuplicateView(APIView):
             .prefetch_related(
                 "questions__choices",
                 "questions__accepted_answer_groups__alternatives",
+                "questions__rubric_criteria",
                 "questions__skills",
             )
             .get(pk=duplicate.pk)
@@ -759,6 +761,7 @@ class AssessmentDetailView(AuthoringAPIView):
             .prefetch_related(
                 "questions__choices",
                 "questions__accepted_answer_groups__alternatives",
+                "questions__rubric_criteria",
                 "questions__skills",
             ),
             pk=assessment_id,
@@ -1045,7 +1048,13 @@ class TeacherAnswerReviewView(APIView):
                 submission_id,
                 answer_id,
                 request.user,
-                accepted=serializer.validated_data["decision"] == "accept",
+                accepted=(
+                    serializer.validated_data["decision"] == "accept"
+                    if "decision" in serializer.validated_data
+                    else None
+                ),
+                rubric_scores=serializer.validated_data.get("rubric_scores"),
+                feedback=serializer.validated_data.get("feedback", ""),
             )
         except DjangoValidationError as exc:
             if getattr(exc, "code", None) != GRADING_INVALID_TRANSITION_CODE:
@@ -1219,6 +1228,7 @@ class QuestionListCreateView(AuthoringAPIView):
         questions = assessment.questions.prefetch_related(
             "choices",
             "accepted_answer_groups__alternatives",
+            "rubric_criteria",
             "skills",
         ).all()
         return Response(QuestionReadSerializer(questions, many=True).data)
@@ -1244,6 +1254,7 @@ class QuestionDetailView(AuthoringAPIView):
         question = Question.objects.prefetch_related(
             "choices",
             "accepted_answer_groups__alternatives",
+            "rubric_criteria",
             "skills",
         ).get(pk=question.pk)
         return Response(QuestionReadSerializer(question).data)
@@ -1611,6 +1622,7 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
             Assessment.objects.prefetch_related(
                 "questions__choices",
                 "questions__accepted_answer_groups__alternatives",
+                "questions__rubric_criteria",
             )
             .filter(pk=assignment.assessment_id)
             .get()

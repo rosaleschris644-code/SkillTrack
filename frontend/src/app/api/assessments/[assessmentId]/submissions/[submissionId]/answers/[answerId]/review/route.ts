@@ -1,9 +1,14 @@
-import { handleAssessmentMutation } from "@/lib/assessments/handlers";
+import { requestAssessmentBackend } from "@/lib/assessments/backend";
 import {
   parseGradingApiError,
+  parseTeacherGradingInput,
   parseTeacherResultDetail,
 } from "@/lib/assessments/types";
-import { parsePositiveResourceId } from "@/lib/assessments/validation";
+import {
+  parsePositiveResourceId,
+  readJsonObject,
+} from "@/lib/assessments/validation";
+import { validateMutationOrigin } from "@/lib/auth/origin";
 import { apiError } from "@/lib/auth/responses";
 
 interface RouteContext {
@@ -25,12 +30,22 @@ export async function PATCH(request: Request, context: RouteContext) {
     return apiError("Not found.", 404);
   }
 
-  return handleAssessmentMutation(
-    request,
-    `/api/assessments/${parsedAssessmentId}/submissions/${parsedSubmissionId}/answers/${parsedAnswerId}/review/`,
-    "PATCH",
-    parseTeacherResultDetail,
-    PASSTHROUGH_STATUSES,
-    parseGradingApiError,
-  );
+  const originError = validateMutationOrigin(request);
+  if (originError) return originError;
+
+  const parsedBody = await readJsonObject(request);
+  if (parsedBody.error) return parsedBody.error;
+  const grading = parseTeacherGradingInput(parsedBody.body);
+  if (!grading) {
+    return apiError("The grading request is invalid.", 400);
+  }
+
+  return requestAssessmentBackend({
+    path: `/api/assessments/${parsedAssessmentId}/submissions/${parsedSubmissionId}/answers/${parsedAnswerId}/review/`,
+    method: "PATCH",
+    body: { ...grading },
+    parseSuccess: parseTeacherResultDetail,
+    passthroughErrorStatuses: PASSTHROUGH_STATUSES,
+    parsePassthroughError: parseGradingApiError,
+  });
 }

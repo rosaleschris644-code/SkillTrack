@@ -52,6 +52,7 @@ const assessment: AssessmentDetail = {
       points: 2,
       explanation: "Second explanation",
       accepted_answer_groups: [],
+      rubric_criteria: [],
       skills: [],
       choices: [
         { id: 203, text: "Later choice", position: 2, is_correct: false },
@@ -66,6 +67,7 @@ const assessment: AssessmentDetail = {
       points: 1,
       explanation: "First explanation",
       accepted_answer_groups: [],
+      rubric_criteria: [],
       skills: [{ id: 11, name: "Scientific reasoning", is_active: true }],
       choices: [
         { id: 202, text: "Second choice", position: 2, is_correct: false },
@@ -172,6 +174,27 @@ describe("AssessmentReviewPage", () => {
                 ],
               },
             ],
+            rubric_criteria: [],
+            skills: [],
+          },
+          {
+            id: 302,
+            question_type: "ESSAY",
+            prompt: "Explain the process.",
+            position: 2,
+            points: 3,
+            explanation: "",
+            choices: [],
+            accepted_answer_groups: [],
+            rubric_criteria: [
+              {
+                id: 601,
+                position: 1,
+                title: "Accuracy",
+                description: "Explains the process accurately.",
+                max_points: 3,
+              },
+            ],
             skills: [],
           },
         ],
@@ -182,6 +205,9 @@ describe("AssessmentReviewPage", () => {
 
     expect(await screen.findByText("Short Answer")).toBeInTheDocument();
     expect(screen.getByText(/Photosynthesis or Photo synthesis/)).toBeInTheDocument();
+    expect(screen.getByText("Essay")).toBeInTheDocument();
+    expect(screen.getByText(/Accuracy/)).toBeInTheDocument();
+    expect(screen.getByText("Explains the process accurately.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /edit|save|delete|remove/i })).not.toBeInTheDocument();
   });
 

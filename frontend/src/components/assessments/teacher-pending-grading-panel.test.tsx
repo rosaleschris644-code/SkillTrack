@@ -32,6 +32,7 @@ const pendingResult: TeacherResultDetail = {
   attempt_number: 1,
   is_official: false,
   grading_pending: true,
+  graded_essays: [],
   pending_answers: [
     {
       id: 55,
@@ -48,6 +49,8 @@ const pendingResult: TeacherResultDetail = {
           alternatives: [{ id: 88, text: "Expected wording" }],
         },
       ],
+      rubric_criteria: [],
+      teacher_feedback: "",
     },
   ],
 };
@@ -60,6 +63,40 @@ const finalizedResult: TeacherResultDetail = {
   grading_pending: false,
   pending_answers: [],
   is_official: true,
+};
+
+const pendingEssayResult: TeacherResultDetail = {
+  ...pendingResult,
+  total_points: 5,
+  pending_answers: [
+    {
+      id: 56,
+      question_id: 67,
+      question_prompt: "Explain the water cycle.",
+      question_type: "ESSAY",
+      question_points: 5,
+      text_response: "Water evaporates and later condenses.",
+      enumeration_response: null,
+      accepted_answer_groups: [],
+      rubric_criteria: [
+        {
+          id: 91,
+          position: 1,
+          title: "Accuracy",
+          description: "Explains the stages accurately.",
+          max_points: 3,
+        },
+        {
+          id: 92,
+          position: 2,
+          title: "Clarity",
+          description: "Communicates the explanation clearly.",
+          max_points: 2,
+        },
+      ],
+      teacher_feedback: "",
+    },
+  ],
 };
 
 beforeEach(() => {
@@ -95,7 +132,7 @@ describe("TeacherPendingGradingPanel", () => {
       7,
       44,
       55,
-      "accept",
+      { decision: "accept" },
       expect.any(AbortSignal),
     );
     expect(onResultChange).toHaveBeenCalledWith(finalizedResult);
@@ -156,5 +193,52 @@ describe("TeacherPendingGradingPanel", () => {
     );
     await user.click(screen.getByRole("button", { name: "Reload result" }));
     expect(onReload).toHaveBeenCalledOnce();
+  });
+
+  it("requires complete rubric scores and explicit confirmation for Essay partial credit", async () => {
+    const user = userEvent.setup();
+    const onResultChange = vi.fn();
+    mocks.reviewPendingStudentAnswer.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...finalizedResult, earned_points: 3, total_points: 5, percentage: 60 },
+    });
+
+    render(
+      <TeacherPendingGradingPanel
+        assessmentId={7}
+        result={pendingEssayResult}
+        onResultChange={onResultChange}
+        onReload={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Water evaporates and later condenses.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Score / 3"), "2");
+    await user.click(screen.getByRole("button", { name: "Review final grade" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("every criterion");
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("Score / 2"), "1");
+    await user.type(screen.getByLabelText("Teacher feedback"), "Clear but incomplete.");
+    await user.click(screen.getByRole("button", { name: "Review final grade" }));
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+    expect(screen.getByText("Finalize this essay with 3 of 5 points?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirm final grade" }));
+
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledWith(
+      7,
+      44,
+      56,
+      {
+        rubric_scores: [
+          { criterion_id: 91, points_awarded: 2 },
+          { criterion_id: 92, points_awarded: 1 },
+        ],
+        feedback: "Clear but incomplete.",
+      },
+      expect.any(AbortSignal),
+    );
+    expect(onResultChange).toHaveBeenCalledOnce();
   });
 });

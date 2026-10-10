@@ -160,6 +160,7 @@ class Question(models.Model):
         TRUE_FALSE = "TRUE_FALSE", "True / False"
         SHORT_ANSWER = "SHORT_ANSWER", "Short answer"
         ENUMERATION = "ENUMERATION", "Enumeration"
+        ESSAY = "ESSAY", "Essay"
 
     assessment = models.ForeignKey(
         Assessment,
@@ -213,6 +214,7 @@ class Question(models.Model):
                         "TRUE_FALSE",
                         "SHORT_ANSWER",
                         "ENUMERATION",
+                        "ESSAY",
                     )
                 ),
                 name="question_type_valid",
@@ -257,6 +259,48 @@ class Choice(models.Model):
     def __str__(self):
         text_preview = self.text[:60]
         return f"Choice {self.position}: {text_preview}"
+
+
+class QuestionRubricCriterion(models.Model):
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.CASCADE,
+        related_name="rubric_criteria",
+    )
+    position = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    title = models.CharField(max_length=200)
+    description = models.TextField()
+    max_points = models.PositiveIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+    )
+
+    class Meta:
+        ordering = ("position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("question", "position"),
+                name="rubriccriterion_question_position_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(position__gte=1),
+                name="rubriccriterion_position_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(max_points__gte=1, max_points__lte=100),
+                name="rubriccriterion_points_range",
+            ),
+            models.CheckConstraint(
+                condition=~Q(title=""),
+                name="rubriccriterion_title_not_empty",
+            ),
+            models.CheckConstraint(
+                condition=~Q(description=""),
+                name="rubriccriterion_description_not_empty",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.question} - {self.title}"
 
 
 class AcceptedAnswerGroup(models.Model):
@@ -851,6 +895,7 @@ class StudentAnswer(models.Model):
         blank=True,
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    teacher_feedback = models.TextField(blank=True, default="")
 
     class Meta:
         ordering = ("question__position", "id")
@@ -908,6 +953,36 @@ class StudentAnswer(models.Model):
 
     def __str__(self):
         return f"{self.question} — {self.points_awarded}"
+
+
+class StudentAnswerRubricScore(models.Model):
+    answer = models.ForeignKey(
+        StudentAnswer,
+        on_delete=models.CASCADE,
+        related_name="rubric_scores",
+    )
+    criterion = models.ForeignKey(
+        QuestionRubricCriterion,
+        on_delete=models.PROTECT,
+        related_name="student_scores",
+    )
+    points_awarded = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ("criterion__position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("answer", "criterion"),
+                name="answerrubricscore_answer_criterion_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(points_awarded__gte=0, points_awarded__lte=100),
+                name="answerrubricscore_points_range",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.answer} - {self.points_awarded}"
 
 
 class ResultRecommendation(models.Model):

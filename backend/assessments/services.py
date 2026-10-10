@@ -26,12 +26,14 @@ from .models import AcceptedAnswerAlternative
 from .models import AcceptedAnswerGroup
 from .models import Choice
 from .models import Question
+from .models import QuestionRubricCriterion
 from .models import QuestionBankChoice
 from .models import QuestionBankItem
 from .models import QuestionBankItemSkill
 from .models import QuestionSkill
 from .models import ResultRecommendation
 from .models import StudentAnswer
+from .models import StudentAnswerRubricScore
 from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentAttempt
 from .models import StudentAssessmentDraft
@@ -254,6 +256,46 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
             question.choices.all(),
             key=lambda choice: (choice.position, choice.pk or 0),
         )
+        rubric = list(question.rubric_criteria.all())
+        if question.question_type == Question.QuestionType.ESSAY:
+            groups = list(question.accepted_answer_groups.all())
+            rubric_valid = bool(rubric) and sum(
+                criterion.max_points for criterion in rubric
+            ) == question.points
+            if choices or groups:
+                rubric_valid = False
+            for expected_position, criterion in enumerate(rubric, start=1):
+                if (
+                    criterion.position != expected_position
+                    or not criterion.title.strip()
+                    or not criterion.description.strip()
+                    or criterion.max_points < 1
+                    or criterion.max_points > 100
+                ):
+                    rubric_valid = False
+                    break
+            if not rubric_valid:
+                errors.append(
+                    AssessmentStructureError(
+                        code="question.invalid_rubric",
+                        message=(
+                            f"Question {question.position} needs a complete rubric "
+                            "whose points equal the question total."
+                        ),
+                        **identity,
+                    )
+                )
+            continue
+        if rubric:
+            errors.append(
+                AssessmentStructureError(
+                    code="question.unexpected_rubric",
+                    message=(
+                        f"Question {question.position} cannot use an Essay rubric."
+                    ),
+                    **identity,
+                )
+            )
         is_text_question = question.question_type in {
             Question.QuestionType.SHORT_ANSWER,
             Question.QuestionType.ENUMERATION,
@@ -473,6 +515,11 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
                 .filter(group__in=groups)
                 .order_by("group_id", "id")
             )
+            list(
+                QuestionRubricCriterion.objects.select_for_update()
+                .filter(question_id__in=question_ids)
+                .order_by("question_id", "position", "id")
+            )
             question_skill_links = list(
                 QuestionSkill.objects.select_for_update()
                 .filter(question_id__in=question_ids)
@@ -498,6 +545,7 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
                 Assessment.objects.prefetch_related(
                     "questions__choices",
                     "questions__accepted_answer_groups__alternatives",
+                    "questions__rubric_criteria",
                     "questions__skills",
                 )
                 .filter(pk=source.pk)
@@ -559,6 +607,16 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
                         )
                         for alternative in source_group.alternatives.all()
                     )
+                QuestionRubricCriterion.objects.bulk_create(
+                    QuestionRubricCriterion(
+                        question=duplicate_question,
+                        position=criterion.position,
+                        title=criterion.title,
+                        description=criterion.description,
+                        max_points=criterion.max_points,
+                    )
+                    for criterion in source_question.rubric_criteria.all()
+                )
                 QuestionSkill.objects.bulk_create(
                     [
                         QuestionSkill(
@@ -609,6 +667,7 @@ def publish_assessment(assessment_id, actor) -> AssessmentValidationResult:
             Assessment.objects.prefetch_related(
                 "questions__choices",
                 "questions__accepted_answer_groups__alternatives",
+                "questions__rubric_criteria",
                 "questions__skills",
             )
             .filter(pk=assessment.pk)
@@ -982,6 +1041,11 @@ def _maximum_enumeration_matches(responses, accepted_groups):
 
 
 def _score_text_response(question, answer):
+    if question.question_type == Question.QuestionType.ESSAY:
+        if not (answer.text_response or "").strip():
+            return False, 0
+        return None, None
+
     groups = [
         {
             normalize_text_answer(alternative.text)
@@ -1051,6 +1115,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             .prefetch_related(
                 "questions__choices",
                 "questions__accepted_answer_groups__alternatives",
+                "questions__rubric_criteria",
             )
             .filter(
                 pk=discovered["assessment_id"],
@@ -1148,7 +1213,7 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         submitted.extend(
             SubmittedAnswer(question_id=question_id, text_response="")
             if questions[question_id].question_type
-            == Question.QuestionType.SHORT_ANSWER
+            in {Question.QuestionType.SHORT_ANSWER, Question.QuestionType.ESSAY}
             else SubmittedAnswer(question_id=question_id, enumeration_response=())
             for question_id in missing
         )
@@ -1164,7 +1229,10 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
                     answer.choice_id is not None
                     and answer.choice_id in choices[answer.question_id]
                 )
-            elif question.question_type == Question.QuestionType.SHORT_ANSWER:
+            elif question.question_type in {
+                Question.QuestionType.SHORT_ANSWER,
+                Question.QuestionType.ESSAY,
+            }:
                 valid = answer.text_response is not None
             else:
                 valid = answer.enumeration_response is not None
@@ -1773,6 +1841,7 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
             Assessment.objects.select_for_update()
             .prefetch_related(
                 "questions__accepted_answer_groups__alternatives",
+                "questions__rubric_criteria",
             )
             .filter(pk=discovered["assessment_id"])
             .first()
@@ -1878,11 +1947,13 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
             if question.pk in selected_question_ids or question.question_type not in {
                 Question.QuestionType.SHORT_ANSWER,
                 Question.QuestionType.ENUMERATION,
+                Question.QuestionType.ESSAY,
             }:
                 continue
             answer = (
                 SubmittedAnswer(question_id=question.pk, text_response="")
-                if question.question_type == Question.QuestionType.SHORT_ANSWER
+                if question.question_type
+                in {Question.QuestionType.SHORT_ANSWER, Question.QuestionType.ESSAY}
                 else SubmittedAnswer(question_id=question.pk, enumeration_response=())
             )
             scored.append((question, None, answer, False, 0))
@@ -2227,6 +2298,11 @@ def save_student_assessment_draft(
             or (
                 questions[answer.question_id].question_type
                 == Question.QuestionType.SHORT_ANSWER
+                and answer.text_response is None
+            )
+            or (
+                questions[answer.question_id].question_type
+                == Question.QuestionType.ESSAY
                 and answer.text_response is None
             )
             or (
@@ -2731,7 +2807,9 @@ def review_pending_student_answer(
     answer_id,
     actor,
     *,
-    accepted,
+    accepted=None,
+    rubric_scores=None,
+    feedback="",
 ):
     """Atomically finalize one pending constructed response."""
     with transaction.atomic():
@@ -2782,9 +2860,91 @@ def review_pending_student_answer(
         if answer is None:
             raise Http404
 
+        is_essay = answer.question.question_type == Question.QuestionType.ESSAY
+        validated_scores = None
+        if is_essay:
+            if accepted is not None or not isinstance(rubric_scores, list):
+                raise ValidationError(
+                    GRADING_INVALID_TRANSITION_MESSAGE,
+                    code=GRADING_INVALID_TRANSITION_CODE,
+                )
+            criteria = list(
+                QuestionRubricCriterion.objects.filter(
+                    question=answer.question,
+                ).order_by("position", "id")
+            )
+            criteria_by_id = {criterion.pk: criterion for criterion in criteria}
+            parsed = {}
+            for item in rubric_scores:
+                if not isinstance(item, dict) or set(item) != {
+                    "criterion_id",
+                    "points_awarded",
+                }:
+                    raise ValidationError(
+                        GRADING_INVALID_TRANSITION_MESSAGE,
+                        code=GRADING_INVALID_TRANSITION_CODE,
+                    )
+                criterion_id = item["criterion_id"]
+                points = item["points_awarded"]
+                if isinstance(criterion_id, bool) or not isinstance(criterion_id, int):
+                    raise ValidationError(
+                        GRADING_INVALID_TRANSITION_MESSAGE,
+                        code=GRADING_INVALID_TRANSITION_CODE,
+                    )
+                criterion = criteria_by_id.get(criterion_id)
+                if (
+                    criterion is None
+                    or criterion_id in parsed
+                    or isinstance(points, bool)
+                    or not isinstance(points, int)
+                    or points < 0
+                    or points > criterion.max_points
+                ):
+                    raise ValidationError(
+                        GRADING_INVALID_TRANSITION_MESSAGE,
+                        code=GRADING_INVALID_TRANSITION_CODE,
+                    )
+                parsed[criterion_id] = points
+            if set(parsed) != set(criteria_by_id):
+                raise ValidationError(
+                    GRADING_INVALID_TRANSITION_MESSAGE,
+                    code=GRADING_INVALID_TRANSITION_CODE,
+                )
+            if not isinstance(feedback, str) or len(feedback) > 5000:
+                raise ValidationError(
+                    GRADING_INVALID_TRANSITION_MESSAGE,
+                    code=GRADING_INVALID_TRANSITION_CODE,
+                )
+            validated_scores = tuple(
+                (criterion, parsed[criterion.pk]) for criterion in criteria
+            )
+        elif (
+            not isinstance(accepted, bool)
+            or rubric_scores is not None
+            or feedback
+        ):
+            raise ValidationError(
+                GRADING_INVALID_TRANSITION_MESSAGE,
+                code=GRADING_INVALID_TRANSITION_CODE,
+            )
+
         if answer.is_correct is not None:
-            if answer.reviewed_by_id is not None and answer.is_correct is accepted:
-                return submission
+            if answer.reviewed_by_id is not None:
+                if is_essay:
+                    persisted = dict(
+                        answer.rubric_scores.values_list(
+                            "criterion_id",
+                            "points_awarded",
+                        )
+                    )
+                    requested = {
+                        criterion.pk: points
+                        for criterion, points in validated_scores
+                    }
+                    if persisted == requested and answer.teacher_feedback == feedback:
+                        return submission
+                elif answer.is_correct is accepted:
+                    return submission
             raise ValidationError(
                 GRADING_INVALID_TRANSITION_MESSAGE,
                 code=GRADING_INVALID_TRANSITION_CODE,
@@ -2800,8 +2960,21 @@ def review_pending_student_answer(
                 code=GRADING_INVALID_TRANSITION_CODE,
             )
 
-        answer.is_correct = accepted
-        answer.points_awarded = answer.question.points if accepted else 0
+        if is_essay:
+            StudentAnswerRubricScore.objects.bulk_create(
+                StudentAnswerRubricScore(
+                    answer=answer,
+                    criterion=criterion,
+                    points_awarded=points,
+                )
+                for criterion, points in validated_scores
+            )
+            answer.points_awarded = sum(points for _criterion, points in validated_scores)
+            answer.is_correct = answer.points_awarded == answer.question.points
+            answer.teacher_feedback = feedback
+        else:
+            answer.is_correct = accepted
+            answer.points_awarded = answer.question.points if accepted else 0
         answer.reviewed_by = actor
         answer.reviewed_at = timezone.now()
         answer.save(
@@ -2810,6 +2983,7 @@ def review_pending_student_answer(
                 "points_awarded",
                 "reviewed_by",
                 "reviewed_at",
+                "teacher_feedback",
             )
         )
         if not submission.answers.filter(is_correct__isnull=True).exists():

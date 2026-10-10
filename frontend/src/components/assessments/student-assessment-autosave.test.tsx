@@ -229,6 +229,52 @@ describe("student assessment draft recovery and autosave", () => {
     expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
   });
 
+  it("autosaves an Essay response as text without exposing rubric data", async () => {
+    const essayAssessment: StudentAssessmentDetail = {
+      ...assessment,
+      total_points: 5,
+      questions: [
+        {
+          id: 31,
+          question_type: "ESSAY",
+          position: 1,
+          prompt: "Explain the water cycle.",
+          points: 5,
+          response_item_count: 1,
+          choices: [],
+        },
+      ],
+    };
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={essayAssessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+    await settleEffects();
+
+    fireEvent.change(screen.getByLabelText("Your answer"), {
+      target: { value: "Water evaporates and condenses." },
+    });
+    await advanceAutosave();
+
+    expect(mocks.saveStudentAssessmentDraft).toHaveBeenCalledWith(
+      4,
+      {
+        revision: 0,
+        answers: [
+          {
+            question_id: 31,
+            text_response: "Water evaporates and condenses.",
+          },
+        ],
+      },
+      expect.any(AbortSignal),
+    );
+    expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
+  });
+
   it("queues newer changes behind an in-flight save without losing answers", async () => {
     const firstSave = deferred<{
       ok: true;

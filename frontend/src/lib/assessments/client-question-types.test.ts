@@ -16,6 +16,7 @@ describe("question type authoring client", () => {
       points: 2,
       explanation: "",
       accepted_answer_groups: [],
+      rubric_criteria: [],
       choices: [
         { id: 21, text: "True", position: 1, is_correct: false },
         { id: 22, text: "False", position: 2, is_correct: false },
@@ -53,7 +54,7 @@ describe("question type authoring client", () => {
     });
   });
 
-  it("rejects an unsupported question type in the response", async () => {
+  it("rejects an Essay response without its required rubric", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -88,6 +89,68 @@ describe("question type authoring client", () => {
       status: 502,
       fieldErrors: {},
       nonFieldError: null,
+    });
+  });
+
+  it("translates Essay rubric criteria to the backend contract", async () => {
+    const response = {
+      id: 31,
+      question_type: "ESSAY",
+      prompt: "Explain the water cycle.",
+      position: 1,
+      points: 5,
+      explanation: "",
+      accepted_answer_groups: [],
+      rubric_criteria: [
+        {
+          id: 41,
+          position: 1,
+          title: "Accuracy",
+          description: "Explains the stages accurately.",
+          max_points: 5,
+        },
+      ],
+      choices: [],
+      skills: [{ id: 7, name: "Reasoning", is_active: true }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      Response.json(response, { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      createQuestion(
+        4,
+        {
+          questionType: "ESSAY",
+          prompt: response.prompt,
+          position: 1,
+          points: 5,
+          skillIds: [7],
+          rubricCriteria: [
+            {
+              title: "Accuracy",
+              description: "Explains the stages accurately.",
+              max_points: 5,
+            },
+          ],
+        },
+        new AbortController().signal,
+      ),
+    ).resolves.toEqual({ ok: true, status: 201, data: response });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      question_type: "ESSAY",
+      prompt: response.prompt,
+      position: 1,
+      points: 5,
+      skill_ids: [7],
+      rubric_criteria: [
+        {
+          title: "Accuracy",
+          description: "Explains the stages accurately.",
+          max_points: 5,
+        },
+      ],
     });
   });
 });

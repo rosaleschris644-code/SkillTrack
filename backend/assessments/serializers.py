@@ -2,6 +2,7 @@ from datetime import datetime
 
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.db.models import F
 from rest_framework import serializers
 
 from academics.models import CurriculumSubject
@@ -13,12 +14,14 @@ from .models import AcceptedAnswerAlternative
 from .models import AcceptedAnswerGroup
 from .models import Choice
 from .models import Question
+from .models import QuestionRubricCriterion
 from .models import QuestionBankChoice
 from .models import QuestionBankItem
 from .models import ResultRecommendation
 from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentAttempt
 from .models import StudentAnswer
+from .models import StudentAnswerRubricScore
 from .models import Submission
 # Imported rather than reimplemented: the breakdown and the overall score
 # must round the same way, so there is only ever one rounding rule.
@@ -51,6 +54,7 @@ class ChoiceWriteSerializer(serializers.ModelSerializer):
         if question.question_type in {
             Question.QuestionType.SHORT_ANSWER,
             Question.QuestionType.ENUMERATION,
+            Question.QuestionType.ESSAY,
         }:
             raise serializers.ValidationError(
                 "This question type does not use choices."
@@ -113,9 +117,17 @@ class AcceptedAnswerGroupSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class QuestionRubricCriterionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QuestionRubricCriterion
+        fields = ("id", "position", "title", "description", "max_points")
+        read_only_fields = fields
+
+
 class QuestionReadSerializer(serializers.ModelSerializer):
     choices = ChoiceReadSerializer(many=True, read_only=True)
     accepted_answer_groups = AcceptedAnswerGroupSerializer(many=True, read_only=True)
+    rubric_criteria = QuestionRubricCriterionSerializer(many=True, read_only=True)
     skills = serializers.SerializerMethodField()
 
     class Meta:
@@ -129,6 +141,7 @@ class QuestionReadSerializer(serializers.ModelSerializer):
             "explanation",
             "choices",
             "accepted_answer_groups",
+            "rubric_criteria",
             "skills",
         )
         read_only_fields = fields
@@ -278,6 +291,7 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
         write_only=True,
     )
     accepted_answer_groups = serializers.JSONField(required=False, write_only=True)
+    rubric_criteria = serializers.JSONField(required=False, write_only=True)
 
     class Meta:
         model = Question
@@ -289,6 +303,7 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
             "explanation",
             "skill_ids",
             "accepted_answer_groups",
+            "rubric_criteria",
         )
         validators = ()
 
@@ -364,6 +379,105 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
             self.instance.question_type if self.instance is not None else None,
         )
         groups = attrs.get("accepted_answer_groups")
+        rubric = attrs.get("rubric_criteria")
+        points = attrs.get(
+            "points",
+            self.instance.points if self.instance is not None else None,
+        )
+        if question_type == Question.QuestionType.ESSAY:
+            if groups not in (None, []):
+                raise serializers.ValidationError(
+                    {"accepted_answer_groups": "Essay questions use a rubric."}
+                )
+            if rubric is None:
+                if self.instance is None:
+                    raise serializers.ValidationError(
+                        {"rubric_criteria": "Add a complete Essay rubric."}
+                    )
+                if sum(
+                    criterion.max_points
+                    for criterion in self.instance.rubric_criteria.all()
+                ) != points:
+                    raise serializers.ValidationError(
+                        {"rubric_criteria": "Rubric points must equal question points."}
+                    )
+                return attrs
+            if (
+                not isinstance(rubric, list)
+                or not rubric
+                or len(rubric) > MAX_CONSTRUCTED_RESPONSE_ITEMS
+            ):
+                raise serializers.ValidationError(
+                    {"rubric_criteria": "Add a complete Essay rubric."}
+                )
+            existing_ids = (
+                set(self.instance.rubric_criteria.values_list("id", flat=True))
+                if self.instance is not None
+                else set()
+            )
+            seen_ids = set()
+            normalized_rubric = []
+            total = 0
+            for position, criterion in enumerate(rubric, start=1):
+                criterion_keys = set(criterion) if isinstance(criterion, dict) else set()
+                if not isinstance(criterion, dict) or criterion_keys not in (
+                    {"title", "description", "max_points"},
+                    {"id", "title", "description", "max_points"},
+                ):
+                    raise serializers.ValidationError(
+                        {"rubric_criteria": "Use valid rubric criteria."}
+                    )
+                criterion_id = criterion.get("id")
+                if (
+                    criterion_id is not None
+                    and (
+                        isinstance(criterion_id, bool)
+                        or not isinstance(criterion_id, int)
+                        or criterion_id not in existing_ids
+                        or criterion_id in seen_ids
+                    )
+                ):
+                    raise serializers.ValidationError(
+                        {"rubric_criteria": "Use valid rubric criteria."}
+                    )
+                title = criterion.get("title")
+                description = criterion.get("description")
+                max_points = criterion.get("max_points")
+                if (
+                    not isinstance(title, str)
+                    or not title.strip()
+                    or len(title.strip()) > 200
+                    or not isinstance(description, str)
+                    or not description.strip()
+                    or isinstance(max_points, bool)
+                    or not isinstance(max_points, int)
+                    or max_points < 1
+                    or max_points > 100
+                ):
+                    raise serializers.ValidationError(
+                        {"rubric_criteria": "Complete every rubric criterion."}
+                    )
+                seen_ids.add(criterion_id)
+                total += max_points
+                normalized_rubric.append(
+                    {
+                        "id": criterion_id,
+                        "position": position,
+                        "title": title.strip(),
+                        "description": description.strip(),
+                        "max_points": max_points,
+                    }
+                )
+            if total != points:
+                raise serializers.ValidationError(
+                    {"rubric_criteria": "Rubric points must equal question points."}
+                )
+            attrs["rubric_criteria"] = normalized_rubric
+            return attrs
+        if rubric not in (None, []):
+            raise serializers.ValidationError(
+                {"rubric_criteria": "Only Essay questions use a rubric."}
+            )
         is_text_question = question_type in {
             Question.QuestionType.SHORT_ANSWER,
             Question.QuestionType.ENUMERATION,
@@ -448,9 +562,37 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
                 for text in alternatives
             )
 
+    @staticmethod
+    def _replace_rubric(question, criteria):
+        existing = {item.pk: item for item in question.rubric_criteria.all()}
+        question.rubric_criteria.update(position=F("position") + 1000)
+        retained_ids = set()
+        for criterion in criteria:
+            criterion_id = criterion["id"]
+            values = {
+                "position": criterion["position"],
+                "title": criterion["title"],
+                "description": criterion["description"],
+                "max_points": criterion["max_points"],
+            }
+            if criterion_id is None:
+                created = QuestionRubricCriterion.objects.create(
+                    question=question,
+                    **values,
+                )
+                retained_ids.add(created.pk)
+                continue
+            item = existing[criterion_id]
+            for field, value in values.items():
+                setattr(item, field, value)
+            item.save(update_fields=tuple(values))
+            retained_ids.add(criterion_id)
+        question.rubric_criteria.exclude(pk__in=retained_ids).delete()
+
     def create(self, validated_data):
         skill_ids = validated_data.pop("skill_ids", None)
         groups = validated_data.pop("accepted_answer_groups", None)
+        rubric = validated_data.pop("rubric_criteria", None)
         question = super().create(validated_data)
         if question.question_type == Question.QuestionType.TRUE_FALSE:
             Choice.objects.bulk_create(
@@ -463,16 +605,21 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
             question.skills.set(skill_ids)
         if groups is not None:
             self._replace_accepted_answers(question, groups)
+        if rubric is not None:
+            self._replace_rubric(question, rubric)
         return question
 
     def update(self, instance, validated_data):
         skill_ids = validated_data.pop("skill_ids", None)
         groups = validated_data.pop("accepted_answer_groups", None)
+        rubric = validated_data.pop("rubric_criteria", None)
         question = super().update(instance, validated_data)
         if skill_ids is not None:
             question.skills.set(skill_ids)
         if groups is not None:
             self._replace_accepted_answers(question, groups)
+        if rubric is not None:
+            self._replace_rubric(question, rubric)
         return question
 
 
@@ -709,6 +856,8 @@ class StudentQuestionSerializer(serializers.ModelSerializer):
 
     def get_response_item_count(self, obj):
         if obj.question_type == Question.QuestionType.SHORT_ANSWER:
+            return 1
+        if obj.question_type == Question.QuestionType.ESSAY:
             return 1
         if obj.question_type == Question.QuestionType.ENUMERATION:
             return obj.accepted_answer_groups.count()
@@ -1120,6 +1269,11 @@ class PendingStudentAnswerSerializer(serializers.ModelSerializer):
         many=True,
         read_only=True,
     )
+    rubric_criteria = QuestionRubricCriterionSerializer(
+        source="question.rubric_criteria",
+        many=True,
+        read_only=True,
+    )
 
     class Meta:
         model = StudentAnswer
@@ -1132,6 +1286,38 @@ class PendingStudentAnswerSerializer(serializers.ModelSerializer):
             "text_response",
             "enumeration_response",
             "accepted_answer_groups",
+            "rubric_criteria",
+            "teacher_feedback",
+        )
+        read_only_fields = fields
+
+
+class FinalizedEssayRubricScoreSerializer(serializers.ModelSerializer):
+    position = serializers.IntegerField(source="criterion.position", read_only=True)
+    title = serializers.CharField(source="criterion.title", read_only=True)
+    description = serializers.CharField(source="criterion.description", read_only=True)
+    max_points = serializers.IntegerField(source="criterion.max_points", read_only=True)
+
+    class Meta:
+        model = StudentAnswerRubricScore
+        fields = (
+            "criterion_id", "position", "title", "description",
+            "max_points", "points_awarded",
+        )
+        read_only_fields = fields
+
+
+class FinalizedEssayAnswerSerializer(serializers.ModelSerializer):
+    question_prompt = serializers.CharField(source="question.prompt", read_only=True)
+    question_points = serializers.IntegerField(source="question.points", read_only=True)
+    rubric_scores = FinalizedEssayRubricScoreSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = StudentAnswer
+        fields = (
+            "id", "question_id", "question_prompt", "question_points",
+            "text_response", "points_awarded", "teacher_feedback",
+            "reviewed_at", "rubric_scores",
         )
         read_only_fields = fields
 
@@ -1164,6 +1350,7 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
     is_official = serializers.SerializerMethodField()
     grading_pending = serializers.SerializerMethodField()
     pending_answers = serializers.SerializerMethodField()
+    graded_essays = serializers.SerializerMethodField()
 
     class Meta(SubmissionResultSerializer.Meta):
         fields = (
@@ -1185,6 +1372,7 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
             "is_official",
             "grading_pending",
             "pending_answers",
+            "graded_essays",
         )
         read_only_fields = fields
 
@@ -1213,9 +1401,25 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
         return PendingStudentAnswerSerializer(
             obj.answers.filter(is_correct__isnull=True)
             .select_related("question")
-            .prefetch_related("question__accepted_answer_groups__alternatives"),
+            .prefetch_related(
+                "question__accepted_answer_groups__alternatives",
+                "question__rubric_criteria",
+            ),
             many=True,
         ).data
+
+    def get_graded_essays(self, obj):
+        """Teacher-only immutable score/feedback readback; never student data."""
+        graded = (
+            obj.answers.filter(
+                question__question_type=Question.QuestionType.ESSAY,
+                reviewed_by__isnull=False,
+            )
+            .select_related("question")
+            .prefetch_related("rubric_scores__criterion")
+            .order_by("question__position", "id")
+        )
+        return FinalizedEssayAnswerSerializer(graded, many=True).data
 
 
 class StudentAnswerInputSerializer(ExactFieldsSerializer):
@@ -1298,8 +1502,37 @@ class SubmissionInputSerializer(serializers.Serializer):
     )
 
 
+class RubricScoreInputSerializer(ExactFieldsSerializer):
+    criterion_id = serializers.JSONField()
+    points_awarded = serializers.JSONField()
+
+
 class GradingDecisionSerializer(ExactFieldsSerializer):
-    decision = serializers.ChoiceField(choices=("accept", "reject"))
+    decision = serializers.ChoiceField(
+        choices=("accept", "reject"),
+        required=False,
+    )
+    rubric_scores = serializers.ListField(
+        child=RubricScoreInputSerializer(),
+        allow_empty=False,
+        max_length=MAX_CONSTRUCTED_RESPONSE_ITEMS,
+        required=False,
+    )
+    feedback = serializers.CharField(
+        allow_blank=True,
+        max_length=5000,
+        required=False,
+    )
+
+    def validate(self, attrs):
+        if "decision" in attrs and set(attrs) == {"decision"}:
+            return attrs
+        if "rubric_scores" in attrs and set(attrs) <= {"rubric_scores", "feedback"}:
+            attrs.setdefault("feedback", "")
+            return attrs
+        raise serializers.ValidationError(
+            "Provide either one grading decision or complete rubric scores."
+        )
 
 
 class RecommendationActionSerializer(serializers.Serializer):

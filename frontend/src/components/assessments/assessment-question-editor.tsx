@@ -26,6 +26,7 @@ import {
   type ChoiceRecord,
   type QuestionInputField,
   type QuestionRecord,
+  type RubricCriterionInput,
   type QuestionSkillRecord,
   type QuestionType,
 } from "@/lib/assessments/types";
@@ -53,6 +54,12 @@ interface QuestionValues {
   points: string;
   skillIds: number[];
   acceptedAnswersText: string;
+  rubricCriteria: Array<{
+    id?: number;
+    title: string;
+    description: string;
+    maxPoints: string;
+  }>;
 }
 
 interface QuestionFormProps {
@@ -73,6 +80,7 @@ interface QuestionFormProps {
     points: number;
     skillIds: number[];
     acceptedAnswerGroups?: { alternatives: string[] }[];
+    rubricCriteria?: RubricCriterionInput[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
 }
 
@@ -126,6 +134,41 @@ function QuestionForm({
     clearFieldError("questionType");
   }
 
+  function addRubricCriterion() {
+    setValues((current) => ({
+      ...current,
+      rubricCriteria: [
+        ...current.rubricCriteria,
+        { title: "", description: "", maxPoints: "1" },
+      ],
+    }));
+    clearFieldError("rubricCriteria");
+  }
+
+  function updateRubricCriterion(
+    index: number,
+    field: "title" | "description" | "maxPoints",
+    value: string,
+  ) {
+    setValues((current) => ({
+      ...current,
+      rubricCriteria: current.rubricCriteria.map((criterion, criterionIndex) =>
+        criterionIndex === index ? { ...criterion, [field]: value } : criterion,
+      ),
+    }));
+    clearFieldError("rubricCriteria");
+  }
+
+  function removeRubricCriterion(index: number) {
+    setValues((current) => ({
+      ...current,
+      rubricCriteria: current.rubricCriteria.filter(
+        (_, criterionIndex) => criterionIndex !== index,
+      ),
+    }));
+    clearFieldError("rubricCriteria");
+  }
+
   function toggleSkill(skillId: number) {
     setValues((current) => ({
       ...current,
@@ -145,6 +188,7 @@ function QuestionForm({
     const pointsText = values.points.trim();
     const points = Number(pointsText);
     let acceptedAnswerGroups: { alternatives: string[] }[] | undefined;
+    let rubricCriteria: RubricCriterionInput[] | undefined;
     if (!prompt) errors.prompt = "Enter a question prompt.";
     if (
       !/^\d+$/.test(pointsText) ||
@@ -177,6 +221,33 @@ function QuestionForm({
       if (acceptedAnswerGroups.length === 0) {
         errors.acceptedAnswerGroups = "Add at least one expected item.";
       }
+    } else if (values.questionType === "ESSAY") {
+      rubricCriteria = values.rubricCriteria.map((criterion) => ({
+        ...(criterion.id === undefined ? {} : { id: criterion.id }),
+        title: criterion.title.trim(),
+        description: criterion.description.trim(),
+        max_points: Number(criterion.maxPoints.trim()),
+      }));
+      const rubricIsComplete = rubricCriteria.every(
+        (criterion) =>
+          criterion.title.length > 0 &&
+          criterion.description.length > 0 &&
+          Number.isSafeInteger(criterion.max_points) &&
+          criterion.max_points >= QUESTION_LIMITS.minimum_points &&
+          criterion.max_points <= QUESTION_LIMITS.maximum_points,
+      );
+      const rubricTotal = rubricCriteria.reduce(
+        (total, criterion) => total + criterion.max_points,
+        0,
+      );
+      if (rubricCriteria.length === 0) {
+        errors.rubricCriteria = "Add at least one rubric criterion.";
+      } else if (!rubricIsComplete) {
+        errors.rubricCriteria =
+          "Complete every criterion with a title, description, and whole-number maximum from 1 through 100.";
+      } else if (Number.isSafeInteger(points) && rubricTotal !== points) {
+        errors.rubricCriteria = `Rubric maximums must total ${points} points.`;
+      }
     }
 
     if (Object.keys(errors).length > 0) {
@@ -192,6 +263,7 @@ function QuestionForm({
       points,
       skillIds: values.skillIds,
       ...(acceptedAnswerGroups ? { acceptedAnswerGroups } : {}),
+      ...(rubricCriteria ? { rubricCriteria } : {}),
     });
     if (!result.ok) {
       setFieldErrors(result.fieldErrors);
@@ -205,6 +277,7 @@ function QuestionForm({
   const pointsError = fieldErrors.points;
   const skillsError = fieldErrors.skillIds;
   const acceptedAnswersError = fieldErrors.acceptedAnswerGroups;
+  const rubricError = fieldErrors.rubricCriteria;
   const skillOptions = useMemo(() => {
     const availableIds = new Set(availableSkills.map((skill) => skill.id));
     const options = availableSkills.map((skill) => ({
@@ -262,6 +335,7 @@ function QuestionForm({
             <option value="TRUE_FALSE">True / False</option>
             <option value="SHORT_ANSWER">Short Answer</option>
             <option value="ENUMERATION">Enumeration</option>
+            <option value="ESSAY">Essay</option>
           </select>
           {questionTypeError ? (
             <p
@@ -272,6 +346,114 @@ function QuestionForm({
             </p>
           ) : null}
         </div>
+      ) : null}
+
+      {values.questionType === "ESSAY" ? (
+        <fieldset className="mt-4 rounded-xl border border-border p-4">
+          <legend className="px-1 text-sm font-semibold text-foreground">
+            Rubric criteria
+          </legend>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Add each scoring criterion. Maximum points must total the question
+            points.
+          </p>
+          <div className="mt-4 space-y-4">
+            {values.rubricCriteria.map((criterion, index) => (
+              <div
+                key={criterion.id ?? `new-${index}`}
+                className="rounded-xl border border-border bg-muted/30 p-4"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-semibold text-foreground">
+                    Criterion {index + 1}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isPending}
+                    onClick={() => removeRubricCriterion(index)}
+                    className="min-h-11 text-red-700 dark:text-red-300"
+                  >
+                    <Trash2 aria-hidden="true" className="size-4" />
+                    Remove
+                  </Button>
+                </div>
+                <div className="mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                  <div>
+                    <Label htmlFor={`${idPrefix}-rubric-${index}-title`}>
+                      Title
+                    </Label>
+                    <Input
+                      id={`${idPrefix}-rubric-${index}-title`}
+                      value={criterion.title}
+                      disabled={isPending}
+                      onChange={(event) =>
+                        updateRubricCriterion(index, "title", event.target.value)
+                      }
+                      className="mt-2 h-11"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor={`${idPrefix}-rubric-${index}-points`}>
+                      Maximum
+                    </Label>
+                    <Input
+                      id={`${idPrefix}-rubric-${index}-points`}
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      inputMode="numeric"
+                      value={criterion.maxPoints}
+                      disabled={isPending}
+                      onChange={(event) =>
+                        updateRubricCriterion(
+                          index,
+                          "maxPoints",
+                          event.target.value,
+                        )
+                      }
+                      className="mt-2 h-11"
+                    />
+                  </div>
+                </div>
+                <div className="mt-4">
+                  <Label htmlFor={`${idPrefix}-rubric-${index}-description`}>
+                    Description
+                  </Label>
+                  <textarea
+                    id={`${idPrefix}-rubric-${index}-description`}
+                    value={criterion.description}
+                    disabled={isPending}
+                    onChange={(event) =>
+                      updateRubricCriterion(
+                        index,
+                        "description",
+                        event.target.value,
+                      )
+                    }
+                    className="mt-2 min-h-20 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:opacity-70"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          {rubricError ? (
+            <p className="mt-3 text-sm text-red-700" role="alert">
+              {rubricError}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isPending}
+            onClick={addRubricCriterion}
+            className="mt-4 min-h-11"
+          >
+            <Plus aria-hidden="true" className="size-4" />
+            Add criterion
+          </Button>
+        </fieldset>
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-start">
@@ -570,6 +752,7 @@ interface NewQuestionEditorProps {
     points: number;
     skillIds: number[];
     acceptedAnswerGroups?: { alternatives: string[] }[];
+    rubricCriteria?: RubricCriterionInput[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
 }
 
@@ -588,7 +771,7 @@ export function NewQuestionEditor({
         Choose a question type, then add the prompt, points, and skill tags.
         Multiple-choice answers can be added after saving; True / False uses
         two fixed answers. Short Answer and Enumeration use accepted answers
-        configured in this form.
+        configured in this form. Essay questions use a points-based rubric.
       </p>
       <div className="mt-5">
         <QuestionForm
@@ -599,6 +782,7 @@ export function NewQuestionEditor({
             points: "1",
             skillIds: [],
             acceptedAnswersText: "",
+            rubricCriteria: [],
           }}
           availableSkills={availableSkills}
           existingSkills={[]}
@@ -639,6 +823,7 @@ interface AssessmentQuestionEditorProps {
     points: number;
     skillIds: number[];
     acceptedAnswerGroups?: { alternatives: string[] }[];
+    rubricCriteria?: RubricCriterionInput[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
   onAddChoice: (
     text: string,
@@ -689,6 +874,7 @@ export function AssessmentQuestionEditor({
   const isConstructedResponse =
     question.question_type === "SHORT_ANSWER" ||
     question.question_type === "ENUMERATION";
+  const isEssay = question.question_type === "ESSAY";
 
   return (
     <article id={`assessment-question-${question.id}`} tabIndex={-1} className="rounded-2xl border border-slate-200 bg-card p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6 dark:border-border dark:shadow-none">
@@ -705,6 +891,8 @@ export function AssessmentQuestionEditor({
                   ? "Short Answer"
                   : question.question_type === "ENUMERATION"
                     ? "Enumeration"
+                    : question.question_type === "ESSAY"
+                      ? "Essay"
                     : "Multiple choice"}
             </Badge>
             <span className="text-sm font-semibold text-muted-foreground">
@@ -821,6 +1009,12 @@ export function AssessmentQuestionEditor({
                     .join(" | "),
                 )
                 .join("\n"),
+              rubricCriteria: question.rubric_criteria.map((criterion) => ({
+                id: criterion.id,
+                title: criterion.title,
+                description: criterion.description,
+                maxPoints: criterion.max_points.toString(),
+              })),
             }}
             availableSkills={availableSkills}
             existingSkills={question.skills}
@@ -837,6 +1031,9 @@ export function AssessmentQuestionEditor({
                 skillIds: values.skillIds,
                 ...(values.acceptedAnswerGroups
                   ? { acceptedAnswerGroups: values.acceptedAnswerGroups }
+                  : {}),
+                ...(values.rubricCriteria
+                  ? { rubricCriteria: values.rubricCriteria }
                   : {}),
               })
             }
@@ -866,10 +1063,16 @@ export function AssessmentQuestionEditor({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h4 id={`question-${question.id}-choices`} className="font-semibold text-foreground">
-              {isConstructedResponse ? "Accepted answers" : "Answer choices"}
+              {isEssay
+                ? "Scoring rubric"
+                : isConstructedResponse
+                  ? "Accepted answers"
+                  : "Answer choices"}
             </h4>
             <p className="mt-1 text-sm text-muted-foreground">
-              {isConstructedResponse
+              {isEssay
+                ? "The rubric defines the points available for manual Teacher grading."
+                : isConstructedResponse
                 ? "Accepted answers are used for grading and are never shown to students."
                 : isTrueFalse
                 ? "True and False are fixed. Select the correct answer."
@@ -878,7 +1081,7 @@ export function AssessmentQuestionEditor({
                 : `${question.choices.length} saved ${question.choices.length === 1 ? "choice" : "choices"}.`}
             </p>
           </div>
-          {!isTrueFalse && !isConstructedResponse && !addingChoice ? (
+          {!isTrueFalse && !isConstructedResponse && !isEssay && !addingChoice ? (
             <Button
               type="button"
               variant="outline"
@@ -893,7 +1096,7 @@ export function AssessmentQuestionEditor({
           ) : null}
         </div>
 
-        {!isTrueFalse && !isConstructedResponse && addingChoice ? (
+        {!isTrueFalse && !isConstructedResponse && !isEssay && addingChoice ? (
           <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/50 p-4 dark:border-sky-900/40 dark:bg-sky-950/20">
             <ChoiceForm
               idPrefix={`question-${question.id}-new-choice`}
@@ -920,6 +1123,29 @@ export function AssessmentQuestionEditor({
                   {group.alternatives
                     .map((alternative) => alternative.text)
                     .join(" or ")}
+                </p>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+
+        {isEssay ? (
+          <ol className="mt-4 grid gap-3">
+            {question.rubric_criteria.map((criterion) => (
+              <li
+                key={criterion.id}
+                className="rounded-xl border border-border bg-muted/40 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-foreground">
+                    {criterion.position}. {criterion.title}
+                  </p>
+                  <span className="text-sm font-semibold text-muted-foreground">
+                    {criterion.max_points} max
+                  </span>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
+                  {criterion.description}
                 </p>
               </li>
             ))}

@@ -359,7 +359,8 @@ export function StudentAssessmentTakeForm({
             recovered[answer.question_id] = answer.choice_id;
           } else if (
             "text_response" in answer &&
-            question.question_type === "SHORT_ANSWER"
+            (question.question_type === "SHORT_ANSWER" ||
+              question.question_type === "ESSAY")
           ) {
             recovered[answer.question_id] = answer.text_response;
           } else if (
@@ -476,7 +477,11 @@ export function StudentAssessmentTakeForm({
         (question): StudentDraftAnswer[] => {
           const value = answersRef.current[question.id];
           if (value === undefined) return [];
-          if (question.question_type === "SHORT_ANSWER" && typeof value === "string") {
+          if (
+            (question.question_type === "SHORT_ANSWER" ||
+              question.question_type === "ESSAY") &&
+            typeof value === "string"
+          ) {
             return [{ question_id: question.id, text_response: value }];
           }
           if (question.question_type === "ENUMERATION" && Array.isArray(value)) {
@@ -600,7 +605,10 @@ export function StudentAssessmentTakeForm({
 
   const answeredCount = assessment.questions.filter((question) => {
     const value = answers[question.id];
-    if (question.question_type === "SHORT_ANSWER") {
+    if (
+      question.question_type === "SHORT_ANSWER" ||
+      question.question_type === "ESSAY"
+    ) {
       return typeof value === "string" && value.trim().length > 0;
     }
     if (question.question_type === "ENUMERATION") {
@@ -612,7 +620,8 @@ export function StudentAssessmentTakeForm({
   const isComplete = assessment.questions.every((question) => {
     if (
       question.question_type === "SHORT_ANSWER" ||
-      question.question_type === "ENUMERATION"
+      question.question_type === "ENUMERATION" ||
+      question.question_type === "ESSAY"
     ) {
       return true;
     }
@@ -768,7 +777,10 @@ export function StudentAssessmentTakeForm({
         typeof value !== "number"
       ) {
         unanswered.push(question.position);
-      } else if (question.question_type === "SHORT_ANSWER") {
+      } else if (
+        question.question_type === "SHORT_ANSWER" ||
+        question.question_type === "ESSAY"
+      ) {
         submissionAnswers.push({
           question_id: question.id,
           text_response: typeof value === "string" ? value : "",
@@ -1010,6 +1022,10 @@ export function StudentAssessmentTakeForm({
                 <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
                   Enumeration
                 </p>
+              ) : question.question_type === "ESSAY" ? (
+                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
+                  Essay
+                </p>
               ) : null}
               <h2 className="break-words text-base leading-7 font-semibold">
                 {question.prompt}
@@ -1019,7 +1035,8 @@ export function StudentAssessmentTakeForm({
               </p>
             </div>
             <div className="mt-5 space-y-2">
-              {question.question_type === "SHORT_ANSWER" ? (
+              {question.question_type === "SHORT_ANSWER" ||
+              question.question_type === "ESSAY" ? (
                 <label className="block text-sm font-medium text-foreground">
                   Your answer
                   <textarea
@@ -1038,7 +1055,9 @@ export function StudentAssessmentTakeForm({
                         event.target.value,
                       )
                     }
-                    className="mt-2 min-h-24 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+                    className={`mt-2 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70 ${
+                      question.question_type === "ESSAY" ? "min-h-48" : "min-h-24"
+                    }`}
                   />
                 </label>
               ) : question.question_type === "ENUMERATION" ? (

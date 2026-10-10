@@ -179,6 +179,7 @@ const savedQuestion: QuestionRecord = {
   points: 1,
   explanation: "",
   accepted_answer_groups: [],
+  rubric_criteria: [],
   choices: [
     { id: 21, text: "Sagot A", position: 1, is_correct: true },
     { id: 22, text: "Sagot B", position: 2, is_correct: false },

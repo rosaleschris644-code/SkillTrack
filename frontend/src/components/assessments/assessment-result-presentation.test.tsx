@@ -66,6 +66,7 @@ describe("assessment result presentation", () => {
           is_official: true,
           grading_pending: false,
           pending_answers: [],
+          graded_essays: [],
         }}
       />,
     );

@@ -18,6 +18,7 @@ const question: QuestionRecord = {
   explanation: "",
   choices: [],
   accepted_answer_groups: [],
+  rubric_criteria: [],
   skills: [
     { id: 7, name: "Fractions", is_active: true },
     { id: 8, name: "Historical skill", is_active: false },
@@ -196,6 +197,90 @@ describe("AssessmentQuestionEditor manual Skill alignment", () => {
       acceptedAnswerGroups: [
         { alternatives: ["Solid"] },
         { alternatives: ["Liquid", "Fluid"] },
+      ],
+    });
+  });
+
+  it("creates an Essay with a complete points-based rubric", () => {
+    const onSave = vi.fn().mockResolvedValue({
+      ok: true,
+      fieldErrors: {},
+      message: null,
+    });
+    render(
+      <NewQuestionEditor
+        availableSkills={[{ id: 7, name: "Fractions" }]}
+        isPending={false}
+        onCancel={() => undefined}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Question type"), {
+      target: { value: "ESSAY" },
+    });
+    fireEvent.change(screen.getByLabelText("Question prompt"), {
+      target: { value: "Explain how equivalent fractions work." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add criterion" }));
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Accuracy" },
+    });
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "Explains the mathematical relationship accurately." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Fractions/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      questionType: "ESSAY",
+      prompt: "Explain how equivalent fractions work.",
+      points: 1,
+      skillIds: [7],
+      rubricCriteria: [
+        {
+          title: "Accuracy",
+          description: "Explains the mathematical relationship accurately.",
+          max_points: 1,
+        },
+      ],
+    });
+  });
+
+  it("preserves Essay rubric criterion identity while editing", () => {
+    const essayQuestion: QuestionRecord = {
+      ...question,
+      question_type: "ESSAY",
+      points: 2,
+      choices: [],
+      rubric_criteria: [
+        {
+          id: 91,
+          position: 1,
+          title: "Accuracy",
+          description: "Explains the idea accurately.",
+          max_points: 2,
+        },
+      ],
+    };
+    const { onSaveQuestion } = renderEditor({ question: essayQuestion });
+
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "Uses accurate supporting details." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(onSaveQuestion).toHaveBeenCalledWith({
+      prompt: question.prompt,
+      points: 2,
+      skillIds: [7, 8],
+      rubricCriteria: [
+        {
+          id: 91,
+          title: "Accuracy",
+          description: "Uses accurate supporting details.",
+          max_points: 2,
+        },
       ],
     });
   });

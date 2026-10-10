@@ -236,6 +236,8 @@ function AssessmentReview({ assessment }: { assessment: AssessmentDetail }) {
                                 ? "Short Answer"
                                 : question.question_type === "ENUMERATION"
                                   ? "Enumeration"
+                                  : question.question_type === "ESSAY"
+                                    ? "Essay"
                                   : "Multiple choice"}
                           </Badge>
                         </div>
@@ -263,7 +265,29 @@ function AssessmentReview({ assessment }: { assessment: AssessmentDetail }) {
                       <p className="mt-4 text-sm text-muted-foreground">No skills linked.</p>
                     )}
 
-                    {question.accepted_answer_groups.length > 0 ? (
+                    {question.rubric_criteria.length > 0 ? (
+                      <ol
+                        aria-label={`Scoring rubric for Question ${question.position}`}
+                        className="mt-5 space-y-2"
+                      >
+                        {question.rubric_criteria.map((criterion) => (
+                          <li
+                            key={criterion.id}
+                            className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm leading-6 text-sky-950 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-100"
+                          >
+                            <div className="flex flex-wrap justify-between gap-2 font-semibold">
+                              <span>
+                                {criterion.position}. {criterion.title}
+                              </span>
+                              <span>{criterion.max_points} max</span>
+                            </div>
+                            <p className="mt-1 whitespace-pre-wrap">
+                              {criterion.description}
+                            </p>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : question.accepted_answer_groups.length > 0 ? (
                       <ol
                         aria-label={`Accepted answers for Question ${question.position}`}
                         className="mt-5 space-y-2"

@@ -287,8 +287,10 @@ class TeacherResultsAPITests(APITestCase):
                 "is_official",
                 "grading_pending",
                 "pending_answers",
+                "graded_essays",
             },
         )
+        self.assertEqual(response.data["graded_essays"], [])
         self.assertEqual(response.data["id"], submission.pk)
         self.assertEqual(response.data["assignment_id"], assignment.pk)
         self.assertEqual(response.data["assessment_id"], assessment.pk)

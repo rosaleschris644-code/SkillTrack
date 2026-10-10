@@ -235,6 +235,74 @@ describe("StudentAssessmentTakeForm", () => {
     );
   });
 
+  it("restores and submits an Essay response without rubric data", async () => {
+    const essayAssessment: StudentAssessmentDetail = {
+      ...assessment,
+      total_points: 5,
+      questions: [
+        {
+          id: 31,
+          question_type: "ESSAY",
+          position: 1,
+          prompt: "Explain the water cycle.",
+          points: 5,
+          choices: [],
+          response_item_count: 1,
+        },
+      ],
+    };
+    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        revision: 1,
+        updated_at: "2026-10-10T08:00:00Z",
+        answers: [{ question_id: 31, text_response: "Water evaporates." }],
+      },
+    });
+    mocks.submitAssignedAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      data: {
+        assignment_id: 4,
+        submitted_at: "2026-10-10T08:30:00Z",
+        result_available: false,
+        grading_pending: true,
+      },
+    });
+
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={essayAssessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    const response = await screen.findByDisplayValue("Water evaporates.");
+    expect(screen.getByText("Essay")).toBeInTheDocument();
+    fireEvent.change(response, {
+      target: { value: "Water evaporates and later condenses." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    await waitFor(() =>
+      expect(mocks.submitAssignedAssessment).toHaveBeenCalledWith(
+        4,
+        [
+          {
+            question_id: 31,
+            text_response: "Water evaporates and later condenses.",
+          },
+        ],
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(mocks.saveStudentAssessmentDraft.mock.calls.flat()).not.toContainEqual(
+      expect.objectContaining({ rubric_criteria: expect.anything() }),
+    );
+  });
+
   it("identifies True / False questions while preserving native radio choices", () => {
     const trueFalseAssessment: StudentAssessmentDetail = {
       ...assessment,

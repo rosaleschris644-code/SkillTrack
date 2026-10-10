@@ -94,7 +94,7 @@ import {
   type TeacherDashboardSummary,
   type TeacherRecommendation,
   type TeacherResultDetail,
-  type GradingDecision,
+  type TeacherGradingInput,
   type TeacherResultListItem,
 } from "@/lib/assessments/types";
 
@@ -262,15 +262,17 @@ async function requestAssessmentNoContent(
 const BACKEND_SKILL_IDS_FIELD = "skill_ids";
 const BACKEND_QUESTION_TYPE_FIELD = "question_type";
 const BACKEND_ACCEPTED_ANSWERS_FIELD = "accepted_answer_groups";
+const BACKEND_RUBRIC_FIELD = "rubric_criteria";
 
 type QuestionWireField =
   | Exclude<
       QuestionInputField,
-      "skillIds" | "questionType" | "acceptedAnswerGroups"
+      "skillIds" | "questionType" | "acceptedAnswerGroups" | "rubricCriteria"
     >
   | typeof BACKEND_SKILL_IDS_FIELD
   | typeof BACKEND_QUESTION_TYPE_FIELD
-  | typeof BACKEND_ACCEPTED_ANSWERS_FIELD;
+  | typeof BACKEND_ACCEPTED_ANSWERS_FIELD
+  | typeof BACKEND_RUBRIC_FIELD;
 
 const QUESTION_FIELDS = new Set<QuestionWireField>([
   "prompt",
@@ -278,6 +280,7 @@ const QUESTION_FIELDS = new Set<QuestionWireField>([
   "points",
   BACKEND_QUESTION_TYPE_FIELD,
   BACKEND_ACCEPTED_ANSWERS_FIELD,
+  BACKEND_RUBRIC_FIELD,
   BACKEND_SKILL_IDS_FIELD,
 ]);
 
@@ -292,6 +295,7 @@ function withTranslatedSkillErrors<T>(
     skill_ids: skillIdsError,
     question_type: questionTypeError,
     accepted_answer_groups: acceptedAnswersError,
+    rubric_criteria: rubricError,
     ...rest
   } = result.fieldErrors;
   return {
@@ -303,6 +307,7 @@ function withTranslatedSkillErrors<T>(
       ...(acceptedAnswersError
         ? { acceptedAnswerGroups: acceptedAnswersError }
         : {}),
+      ...(rubricError ? { rubricCriteria: rubricError } : {}),
     },
   };
 }
@@ -577,7 +582,13 @@ export async function createQuestion(
   input: QuestionInput,
   signal: AbortSignal,
 ): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
-  const { skillIds, questionType, acceptedAnswerGroups, ...rest } = input;
+  const {
+    skillIds,
+    questionType,
+    acceptedAnswerGroups,
+    rubricCriteria,
+    ...rest
+  } = input;
   const result = await requestAssessment(
     `/api/assessments/${assessmentId}/questions`,
     parseQuestionRecord,
@@ -590,6 +601,9 @@ export async function createQuestion(
         ...(acceptedAnswerGroups === undefined
           ? {}
           : { [BACKEND_ACCEPTED_ANSWERS_FIELD]: acceptedAnswerGroups }),
+        ...(rubricCriteria === undefined
+          ? {}
+          : { [BACKEND_RUBRIC_FIELD]: rubricCriteria }),
       },
       signal,
       errorFields: QUESTION_FIELDS,
@@ -604,7 +618,7 @@ export async function updateQuestion(
   input: QuestionUpdateInput,
   signal: AbortSignal,
 ): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
-  const { skillIds, acceptedAnswerGroups, ...rest } = input;
+  const { skillIds, acceptedAnswerGroups, rubricCriteria, ...rest } = input;
   const result = await requestAssessment(
     `/api/assessments/${assessmentId}/questions/${questionId}`,
     parseQuestionRecord,
@@ -616,6 +630,9 @@ export async function updateQuestion(
         ...(acceptedAnswerGroups === undefined
           ? {}
           : { [BACKEND_ACCEPTED_ANSWERS_FIELD]: acceptedAnswerGroups }),
+        ...(rubricCriteria === undefined
+          ? {}
+          : { [BACKEND_RUBRIC_FIELD]: rubricCriteria }),
       },
       signal,
       errorFields: QUESTION_FIELDS,
@@ -1170,13 +1187,13 @@ export function reviewPendingStudentAnswer(
   assessmentId: number,
   submissionId: number,
   answerId: number,
-  decision: GradingDecision,
+  input: TeacherGradingInput,
   signal: AbortSignal,
 ): Promise<TeacherAssignmentResult<TeacherResultDetail>> {
   return requestTeacherAssignment(
     `/api/assessments/${assessmentId}/submissions/${submissionId}/answers/${answerId}/review`,
     parseTeacherResultDetail,
-    { method: "PATCH", body: { decision }, signal },
+    { method: "PATCH", body: input, signal },
   );
 }
 

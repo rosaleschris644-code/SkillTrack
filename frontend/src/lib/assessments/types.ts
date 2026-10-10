@@ -69,11 +69,19 @@ export const QUESTION_TYPES = [
   "TRUE_FALSE",
   "SHORT_ANSWER",
   "ENUMERATION",
+  "ESSAY",
 ] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
 export interface AcceptedAnswerGroupInput {
   alternatives: string[];
+}
+
+export interface RubricCriterionInput {
+  id?: number;
+  title: string;
+  description: string;
+  max_points: number;
 }
 
 export interface QuestionInput {
@@ -83,6 +91,7 @@ export interface QuestionInput {
   points: number;
   skillIds: number[];
   acceptedAnswerGroups?: AcceptedAnswerGroupInput[];
+  rubricCriteria?: RubricCriterionInput[];
 }
 
 export interface QuestionUpdateInput {
@@ -90,6 +99,7 @@ export interface QuestionUpdateInput {
   points: number;
   skillIds: number[];
   acceptedAnswerGroups?: AcceptedAnswerGroupInput[];
+  rubricCriteria?: RubricCriterionInput[];
 }
 
 export interface QuestionPositionUpdateInput {
@@ -138,6 +148,7 @@ export interface QuestionRecord {
   explanation: string;
   choices: ChoiceRecord[];
   accepted_answer_groups: AcceptedAnswerGroupRecord[];
+  rubric_criteria: RubricCriterionRecord[];
   skills: QuestionSkillRecord[];
 }
 
@@ -150,6 +161,14 @@ export interface AcceptedAnswerGroupRecord {
   id: number;
   position: number;
   alternatives: AcceptedAnswerAlternativeRecord[];
+}
+
+export interface RubricCriterionRecord {
+  id: number;
+  position: number;
+  title: string;
+  description: string;
+  max_points: number;
 }
 
 export interface QuestionSkillRecord {
@@ -487,18 +506,100 @@ export interface PendingStudentAnswer {
   id: number;
   question_id: number;
   question_prompt: string;
-  question_type: "SHORT_ANSWER" | "ENUMERATION";
+  question_type: "SHORT_ANSWER" | "ENUMERATION" | "ESSAY";
   question_points: number;
   text_response: string | null;
   enumeration_response: string[] | null;
   accepted_answer_groups: AcceptedAnswerGroupRecord[];
+  rubric_criteria: RubricCriterionRecord[];
+  teacher_feedback: string;
 }
 
 export type GradingDecision = "accept" | "reject";
 
+export interface RubricScoreInput {
+  criterion_id: number;
+  points_awarded: number;
+}
+
+export type TeacherGradingInput =
+  | { decision: GradingDecision }
+  | { rubric_scores: RubricScoreInput[]; feedback: string };
+
+export function parseTeacherGradingInput(
+  value: unknown,
+): TeacherGradingInput | null {
+  if (!isRecord(value)) return null;
+  if (hasExactKeys(value, ["decision"])) {
+    return value.decision === "accept" || value.decision === "reject"
+      ? { decision: value.decision }
+      : null;
+  }
+  const hasRubricFields =
+    hasExactKeys(value, ["rubric_scores"]) ||
+    hasExactKeys(value, ["rubric_scores", "feedback"]);
+  if (
+    !hasRubricFields ||
+    !Array.isArray(value.rubric_scores) ||
+    value.rubric_scores.length === 0 ||
+    value.rubric_scores.length > 200 ||
+    !(value.feedback === undefined || isString(value.feedback)) ||
+    (isString(value.feedback) && value.feedback.length > 5000)
+  ) {
+    return null;
+  }
+  const criterionIds = new Set<number>();
+  const rubricScores: RubricScoreInput[] = [];
+  for (const score of value.rubric_scores) {
+    if (
+      !isRecord(score) ||
+      !hasExactKeys(score, ["criterion_id", "points_awarded"]) ||
+      !isIntegerAtLeast(score.criterion_id, 1) ||
+      !Number.isSafeInteger(score.criterion_id) ||
+      !Number.isSafeInteger(score.points_awarded) ||
+      typeof score.points_awarded !== "number" ||
+      score.points_awarded < 0 ||
+      score.points_awarded > 100 ||
+      criterionIds.has(score.criterion_id)
+    ) {
+      return null;
+    }
+    criterionIds.add(score.criterion_id);
+    rubricScores.push({
+      criterion_id: score.criterion_id,
+      points_awarded: score.points_awarded,
+    });
+  }
+  return {
+    rubric_scores: rubricScores,
+    feedback: isString(value.feedback) ? value.feedback : "",
+  };
+}
+
 export interface GradingApiError {
   code: "grading.invalid_transition";
   detail: "This answer is no longer awaiting teacher review.";
+}
+
+export interface FinalizedEssayRubricScore {
+  criterion_id: number;
+  position: number;
+  title: string;
+  description: string;
+  max_points: number;
+  points_awarded: number;
+}
+
+export interface FinalizedEssayAnswer {
+  id: number;
+  question_id: number;
+  question_prompt: string;
+  question_points: number;
+  text_response: string;
+  points_awarded: number;
+  teacher_feedback: string;
+  reviewed_at: string;
+  rubric_scores: FinalizedEssayRubricScore[];
 }
 
 export interface TeacherResultDetail {
@@ -520,6 +621,7 @@ export interface TeacherResultDetail {
   is_official: boolean;
   grading_pending: boolean;
   pending_answers: PendingStudentAnswer[];
+  graded_essays: FinalizedEssayAnswer[];
 }
 
 export const RECOMMENDATION_STATUSES = [
@@ -882,6 +984,41 @@ function parseAcceptedAnswerGroups(
   return groups;
 }
 
+function parseRubricCriteria(value: unknown): RubricCriterionRecord[] | null {
+  if (!Array.isArray(value)) return null;
+  const criteria: RubricCriterionRecord[] = [];
+  for (const criterion of value) {
+    if (
+      !isRecord(criterion) ||
+      !hasExactKeys(criterion, [
+        "id",
+        "position",
+        "title",
+        "description",
+        "max_points",
+      ]) ||
+      !isIntegerAtLeast(criterion.id, 1) ||
+      !isIntegerAtLeast(criterion.position, 1) ||
+      !isString(criterion.title) ||
+      criterion.title.trim().length === 0 ||
+      !isString(criterion.description) ||
+      criterion.description.trim().length === 0 ||
+      !isIntegerAtLeast(criterion.max_points, 1) ||
+      criterion.max_points > 100
+    ) {
+      return null;
+    }
+    criteria.push({
+      id: criterion.id,
+      position: criterion.position,
+      title: criterion.title,
+      description: criterion.description,
+      max_points: criterion.max_points,
+    });
+  }
+  return criteria;
+}
+
 function parseQuestionSkillRecord(value: unknown): QuestionSkillRecord | null {
   if (!isRecord(value)) {
     return null;
@@ -911,6 +1048,7 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
   const acceptedAnswerGroups = parseAcceptedAnswerGroups(
     value.accepted_answer_groups,
   );
+  const rubricCriteria = parseRubricCriteria(value.rubric_criteria);
   const skills = parseQuestionSkillList(value.skills);
   if (
     !isIntegerAtLeast(id, 1) ||
@@ -922,13 +1060,23 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
     !isString(explanation) ||
     !choices ||
     !acceptedAnswerGroups ||
+    !rubricCriteria ||
     !skills ||
     ((question_type === "MCQ" || question_type === "TRUE_FALSE") &&
       acceptedAnswerGroups.length !== 0) ||
-    ((question_type === "SHORT_ANSWER" || question_type === "ENUMERATION") &&
+    ((question_type === "SHORT_ANSWER" ||
+      question_type === "ENUMERATION" ||
+      question_type === "ESSAY") &&
       choices.length !== 0) ||
     (question_type === "SHORT_ANSWER" && acceptedAnswerGroups.length !== 1) ||
     (question_type === "ENUMERATION" && acceptedAnswerGroups.length === 0) ||
+    (question_type === "ESSAY" &&
+      (acceptedAnswerGroups.length !== 0 ||
+        rubricCriteria.length === 0 ||
+        rubricCriteria.reduce((total, item) => total + item.max_points, 0) !==
+          points)) ||
+    (question_type !== "ESSAY" && rubricCriteria.length !== 0) ||
+    rubricCriteria.some((criterion, index) => criterion.position !== index + 1) ||
     acceptedAnswerGroups.some(
       (group, index) =>
         group.position !== index + 1 || group.alternatives.length === 0,
@@ -946,6 +1094,7 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
     explanation,
     choices,
     accepted_answer_groups: acceptedAnswerGroups,
+    rubric_criteria: rubricCriteria,
     skills,
   };
 }
@@ -1380,12 +1529,15 @@ function parsePendingStudentAnswers(
         "text_response",
         "enumeration_response",
         "accepted_answer_groups",
+        "rubric_criteria",
+        "teacher_feedback",
       ]) ||
       !isIntegerAtLeast(answer.id, 1) ||
       !isIntegerAtLeast(answer.question_id, 1) ||
       !isString(answer.question_prompt) ||
       (answer.question_type !== "SHORT_ANSWER" &&
-        answer.question_type !== "ENUMERATION") ||
+        answer.question_type !== "ENUMERATION" &&
+        answer.question_type !== "ESSAY") ||
       !isIntegerAtLeast(answer.question_points, 1) ||
       !(answer.text_response === null || isString(answer.text_response)) ||
       !(
@@ -1394,21 +1546,120 @@ function parsePendingStudentAnswers(
           answer.enumeration_response.every(isString))
       ) ||
       parseAcceptedAnswerGroups(answer.accepted_answer_groups) === null ||
+      parseRubricCriteria(answer.rubric_criteria) === null ||
+      !isString(answer.teacher_feedback) ||
       (answer.question_type === "SHORT_ANSWER" &&
         (answer.text_response === null || answer.enumeration_response !== null)) ||
       (answer.question_type === "ENUMERATION" &&
-        (answer.enumeration_response === null || answer.text_response !== null))
+        (answer.enumeration_response === null || answer.text_response !== null)) ||
+      (answer.question_type === "ESSAY" &&
+        (answer.text_response === null ||
+          answer.enumeration_response !== null ||
+          (parseAcceptedAnswerGroups(answer.accepted_answer_groups) as AcceptedAnswerGroupRecord[]).length !== 0 ||
+          (parseRubricCriteria(answer.rubric_criteria) as RubricCriterionRecord[]).length === 0)) ||
+      (answer.question_type !== "ESSAY" &&
+        (parseRubricCriteria(answer.rubric_criteria) as RubricCriterionRecord[]).length !== 0)
     ) {
       return null;
     }
     answers.push({
-      ...(answer as unknown as Omit<PendingStudentAnswer, "accepted_answer_groups">),
+      ...(answer as unknown as Omit<
+        PendingStudentAnswer,
+        "accepted_answer_groups" | "rubric_criteria"
+      >),
       accepted_answer_groups: parseAcceptedAnswerGroups(
         answer.accepted_answer_groups,
       ) as AcceptedAnswerGroupRecord[],
+      rubric_criteria: parseRubricCriteria(
+        answer.rubric_criteria,
+      ) as RubricCriterionRecord[],
     });
   }
   return answers;
+}
+
+function parseFinalizedEssayRubricScores(
+  value: unknown,
+): FinalizedEssayRubricScore[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 100) return null;
+  const rows: FinalizedEssayRubricScore[] = [];
+  const ids = new Set<number>();
+  const positions = new Set<number>();
+  for (const item of value) {
+    if (
+      !isRecord(item) ||
+      !hasExactKeys(item, [
+        "criterion_id", "position", "title", "description",
+        "max_points", "points_awarded",
+      ]) ||
+      !isIntegerAtLeast(item.criterion_id, 1) ||
+      !isIntegerAtLeast(item.position, 1) ||
+      !isString(item.title) || item.title.trim().length === 0 ||
+      !isString(item.description) || item.description.trim().length === 0 ||
+      !isIntegerAtLeast(item.max_points, 1) || item.max_points > 100 ||
+      !isIntegerAtLeast(item.points_awarded, 0) ||
+      item.points_awarded > item.max_points ||
+      ids.has(item.criterion_id) || positions.has(item.position)
+    ) return null;
+    ids.add(item.criterion_id);
+    positions.add(item.position);
+    rows.push({
+      criterion_id: item.criterion_id,
+      position: item.position,
+      title: item.title,
+      description: item.description,
+      max_points: item.max_points,
+      points_awarded: item.points_awarded,
+    });
+  }
+  return rows;
+}
+
+function parseFinalizedEssayAnswers(value: unknown): FinalizedEssayAnswer[] | null {
+  if (!Array.isArray(value) || value.length > 200) return null;
+  const essays: FinalizedEssayAnswer[] = [];
+  const ids = new Set<number>();
+  const questionIds = new Set<number>();
+  for (const answer of value) {
+    if (
+      !isRecord(answer) ||
+      !hasExactKeys(answer, [
+        "id", "question_id", "question_prompt", "question_points",
+        "text_response", "points_awarded", "teacher_feedback",
+        "reviewed_at", "rubric_scores",
+      ]) ||
+      !isIntegerAtLeast(answer.id, 1) ||
+      !isIntegerAtLeast(answer.question_id, 1) ||
+      !isString(answer.question_prompt) || answer.question_prompt.trim().length === 0 ||
+      !isIntegerAtLeast(answer.question_points, 1) || answer.question_points > 100 ||
+      !isString(answer.text_response) || answer.text_response.trim().length === 0 ||
+      !isIntegerAtLeast(answer.points_awarded, 0) ||
+      answer.points_awarded > answer.question_points ||
+      !isString(answer.teacher_feedback) || answer.teacher_feedback.length > 5000 ||
+      !isNonEmptyString(answer.reviewed_at) ||
+      ids.has(answer.id) || questionIds.has(answer.question_id)
+    ) return null;
+    const rubricScores = parseFinalizedEssayRubricScores(answer.rubric_scores);
+    if (
+      rubricScores === null ||
+      rubricScores.reduce((total, row) => total + row.max_points, 0) !== answer.question_points ||
+      rubricScores.reduce((total, row) => total + row.points_awarded, 0) !== answer.points_awarded
+    ) return null;
+    ids.add(answer.id);
+    questionIds.add(answer.question_id);
+    essays.push({
+      id: answer.id,
+      question_id: answer.question_id,
+      question_prompt: answer.question_prompt,
+      question_points: answer.question_points,
+      text_response: answer.text_response,
+      points_awarded: answer.points_awarded,
+      teacher_feedback: answer.teacher_feedback,
+      reviewed_at: answer.reviewed_at,
+      rubric_scores: rubricScores,
+    });
+  }
+  return essays;
 }
 
 export function parseTeacherResultDetail(
@@ -1421,7 +1672,7 @@ export function parseTeacherResultDetail(
       "student_username", "student_first_name", "student_last_name", "status",
       "submitted_at", "earned_points", "total_points", "percentage",
       "skill_breakdown", "attempt_number", "is_official",
-      "grading_pending", "pending_answers",
+      "grading_pending", "pending_answers", "graded_essays",
     ])
   ) {
     return null;
@@ -1429,6 +1680,7 @@ export function parseTeacherResultDetail(
 
   const skillBreakdown = parseSkillBreakdown(value.skill_breakdown);
   const pendingAnswers = parsePendingStudentAnswers(value.pending_answers);
+  const gradedEssays = parseFinalizedEssayAnswers(value.graded_essays);
   const {
     id,
     assignment_id,
@@ -1463,6 +1715,7 @@ export function parseTeacherResultDetail(
     !(percentage === null || isIntegerAtLeast(percentage, 0)) ||
     !skillBreakdown ||
     !pendingAnswers ||
+    !gradedEssays ||
     (attempt_number !== 1 && attempt_number !== 2) ||
     typeof is_official !== "boolean" ||
     typeof grading_pending !== "boolean" ||
@@ -1491,6 +1744,7 @@ export function parseTeacherResultDetail(
     is_official,
     grading_pending,
     pending_answers: pendingAnswers,
+    graded_essays: gradedEssays,
   };
 }
 
@@ -2483,6 +2737,7 @@ export function parseStudentQuestionRecord(
     ((question_type === "MCQ" || question_type === "TRUE_FALSE") &&
       response_item_count !== null) ||
     (question_type === "SHORT_ANSWER" && response_item_count !== 1) ||
+    (question_type === "ESSAY" && response_item_count !== 1) ||
     (question_type === "ENUMERATION" && response_item_count === null)
   ) {
     return null;

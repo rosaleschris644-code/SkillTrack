@@ -29,6 +29,7 @@ import {
   parseTeacherResultDetail,
   parseTeacherResultListItem,
   parseGradingApiError,
+  parseTeacherGradingInput,
 } from "@/lib/assessments/types";
 
 describe("question type parsers", () => {
@@ -40,6 +41,7 @@ describe("question type parsers", () => {
     points: 1,
     explanation: "",
     accepted_answer_groups: [],
+    rubric_criteria: [],
     choices: [
       { id: 2, text: "True", position: 1, is_correct: true },
       { id: 3, text: "False", position: 2, is_correct: false },
@@ -53,7 +55,22 @@ describe("question type parsers", () => {
       parseQuestionRecord({ ...authoringQuestion, question_type: "MCQ" })
         ?.question_type,
     ).toBe("MCQ");
-    expect(parseQuestionRecord({ ...authoringQuestion, question_type: "ESSAY" })).toBeNull();
+    expect(
+      parseQuestionRecord({
+        ...authoringQuestion,
+        question_type: "ESSAY",
+        choices: [],
+        rubric_criteria: [
+          {
+            id: 5,
+            position: 1,
+            title: "Accuracy",
+            description: "Explains the idea accurately.",
+            max_points: 1,
+          },
+        ],
+      })?.question_type,
+    ).toBe("ESSAY");
     expect(
       parseStudentQuestionRecord({
         id: 1,
@@ -68,6 +85,17 @@ describe("question type parsers", () => {
         response_item_count: null,
       })?.question_type,
     ).toBe("TRUE_FALSE");
+    expect(
+      parseStudentQuestionRecord({
+        id: 1,
+        question_type: "ESSAY",
+        prompt: "Explain your reasoning.",
+        position: 1,
+        points: 5,
+        choices: [],
+        response_item_count: 1,
+      })?.question_type,
+    ).toBe("ESSAY");
     expect(
       parseStudentQuestionRecord({
         id: 1,
@@ -226,6 +254,7 @@ describe("official Teacher result parsers", () => {
       id: 9,
       skill_breakdown: [],
       pending_answers: [],
+      graded_essays: [],
     };
     const { submission_id: _submissionId, ...wireDetail } = detail;
     expect(_submissionId).toBe(9);
@@ -252,6 +281,7 @@ describe("official Teacher result parsers", () => {
       ...pending,
       id: 9,
       skill_breakdown: [],
+      graded_essays: [],
       pending_answers: [
         {
           id: 21,
@@ -268,6 +298,8 @@ describe("official Teacher result parsers", () => {
               alternatives: [{ id: 51, text: "Expected response" }],
             },
           ],
+          rubric_criteria: [],
+          teacher_feedback: "",
         },
       ],
     };
@@ -281,6 +313,40 @@ describe("official Teacher result parsers", () => {
     ).toBeNull();
   });
 
+  it("strictly parses finalized Essay scoring and prevents malformed readback", () => {
+    const essay = {
+      id: 44,
+      question_id: 12,
+      question_prompt: "Explain the water cycle.",
+      question_points: 5,
+      text_response: "Water evaporates and condenses.",
+      points_awarded: 3,
+      teacher_feedback: "Add a little more detail.",
+      reviewed_at: "2026-10-10T10:00:00Z",
+      rubric_scores: [
+        { criterion_id: 91, position: 1, title: "Accuracy", description: "Correct science", max_points: 3, points_awarded: 2 },
+        { criterion_id: 92, position: 2, title: "Clarity", description: "Clear writing", max_points: 2, points_awarded: 1 },
+      ],
+    };
+    const { submission_id: _unused, ...result } = {
+      ...listItem,
+      id: 9,
+      earned_points: 3,
+      percentage: 60,
+      skill_breakdown: [],
+      pending_answers: [],
+      graded_essays: [essay],
+    };
+    expect(_unused).toBe(9);
+    expect(parseTeacherResultDetail(result)).toEqual(result);
+    expect(parseTeacherResultDetail({ ...result, graded_essays: undefined })).toBeNull();
+    expect(parseTeacherResultDetail({ ...result, graded_essays: [{ ...essay, extra: "private" }] })).toBeNull();
+    expect(parseTeacherResultDetail({ ...result, graded_essays: [{ ...essay, points_awarded: 5 }] })).toBeNull();
+    expect(parseTeacherResultDetail({ ...result, graded_essays: [{ ...essay, rubric_scores: [{ ...essay.rubric_scores[0], points_awarded: 4 }, essay.rubric_scores[1]] }] })).toBeNull();
+    expect(parseTeacherResultDetail({ ...result, graded_essays: [{ ...essay, rubric_scores: [essay.rubric_scores[0], essay.rubric_scores[0]] }] })).toBeNull();
+    expect(parseTeacherResultDetail({ ...result, graded_essays: [{ ...essay, reviewed_at: null }] })).toBeNull();
+  });
+
   it("accepts only the exact grading conflict contract", () => {
     const conflict = {
       code: "grading.invalid_transition",
@@ -290,6 +356,42 @@ describe("official Teacher result parsers", () => {
     expect(parseGradingApiError(conflict, 400)).toBeNull();
     expect(parseGradingApiError({ ...conflict, detail: "private" }, 409)).toBeNull();
     expect(parseGradingApiError({ ...conflict, extra: true }, 409)).toBeNull();
+  });
+
+  it("strictly parses binary and complete rubric grading inputs", () => {
+    expect(parseTeacherGradingInput({ decision: "accept" })).toEqual({
+      decision: "accept",
+    });
+    expect(
+      parseTeacherGradingInput({
+        rubric_scores: [
+          { criterion_id: 91, points_awarded: 2 },
+          { criterion_id: 92, points_awarded: 0 },
+        ],
+        feedback: "Needs more supporting detail.",
+      }),
+    ).toEqual({
+      rubric_scores: [
+        { criterion_id: 91, points_awarded: 2 },
+        { criterion_id: 92, points_awarded: 0 },
+      ],
+      feedback: "Needs more supporting detail.",
+    });
+    expect(
+      parseTeacherGradingInput({ rubric_scores: [], feedback: "" }),
+    ).toBeNull();
+    expect(
+      parseTeacherGradingInput({
+        rubric_scores: [
+          { criterion_id: 91, points_awarded: 1 },
+          { criterion_id: 91, points_awarded: 1 },
+        ],
+        feedback: "",
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherGradingInput({ decision: "accept", feedback: "extra" }),
+    ).toBeNull();
   });
 });
 

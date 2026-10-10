@@ -42,6 +42,7 @@ import type {
   QuestionInputField,
   QuestionRecord,
   QuestionType,
+  RubricCriterionInput,
 } from "@/lib/assessments/types";
 
 interface AssessmentQuestionAuthoringProps {
@@ -828,6 +829,7 @@ export function AssessmentQuestionAuthoring({
     points: number;
     skillIds: number[];
     acceptedAnswerGroups?: { alternatives: string[] }[];
+    rubricCriteria?: RubricCriterionInput[];
   }): Promise<EditorSubmitResult<QuestionInputField>> {
     const controller = beginRequest("save");
     if (!controller) {
@@ -875,6 +877,7 @@ export function AssessmentQuestionAuthoring({
       points: number;
       skillIds: number[];
       acceptedAnswerGroups?: { alternatives: string[] }[];
+      rubricCriteria?: RubricCriterionInput[];
     },
   ): Promise<EditorSubmitResult<QuestionInputField>> {
     const controller = beginRequest("save");

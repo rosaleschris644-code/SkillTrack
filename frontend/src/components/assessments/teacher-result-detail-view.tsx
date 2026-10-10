@@ -96,6 +96,53 @@ export function TeacherResultDetailView({
         )}
       </div>
 
+      {result.graded_essays.length > 0 ? (
+        <section aria-labelledby="teacher-graded-essays-heading" className="mt-6">
+          <h2 id="teacher-graded-essays-heading" className="text-lg font-semibold text-foreground">
+            Reviewed essay grading
+          </h2>
+          <div className="mt-4 space-y-4">
+            {result.graded_essays.map((essay) => (
+              <article key={essay.id} className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+                <h3 className="font-semibold text-foreground">{essay.question_prompt}</h3>
+                <p className="mt-1 text-sm font-medium text-muted-foreground">
+                  Score {essay.points_awarded} / {essay.question_points}
+                </p>
+                <h4 className="mt-4 text-sm font-semibold text-foreground">Student response</h4>
+                <p className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-muted/60 p-3 text-sm text-foreground">
+                  {essay.text_response}
+                </p>
+                <h4 className="mt-4 text-sm font-semibold text-foreground">Rubric scores</h4>
+                <dl className="mt-2 divide-y divide-border rounded-lg border border-border">
+                  {essay.rubric_scores.map((criterion) => (
+                    <div key={criterion.criterion_id} className="flex flex-wrap items-start justify-between gap-3 p-3">
+                      <div className="min-w-0 flex-1">
+                        <dt className="text-sm font-medium text-foreground">{criterion.title}</dt>
+                        <dd className="mt-1 text-sm text-muted-foreground">{criterion.description}</dd>
+                      </div>
+                      <dd className="shrink-0 text-sm font-semibold text-foreground">
+                        {criterion.points_awarded} / {criterion.max_points}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {essay.teacher_feedback.trim() ? (
+                  <div className="mt-4">
+                    <h4 className="text-sm font-semibold text-foreground">Teacher feedback</h4>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">
+                      {essay.teacher_feedback}
+                    </p>
+                  </div>
+                ) : null}
+                <p className="mt-4 text-xs text-muted-foreground">
+                  Reviewed {formatSubmittedAt(essay.reviewed_at)} · Finalized, read-only
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {!result.grading_pending && result.skill_breakdown.length > 0 ? (
         <section aria-labelledby="teacher-skill-breakdown-heading" className="mt-6">
           <h2
