@@ -3933,15 +3933,33 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 **Deferred scope.** OCR for scanned or image-only PDFs, non-MCQ document generation, persistent uploaded-source storage, document-source libraries, alternate-provider fallback for this mode, and broader Area 14/15 AI capabilities are excluded from Area 13 v1.
 
-**Roadmap status.** Phase 2 Area 13 AI Document-to-Assessment is complete at the implementation and production-QA level. This entry supersedes older handoff statements that Area 12 is the latest completed feature. Phase 2 Area 14 Explainable AI is the next planned roadmap area, subject to its own bounded implementation scope.
+**Roadmap status at this milestone.** Phase 2 Area 13 AI Document-to-Assessment is complete at the implementation and production-QA level. This entry superseded older handoff statements that Area 12 was the latest completed feature. At the Section 12.47 checkpoint, Phase 2 Area 14 Explainable AI was the next planned roadmap area, subject to its own bounded implementation scope; see the current status below for the latest checkpoint and authorization state.
+
+### 12.48 Phase 2 Area 10, Slice 4: Teacher Batch Review
+
+**Status:** COMPLETE — committed, deployed, and primary production workflow verified.
+
+**Implementation commit:** `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` — `feat: add teacher batch review queue`.
+
+**Implemented functionality.** The Teacher review queue appears only when grading is pending and loads one exact Student submission and Attempt at a time. It shows the pending submission count and current position, and reuses the existing Short Answer, Enumeration, and Essay grading controls. Explicit Teacher confirmation remains mandatory; there is no automatic AI grading or bulk finalization. Queue results and pending counts remain server-authoritative, with stale-state and grading-conflict recovery. Essay rubric scores and feedback can be recovered from the current browser session for 30 minutes, scoped to the authenticated Teacher, assessment, submission, and answer. Successful finalization clears that answer's draft. A single-item queue displays completion guidance instead of a Next action that would reload the same submission.
+
+**Architecture and compatibility.** This was a frontend-only change across eight implementation and test files. No backend, BFF, database, migration, scoring, or lifecycle behavior changed. Existing scoring, AI approval, result-release, ownership, and privacy rules remain in force.
+
+**Verification.** The final focused frontend correction passed **59/59 tests**. The full frontend regression passed **1,979/1,979 tests across 165/165 files**; the full backend regression passed **1,947/1,947 tests**. Django system check reported **0 issues**. TypeScript, targeted ESLint, and Git whitespace checks passed. An earlier frontend run had one Question Bank UUID timeout; its isolated rerun and the final full-suite rerun passed without a Question Bank code change.
+
+**Production release and QA.** Vercel marked the deployment for the exact implementation commit `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` READY. Render remained LIVE on backend commit `bfb8e6d`; no backend deployment was needed. In production, the Teacher Review Queue appeared for a newly submitted test Essay and showed the correct Student, Attempt, question, response, and pending count. Unsaved grading values survived browser refresh in manual QA. The Teacher finalized rubric scores of 3/3 and 1/2, for a final score of 4/5 (80%), and the Teacher feedback persisted. The finalized result became read-only, and the queue entry disappeared when pending grading reached zero. The Student test account showed the same 4/5 score, rubric scores, and Teacher feedback.
+
+**Coverage limitations.** Multiple-pending-submission navigation passed automated tests but was not manually verified in production. Draft recovery depends on available browser `sessionStorage`; unavailable storage is reported to the Teacher. No broad cross-browser navigation matrix was performed.
+
+**Scope boundary.** This milestone does not add backend batch review, automatic grading, or bulk finalization. No new Phase 2 area is selected by this completion record.
 
 ## 13. Work Currently in Progress
 
-### 13.1 Phase 2 Area 13 complete; Area 14 next
+### 13.1 Phase 2 Area 10 Slice 4 complete; no next area selected
 
 #### Current state
 
-Phase 2 Area 13 AI Document-to-Assessment is complete, committed, deployed, and production-verified as of October 8, 2026. Section 12.47 records the completed DOCX/PDF extraction and Gemini-grounded MCQ generation workflow, Teacher review and approval controls, production fixes, regression results, and deferred scope. The latest implementation checkpoint is `7e51ff6`, following the Area 13 feature commits and provider-diagnostics fix. Phase 2 Areas 11 and 12 remain complete. Phase 2 Area 14 Explainable AI is the next planned roadmap area and requires its own bounded implementation scope.
+Phase 2 Area 10 Slice 4 Teacher Batch Review is complete, committed, deployed, and production-verified at `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` (Section 12.48). Phase 2 Areas 11, 12, and 13 are also complete in their recorded scopes. No new implementation area is selected here; follow the approved roadmap and require a separately authorized bounded scope before starting additional work.
 
 #### Historical status through Section 12.39
 
@@ -3969,9 +3987,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Immediate next task
 
-#### A. Phase 2 Area 12 complete; next work requires explicit authorization
+#### A. Phase 2 Area 10 Slice 4 complete; next work requires explicit authorization
 
-**Superseding roadmap status.** Sections 12.41-12.45 complete Phase 2 Area 11, and Section 12.46 completes Phase 2 Area 12 Question Bank and Assessment Reuse. No subsequent feature area is selected here. Shared or school-wide banks, teacher sharing, random pools/subset sampling, folders, tags, and a marketplace remain deferred, alongside the broader Retakes and analytics extensions already deferred in Section 12.45. Any next implementation requires a separately approved bounded scope.
+**Superseding roadmap status.** Section 12.48 records completed Phase 2 Area 10 Slice 4. Sections 12.41-12.45 complete Area 11, Section 12.46 completes Area 12, and Section 12.47 completes Area 13. No subsequent feature area is selected here. Deferred capabilities recorded in those milestone sections remain deferred. Any next implementation requires an explicitly authorized bounded scope.
 
 #### Historical roadmap through Section 12.39
 
@@ -5496,6 +5514,8 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
+The current latest milestone is Phase 2 Area 10 Slice 4 Teacher Batch Review, committed and production-verified at `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` (Section 12.48). The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
+
 The latest completed work is **Phase 2 Area 12 Question Bank and Assessment Reuse**, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
 Before the current Timer milestone, the latest completed work was **backend production-readiness and the live Vercel/Render/Neon deployment** in Section 12.39, committed as `c70d2da12a2ae135f34748bbfa24afcc053fd739 chore: prepare backend for Render and Neon deployment`. That historical milestone remains the deployment record; see Section 12.39 for its architecture and QA evidence.
@@ -5514,7 +5534,7 @@ Before that, the latest completed work was **Basic Role Dashboards and Presentat
 
 Chronology: before AI Assessment Assistant v1, the latest completed work was Basic Role Dashboards and Presentation Polish v1 (Milestone 2I), recorded in Section 12.31. The detailed historical paragraph below is retained.
 
-No feature implementation is currently in progress. Phase 2 Area 12 is complete through the committed `ccc41cb` checkpoint plus the final unstaged short-viewport dialog correction under independent review. No next feature area has been selected.
+Historical status at this point in the Section 22.1 chronology: no feature implementation was in progress after the Area 12 checkpoint `ccc41cb`; that state predates the completed Area 10 Slice 4 milestone in Section 12.48.
 
 Before that, the latest completed work was **Teacher Results Review v1** recorded in Section 12.29: a teacher-facing, strictly read-only workflow (built on the pre-existing `Submission`/`StudentAssessmentAssignment` models and the existing `compute_skill_breakdown` service, with no new migration) that lets a TEACHER or ADMIN list submitted results for, and view the detail of, only the assessments they personally created. ADMIN remains owner-scoped, not globally scoped. Cross-owner access, a nonexistent assessment, a mismatched assignment/assessment pair, and an unsubmitted assignment's detail all return the same generic unavailable/not-found response; STUDENT and PARENT are denied. Targeted backend tests passed 17/17, the full Django suite passed 562/562, Django system check passed with 0 issues, frontend lint passed with zero errors/warnings, the frontend production build passed, and controlled browser QA passed for the teacher submitted-results list, teacher individual result detail, the Administrator cross-owner generic unavailable state, and the Student role guard (Parent denial was not separately browser-tested; see Section 12.29). The committed source checkpoint for that milestone was `c811ba421d9850d86951c978b80bbc5690f763d5 feat: add teacher results review workflow` (16 files changed, 1,593 insertions, 2 deletions).
 
@@ -5644,6 +5664,8 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
+Current answer: no implementation is in progress; Area 10 Slice 4 is complete at the current `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` checkpoint, and no next feature area has been selected. The older Area 12 checkpoint statement immediately below is superseded historical wording.
+
 No feature implementation is currently in progress. Phase 2 Area 12 Question Bank and Assessment Reuse is complete through the committed `ccc41cb feat: duplicate assessments as drafts` checkpoint plus the final unstaged short-viewport dialog correction under independent review. No next feature area has been selected.
 
 #### Historical status before Section 12.40
@@ -5652,7 +5674,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Phase 2 Area 12 Question Bank and Assessment Reuse is complete through Section 12.46. No next feature area has been authorized; inspect the current repository and approved roadmap before selecting another bounded scope. Shared or school-wide banks, teacher sharing, random pools/subset sampling, folders, tags, and a marketplace remain deferred. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, Randomization, or Question Bank behavior without a confirmed defect.
+Phase 2 Area 10 Slice 4 Teacher Batch Review is complete through Section 12.48. No next feature area has been authorized; inspect the current repository and approved roadmap before selecting another bounded scope. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, Randomization, Question Bank, or Teacher Batch Review behavior without a confirmed defect.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -5730,7 +5752,7 @@ The historical guidance below predates Section 12.40 and is retained only as an 
 ### 22.8 Current Git and commit references
 
 - Branch: `main`
-- Current `HEAD` (latest source checkpoint): `5af7a3388f39b45ad0350465f9d3cba09a89dd26 test: align assessment scheduling parser regression` (Section 12.40)
+- Current `HEAD` (latest source checkpoint): `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0 feat: add teacher batch review queue` (Section 12.48)
 - Latest Timer milestone chain: `6d46ee8`, `5ea6b88`, `4005c3a`, `d49f306`, `30bf749`, and `5af7a33`; it implements explicit Start, backend-authoritative timing, draft autosave, and hard-stop expiry. The final `5af7a33` commit is test-only; Vercel deploys it, while Render remains live from `4005c3a` because later commits are frontend/test-only.
 - Immediate prior commit: `30bf749 feat: improve timed assessment expiry UX`; its timer chain continues through `d49f306`, `4005c3a`, `5ea6b88`, and `6d46ee8`, then the earlier autosave/submission integration commits.
 - Source commit parent of the dark-mode chain: `ba34bd2 feat: add admin user management and role separation`
@@ -6129,10 +6151,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Student Assessment Experience: scheduling, timer, autosave, and hard-stop expiry (Section 12.40)
 - Phase 2 Area 11: Result Release Rules v1, Retakes v1, and Randomization v1 (Sections 12.41-12.45)
 - Phase 2 Area 12: Question Bank and Assessment Reuse (Section 12.46)
+- Phase 2 Area 10, Slice 4: Teacher Batch Review (Section 12.48)
 
 ### Current status
 
-Current committed source checkpoint: `ccc41cb feat: duplicate assessments as drafts` (Section 12.46). Phase 2 Area 12 Question Bank and Assessment Reuse is complete across its six bounded slices, with the final unstaged short-viewport Question Bank dialog correction under independent review. The owner-scoped bank, strict API/BFF contracts, Teacher management UI, copy-to-Draft reuse, approved-AI save, and independent assessment duplication are implemented and verified. No next feature area is selected by this status update.
+Current committed source checkpoint: `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0 feat: add teacher batch review queue` (Section 12.48). Phase 2 Area 10 Slice 4 is complete and production-verified. Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this checkpoint; no next feature area is selected.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6220,7 +6243,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Phase 2 Area 12 Question Bank and Assessment Reuse is complete. No next feature area has been selected; do not infer or add scope without explicit roadmap authorization. Shared or school-wide banks, teacher sharing, random pools/subset sampling, folders, tags, and a marketplace remain deferred, as do the broader Retakes extensions already recorded in Section 12.45.
+Phase 2 Area 10 Slice 4 Teacher Batch Review is complete and production-verified (Section 12.48). No next feature area has been selected; do not infer or add scope without explicit roadmap authorization. Deferred work remains as recorded in the relevant completed milestone sections.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
