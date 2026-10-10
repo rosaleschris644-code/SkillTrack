@@ -29,6 +29,8 @@ import {
   parseTeacherResultDetail,
   parseTeacherResultListItem,
   parseGradingApiError,
+  parseEssayGradingSuggestion,
+  parseEssayGradingSuggestionApiError,
   parseTeacherGradingInput,
 } from "@/lib/assessments/types";
 
@@ -356,6 +358,40 @@ describe("official Teacher result parsers", () => {
     expect(parseGradingApiError(conflict, 400)).toBeNull();
     expect(parseGradingApiError({ ...conflict, detail: "private" }, 409)).toBeNull();
     expect(parseGradingApiError({ ...conflict, extra: true }, 409)).toBeNull();
+  });
+
+  it("strictly parses bounded Essay grading suggestions and fixed errors", () => {
+    const suggestion = {
+      criterion_suggestions: [
+        { criterion_id: 91, points_awarded: 2, justification: "Mostly accurate." },
+        { criterion_id: 92, points_awarded: 1, justification: "Clear response." },
+      ],
+      overall_feedback: "Add one more supporting detail.",
+      suggested_total: 3,
+    };
+    expect(parseEssayGradingSuggestion(suggestion)).toEqual(suggestion);
+    for (const malformed of [
+      { ...suggestion, suggested_total: 4 },
+      { ...suggestion, private: true },
+      { ...suggestion, criterion_suggestions: [suggestion.criterion_suggestions[0], suggestion.criterion_suggestions[0]] },
+      { ...suggestion, criterion_suggestions: [{ ...suggestion.criterion_suggestions[0], points_awarded: true }] },
+      { ...suggestion, criterion_suggestions: [{ ...suggestion.criterion_suggestions[0], justification: "" }] },
+    ]) {
+      expect(parseEssayGradingSuggestion(malformed)).toBeNull();
+    }
+
+    const unavailable = {
+      code: "essay_grading.ai_unavailable",
+      detail: "AI grading suggestions are temporarily unavailable. Grade this Essay manually.",
+    } as const;
+    const invalid = {
+      code: "essay_grading.ai_invalid_response",
+      detail: "AI returned an invalid grading suggestion. Grade this Essay manually.",
+    } as const;
+    expect(parseEssayGradingSuggestionApiError(unavailable, 503)).toEqual(unavailable);
+    expect(parseEssayGradingSuggestionApiError(invalid, 502)).toEqual(invalid);
+    expect(parseEssayGradingSuggestionApiError(unavailable, 502)).toBeNull();
+    expect(parseEssayGradingSuggestionApiError({ ...invalid, detail: "private" }, 502)).toBeNull();
   });
 
   it("strictly parses binary and complete rubric grading inputs", () => {

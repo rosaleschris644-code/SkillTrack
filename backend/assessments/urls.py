@@ -37,6 +37,7 @@ from .views import StudentFinalizeExpiredAssignmentView
 from .views import TeacherAssignmentDetailView
 from .views import TeacherAssignmentListCreateView
 from .views import TeacherAnswerReviewView
+from .views import TeacherEssaySuggestionView
 from .views import TeacherDashboardSummaryView
 from .views import TeacherResultDetailView
 from .views import TeacherResultListView
@@ -184,6 +185,11 @@ urlpatterns = [
         "<int:assessment_id>/submissions/<int:submission_id>/answers/<int:answer_id>/review/",
         TeacherAnswerReviewView.as_view(),
         name="teacher-answer-review",
+    ),
+    path(
+        "<int:assessment_id>/submissions/<int:submission_id>/answers/<int:answer_id>/essay-suggestion/",
+        TeacherEssaySuggestionView.as_view(),
+        name="teacher-essay-suggestion",
     ),
     path(
         "<int:assessment_id>/submissions/<int:submission_id>/recommendation/generate/",

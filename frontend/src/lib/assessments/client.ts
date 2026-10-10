@@ -2,6 +2,8 @@ import {
   parseAiQuestionDraftApiError,
   parseDocumentQuestionDraftApiError,
   parseDocumentQuestionDraftGenerateResult,
+  parseEssayGradingSuggestion,
+  parseEssayGradingSuggestionApiError,
   parseAssessmentArchiveApiError,
   parseAssessmentArchiveResult,
   parseAssessmentResultReleaseApiError,
@@ -46,6 +48,8 @@ import {
   type AiQuestionDraftGenerateInput,
   type AiQuestionDraftGenerateResult,
   type DocumentQuestionDraftGenerateInput,
+  type EssayGradingSuggestion,
+  type EssayGradingSuggestionApiError,
   type AssessmentDetail,
   type AssessmentDuplicateApiError,
   type AssessmentFieldErrors,
@@ -1195,6 +1199,57 @@ export function reviewPendingStudentAnswer(
     parseTeacherResultDetail,
     { method: "PATCH", body: input, signal },
   );
+}
+
+export type EssayGradingSuggestionResult =
+  | { ok: true; status: number; data: EssayGradingSuggestion }
+  | {
+      ok: false;
+      status: number;
+      error: EssayGradingSuggestionApiError | null;
+    };
+
+export async function requestEssayGradingSuggestion(
+  assessmentId: number,
+  submissionId: number,
+  answerId: number,
+  signal: AbortSignal,
+): Promise<EssayGradingSuggestionResult> {
+  const response = await fetch(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/answers/${answerId}/essay-suggestion`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    },
+  );
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return {
+      ok: false,
+      status: response.ok ? 502 : response.status,
+      error: null,
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: parseEssayGradingSuggestionApiError(value, response.status),
+    };
+  }
+
+  const data = parseEssayGradingSuggestion(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, error: null };
 }
 
 export type RecommendationResult<T> =

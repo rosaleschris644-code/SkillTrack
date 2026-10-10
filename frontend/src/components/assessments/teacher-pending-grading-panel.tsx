@@ -4,8 +4,13 @@ import { Check, CircleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { reviewPendingStudentAnswer } from "@/lib/assessments/client";
+import {
+  requestEssayGradingSuggestion,
+  reviewPendingStudentAnswer,
+} from "@/lib/assessments/client";
 import type {
+  EssayGradingSuggestion,
+  EssayGradingSuggestionApiError,
   GradingDecision,
   PendingStudentAnswer,
   TeacherGradingInput,
@@ -35,20 +40,97 @@ function responseLines(answer: PendingStudentAnswer): string[] {
 }
 
 interface EssayGradingFormProps {
+  assessmentId: number;
+  submissionId: number;
   answer: PendingStudentAnswer;
   isPending: boolean;
+  onReload: () => void;
   onSubmit: (input: TeacherGradingInput) => void;
 }
 
+function suggestionErrorMessage(
+  status: number,
+  error: EssayGradingSuggestionApiError | null,
+): string {
+  if (error?.code === "essay_grading.ai_unavailable") return error.detail;
+  if (error?.code === "essay_grading.ai_invalid_response") return error.detail;
+  if (error?.code === "grading.invalid_transition") {
+    return "This answer is no longer awaiting Teacher grading. Reload the result.";
+  }
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "Only the assessment owner can request a suggestion.";
+  if (status === 404) return "This answer is no longer available for grading.";
+  return "We could not generate an AI suggestion. Grade this Essay manually or try again.";
+}
+
 function EssayGradingForm({
+  assessmentId,
+  submissionId,
   answer,
   isPending,
+  onReload,
   onSubmit,
 }: EssayGradingFormProps) {
   const [scores, setScores] = useState<Record<number, string>>({});
   const [feedback, setFeedback] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
+  const [suggestion, setSuggestion] = useState<EssayGradingSuggestion | null>(null);
+  const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [suggestionApplied, setSuggestionApplied] = useState(false);
+  const suggestionControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => suggestionControllerRef.current?.abort(), []);
+
+  async function generateSuggestion() {
+    if (suggestionControllerRef.current || isPending) return;
+    const controller = new AbortController();
+    suggestionControllerRef.current = controller;
+    setIsSuggesting(true);
+    setSuggestionError(null);
+    setSuggestionApplied(false);
+    try {
+      const response = await requestEssayGradingSuggestion(
+        assessmentId,
+        submissionId,
+        answer.id,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (response.ok) {
+        setSuggestion(response.data);
+      } else {
+        setSuggestion(null);
+        setSuggestionError(suggestionErrorMessage(response.status, response.error));
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setSuggestion(null);
+        setSuggestionError(suggestionErrorMessage(0, null));
+      }
+    } finally {
+      if (!controller.signal.aborted) setIsSuggesting(false);
+      if (suggestionControllerRef.current === controller) {
+        suggestionControllerRef.current = null;
+      }
+    }
+  }
+
+  function applySuggestion() {
+    if (!suggestion) return;
+    setScores(
+      Object.fromEntries(
+        suggestion.criterion_suggestions.map((item) => [
+          item.criterion_id,
+          String(item.points_awarded),
+        ]),
+      ),
+    );
+    setFeedback(suggestion.overall_feedback);
+    setValidationError(null);
+    setSuggestionApplied(true);
+  }
 
   function buildInput(): TeacherGradingInput | null {
     const rubricScores = answer.rubric_criteria.map((criterion) => ({
@@ -123,8 +205,111 @@ function EssayGradingForm({
 
   return (
     <div className="mt-4">
+      <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/20">
+        <p className="text-sm font-semibold text-foreground">
+          Optional AI grading suggestion
+        </p>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          AI suggestions are advisory. You remain responsible for reviewing each
+          criterion and explicitly confirming the final grade.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3 min-h-11"
+          disabled={isPending || isSuggesting}
+          onClick={() => void generateSuggestion()}
+        >
+          {isSuggesting ? "Generating suggestion…" : "Suggest with AI"}
+        </Button>
+        {isSuggesting ? (
+          <p className="mt-2 text-sm text-muted-foreground" role="status">
+            Generating an advisory rubric suggestion.
+          </p>
+        ) : null}
+        {suggestionError ? (
+          <div className="mt-3" role="alert">
+            <p className="text-sm font-medium text-red-800 dark:text-red-200">
+              {suggestionError}
+            </p>
+            {suggestionError.includes("Reload") ||
+            suggestionError.includes("no longer") ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3 min-h-11"
+                disabled={isPending}
+                onClick={onReload}
+              >
+                Reload result
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {suggestion ? (
+          <div
+            className="mt-4"
+            aria-label="AI grading suggestion"
+            aria-live="polite"
+          >
+            <p className="text-sm font-semibold text-foreground">
+              Suggested total: {suggestion.suggested_total} / {answer.question_points}
+            </p>
+            <ul className="mt-2 space-y-2">
+              {suggestion.criterion_suggestions.map((item) => {
+                const criterion = answer.rubric_criteria.find(
+                  (candidate) => candidate.id === item.criterion_id,
+                );
+                return (
+                  <li key={item.criterion_id} className="text-sm leading-6">
+                    <span className="font-medium text-foreground">
+                      {criterion?.title}: {item.points_awarded} / {criterion?.max_points}
+                    </span>{" "}
+                    <span className="text-muted-foreground">{item.justification}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">
+              {suggestion.overall_feedback}
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Applying replaces the current rubric entries and feedback. You can
+              edit every field before reviewing the final grade.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={isPending}
+                onClick={applySuggestion}
+              >
+                Apply suggestions
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-11"
+                disabled={isPending}
+                onClick={() => {
+                  setSuggestion(null);
+                  setSuggestionApplied(false);
+                }}
+              >
+                Ignore suggestion
+              </Button>
+            </div>
+            {suggestionApplied ? (
+              <p className="mt-2 text-sm text-muted-foreground" role="status">
+                Suggestion applied. Review and edit the rubric before confirming.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
       <fieldset className="space-y-4">
-        <legend className="text-sm font-semibold text-foreground">
+        <legend className="mt-4 text-sm font-semibold text-foreground">
           Score each rubric criterion
         </legend>
         {answer.rubric_criteria.map((criterion) => (
@@ -372,8 +557,11 @@ export function TeacherPendingGradingPanel({
 
               {answer.question_type === "ESSAY" ? (
                 <EssayGradingForm
+                  assessmentId={assessmentId}
+                  submissionId={result.id}
                   answer={answer}
                   isPending={pendingAnswerId !== null}
+                  onReload={onReload}
                   onSubmit={(input) => void submitDecision(answer.id, input)}
                 />
               ) : selected ? (

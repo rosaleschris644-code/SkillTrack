@@ -581,6 +581,29 @@ export interface GradingApiError {
   detail: "This answer is no longer awaiting teacher review.";
 }
 
+export interface EssayCriterionSuggestion {
+  criterion_id: number;
+  points_awarded: number;
+  justification: string;
+}
+
+export interface EssayGradingSuggestion {
+  criterion_suggestions: EssayCriterionSuggestion[];
+  overall_feedback: string;
+  suggested_total: number;
+}
+
+export type EssayGradingSuggestionApiError =
+  | GradingApiError
+  | {
+      code: "essay_grading.ai_unavailable";
+      detail: "AI grading suggestions are temporarily unavailable. Grade this Essay manually.";
+    }
+  | {
+      code: "essay_grading.ai_invalid_response";
+      detail: "AI returned an invalid grading suggestion. Grade this Essay manually.";
+    };
+
 export interface FinalizedEssayRubricScore {
   criterion_id: number;
   position: number;
@@ -1762,6 +1785,106 @@ export function parseGradingApiError(
     return null;
   }
   return { code: value.code, detail: value.detail };
+}
+
+export function parseEssayGradingSuggestion(
+  value: unknown,
+): EssayGradingSuggestion | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, [
+      "criterion_suggestions",
+      "overall_feedback",
+      "suggested_total",
+    ]) ||
+    !Array.isArray(value.criterion_suggestions) ||
+    value.criterion_suggestions.length === 0 ||
+    value.criterion_suggestions.length > 200 ||
+    !isString(value.overall_feedback) ||
+    value.overall_feedback.trim().length === 0 ||
+    value.overall_feedback.length > 2000 ||
+    !Number.isSafeInteger(value.suggested_total) ||
+    typeof value.suggested_total !== "number" ||
+    value.suggested_total < 0 ||
+    value.suggested_total > 100
+  ) {
+    return null;
+  }
+  const seen = new Set<number>();
+  const criterionSuggestions: EssayCriterionSuggestion[] = [];
+  for (const suggestion of value.criterion_suggestions) {
+    if (
+      !isRecord(suggestion) ||
+      !hasExactKeys(suggestion, [
+        "criterion_id",
+        "points_awarded",
+        "justification",
+      ]) ||
+      !Number.isSafeInteger(suggestion.criterion_id) ||
+      typeof suggestion.criterion_id !== "number" ||
+      suggestion.criterion_id < 1 ||
+      seen.has(suggestion.criterion_id) ||
+      !Number.isSafeInteger(suggestion.points_awarded) ||
+      typeof suggestion.points_awarded !== "number" ||
+      suggestion.points_awarded < 0 ||
+      suggestion.points_awarded > 100 ||
+      !isString(suggestion.justification) ||
+      suggestion.justification.trim().length === 0 ||
+      suggestion.justification.length > 500
+    ) {
+      return null;
+    }
+    seen.add(suggestion.criterion_id);
+    criterionSuggestions.push({
+      criterion_id: suggestion.criterion_id,
+      points_awarded: suggestion.points_awarded,
+      justification: suggestion.justification,
+    });
+  }
+  if (
+    criterionSuggestions.reduce(
+      (total, suggestion) => total + suggestion.points_awarded,
+      0,
+    ) !== value.suggested_total
+  ) {
+    return null;
+  }
+  return {
+    criterion_suggestions: criterionSuggestions,
+    overall_feedback: value.overall_feedback,
+    suggested_total: value.suggested_total,
+  };
+}
+
+export function parseEssayGradingSuggestionApiError(
+  value: unknown,
+  status: number,
+): EssayGradingSuggestionApiError | null {
+  const gradingError = parseGradingApiError(value, status);
+  if (gradingError) return gradingError;
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ["code", "detail"])
+  ) {
+    return null;
+  }
+  if (
+    status === 503 &&
+    value.code === "essay_grading.ai_unavailable" &&
+    value.detail ===
+      "AI grading suggestions are temporarily unavailable. Grade this Essay manually."
+  ) {
+    return { code: value.code, detail: value.detail };
+  }
+  if (
+    status === 502 &&
+    value.code === "essay_grading.ai_invalid_response" &&
+    value.detail ===
+      "AI returned an invalid grading suggestion. Grade this Essay manually."
+  ) {
+    return { code: value.code, detail: value.detail };
+  }
+  return null;
 }
 
 // Mirrors backend/assessments/recommendation_content.py exactly, so a

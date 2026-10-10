@@ -29,6 +29,9 @@ from accounts.permissions import IsTeacherRole
 from .ai_question_drafts import AiQuestionDraftGenerationError
 from .ai_question_drafts import generate_question_drafts
 from .ai_question_drafts import skill_code_for
+from .essay_grading_suggestions import AI_SUGGESTION_INVALID_RESPONSE_CODE
+from .essay_grading_suggestions import EssaySuggestionProviderError
+from .essay_grading_suggestions import suggest_essay_rubric_grading
 from .document_extraction import DOCUMENT_TYPE_DOCX
 from .document_extraction import DOCUMENT_TYPE_PDF
 from .document_extraction import ERROR_INVALID_FILE
@@ -1080,6 +1083,48 @@ class TeacherAnswerReviewView(APIView):
                 },
             ).data
         )
+
+
+class TeacherEssaySuggestionView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def post(self, request, assessment_id, submission_id, answer_id):
+        if request.data not in ({}, None):
+            return Response(
+                {
+                    "code": "essay_grading.invalid_request",
+                    "detail": "This request does not accept fields.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            suggestion = suggest_essay_rubric_grading(
+                assessment_id,
+                submission_id,
+                answer_id,
+                request.user,
+            )
+        except DjangoValidationError as exc:
+            if getattr(exc, "code", None) != GRADING_INVALID_TRANSITION_CODE:
+                raise
+            return Response(
+                {
+                    "code": GRADING_INVALID_TRANSITION_CODE,
+                    "detail": GRADING_INVALID_TRANSITION_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except EssaySuggestionProviderError as exc:
+            response_status = (
+                status.HTTP_502_BAD_GATEWAY
+                if exc.code == AI_SUGGESTION_INVALID_RESPONSE_CODE
+                else status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+            return Response(
+                {"code": exc.code, "detail": exc.detail},
+                status=response_status,
+            )
+        return Response(suggestion)
 
 
 def _recommendation_error_response(exc):

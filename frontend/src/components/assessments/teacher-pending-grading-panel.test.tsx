@@ -3,10 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  requestEssayGradingSuggestion: vi.fn(),
   reviewPendingStudentAnswer: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", () => ({
+  requestEssayGradingSuggestion: (...args: unknown[]) =>
+    mocks.requestEssayGradingSuggestion(...args),
   reviewPendingStudentAnswer: (...args: unknown[]) =>
     mocks.reviewPendingStudentAnswer(...args),
 }));
@@ -100,6 +103,7 @@ const pendingEssayResult: TeacherResultDetail = {
 };
 
 beforeEach(() => {
+  mocks.requestEssayGradingSuggestion.mockReset();
   mocks.reviewPendingStudentAnswer.mockReset();
 });
 
@@ -240,5 +244,140 @@ describe("TeacherPendingGradingPanel", () => {
       expect.any(AbortSignal),
     );
     expect(onResultChange).toHaveBeenCalledOnce();
+  });
+
+  it("keeps AI rubric suggestions advisory until the Teacher applies, edits, and confirms them", async () => {
+    const user = userEvent.setup();
+    mocks.requestEssayGradingSuggestion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        criterion_suggestions: [
+          { criterion_id: 91, points_awarded: 2, justification: "Mostly accurate." },
+          { criterion_id: 92, points_awarded: 1, justification: "Clear response." },
+        ],
+        overall_feedback: "Add the precipitation stage.",
+        suggested_total: 3,
+      },
+    });
+    mocks.reviewPendingStudentAnswer.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { ...finalizedResult, earned_points: 4, percentage: 80 },
+    });
+
+    render(
+      <TeacherPendingGradingPanel
+        assessmentId={7}
+        result={pendingEssayResult}
+        onResultChange={vi.fn()}
+        onReload={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Suggest with AI" }));
+    expect(mocks.requestEssayGradingSuggestion).toHaveBeenCalledWith(
+      7,
+      44,
+      56,
+      expect.any(AbortSignal),
+    );
+    expect(await screen.findByText("Suggested total: 3 / 5")).toBeInTheDocument();
+    expect(screen.getByLabelText("Score / 3")).toHaveValue(null);
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Apply suggestions" }));
+    expect(screen.getByLabelText("Score / 3")).toHaveValue(2);
+    expect(screen.getByLabelText("Score / 2")).toHaveValue(1);
+    expect(screen.getByLabelText("Teacher feedback")).toHaveValue(
+      "Add the precipitation stage.",
+    );
+    await user.clear(screen.getByLabelText("Score / 2"));
+    await user.type(screen.getByLabelText("Score / 2"), "2");
+    await user.click(screen.getByRole("button", { name: "Review final grade" }));
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm final grade" }));
+
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledWith(
+      7,
+      44,
+      56,
+      {
+        rubric_scores: [
+          { criterion_id: 91, points_awarded: 2 },
+          { criterion_id: 92, points_awarded: 2 },
+        ],
+        feedback: "Add the precipitation stage.",
+      },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("prevents duplicate AI requests and leaves manual grading usable after failure", async () => {
+    const user = userEvent.setup();
+    let resolveSuggestion: (value: unknown) => void;
+    mocks.requestEssayGradingSuggestion.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSuggestion = resolve;
+      }),
+    );
+
+    render(
+      <TeacherPendingGradingPanel
+        assessmentId={7}
+        result={pendingEssayResult}
+        onResultChange={vi.fn()}
+        onReload={vi.fn()}
+      />,
+    );
+
+    const suggest = screen.getByRole("button", { name: "Suggest with AI" });
+    await user.click(suggest);
+    await user.click(suggest);
+    expect(mocks.requestEssayGradingSuggestion).toHaveBeenCalledTimes(1);
+    resolveSuggestion!({
+      ok: false,
+      status: 503,
+      error: {
+        code: "essay_grading.ai_unavailable",
+        detail: "AI grading suggestions are temporarily unavailable. Grade this Essay manually.",
+      },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Grade this Essay manually",
+    );
+    expect(screen.getByLabelText("Score / 3")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Review final grade" })).toBeEnabled();
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+  });
+
+  it("lets the Teacher ignore a suggestion without changing rubric fields", async () => {
+    const user = userEvent.setup();
+    mocks.requestEssayGradingSuggestion.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: {
+        criterion_suggestions: [
+          { criterion_id: 91, points_awarded: 3, justification: "Accurate." },
+          { criterion_id: 92, points_awarded: 2, justification: "Clear." },
+        ],
+        overall_feedback: "Strong response.",
+        suggested_total: 5,
+      },
+    });
+    render(
+      <TeacherPendingGradingPanel
+        assessmentId={7}
+        result={pendingEssayResult}
+        onResultChange={vi.fn()}
+        onReload={vi.fn()}
+      />,
+    );
+    await user.type(screen.getByLabelText("Score / 3"), "1");
+    await user.click(screen.getByRole("button", { name: "Suggest with AI" }));
+    await screen.findByText("Suggested total: 5 / 5");
+    await user.click(screen.getByRole("button", { name: "Ignore suggestion" }));
+    expect(screen.queryByLabelText("AI grading suggestion")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Score / 3")).toHaveValue(1);
   });
 });

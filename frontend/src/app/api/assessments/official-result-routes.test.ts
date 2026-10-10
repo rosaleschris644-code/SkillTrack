@@ -14,6 +14,7 @@ import * as resultRoute from "@/app/api/assessments/[assessmentId]/submissions/[
 import * as recommendationRoute from "@/app/api/assessments/[assessmentId]/submissions/[submissionId]/recommendation/route";
 import * as generateRoute from "@/app/api/assessments/[assessmentId]/submissions/[submissionId]/recommendation/generate/route";
 import * as gradingRoute from "@/app/api/assessments/[assessmentId]/submissions/[submissionId]/answers/[answerId]/review/route";
+import * as suggestionRoute from "@/app/api/assessments/[assessmentId]/submissions/[submissionId]/answers/[answerId]/essay-suggestion/route";
 import {
   handleAssessmentAction,
   handleAssessmentGet,
@@ -24,6 +25,8 @@ import {
   parseTeacherRecommendation,
   parseTeacherResultDetail,
   parseGradingApiError,
+  parseEssayGradingSuggestion,
+  parseEssayGradingSuggestionApiError,
 } from "@/lib/assessments/types";
 
 const mockAction = vi.mocked(handleAssessmentAction);
@@ -142,6 +145,78 @@ describe("official result submission-specific BFF routes", () => {
     expect(mockBackend).toHaveBeenCalledWith(
       expect.objectContaining({ body }),
     );
+  });
+
+  it("forwards an empty same-origin Essay suggestion request through strict parsers", async () => {
+    const sentinel = new Response(null, { status: 200 });
+    mockBackend.mockResolvedValueOnce(sentinel);
+    const request = new Request("http://localhost:3000/api", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+      },
+      body: JSON.stringify({}),
+    });
+
+    await expect(
+      suggestionRoute.POST(request, {
+        params: Promise.resolve({
+          assessmentId: "12",
+          submissionId: "34",
+          answerId: "56",
+        }),
+      }),
+    ).resolves.toBe(sentinel);
+    expect(mockBackend).toHaveBeenCalledWith({
+      path: "/api/assessments/12/submissions/34/answers/56/essay-suggestion/",
+      method: "POST",
+      body: {},
+      parseSuccess: parseEssayGradingSuggestion,
+      passthroughErrorStatuses: new Set([409]),
+      typedPassthroughErrorStatuses: new Set([502, 503]),
+      parsePassthroughError: parseEssayGradingSuggestionApiError,
+    });
+  });
+
+  it("rejects cross-origin, nonempty, and invalid-id Essay suggestion requests", async () => {
+    const params = {
+      assessmentId: "12",
+      submissionId: "34",
+      answerId: "56",
+    };
+    const crossOrigin = await suggestionRoute.POST(
+      new Request("http://localhost:3000/api", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://attacker.example",
+        },
+        body: JSON.stringify({}),
+      }),
+      { params: Promise.resolve(params) },
+    );
+    expect(crossOrigin.status).toBe(403);
+
+    const nonempty = await suggestionRoute.POST(
+      new Request("http://localhost:3000/api", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({ prompt: "unsafe" }),
+      }),
+      { params: Promise.resolve(params) },
+    );
+    expect(nonempty.status).toBe(400);
+
+    const invalidId = await suggestionRoute.POST(
+      new Request("http://localhost:3000/api", { method: "POST" }),
+      { params: Promise.resolve({ ...params, answerId: "0" }) },
+    );
+    expect(invalidId.status).toBe(404);
+    expect(mockBackend).not.toHaveBeenCalled();
   });
 
   it("rejects incomplete or mixed grading requests before forwarding", async () => {
