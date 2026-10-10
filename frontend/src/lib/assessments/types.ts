@@ -64,8 +64,17 @@ export const QUESTION_LIMITS = {
   maximum_points: 100,
 } as const;
 
-export const QUESTION_TYPES = ["MCQ", "TRUE_FALSE"] as const;
+export const QUESTION_TYPES = [
+  "MCQ",
+  "TRUE_FALSE",
+  "SHORT_ANSWER",
+  "ENUMERATION",
+] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
+
+export interface AcceptedAnswerGroupInput {
+  alternatives: string[];
+}
 
 export interface QuestionInput {
   questionType: QuestionType;
@@ -73,12 +82,14 @@ export interface QuestionInput {
   position: number;
   points: number;
   skillIds: number[];
+  acceptedAnswerGroups?: AcceptedAnswerGroupInput[];
 }
 
 export interface QuestionUpdateInput {
   prompt: string;
   points: number;
   skillIds: number[];
+  acceptedAnswerGroups?: AcceptedAnswerGroupInput[];
 }
 
 export interface QuestionPositionUpdateInput {
@@ -126,7 +137,19 @@ export interface QuestionRecord {
   points: number;
   explanation: string;
   choices: ChoiceRecord[];
+  accepted_answer_groups: AcceptedAnswerGroupRecord[];
   skills: QuestionSkillRecord[];
+}
+
+export interface AcceptedAnswerAlternativeRecord {
+  id: number;
+  text: string;
+}
+
+export interface AcceptedAnswerGroupRecord {
+  id: number;
+  position: number;
+  alternatives: AcceptedAnswerAlternativeRecord[];
 }
 
 export interface QuestionSkillRecord {
@@ -284,6 +307,7 @@ export interface StudentQuestionRecord {
   position: number;
   points: number;
   choices: StudentChoiceRecord[];
+  response_item_count: number | null;
 }
 
 export interface StudentAssessmentDetail {
@@ -341,16 +365,17 @@ export interface WithheldSubmissionReceipt {
   assignment_id: number;
   submitted_at: string;
   result_available: false;
+  grading_pending: boolean;
 }
 
 export type StudentSubmissionResponse =
   | SubmissionResult
   | WithheldSubmissionReceipt;
 
-export interface SubmissionAnswerInput {
-  question_id: number;
-  choice_id: number;
-}
+export type SubmissionAnswerInput =
+  | { question_id: number; choice_id: number }
+  | { question_id: number; text_response: string }
+  | { question_id: number; enumeration_response: string[] };
 
 export interface StudentDeliveryApiError {
   code: string;
@@ -358,10 +383,7 @@ export interface StudentDeliveryApiError {
   question_ids?: number[];
 }
 
-export interface StudentDraftAnswer {
-  question_id: number;
-  choice_id: number;
-}
+export type StudentDraftAnswer = SubmissionAnswerInput;
 
 export interface StudentDraftSnapshot {
   revision: number;
@@ -455,9 +477,28 @@ export interface TeacherResultListItem {
   submitted_at: string;
   earned_points: number;
   total_points: number;
-  percentage: number;
+  percentage: number | null;
   attempt_number: 1 | 2;
   is_official: boolean;
+  grading_pending: boolean;
+}
+
+export interface PendingStudentAnswer {
+  id: number;
+  question_id: number;
+  question_prompt: string;
+  question_type: "SHORT_ANSWER" | "ENUMERATION";
+  question_points: number;
+  text_response: string | null;
+  enumeration_response: string[] | null;
+  accepted_answer_groups: AcceptedAnswerGroupRecord[];
+}
+
+export type GradingDecision = "accept" | "reject";
+
+export interface GradingApiError {
+  code: "grading.invalid_transition";
+  detail: "This answer is no longer awaiting teacher review.";
 }
 
 export interface TeacherResultDetail {
@@ -473,10 +514,12 @@ export interface TeacherResultDetail {
   submitted_at: string;
   earned_points: number;
   total_points: number;
-  percentage: number;
+  percentage: number | null;
   skill_breakdown: SkillBreakdownEntry[];
   attempt_number: 1 | 2;
   is_official: boolean;
+  grading_pending: boolean;
+  pending_answers: PendingStudentAnswer[];
 }
 
 export const RECOMMENDATION_STATUSES = [
@@ -809,6 +852,36 @@ export function parseChoiceList(value: unknown): ChoiceRecord[] | null {
   return parseArray(value, parseChoiceRecord);
 }
 
+function parseAcceptedAnswerGroups(
+  value: unknown,
+): AcceptedAnswerGroupRecord[] | null {
+  if (!Array.isArray(value)) return null;
+  const groups: AcceptedAnswerGroupRecord[] = [];
+  for (const group of value) {
+    if (!isRecord(group) || !hasExactKeys(group, ["id", "position", "alternatives"])) {
+      return null;
+    }
+    if (!isIntegerAtLeast(group.id, 1) || !isIntegerAtLeast(group.position, 1) || !Array.isArray(group.alternatives)) {
+      return null;
+    }
+    const alternatives: AcceptedAnswerAlternativeRecord[] = [];
+    for (const alternative of group.alternatives) {
+      if (
+        !isRecord(alternative) ||
+        !hasExactKeys(alternative, ["id", "text"]) ||
+        !isIntegerAtLeast(alternative.id, 1) ||
+        !isString(alternative.text) ||
+        alternative.text.trim().length === 0
+      ) {
+        return null;
+      }
+      alternatives.push({ id: alternative.id, text: alternative.text });
+    }
+    groups.push({ id: group.id, position: group.position, alternatives });
+  }
+  return groups;
+}
+
 function parseQuestionSkillRecord(value: unknown): QuestionSkillRecord | null {
   if (!isRecord(value)) {
     return null;
@@ -835,6 +908,9 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
 
   const { id, question_type, prompt, position, points, explanation } = value;
   const choices = parseChoiceList(value.choices);
+  const acceptedAnswerGroups = parseAcceptedAnswerGroups(
+    value.accepted_answer_groups,
+  );
   const skills = parseQuestionSkillList(value.skills);
   if (
     !isIntegerAtLeast(id, 1) ||
@@ -845,7 +921,18 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
     points > 100 ||
     !isString(explanation) ||
     !choices ||
-    !skills
+    !acceptedAnswerGroups ||
+    !skills ||
+    ((question_type === "MCQ" || question_type === "TRUE_FALSE") &&
+      acceptedAnswerGroups.length !== 0) ||
+    ((question_type === "SHORT_ANSWER" || question_type === "ENUMERATION") &&
+      choices.length !== 0) ||
+    (question_type === "SHORT_ANSWER" && acceptedAnswerGroups.length !== 1) ||
+    (question_type === "ENUMERATION" && acceptedAnswerGroups.length === 0) ||
+    acceptedAnswerGroups.some(
+      (group, index) =>
+        group.position !== index + 1 || group.alternatives.length === 0,
+    )
   ) {
     return null;
   }
@@ -858,6 +945,7 @@ export function parseQuestionRecord(value: unknown): QuestionRecord | null {
     points,
     explanation,
     choices,
+    accepted_answer_groups: acceptedAnswerGroups,
     skills,
   };
 }
@@ -1202,7 +1290,7 @@ export function parseTeacherResultListItem(
       "assignment_id", "submission_id", "assessment_id", "assessment_title",
       "student_id", "student_username", "student_first_name", "student_last_name",
       "status", "submitted_at", "earned_points", "total_points", "percentage",
-      "attempt_number", "is_official",
+      "attempt_number", "is_official", "grading_pending",
     ])
   ) {
     return null;
@@ -1224,6 +1312,7 @@ export function parseTeacherResultListItem(
     percentage,
     attempt_number,
     is_official,
+    grading_pending,
   } = value;
   if (
     !isIntegerAtLeast(assignment_id, 1) ||
@@ -1238,9 +1327,12 @@ export function parseTeacherResultListItem(
     !isNonEmptyString(submitted_at) ||
     !isIntegerAtLeast(earned_points, 0) ||
     !isIntegerAtLeast(total_points, 0) ||
-    !isIntegerAtLeast(percentage, 0) ||
+    !(percentage === null || isIntegerAtLeast(percentage, 0)) ||
     (attempt_number !== 1 && attempt_number !== 2) ||
-    typeof is_official !== "boolean"
+    typeof is_official !== "boolean" ||
+    typeof grading_pending !== "boolean" ||
+    (grading_pending && (status !== "SUBMITTED" || percentage !== null)) ||
+    (!grading_pending && percentage === null)
   ) {
     return null;
   }
@@ -1261,6 +1353,7 @@ export function parseTeacherResultListItem(
     percentage,
     attempt_number,
     is_official,
+    grading_pending,
   };
 }
 
@@ -1268,6 +1361,54 @@ export function parseTeacherResultList(
   value: unknown,
 ): TeacherResultListItem[] | null {
   return parseArray(value, parseTeacherResultListItem);
+}
+
+function parsePendingStudentAnswers(
+  value: unknown,
+): PendingStudentAnswer[] | null {
+  if (!Array.isArray(value)) return null;
+  const answers: PendingStudentAnswer[] = [];
+  for (const answer of value) {
+    if (
+      !isRecord(answer) ||
+      !hasExactKeys(answer, [
+        "id",
+        "question_id",
+        "question_prompt",
+        "question_type",
+        "question_points",
+        "text_response",
+        "enumeration_response",
+        "accepted_answer_groups",
+      ]) ||
+      !isIntegerAtLeast(answer.id, 1) ||
+      !isIntegerAtLeast(answer.question_id, 1) ||
+      !isString(answer.question_prompt) ||
+      (answer.question_type !== "SHORT_ANSWER" &&
+        answer.question_type !== "ENUMERATION") ||
+      !isIntegerAtLeast(answer.question_points, 1) ||
+      !(answer.text_response === null || isString(answer.text_response)) ||
+      !(
+        answer.enumeration_response === null ||
+        (Array.isArray(answer.enumeration_response) &&
+          answer.enumeration_response.every(isString))
+      ) ||
+      parseAcceptedAnswerGroups(answer.accepted_answer_groups) === null ||
+      (answer.question_type === "SHORT_ANSWER" &&
+        (answer.text_response === null || answer.enumeration_response !== null)) ||
+      (answer.question_type === "ENUMERATION" &&
+        (answer.enumeration_response === null || answer.text_response !== null))
+    ) {
+      return null;
+    }
+    answers.push({
+      ...(answer as unknown as Omit<PendingStudentAnswer, "accepted_answer_groups">),
+      accepted_answer_groups: parseAcceptedAnswerGroups(
+        answer.accepted_answer_groups,
+      ) as AcceptedAnswerGroupRecord[],
+    });
+  }
+  return answers;
 }
 
 export function parseTeacherResultDetail(
@@ -1280,12 +1421,14 @@ export function parseTeacherResultDetail(
       "student_username", "student_first_name", "student_last_name", "status",
       "submitted_at", "earned_points", "total_points", "percentage",
       "skill_breakdown", "attempt_number", "is_official",
+      "grading_pending", "pending_answers",
     ])
   ) {
     return null;
   }
 
   const skillBreakdown = parseSkillBreakdown(value.skill_breakdown);
+  const pendingAnswers = parsePendingStudentAnswers(value.pending_answers);
   const {
     id,
     assignment_id,
@@ -1302,6 +1445,7 @@ export function parseTeacherResultDetail(
     percentage,
     attempt_number,
     is_official,
+    grading_pending,
   } = value;
   if (
     !isIntegerAtLeast(id, 1) ||
@@ -1316,10 +1460,14 @@ export function parseTeacherResultDetail(
     !isNonEmptyString(submitted_at) ||
     !isIntegerAtLeast(earned_points, 0) ||
     !isIntegerAtLeast(total_points, 0) ||
-    !isIntegerAtLeast(percentage, 0) ||
+    !(percentage === null || isIntegerAtLeast(percentage, 0)) ||
     !skillBreakdown ||
+    !pendingAnswers ||
     (attempt_number !== 1 && attempt_number !== 2) ||
-    typeof is_official !== "boolean"
+    typeof is_official !== "boolean" ||
+    typeof grading_pending !== "boolean" ||
+    (grading_pending && (status !== "SUBMITTED" || percentage !== null)) ||
+    (!grading_pending && (percentage === null || pendingAnswers.length > 0))
   ) {
     return null;
   }
@@ -1341,7 +1489,25 @@ export function parseTeacherResultDetail(
     skill_breakdown: skillBreakdown,
     attempt_number,
     is_official,
+    grading_pending,
+    pending_answers: pendingAnswers,
   };
+}
+
+export function parseGradingApiError(
+  value: unknown,
+  status: number,
+): GradingApiError | null {
+  if (
+    status !== 409 ||
+    !isRecord(value) ||
+    !hasExactKeys(value, ["code", "detail"]) ||
+    value.code !== "grading.invalid_transition" ||
+    value.detail !== "This answer is no longer awaiting teacher review."
+  ) {
+    return null;
+  }
+  return { code: value.code, detail: value.detail };
 }
 
 // Mirrors backend/assessments/recommendation_content.py exactly, so a
@@ -1704,11 +1870,17 @@ export function parseStudentResultPassthroughError(
   ) {
     return { code, detail };
   }
+  if (
+    status === 409 &&
+    code === "result.grading_pending" &&
+    detail === "Your assessment was submitted and is awaiting teacher review."
+  ) {
+    return { code, detail };
+  }
   return null;
 }
 
 const STUDENT_DRAFT_KEYS = ["revision", "updated_at", "answers"] as const;
-const STUDENT_DRAFT_ANSWER_KEYS = ["question_id", "choice_id"] as const;
 const STUDENT_DRAFT_WRITE_KEYS = ["revision", "answers"] as const;
 const MAX_STUDENT_DRAFT_ANSWERS = 200;
 
@@ -1800,17 +1972,32 @@ function isSafeIntegerAtLeast(value: unknown, minimum: number): value is number 
 }
 
 function parseStudentDraftAnswer(value: unknown): StudentDraftAnswer | null {
-  if (!isRecord(value) || !hasExactKeys(value, STUDENT_DRAFT_ANSWER_KEYS)) {
+  if (!isRecord(value) || !isSafeIntegerAtLeast(value.question_id, 1)) {
     return null;
   }
-  const { question_id, choice_id } = value;
+  const keys = Object.keys(value);
+  if (hasExactKeys(value, ["question_id", "choice_id"])) {
+    return isSafeIntegerAtLeast(value.choice_id, 1)
+      ? { question_id: value.question_id, choice_id: value.choice_id }
+      : null;
+  }
+  if (hasExactKeys(value, ["question_id", "text_response"])) {
+    return isString(value.text_response)
+      ? { question_id: value.question_id, text_response: value.text_response }
+      : null;
+  }
   if (
-    !isSafeIntegerAtLeast(question_id, 1) ||
-    !isSafeIntegerAtLeast(choice_id, 1)
+    keys.length === 2 &&
+    "enumeration_response" in value &&
+    Array.isArray(value.enumeration_response) &&
+    value.enumeration_response.every(isString)
   ) {
-    return null;
+    return {
+      question_id: value.question_id,
+      enumeration_response: value.enumeration_response,
+    };
   }
-  return { question_id, choice_id };
+  return null;
 }
 
 function parseStudentDraftAnswers(value: unknown): StudentDraftAnswer[] | null {
@@ -2041,11 +2228,13 @@ const ASSESSMENT_DETAIL_KEYS = [
 ] as const;
 const DUPLICATE_QUESTION_KEYS = [
   "id",
+  "question_type",
   "prompt",
   "position",
   "points",
   "explanation",
   "choices",
+  "accepted_answer_groups",
   "skills",
 ] as const;
 const DUPLICATE_CHOICE_KEYS = ["id", "text", "position", "is_correct"] as const;
@@ -2090,6 +2279,7 @@ function hasExactDuplicateQuestionShape(value: unknown): boolean {
       (choice) =>
         isRecord(choice) && hasExactKeys(choice, DUPLICATE_CHOICE_KEYS),
     ) &&
+    parseAcceptedAnswerGroups(value.accepted_answer_groups) !== null &&
     Array.isArray(value.skills) &&
     value.skills.every(
       (skill) => isRecord(skill) && hasExactKeys(skill, DUPLICATE_SKILL_KEYS),
@@ -2276,7 +2466,7 @@ export function parseStudentQuestionRecord(
     return null;
   }
 
-  const { id, question_type, prompt, position, points } = value;
+  const { id, question_type, prompt, position, points, response_item_count } = value;
   const choices = parseStudentChoiceList(value.choices);
   if (
     !isIntegerAtLeast(id, 1) ||
@@ -2286,6 +2476,14 @@ export function parseStudentQuestionRecord(
     !isIntegerAtLeast(points, 1) ||
     points > 100 ||
     !choices
+    || !(
+      response_item_count === null ||
+      isIntegerAtLeast(response_item_count, 1)
+    ) ||
+    ((question_type === "MCQ" || question_type === "TRUE_FALSE") &&
+      response_item_count !== null) ||
+    (question_type === "SHORT_ANSWER" && response_item_count !== 1) ||
+    (question_type === "ENUMERATION" && response_item_count === null)
   ) {
     return null;
   }
@@ -2297,6 +2495,7 @@ export function parseStudentQuestionRecord(
     position,
     points,
     choices,
+    response_item_count,
   };
 }
 
@@ -2444,6 +2643,7 @@ const WITHHELD_SUBMISSION_RECEIPT_KEYS = [
   "assignment_id",
   "submitted_at",
   "result_available",
+  "grading_pending",
 ] as const;
 
 export function parseWithheldSubmissionReceipt(
@@ -2452,11 +2652,12 @@ export function parseWithheldSubmissionReceipt(
   if (!isRecord(value) || !hasExactKeys(value, WITHHELD_SUBMISSION_RECEIPT_KEYS)) {
     return null;
   }
-  const { assignment_id, submitted_at, result_available } = value;
+  const { assignment_id, submitted_at, result_available, grading_pending } = value;
   return isIntegerAtLeast(assignment_id, 1) &&
     isValidIsoDateTime(submitted_at) &&
-    result_available === false
-    ? { assignment_id, submitted_at, result_available }
+    result_available === false &&
+    typeof grading_pending === "boolean"
+    ? { assignment_id, submitted_at, result_available, grading_pending }
     : null;
 }
 

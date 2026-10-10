@@ -158,6 +158,8 @@ class Question(models.Model):
     class QuestionType(models.TextChoices):
         MULTIPLE_CHOICE = "MCQ", "Multiple choice"
         TRUE_FALSE = "TRUE_FALSE", "True / False"
+        SHORT_ANSWER = "SHORT_ANSWER", "Short answer"
+        ENUMERATION = "ENUMERATION", "Enumeration"
 
     assessment = models.ForeignKey(
         Assessment,
@@ -205,7 +207,14 @@ class Question(models.Model):
                 name="question_points_lte_100",
             ),
             models.CheckConstraint(
-                condition=Q(question_type__in=("MCQ", "TRUE_FALSE")),
+                condition=Q(
+                    question_type__in=(
+                        "MCQ",
+                        "TRUE_FALSE",
+                        "SHORT_ANSWER",
+                        "ENUMERATION",
+                    )
+                ),
                 name="question_type_valid",
             ),
         ]
@@ -248,6 +257,46 @@ class Choice(models.Model):
     def __str__(self):
         text_preview = self.text[:60]
         return f"Choice {self.position}: {text_preview}"
+
+
+class AcceptedAnswerGroup(models.Model):
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.CASCADE,
+        related_name="accepted_answer_groups",
+    )
+    position = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+
+    class Meta:
+        ordering = ("position", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("question", "position"),
+                name="acceptedanswergroup_question_position_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(position__gte=1),
+                name="acceptedanswergroup_position_gte_1",
+            ),
+        ]
+
+
+class AcceptedAnswerAlternative(models.Model):
+    group = models.ForeignKey(
+        AcceptedAnswerGroup,
+        on_delete=models.CASCADE,
+        related_name="alternatives",
+    )
+    text = models.TextField()
+
+    class Meta:
+        ordering = ("id",)
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(text=""),
+                name="acceptedansweralternative_text_not_empty",
+            ),
+        ]
 
 
 class QuestionSkill(models.Model):
@@ -695,7 +744,11 @@ class StudentAssessmentDraftAnswer(models.Model):
         Choice,
         on_delete=models.PROTECT,
         related_name="student_draft_answers",
+        null=True,
+        blank=True,
     )
+    text_response = models.TextField(null=True, blank=True)
+    enumeration_response = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ("question__position", "id")
@@ -703,6 +756,26 @@ class StudentAssessmentDraftAnswer(models.Model):
             models.UniqueConstraint(
                 fields=("draft", "question"),
                 name="studentdraftanswer_draft_question_uniq",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        selected_choice__isnull=False,
+                        text_response__isnull=True,
+                        enumeration_response__isnull=True,
+                    )
+                    | Q(
+                        selected_choice__isnull=True,
+                        text_response__isnull=False,
+                        enumeration_response__isnull=True,
+                    )
+                    | Q(
+                        selected_choice__isnull=True,
+                        text_response__isnull=True,
+                        enumeration_response__isnull=False,
+                    )
+                ),
+                name="studentdraftanswer_one_response_kind",
             ),
         ]
 
@@ -763,9 +836,21 @@ class StudentAnswer(models.Model):
         Choice,
         on_delete=models.PROTECT,
         related_name="student_answers",
+        null=True,
+        blank=True,
     )
-    is_correct = models.BooleanField()
-    points_awarded = models.PositiveIntegerField()
+    text_response = models.TextField(null=True, blank=True)
+    enumeration_response = models.JSONField(null=True, blank=True)
+    is_correct = models.BooleanField(null=True, blank=True)
+    points_awarded = models.PositiveIntegerField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reviewed_student_answers",
+        null=True,
+        blank=True,
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("question__position", "id")
@@ -773,6 +858,51 @@ class StudentAnswer(models.Model):
             models.UniqueConstraint(
                 fields=("submission", "question"),
                 name="studentanswer_submission_question_uniq",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        selected_choice__isnull=False,
+                        text_response__isnull=True,
+                        enumeration_response__isnull=True,
+                    )
+                    | Q(
+                        selected_choice__isnull=True,
+                        text_response__isnull=False,
+                        enumeration_response__isnull=True,
+                    )
+                    | Q(
+                        selected_choice__isnull=True,
+                        text_response__isnull=True,
+                        enumeration_response__isnull=False,
+                    )
+                ),
+                name="studentanswer_one_response_kind",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        is_correct__isnull=True,
+                        points_awarded__isnull=True,
+                        reviewed_by__isnull=True,
+                        reviewed_at__isnull=True,
+                    )
+                    | Q(
+                        is_correct__isnull=False,
+                        points_awarded__isnull=False,
+                    )
+                    & (
+                        Q(
+                            reviewed_by__isnull=True,
+                            reviewed_at__isnull=True,
+                        )
+                        | Q(
+                            reviewed_by__isnull=False,
+                            reviewed_at__isnull=False,
+                        )
+                    )
+                ),
+                name="studentanswer_grading_state_valid",
             ),
         ]
 

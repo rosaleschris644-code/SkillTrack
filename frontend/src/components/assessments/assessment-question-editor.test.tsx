@@ -17,6 +17,7 @@ const question: QuestionRecord = {
   points: 2,
   explanation: "",
   choices: [],
+  accepted_answer_groups: [],
   skills: [
     { id: 7, name: "Fractions", is_active: true },
     { id: 8, name: "Historical skill", is_active: false },
@@ -123,6 +124,80 @@ describe("AssessmentQuestionEditor manual Skill alignment", () => {
     expect(onSetCorrect).toHaveBeenCalledWith(
       expect.objectContaining({ id: 21, text: "True" }),
     );
+  });
+
+  it("creates Short Answer accepted alternatives without choice controls", () => {
+    const onSave = vi.fn().mockResolvedValue({
+      ok: true,
+      fieldErrors: {},
+      message: null,
+    });
+    render(
+      <NewQuestionEditor
+        availableSkills={[{ id: 7, name: "Fractions" }]}
+        isPending={false}
+        onCancel={() => undefined}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Question type"), {
+      target: { value: "SHORT_ANSWER" },
+    });
+    fireEvent.change(screen.getByLabelText("Question prompt"), {
+      target: { value: "Name an equivalent fraction." },
+    });
+    fireEvent.change(screen.getByLabelText("Accepted answers"), {
+      target: { value: "1/2\none half" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Fractions/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      questionType: "SHORT_ANSWER",
+      prompt: "Name an equivalent fraction.",
+      points: 1,
+      skillIds: [7],
+      acceptedAnswerGroups: [{ alternatives: ["1/2", "one half"] }],
+    });
+  });
+
+  it("builds ordered Enumeration groups with accepted alternatives", () => {
+    const onSave = vi.fn().mockResolvedValue({
+      ok: true,
+      fieldErrors: {},
+      message: null,
+    });
+    render(
+      <NewQuestionEditor
+        availableSkills={[]}
+        isPending={false}
+        onCancel={() => undefined}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Question type"), {
+      target: { value: "ENUMERATION" },
+    });
+    fireEvent.change(screen.getByLabelText("Question prompt"), {
+      target: { value: "Name two states." },
+    });
+    fireEvent.change(screen.getByLabelText("Expected items and alternatives"), {
+      target: { value: "Solid\nLiquid | Fluid" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      questionType: "ENUMERATION",
+      prompt: "Name two states.",
+      points: 1,
+      skillIds: [],
+      acceptedAnswerGroups: [
+        { alternatives: ["Solid"] },
+        { alternatives: ["Liquid", "Fluid"] },
+      ],
+    });
   });
 
   it("keeps the established global empty wording for legacy forms", () => {

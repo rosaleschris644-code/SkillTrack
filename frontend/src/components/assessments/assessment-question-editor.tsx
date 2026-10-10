@@ -52,6 +52,7 @@ interface QuestionValues {
   prompt: string;
   points: string;
   skillIds: number[];
+  acceptedAnswersText: string;
 }
 
 interface QuestionFormProps {
@@ -71,6 +72,7 @@ interface QuestionFormProps {
     prompt: string;
     points: number;
     skillIds: number[];
+    acceptedAnswerGroups?: { alternatives: string[] }[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
 }
 
@@ -109,9 +111,14 @@ function QuestionForm({
     setFormError(null);
   }
 
-  function updateValue(field: "prompt" | "points", value: string) {
+  function updateValue(
+    field: "prompt" | "points" | "acceptedAnswersText",
+    value: string,
+  ) {
     setValues((current) => ({ ...current, [field]: value }));
-    clearFieldError(field);
+    clearFieldError(
+      field === "acceptedAnswersText" ? "acceptedAnswerGroups" : field,
+    );
   }
 
   function updateQuestionType(questionType: QuestionType) {
@@ -137,6 +144,7 @@ function QuestionForm({
     const prompt = values.prompt.trim();
     const pointsText = values.points.trim();
     const points = Number(pointsText);
+    let acceptedAnswerGroups: { alternatives: string[] }[] | undefined;
     if (!prompt) errors.prompt = "Enter a question prompt.";
     if (
       !/^\d+$/.test(pointsText) ||
@@ -145,6 +153,30 @@ function QuestionForm({
       points > QUESTION_LIMITS.maximum_points
     ) {
       errors.points = "Enter a whole number from 1 through 100.";
+    }
+    if (values.questionType === "SHORT_ANSWER") {
+      const alternatives = values.acceptedAnswersText
+        .split("\n")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (alternatives.length === 0) {
+        errors.acceptedAnswerGroups = "Add at least one accepted answer.";
+      } else {
+        acceptedAnswerGroups = [{ alternatives }];
+      }
+    } else if (values.questionType === "ENUMERATION") {
+      acceptedAnswerGroups = values.acceptedAnswersText
+        .split("\n")
+        .map((line) => ({
+          alternatives: line
+            .split("|")
+            .map((value) => value.trim())
+            .filter(Boolean),
+        }))
+        .filter((group) => group.alternatives.length > 0);
+      if (acceptedAnswerGroups.length === 0) {
+        errors.acceptedAnswerGroups = "Add at least one expected item.";
+      }
     }
 
     if (Object.keys(errors).length > 0) {
@@ -159,6 +191,7 @@ function QuestionForm({
       prompt,
       points,
       skillIds: values.skillIds,
+      ...(acceptedAnswerGroups ? { acceptedAnswerGroups } : {}),
     });
     if (!result.ok) {
       setFieldErrors(result.fieldErrors);
@@ -171,6 +204,7 @@ function QuestionForm({
   const questionTypeError = fieldErrors.questionType;
   const pointsError = fieldErrors.points;
   const skillsError = fieldErrors.skillIds;
+  const acceptedAnswersError = fieldErrors.acceptedAnswerGroups;
   const skillOptions = useMemo(() => {
     const availableIds = new Set(availableSkills.map((skill) => skill.id));
     const options = availableSkills.map((skill) => ({
@@ -226,6 +260,8 @@ function QuestionForm({
           >
             <option value="MCQ">Multiple choice</option>
             <option value="TRUE_FALSE">True / False</option>
+            <option value="SHORT_ANSWER">Short Answer</option>
+            <option value="ENUMERATION">Enumeration</option>
           </select>
           {questionTypeError ? (
             <p
@@ -282,6 +318,45 @@ function QuestionForm({
           ) : null}
         </div>
       </div>
+
+      {values.questionType === "SHORT_ANSWER" ||
+      values.questionType === "ENUMERATION" ? (
+        <div className="mt-4">
+          <Label htmlFor={`${idPrefix}-accepted-answers`}>
+            {values.questionType === "SHORT_ANSWER"
+              ? "Accepted answers"
+              : "Expected items and alternatives"}
+          </Label>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            {values.questionType === "SHORT_ANSWER"
+              ? "Enter one accepted answer per line."
+              : "Enter one expected item per line. Separate accepted alternatives with |."}
+          </p>
+          <textarea
+            id={`${idPrefix}-accepted-answers`}
+            value={values.acceptedAnswersText}
+            disabled={isPending}
+            aria-invalid={Boolean(acceptedAnswersError)}
+            aria-describedby={
+              acceptedAnswersError
+                ? `${idPrefix}-accepted-answers-error`
+                : undefined
+            }
+            onChange={(event) =>
+              updateValue("acceptedAnswersText", event.target.value)
+            }
+            className="mt-2 min-h-28 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+          />
+          {acceptedAnswersError ? (
+            <p
+              id={`${idPrefix}-accepted-answers-error`}
+              className="mt-2 text-sm text-red-700"
+            >
+              {acceptedAnswersError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mt-4">
         <Label htmlFor={`${idPrefix}-skills`}>Skills</Label>
@@ -494,6 +569,7 @@ interface NewQuestionEditorProps {
     prompt: string;
     points: number;
     skillIds: number[];
+    acceptedAnswerGroups?: { alternatives: string[] }[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
 }
 
@@ -511,7 +587,8 @@ export function NewQuestionEditor({
       <p className="mt-1 text-sm leading-6 text-muted-foreground">
         Choose a question type, then add the prompt, points, and skill tags.
         Multiple-choice answers can be added after saving; True / False uses
-        two fixed answers.
+        two fixed answers. Short Answer and Enumeration use accepted answers
+        configured in this form.
       </p>
       <div className="mt-5">
         <QuestionForm
@@ -521,6 +598,7 @@ export function NewQuestionEditor({
             prompt: "",
             points: "1",
             skillIds: [],
+            acceptedAnswersText: "",
           }}
           availableSkills={availableSkills}
           existingSkills={[]}
@@ -560,6 +638,7 @@ interface AssessmentQuestionEditorProps {
     prompt: string;
     points: number;
     skillIds: number[];
+    acceptedAnswerGroups?: { alternatives: string[] }[];
   }) => Promise<EditorSubmitResult<QuestionInputField>>;
   onAddChoice: (
     text: string,
@@ -607,6 +686,9 @@ export function AssessmentQuestionEditor({
   const hasActiveInteraction = activeEditor !== null;
   const controlsDisabled = isPending || isContentDisabled;
   const isTrueFalse = question.question_type === "TRUE_FALSE";
+  const isConstructedResponse =
+    question.question_type === "SHORT_ANSWER" ||
+    question.question_type === "ENUMERATION";
 
   return (
     <article id={`assessment-question-${question.id}`} tabIndex={-1} className="rounded-2xl border border-slate-200 bg-card p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6 dark:border-border dark:shadow-none">
@@ -617,7 +699,13 @@ export function AssessmentQuestionEditor({
               Question {question.position}
             </Badge>
             <Badge variant="outline">
-              {isTrueFalse ? "True / False" : "Multiple choice"}
+              {question.question_type === "TRUE_FALSE"
+                ? "True / False"
+                : question.question_type === "SHORT_ANSWER"
+                  ? "Short Answer"
+                  : question.question_type === "ENUMERATION"
+                    ? "Enumeration"
+                    : "Multiple choice"}
             </Badge>
             <span className="text-sm font-semibold text-muted-foreground">
               {question.points} {question.points === 1 ? "point" : "points"}
@@ -682,7 +770,7 @@ export function AssessmentQuestionEditor({
         >
           <p className="font-semibold">Remove this question?</p>
           <p className="mt-1 text-sm leading-6">
-            Its saved answer choices will also be removed.
+            Its saved answer configuration will also be removed.
           </p>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
             <Button
@@ -726,6 +814,13 @@ export function AssessmentQuestionEditor({
               prompt: question.prompt,
               points: question.points.toString(),
               skillIds: question.skills.map((skill) => skill.id),
+              acceptedAnswersText: question.accepted_answer_groups
+                .map((group) =>
+                  group.alternatives
+                    .map((alternative) => alternative.text)
+                    .join(" | "),
+                )
+                .join("\n"),
             }}
             availableSkills={availableSkills}
             existingSkills={question.skills}
@@ -740,6 +835,9 @@ export function AssessmentQuestionEditor({
                 prompt: values.prompt,
                 points: values.points,
                 skillIds: values.skillIds,
+                ...(values.acceptedAnswerGroups
+                  ? { acceptedAnswerGroups: values.acceptedAnswerGroups }
+                  : {}),
               })
             }
           />
@@ -768,17 +866,19 @@ export function AssessmentQuestionEditor({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h4 id={`question-${question.id}-choices`} className="font-semibold text-foreground">
-              Answer choices
+              {isConstructedResponse ? "Accepted answers" : "Answer choices"}
             </h4>
             <p className="mt-1 text-sm text-muted-foreground">
-              {isTrueFalse
+              {isConstructedResponse
+                ? "Accepted answers are used for grading and are never shown to students."
+                : isTrueFalse
                 ? "True and False are fixed. Select the correct answer."
                 : question.choices.length === 0
                 ? "No choices saved yet."
                 : `${question.choices.length} saved ${question.choices.length === 1 ? "choice" : "choices"}.`}
             </p>
           </div>
-          {!isTrueFalse && !addingChoice ? (
+          {!isTrueFalse && !isConstructedResponse && !addingChoice ? (
             <Button
               type="button"
               variant="outline"
@@ -793,7 +893,7 @@ export function AssessmentQuestionEditor({
           ) : null}
         </div>
 
-        {!isTrueFalse && addingChoice ? (
+        {!isTrueFalse && !isConstructedResponse && addingChoice ? (
           <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/50 p-4 dark:border-sky-900/40 dark:bg-sky-950/20">
             <ChoiceForm
               idPrefix={`question-${question.id}-new-choice`}
@@ -805,6 +905,25 @@ export function AssessmentQuestionEditor({
               onSubmit={onAddChoice}
             />
           </div>
+        ) : null}
+
+        {isConstructedResponse ? (
+          <ol className="mt-4 grid gap-3">
+            {question.accepted_answer_groups.map((group) => (
+              <li key={group.id} className="rounded-xl border border-border bg-muted/40 p-4">
+                <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                  {question.question_type === "ENUMERATION"
+                    ? `Expected item ${group.position}`
+                    : "Accepted response"}
+                </p>
+                <p className="mt-2 break-words text-sm leading-6 text-foreground">
+                  {group.alternatives
+                    .map((alternative) => alternative.text)
+                    .join(" or ")}
+                </p>
+              </li>
+            ))}
+          </ol>
         ) : null}
 
         {question.choices.length > 0 ? (

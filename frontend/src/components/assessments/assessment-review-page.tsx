@@ -232,7 +232,11 @@ function AssessmentReview({ assessment }: { assessment: AssessmentDetail }) {
                           <Badge variant="outline">
                             {question.question_type === "TRUE_FALSE"
                               ? "True / False"
-                              : "Multiple choice"}
+                              : question.question_type === "SHORT_ANSWER"
+                                ? "Short Answer"
+                                : question.question_type === "ENUMERATION"
+                                  ? "Enumeration"
+                                  : "Multiple choice"}
                           </Badge>
                         </div>
                         <h3
@@ -259,7 +263,28 @@ function AssessmentReview({ assessment }: { assessment: AssessmentDetail }) {
                       <p className="mt-4 text-sm text-muted-foreground">No skills linked.</p>
                     )}
 
-                    {choices.length > 0 ? (
+                    {question.accepted_answer_groups.length > 0 ? (
+                      <ol
+                        aria-label={`Accepted answers for Question ${question.position}`}
+                        className="mt-5 space-y-2"
+                      >
+                        {question.accepted_answer_groups.map((group) => (
+                          <li
+                            key={group.id}
+                            className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-100"
+                          >
+                            <span className="font-semibold">
+                              {question.question_type === "ENUMERATION"
+                                ? `Expected item ${group.position}: `
+                                : "Accepted answer: "}
+                            </span>
+                            {group.alternatives
+                              .map((alternative) => alternative.text)
+                              .join(" or ")}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : choices.length > 0 ? (
                       <ol
                         aria-label={`Answer choices for Question ${question.position}`}
                         className="mt-5 space-y-2"

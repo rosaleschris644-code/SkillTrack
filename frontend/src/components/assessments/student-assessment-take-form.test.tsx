@@ -43,6 +43,7 @@ const assessment: StudentAssessmentDetail = {
       position: 1,
       prompt: "Which material conducts electricity?",
       points: 1,
+      response_item_count: 1,
       choices: [
         { id: 101, text: "Copper", position: 1 },
         { id: 102, text: "Wood", position: 2 },
@@ -54,6 +55,7 @@ const assessment: StudentAssessmentDetail = {
       position: 2,
       prompt: "Which planet is closest to the Sun?",
       points: 2,
+      response_item_count: 1,
       choices: [
         { id: 103, text: "Mercury", position: 1 },
         { id: 104, text: "Mars", position: 2 },
@@ -97,6 +99,142 @@ beforeEach(() => {
 });
 
 describe("StudentAssessmentTakeForm", () => {
+  it("restores and submits Short Answer and Enumeration responses by stable IDs", async () => {
+    const constructedAssessment: StudentAssessmentDetail = {
+      ...assessment,
+      total_points: 5,
+      questions: [
+        {
+          id: 21,
+          question_type: "SHORT_ANSWER",
+          position: 1,
+          prompt: "Name the process.",
+          points: 2,
+          choices: [],
+          response_item_count: 1,
+        },
+        {
+          id: 22,
+          question_type: "ENUMERATION",
+          position: 2,
+          prompt: "Name three states of matter.",
+          points: 3,
+          choices: [],
+          response_item_count: 3,
+        },
+      ],
+    };
+    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        revision: 2,
+        updated_at: "2026-10-10T08:00:00Z",
+        answers: [
+          { question_id: 21, text_response: "Photosynthesis" },
+          {
+            question_id: 22,
+            enumeration_response: ["Solid", "Liquid", "Gas"],
+          },
+        ],
+      },
+    });
+    mocks.submitAssignedAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      data: {
+        assignment_id: 4,
+        submitted_at: "2026-10-10T08:30:00Z",
+        result_available: false,
+        grading_pending: true,
+      },
+    });
+    const onSubmitted = vi.fn();
+
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={constructedAssessment}
+        onSubmitted={onSubmitted}
+      />,
+    );
+
+    expect(await screen.findByDisplayValue("Photosynthesis")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Solid")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Liquid")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Gas")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByDisplayValue("Gas"), {
+      target: { value: "Vapor" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    await waitFor(() =>
+      expect(mocks.submitAssignedAssessment).toHaveBeenCalledWith(
+        4,
+        [
+          { question_id: 21, text_response: "Photosynthesis" },
+          {
+            question_id: 22,
+            enumeration_response: ["Solid", "Liquid", "Vapor"],
+          },
+        ],
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(onSubmitted).toHaveBeenCalledWith(
+      expect.objectContaining({ grading_pending: true }),
+    );
+  });
+
+  it("allows blank constructed responses while still requiring objective answers", async () => {
+    const mixedAssessment: StudentAssessmentDetail = {
+      ...assessment,
+      questions: [
+        {
+          id: 21,
+          question_type: "SHORT_ANSWER",
+          position: 1,
+          prompt: "Optional response.",
+          points: 1,
+          choices: [],
+          response_item_count: 1,
+        },
+        { ...assessment.questions[0], position: 2 },
+      ],
+    };
+    mocks.submitAssignedAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      data: submittedResult,
+    });
+
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={mixedAssessment}
+        onSubmitted={vi.fn()}
+      />,
+    );
+
+    const submit = screen.getByRole("button", { name: "Submit assessment" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    await waitFor(() =>
+      expect(mocks.submitAssignedAssessment).toHaveBeenCalledWith(
+        4,
+        [
+          { question_id: 21, text_response: "" },
+          { question_id: 11, choice_id: 101 },
+        ],
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
   it("identifies True / False questions while preserving native radio choices", () => {
     const trueFalseAssessment: StudentAssessmentDetail = {
       ...assessment,
@@ -297,13 +435,14 @@ describe("StudentAssessmentTakeForm", () => {
         assignment_id: 4,
         submitted_at: "2026-10-02T10:00:00Z",
         result_available: false,
+        grading_pending: false,
       },
     });
     render(<StudentAssessmentTakeForm assignmentId={4} assessment={assessment} onSubmitted={onSubmitted} />);
     fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
     fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
     fireEvent.click(screen.getByRole("button", { name: /submit assessment/i }));
-    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith({ assignment_id: 4, submitted_at: "2026-10-02T10:00:00Z", result_available: false }));
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith({ assignment_id: 4, submitted_at: "2026-10-02T10:00:00Z", result_available: false, grading_pending: false }));
   });
 
   it("prevents duplicate dispatch while submission is pending", async () => {
@@ -578,6 +717,43 @@ describe("StudentAssessmentTakeForm", () => {
     expect(onSubmitted).not.toHaveBeenCalled();
     expect(screen.queryByText(/could not load its result/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry result" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+    expect(mocks.submitAssignedAssessment).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves a duplicate submission into pending grading without another submit", async () => {
+    const onResultWithheld = vi.fn();
+    mocks.submitAssignedAssessment.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: {
+        code: "submission.already_submitted",
+        detail: "This assessment has already been submitted.",
+      },
+    });
+    mocks.loadAssignedAssessmentResult.mockResolvedValue({
+      ok: false,
+      status: 409,
+      error: {
+        code: "result.grading_pending",
+        detail: "Your assessment was submitted and is awaiting teacher review.",
+      },
+    });
+    render(
+      <StudentAssessmentTakeForm
+        assignmentId={4}
+        assessment={assessment}
+        onSubmitted={vi.fn()}
+        onResultWithheld={onResultWithheld}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    await waitFor(() => expect(onResultWithheld).toHaveBeenCalledWith(true));
     expect(screen.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
     expect(mocks.submitAssignedAssessment).toHaveBeenCalledTimes(1);

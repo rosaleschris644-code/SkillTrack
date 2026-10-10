@@ -72,6 +72,7 @@ describe("Question Bank browser client", () => {
         { id: 21, text: "Yes", position: 1, is_correct: true },
         { id: 22, text: "No", position: 2, is_correct: false },
       ],
+      accepted_answer_groups: [],
       skills: [{ id: 5, name: "Evidence", is_active: true }],
     };
     const fetchMock = vi.fn().mockResolvedValue(Response.json(question, { status: 201 }));

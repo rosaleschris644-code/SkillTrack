@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { TeacherRecommendationPanel } from "@/components/assessments/teacher-recommendation-panel";
+import { TeacherPendingGradingPanel } from "@/components/assessments/teacher-pending-grading-panel";
 import { TeacherResultDetailView } from "@/components/assessments/teacher-result-detail-view";
 import { Button } from "@/components/ui/button";
 import {
@@ -205,12 +206,24 @@ export function AssessmentResultDetailPage({
     content = (
       <>
         <TeacherResultDetailView result={phase.result} />
-        <TeacherRecommendationPanel
-          assessmentId={assessmentId as number}
-          {...(submissionId
-            ? { submissionId }
-            : { assignmentId: assignmentId as number })}
-        />
+        {phase.result.grading_pending ? (
+          <TeacherPendingGradingPanel
+            assessmentId={assessmentId as number}
+            result={phase.result}
+            onResultChange={(result) => setPhase({ kind: "ready", result })}
+            onReload={() => {
+              setPhase({ kind: "loading" });
+              setRequestVersion((value) => value + 1);
+            }}
+          />
+        ) : (
+          <TeacherRecommendationPanel
+            assessmentId={assessmentId as number}
+            {...(submissionId
+              ? { submissionId }
+              : { assignmentId: assignmentId as number })}
+          />
+        )}
       </>
     );
   }

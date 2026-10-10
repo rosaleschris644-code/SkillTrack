@@ -94,6 +94,7 @@ import {
   type TeacherDashboardSummary,
   type TeacherRecommendation,
   type TeacherResultDetail,
+  type GradingDecision,
   type TeacherResultListItem,
 } from "@/lib/assessments/types";
 
@@ -260,17 +261,23 @@ async function requestAssessmentNoContent(
 // shares its wire name, so this is the one key that needs translating.
 const BACKEND_SKILL_IDS_FIELD = "skill_ids";
 const BACKEND_QUESTION_TYPE_FIELD = "question_type";
+const BACKEND_ACCEPTED_ANSWERS_FIELD = "accepted_answer_groups";
 
 type QuestionWireField =
-  | Exclude<QuestionInputField, "skillIds" | "questionType">
+  | Exclude<
+      QuestionInputField,
+      "skillIds" | "questionType" | "acceptedAnswerGroups"
+    >
   | typeof BACKEND_SKILL_IDS_FIELD
-  | typeof BACKEND_QUESTION_TYPE_FIELD;
+  | typeof BACKEND_QUESTION_TYPE_FIELD
+  | typeof BACKEND_ACCEPTED_ANSWERS_FIELD;
 
 const QUESTION_FIELDS = new Set<QuestionWireField>([
   "prompt",
   "position",
   "points",
   BACKEND_QUESTION_TYPE_FIELD,
+  BACKEND_ACCEPTED_ANSWERS_FIELD,
   BACKEND_SKILL_IDS_FIELD,
 ]);
 
@@ -284,6 +291,7 @@ function withTranslatedSkillErrors<T>(
   const {
     skill_ids: skillIdsError,
     question_type: questionTypeError,
+    accepted_answer_groups: acceptedAnswersError,
     ...rest
   } = result.fieldErrors;
   return {
@@ -292,6 +300,9 @@ function withTranslatedSkillErrors<T>(
       ...(rest as Partial<Record<QuestionInputField, string>>),
       ...(skillIdsError ? { skillIds: skillIdsError } : {}),
       ...(questionTypeError ? { questionType: questionTypeError } : {}),
+      ...(acceptedAnswersError
+        ? { acceptedAnswerGroups: acceptedAnswersError }
+        : {}),
     },
   };
 }
@@ -566,7 +577,7 @@ export async function createQuestion(
   input: QuestionInput,
   signal: AbortSignal,
 ): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
-  const { skillIds, questionType, ...rest } = input;
+  const { skillIds, questionType, acceptedAnswerGroups, ...rest } = input;
   const result = await requestAssessment(
     `/api/assessments/${assessmentId}/questions`,
     parseQuestionRecord,
@@ -576,6 +587,9 @@ export async function createQuestion(
         ...rest,
         [BACKEND_QUESTION_TYPE_FIELD]: questionType,
         [BACKEND_SKILL_IDS_FIELD]: skillIds,
+        ...(acceptedAnswerGroups === undefined
+          ? {}
+          : { [BACKEND_ACCEPTED_ANSWERS_FIELD]: acceptedAnswerGroups }),
       },
       signal,
       errorFields: QUESTION_FIELDS,
@@ -590,13 +604,19 @@ export async function updateQuestion(
   input: QuestionUpdateInput,
   signal: AbortSignal,
 ): Promise<AuthoringClientResult<QuestionRecord, QuestionInputField>> {
-  const { skillIds, ...rest } = input;
+  const { skillIds, acceptedAnswerGroups, ...rest } = input;
   const result = await requestAssessment(
     `/api/assessments/${assessmentId}/questions/${questionId}`,
     parseQuestionRecord,
     {
       method: "PATCH",
-      body: { ...rest, [BACKEND_SKILL_IDS_FIELD]: skillIds },
+      body: {
+        ...rest,
+        [BACKEND_SKILL_IDS_FIELD]: skillIds,
+        ...(acceptedAnswerGroups === undefined
+          ? {}
+          : { [BACKEND_ACCEPTED_ANSWERS_FIELD]: acceptedAnswerGroups }),
+      },
       signal,
       errorFields: QUESTION_FIELDS,
     },
@@ -1001,7 +1021,7 @@ async function requestTeacherAssignment<T>(
   path: string,
   parser: SuccessParser<T>,
   options: {
-    method?: "GET" | "POST" | "DELETE";
+    method?: "GET" | "POST" | "PATCH" | "DELETE";
     body?: object;
     signal: AbortSignal;
   },
@@ -1143,6 +1163,20 @@ export function loadTeacherSubmissionResultDetail(
     `/api/assessments/${assessmentId}/submissions/${submissionId}/result`,
     parseTeacherResultDetail,
     { signal },
+  );
+}
+
+export function reviewPendingStudentAnswer(
+  assessmentId: number,
+  submissionId: number,
+  answerId: number,
+  decision: GradingDecision,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<TeacherResultDetail>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/answers/${answerId}/review`,
+    parseTeacherResultDetail,
+    { method: "PATCH", body: { decision }, signal },
   );
 }
 

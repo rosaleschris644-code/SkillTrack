@@ -827,6 +827,7 @@ export function AssessmentQuestionAuthoring({
     prompt: string;
     points: number;
     skillIds: number[];
+    acceptedAnswerGroups?: { alternatives: string[] }[];
   }): Promise<EditorSubmitResult<QuestionInputField>> {
     const controller = beginRequest("save");
     if (!controller) {
@@ -869,7 +870,12 @@ export function AssessmentQuestionAuthoring({
 
   async function saveQuestion(
     questionId: number,
-    values: { prompt: string; points: number; skillIds: number[] },
+    values: {
+      prompt: string;
+      points: number;
+      skillIds: number[];
+      acceptedAnswerGroups?: { alternatives: string[] }[];
+    },
   ): Promise<EditorSubmitResult<QuestionInputField>> {
     const controller = beginRequest("save");
     if (!controller) {

@@ -64,27 +64,39 @@ export function TeacherResultDetailView({
           ) : null}
         </p>
 
-        <dl className="mt-6 grid gap-4 border-t border-border pt-6 sm:grid-cols-2">
-          <div>
-            <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Score
-            </dt>
-            <dd className="mt-1 text-2xl font-semibold text-foreground">
-              {result.earned_points} / {result.total_points}
-            </dd>
+        {result.grading_pending ? (
+          <div className="mt-6 border-t border-border pt-6">
+            <p className="text-xs font-semibold tracking-wide text-amber-700 uppercase dark:text-amber-300">
+              Awaiting teacher review
+            </p>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              This submission does not have a final score yet. Complete the
+              pending answer review below to finalize it.
+            </p>
           </div>
-          <div>
-            <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Percentage
-            </dt>
-            <dd className="mt-1 text-2xl font-semibold text-foreground">
-              {result.percentage}%
-            </dd>
-          </div>
-        </dl>
+        ) : (
+          <dl className="mt-6 grid gap-4 border-t border-border pt-6 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Score
+              </dt>
+              <dd className="mt-1 text-2xl font-semibold text-foreground">
+                {result.earned_points} / {result.total_points}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Percentage
+              </dt>
+              <dd className="mt-1 text-2xl font-semibold text-foreground">
+                {result.percentage}%
+              </dd>
+            </div>
+          </dl>
+        )}
       </div>
 
-      {result.skill_breakdown.length > 0 ? (
+      {!result.grading_pending && result.skill_breakdown.length > 0 ? (
         <section aria-labelledby="teacher-skill-breakdown-heading" className="mt-6">
           <h2
             id="teacher-skill-breakdown-heading"

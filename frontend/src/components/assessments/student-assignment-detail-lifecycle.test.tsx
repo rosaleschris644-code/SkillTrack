@@ -28,7 +28,7 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
   };
 });
 vi.mock("@/components/assessments/student-assessment-take-form", () => ({
-  StudentAssessmentTakeForm: ({ onSubmitted, onResultWithheld, onTimerGate }: { onSubmitted?: (result: StudentSubmissionResponse) => void; onResultWithheld?: () => void; onTimerGate?: (code: "assignment.expired") => void }) => <div>Take form rendered<label>Local answer<input /></label><button type="button" onClick={() => onSubmitted?.({ assignment_id: 4, submitted_at: "2026-10-02T10:00:00Z", result_available: false })}>Report withheld receipt</button><button type="button" onClick={onResultWithheld}>Report already-submitted recovery</button><button type="button" onClick={() => onTimerGate?.("assignment.expired")}>Report expired timer gate</button></div>,
+  StudentAssessmentTakeForm: ({ onSubmitted, onResultWithheld, onTimerGate }: { onSubmitted?: (result: StudentSubmissionResponse) => void; onResultWithheld?: (gradingPending?: boolean) => void; onTimerGate?: (code: "assignment.expired") => void }) => <div>Take form rendered<label>Local answer<input /></label><button type="button" onClick={() => onSubmitted?.({ assignment_id: 4, submitted_at: "2026-10-02T10:00:00Z", result_available: false, grading_pending: false })}>Report withheld receipt</button><button type="button" onClick={() => onResultWithheld?.()}>Report already-submitted recovery</button><button type="button" onClick={() => onResultWithheld?.(true)}>Report grading-pending recovery</button><button type="button" onClick={() => onTimerGate?.("assignment.expired")}>Report expired timer gate</button></div>,
 }));
 vi.mock("@/components/assessments/student-assessment-result", () => ({
   StudentAssessmentResult: ({ result }: { result: SubmissionResult }) => {
@@ -127,6 +127,39 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(screen.getAllByRole("link", { name: /back to assigned assessments/i })).toHaveLength(2);
   });
 
+  it("renders pending grading as a distinct withheld result without recommendation content", async () => {
+    mocks.loadResult.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: {
+        code: "result.grading_pending",
+        detail: "Your assessment was submitted and is awaiting teacher review.",
+      },
+    });
+    mocks.loadAssignments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [{
+        id: 4,
+        assessment_id: 9,
+        assessment_title: "Lifecycle quiz",
+        assessment_status: "PUBLISHED",
+        available_from: null,
+        due_at: null,
+        assigned_at: "2026-10-01T00:00:00Z",
+        is_submitted: true,
+        submitted_at: "2026-10-01T00:30:00Z",
+        result_available: false,
+      }],
+    });
+
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    expect(await screen.findByText(/submitted.*awaiting teacher review/i)).toBeInTheDocument();
+    expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recommendation rendered")).not.toBeInTheDocument();
+  });
+
   it("transitions a direct withheld receipt from the take form into the awaiting-release state", async () => {
     mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
     render(<StudentAssignmentDetailPage assignmentId="4" />);
@@ -149,6 +182,20 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Report already-submitted recovery" }));
 
     expect(await screen.findByText(/submitted.*awaiting teacher release/i)).toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recommendation rendered")).not.toBeInTheDocument();
+    expect(mocks.recommendationPanelRendered).not.toHaveBeenCalled();
+  });
+
+  it("transitions duplicate recovery awaiting grading without exposing a result or recommendation", async () => {
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+    render(<StudentAssignmentDetailPage assignmentId="4" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Report grading-pending recovery" }));
+
+    expect(await screen.findByText(/submitted.*awaiting teacher review/i)).toBeInTheDocument();
+    expect(screen.getByText(/result will be available after your teacher reviews/i)).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
     expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
     expect(screen.queryByText("Recommendation rendered")).not.toBeInTheDocument();
@@ -361,6 +408,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
         assignment_id: 4,
         submitted_at: "2026-10-01T08:00:00Z",
         result_available: false,
+        grading_pending: false,
       },
     });
 
@@ -405,6 +453,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
         assignment_id: 4,
         submitted_at: "2026-10-01T08:00:00Z",
         result_available: false,
+        grading_pending: false,
       },
     });
     mocks.loadTiming.mockResolvedValueOnce({
@@ -467,6 +516,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
         assignment_id: 4,
         submitted_at: "2026-10-01T08:00:00Z",
         result_available: false,
+        grading_pending: false,
       },
     });
     mocks.loadTiming.mockResolvedValueOnce({

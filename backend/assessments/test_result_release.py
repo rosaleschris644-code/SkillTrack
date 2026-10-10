@@ -544,10 +544,11 @@ class StudentResultReleaseAPITests(APITestCase):
         self.assertEqual(submitted.status_code, status.HTTP_200_OK)
         self.assertEqual(
             set(submitted.data),
-            {"assignment_id", "submitted_at", "result_available"},
+            {"assignment_id", "submitted_at", "result_available", "grading_pending"},
         )
         self.assertEqual(submitted.data["assignment_id"], assignment.pk)
         self.assertFalse(submitted.data["result_available"])
+        self.assertFalse(submitted.data["grading_pending"])
         for forbidden in (
             "earned_points",
             "total_points",

@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,6 +46,26 @@ vi.mock("@/components/assessments/teacher-recommendation-panel", () => ({
   ),
 }));
 
+vi.mock("@/components/assessments/teacher-pending-grading-panel", () => ({
+  TeacherPendingGradingPanel: ({
+    result,
+    onResultChange,
+  }: {
+    result: { id: number; grading_pending: boolean };
+    onResultChange: (result: { id: number; grading_pending: boolean }) => void;
+  }) => (
+    <section data-testid="pending-grading-panel">
+      Pending grading for {result.id}
+      <button
+        type="button"
+        onClick={() => onResultChange({ ...result, grading_pending: false })}
+      >
+        Finish grading
+      </button>
+    </section>
+  ),
+}));
+
 import { AssessmentResultDetailPage } from "@/components/assessments/assessment-result-detail-page";
 
 const result = {
@@ -64,6 +85,8 @@ const result = {
   skill_breakdown: [],
   attempt_number: 1 as const,
   is_official: true,
+  grading_pending: false,
+  pending_answers: [],
 };
 
 function ResultRouteSelection({ submissionId }: { submissionId: string }) {
@@ -210,6 +233,40 @@ describe("AssessmentResultDetailPage result identity", () => {
 
     await waitFor(() => expect(mocks.loadTeacherResultDetail).toHaveBeenCalled());
     expect(mocks.loadTeacherSubmissionResultDetail).not.toHaveBeenCalled();
+  });
+
+  it("shows grading instead of recommendations until a pending result is finalized", async () => {
+    mocks.loadTeacherSubmissionResultDetail.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        ...result,
+        id: 99,
+        status: "SUBMITTED",
+        percentage: null,
+        is_official: false,
+        grading_pending: true,
+        pending_answers: [],
+      },
+    });
+
+    const user = userEvent.setup();
+    render(
+      <AssessmentResultDetailPage
+        assessmentId="7"
+        assignmentId="42"
+        submissionId="99"
+      />,
+    );
+
+    expect(await screen.findByTestId("pending-grading-panel")).toHaveTextContent(
+      "Pending grading for 99",
+    );
+    expect(screen.queryByTestId("recommendation-panel")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Finish grading" }));
+    expect(screen.queryByTestId("pending-grading-panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("recommendation-panel")).toBeInTheDocument();
   });
 
   it.each(["0", "-1", "not-a-number"])(

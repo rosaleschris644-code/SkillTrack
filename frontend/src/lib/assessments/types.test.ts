@@ -28,6 +28,7 @@ import {
   parseTeacherAssignmentListItem,
   parseTeacherResultDetail,
   parseTeacherResultListItem,
+  parseGradingApiError,
 } from "@/lib/assessments/types";
 
 describe("question type parsers", () => {
@@ -38,6 +39,7 @@ describe("question type parsers", () => {
     position: 1,
     points: 1,
     explanation: "",
+    accepted_answer_groups: [],
     choices: [
       { id: 2, text: "True", position: 1, is_correct: true },
       { id: 3, text: "False", position: 2, is_correct: false },
@@ -63,6 +65,7 @@ describe("question type parsers", () => {
           { id: 2, text: "True", position: 1 },
           { id: 3, text: "False", position: 2 },
         ],
+        response_item_count: null,
       })?.question_type,
     ).toBe("TRUE_FALSE");
     expect(
@@ -94,6 +97,15 @@ describe("student draft wire parsers", () => {
       }),
     ).toEqual({ revision: 0, updated_at: null, answers: [] });
     expect(parseStudentDraftSnapshot(snapshot)).toEqual(snapshot);
+    expect(
+      parseStudentDraftSnapshot({
+        ...snapshot,
+        answers: [
+          { question_id: 12, text_response: "  response  " },
+          { question_id: 13, enumeration_response: ["one", "two"] },
+        ],
+      }),
+    ).not.toBeNull();
     expect(parseStudentDraftWriteInput({ revision: 0, answers: [answer] })).toEqual(
       { revision: 0, answers: [answer] },
     );
@@ -106,6 +118,11 @@ describe("student draft wire parsers", () => {
       { ...snapshot, updated_at: "not-a-date" },
       { ...snapshot, answers: [{ question_id: true, choice_id: 23 }] },
       { ...snapshot, answers: [{ question_id: 11, choice_id: 0 }] },
+      {
+        ...snapshot,
+        answers: [{ question_id: 11, choice_id: 23, text_response: "unsafe" }],
+      },
+      { ...snapshot, answers: [{ question_id: 11, enumeration_response: "one" }] },
       { ...snapshot, score: 100 },
       {
         ...snapshot,
@@ -193,6 +210,7 @@ describe("official Teacher result parsers", () => {
     percentage: 80,
     attempt_number: 2,
     is_official: true,
+    grading_pending: false,
   } as const;
 
   it("strictly parses attempt identity and official state", () => {
@@ -203,11 +221,75 @@ describe("official Teacher result parsers", () => {
   });
 
   it("requires the same official fields on exact result detail", () => {
-    const detail = { ...listItem, id: 9, skill_breakdown: [] };
+    const detail = {
+      ...listItem,
+      id: 9,
+      skill_breakdown: [],
+      pending_answers: [],
+    };
     const { submission_id: _submissionId, ...wireDetail } = detail;
+    expect(_submissionId).toBe(9);
     expect(parseTeacherResultDetail(wireDetail)).toEqual(wireDetail);
     expect(parseTeacherResultDetail({ ...wireDetail, attempt_number: 0 })).toBeNull();
     expect(parseTeacherResultDetail({ ...wireDetail, answer_key: true })).toBeNull();
+  });
+
+  it("strictly distinguishes pending grading from a final zero", () => {
+    const pending = {
+      ...listItem,
+      status: "SUBMITTED",
+      earned_points: 0,
+      percentage: null,
+      is_official: false,
+      grading_pending: true,
+    } as const;
+    expect(parseTeacherResultListItem(pending)).toEqual(pending);
+    expect(
+      parseTeacherResultListItem({ ...pending, percentage: 0 }),
+    ).toBeNull();
+
+    const { submission_id: _submissionId, ...pendingDetail } = {
+      ...pending,
+      id: 9,
+      skill_breakdown: [],
+      pending_answers: [
+        {
+          id: 21,
+          question_id: 31,
+          question_prompt: "Explain.",
+          question_type: "SHORT_ANSWER",
+          question_points: 2,
+          text_response: "Student response",
+          enumeration_response: null,
+          accepted_answer_groups: [
+            {
+              id: 41,
+              position: 1,
+              alternatives: [{ id: 51, text: "Expected response" }],
+            },
+          ],
+        },
+      ],
+    };
+    expect(_submissionId).toBe(9);
+    expect(parseTeacherResultDetail(pendingDetail)).toEqual(pendingDetail);
+    expect(
+      parseTeacherResultDetail({
+        ...pendingDetail,
+        pending_answers: [{ ...pendingDetail.pending_answers[0], answer_key: "secret" }],
+      }),
+    ).toBeNull();
+  });
+
+  it("accepts only the exact grading conflict contract", () => {
+    const conflict = {
+      code: "grading.invalid_transition",
+      detail: "This answer is no longer awaiting teacher review.",
+    } as const;
+    expect(parseGradingApiError(conflict, 409)).toEqual(conflict);
+    expect(parseGradingApiError(conflict, 400)).toBeNull();
+    expect(parseGradingApiError({ ...conflict, detail: "private" }, 409)).toBeNull();
+    expect(parseGradingApiError({ ...conflict, extra: true }, 409)).toBeNull();
   });
 });
 
@@ -664,6 +746,7 @@ describe("student result release parsers", () => {
     assignment_id: 3,
     submitted_at: "2026-10-02T10:00:00Z",
     result_available: false,
+    grading_pending: false,
   } as const;
 
   it("accepts only scored results or the strict withheld receipt", () => {

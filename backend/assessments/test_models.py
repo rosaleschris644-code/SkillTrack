@@ -476,7 +476,7 @@ class StudentAssessmentDraftModelTests(TestCase):
         self.assertEqual(list(draft.answers.all()), [first, second])
         self.assertEqual(
             [field.name for field in StudentAssessmentDraftAnswer._meta.fields],
-            ["id", "draft", "question", "selected_choice"],
+            ["id", "draft", "question", "selected_choice", "text_response", "enumeration_response"],
         )
 
     def test_duplicate_draft_question_is_rejected_by_the_database(self):

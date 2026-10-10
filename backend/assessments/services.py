@@ -22,6 +22,8 @@ from academics.models import CurriculumSubject
 from academics.models import Skill
 
 from .models import Assessment
+from .models import AcceptedAnswerAlternative
+from .models import AcceptedAnswerGroup
 from .models import Choice
 from .models import Question
 from .models import QuestionBankChoice
@@ -102,6 +104,10 @@ ASSESSMENT_RESULTS_UNRELEASED_MESSAGE = (
 RESULT_NOT_RELEASED_CODE = "result.not_released"
 RESULT_NOT_RELEASED_MESSAGE = (
     "Your result has been submitted and is awaiting teacher release."
+)
+RESULT_GRADING_PENDING_CODE = "result.grading_pending"
+RESULT_GRADING_PENDING_MESSAGE = (
+    "Your assessment was submitted and is awaiting teacher review."
 )
 ASSESSMENT_DUPLICATE_INVALID_SOURCE_CODE = "assessment.invalid_source"
 ASSESSMENT_DUPLICATE_INVALID_SOURCE_MESSAGE = (
@@ -248,6 +254,62 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
             question.choices.all(),
             key=lambda choice: (choice.position, choice.pk or 0),
         )
+        is_text_question = question.question_type in {
+            Question.QuestionType.SHORT_ANSWER,
+            Question.QuestionType.ENUMERATION,
+        }
+        if is_text_question:
+            groups = list(question.accepted_answer_groups.all())
+            if choices:
+                errors.append(
+                    AssessmentStructureError(
+                        code="question.text_response_has_choices",
+                        message=(
+                            f"Question {question.position} cannot have choices."
+                        ),
+                        **identity,
+                    )
+                )
+            if (
+                question.question_type == Question.QuestionType.SHORT_ANSWER
+                and len(groups) != 1
+            ) or (
+                question.question_type == Question.QuestionType.ENUMERATION
+                and not groups
+            ):
+                errors.append(
+                    AssessmentStructureError(
+                        code="question.invalid_accepted_answers",
+                        message=(
+                            f"Question {question.position} needs complete accepted answers."
+                        ),
+                        **identity,
+                    )
+                )
+            for expected_group_position, group in enumerate(groups, start=1):
+                alternatives = list(group.alternatives.all())
+                normalized = [
+                    normalize_text_answer(alternative.text)
+                    for alternative in alternatives
+                ]
+                if (
+                    group.position != expected_group_position
+                    or not alternatives
+                    or any(not value for value in normalized)
+                    or len(set(normalized)) != len(normalized)
+                ):
+                    errors.append(
+                        AssessmentStructureError(
+                            code="question.invalid_accepted_answers",
+                            message=(
+                                f"Question {question.position} needs complete accepted answers."
+                            ),
+                            **identity,
+                        )
+                    )
+                    break
+            continue
+
         if (
             question.question_type == Question.QuestionType.TRUE_FALSE
             and [
@@ -332,6 +394,11 @@ def validate_assessment_structure(assessment) -> AssessmentValidationResult:
     )
 
 
+def normalize_text_answer(value):
+    """Apply the deliberately narrow, grading-authoritative normalization."""
+    return " ".join(value.strip().split()).casefold()
+
+
 def _duplicate_assessment_title(source_title: str) -> str:
     suffix = " (Copy)"
     max_length = Assessment._meta.get_field("title").max_length
@@ -396,6 +463,16 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
                 .filter(question_id__in=question_ids)
                 .order_by("question_id", "position", "id")
             )
+            groups = list(
+                AcceptedAnswerGroup.objects.select_for_update()
+                .filter(question_id__in=question_ids)
+                .order_by("question_id", "position", "id")
+            )
+            list(
+                AcceptedAnswerAlternative.objects.select_for_update()
+                .filter(group__in=groups)
+                .order_by("group_id", "id")
+            )
             question_skill_links = list(
                 QuestionSkill.objects.select_for_update()
                 .filter(question_id__in=question_ids)
@@ -420,6 +497,7 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
             source = (
                 Assessment.objects.prefetch_related(
                     "questions__choices",
+                    "questions__accepted_answer_groups__alternatives",
                     "questions__skills",
                 )
                 .filter(pk=source.pk)
@@ -469,6 +547,18 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
                         for source_choice in source_question.choices.all()
                     ]
                 )
+                for source_group in source_question.accepted_answer_groups.all():
+                    duplicate_group = AcceptedAnswerGroup.objects.create(
+                        question=duplicate_question,
+                        position=source_group.position,
+                    )
+                    AcceptedAnswerAlternative.objects.bulk_create(
+                        AcceptedAnswerAlternative(
+                            group=duplicate_group,
+                            text=alternative.text,
+                        )
+                        for alternative in source_group.alternatives.all()
+                    )
                 QuestionSkill.objects.bulk_create(
                     [
                         QuestionSkill(
@@ -518,6 +608,7 @@ def publish_assessment(assessment_id, actor) -> AssessmentValidationResult:
         assessment = (
             Assessment.objects.prefetch_related(
                 "questions__choices",
+                "questions__accepted_answer_groups__alternatives",
                 "questions__skills",
             )
             .filter(pk=assessment.pk)
@@ -637,6 +728,15 @@ def archive_assessment(assessment_id, actor) -> Assessment:
                 code=ASSESSMENT_INVALID_TRANSITION_CODE,
             )
 
+        if Submission.objects.filter(
+            assignment__assessment=assessment,
+            status=Submission.Status.SUBMITTED,
+        ).exists():
+            raise ValidationError(
+                ASSESSMENT_ARCHIVE_INVALID_TRANSITION_MESSAGE,
+                code=ASSESSMENT_INVALID_TRANSITION_CODE,
+            )
+
         if (
             assessment.result_release_mode
             == Assessment.ResultReleaseMode.MANUAL
@@ -691,6 +791,15 @@ def release_assessment_results(assessment_id, actor) -> Assessment:
             != Assessment.ResultReleaseMode.MANUAL
             or assessment.status != Assessment.Status.CLOSED
         ):
+            raise ValidationError(
+                RESULT_RELEASE_INVALID_TRANSITION_MESSAGE,
+                code=RESULT_RELEASE_INVALID_TRANSITION_CODE,
+            )
+
+        if Submission.objects.filter(
+            assignment__assessment=assessment,
+            status=Submission.Status.SUBMITTED,
+        ).exists():
             raise ValidationError(
                 RESULT_RELEASE_INVALID_TRANSITION_MESSAGE,
                 code=RESULT_RELEASE_INVALID_TRANSITION_CODE,
@@ -792,15 +901,124 @@ class SkillBreakdownEntry:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class SubmittedAnswer:
+    question_id: int
+    choice_id: int | None = None
+    text_response: str | None = None
+    enumeration_response: tuple[str, ...] | None = None
+
+
+MAX_CONSTRUCTED_RESPONSE_ITEMS = 200
+
+
 def _read_answer_entry(entry):
-    """Normalise one submitted answer into a (question_id, choice_id) pair."""
+    """Validate one strict answer union without coercing identifiers."""
     try:
-        return int(entry["question_id"]), int(entry["choice_id"])
+        question_id = entry["question_id"]
+        if isinstance(question_id, bool) or not isinstance(question_id, int) or question_id < 1:
+            raise ValueError
+        response_keys = set(entry) & {
+            "choice_id",
+            "text_response",
+            "enumeration_response",
+        }
+        if set(entry) - {"question_id", *response_keys} or len(response_keys) != 1:
+            raise ValueError
+        if "choice_id" in response_keys:
+            choice_id = entry["choice_id"]
+            if isinstance(choice_id, bool) or not isinstance(choice_id, int) or choice_id < 1:
+                raise ValueError
+            return SubmittedAnswer(question_id=question_id, choice_id=choice_id)
+        if "text_response" in response_keys:
+            value = entry["text_response"]
+            if not isinstance(value, str):
+                raise ValueError
+            return SubmittedAnswer(question_id=question_id, text_response=value)
+        values = entry["enumeration_response"]
+        if (
+            not isinstance(values, list)
+            or len(values) > MAX_CONSTRUCTED_RESPONSE_ITEMS
+            or any(not isinstance(value, str) for value in values)
+        ):
+            raise ValueError
+        return SubmittedAnswer(
+            question_id=question_id,
+            enumeration_response=tuple(values),
+        )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValidationError(
-            "Each answer must name a question and the choice selected for it.",
+            "Each answer must name a question and provide one valid response.",
             code="answers.malformed_entry",
         ) from exc
+
+
+def _maximum_enumeration_matches(responses, accepted_groups):
+    matches = [
+        {
+            index
+            for index, alternatives in enumerate(accepted_groups)
+            if response in alternatives
+        }
+        for response in responses
+    ]
+    response_for_group = {}
+
+    def assign(response_index, visited_groups):
+        for group_index in matches[response_index]:
+            if group_index in visited_groups:
+                continue
+            visited_groups.add(group_index)
+            previous = response_for_group.get(group_index)
+            if previous is None or assign(previous, visited_groups):
+                response_for_group[group_index] = response_index
+                return True
+        return False
+
+    return sum(
+        assign(response_index, set())
+        for response_index in range(len(matches))
+    )
+
+
+def _score_text_response(question, answer):
+    groups = [
+        {
+            normalize_text_answer(alternative.text)
+            for alternative in group.alternatives.all()
+        }
+        for group in question.accepted_answer_groups.all()
+    ]
+    if question.question_type == Question.QuestionType.SHORT_ANSWER:
+        normalized = normalize_text_answer(answer.text_response or "")
+        if not normalized:
+            return False, 0
+        if normalized in groups[0]:
+            return True, question.points
+        return None, None
+
+    normalized_responses = tuple(
+        normalize_text_answer(item)
+        for item in (answer.enumeration_response or ())
+    )
+    has_blank = any(not value for value in normalized_responses)
+    responses = tuple(value for value in normalized_responses if value)
+    # A repeated normalized response is one academic response, not multiple
+    # independently matchable items. Keeping only its first occurrence for
+    # matching prevents overlapping historical answer keys from consuming a
+    # duplicate twice; the original length still makes the duplicate an
+    # unmatched extra and therefore reviewable.
+    distinct_responses = tuple(dict.fromkeys(responses))
+    matched = _maximum_enumeration_matches(distinct_responses, groups)
+    if (
+        not has_blank
+        and matched == len(groups)
+        and len(responses) == len(groups)
+    ):
+        return True, question.points
+    if len(responses) > matched:
+        return None, None
+    return False, 0
 
 
 def submit_assessment_answers(assignment_id, student, answers) -> Submission:
@@ -830,7 +1048,10 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
 
         assessment = (
             Assessment.objects.select_for_update()
-            .prefetch_related("questions__choices")
+            .prefetch_related(
+                "questions__choices",
+                "questions__accepted_answer_groups__alternatives",
+            )
             .filter(
                 pk=discovered["assessment_id"],
                 status=Assessment.Status.PUBLISHED,
@@ -888,7 +1109,8 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         # question" ambiguous, and would otherwise hide as a valid set.
         seen = set()
         duplicated = set()
-        for question_id, _ in submitted:
+        for answer in submitted:
+            question_id = answer.question_id
             if question_id in seen:
                 duplicated.add(question_id)
             seen.add(question_id)
@@ -908,18 +1130,46 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
             )
 
         missing = sorted(questions.keys() - seen)
-        if missing:
+        missing_objective = [
+            question_id
+            for question_id in missing
+            if questions[question_id].question_type
+            in {
+                Question.QuestionType.MULTIPLE_CHOICE,
+                Question.QuestionType.TRUE_FALSE,
+            }
+        ]
+        if missing_objective:
             raise ValidationError(
                 "Answer every question before submitting.",
                 code="answers.missing_questions",
-                params={"question_ids": missing},
+                params={"question_ids": missing_objective},
             )
-
-        mismatched = sorted(
-            question_id
-            for question_id, choice_id in submitted
-            if choice_id not in choices[question_id]
+        submitted.extend(
+            SubmittedAnswer(question_id=question_id, text_response="")
+            if questions[question_id].question_type
+            == Question.QuestionType.SHORT_ANSWER
+            else SubmittedAnswer(question_id=question_id, enumeration_response=())
+            for question_id in missing
         )
+
+        mismatched = []
+        for answer in submitted:
+            question = questions[answer.question_id]
+            if question.question_type in {
+                Question.QuestionType.MULTIPLE_CHOICE,
+                Question.QuestionType.TRUE_FALSE,
+            }:
+                valid = (
+                    answer.choice_id is not None
+                    and answer.choice_id in choices[answer.question_id]
+                )
+            elif question.question_type == Question.QuestionType.SHORT_ANSWER:
+                valid = answer.text_response is not None
+            else:
+                valid = answer.enumeration_response is not None
+            if not valid:
+                mismatched.append(answer.question_id)
         if mismatched:
             raise ValidationError(
                 "Each answer must select a choice from its own question.",
@@ -930,13 +1180,22 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         earned_points = 0
         total_points = 0
         scored = []
-        for question_id, choice_id in submitted:
-            question = questions[question_id]
-            choice = choices[question_id][choice_id]
-            points_awarded = question.points if choice.is_correct else 0
-            earned_points += points_awarded
+        has_pending = False
+        for answer in submitted:
+            question = questions[answer.question_id]
+            choice = None
+            if answer.choice_id is not None:
+                choice = choices[answer.question_id][answer.choice_id]
+                is_correct = choice.is_correct
+                points_awarded = question.points if is_correct else 0
+            else:
+                is_correct, points_awarded = _score_text_response(question, answer)
+            if points_awarded is not None:
+                earned_points += points_awarded
+            else:
+                has_pending = True
             total_points += question.points
-            scored.append((question, choice, points_awarded))
+            scored.append((question, choice, answer, is_correct, points_awarded))
 
         # Re-check immediately before persistence so time spent validating and
         # scoring cannot carry an otherwise valid request past its deadline.
@@ -944,7 +1203,11 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         submission = Submission.objects.create(
             assignment=assignment,
             attempt=attempt,
-            status=Submission.Status.SCORED,
+            status=(
+                Submission.Status.SUBMITTED
+                if has_pending
+                else Submission.Status.SCORED
+            ),
             earned_points=earned_points,
             total_points=total_points,
         )
@@ -957,10 +1220,16 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
                 submission=submission,
                 question=question,
                 selected_choice=choice,
-                is_correct=choice.is_correct,
+                text_response=answer.text_response,
+                enumeration_response=(
+                    list(answer.enumeration_response)
+                    if answer.enumeration_response is not None
+                    else None
+                ),
+                is_correct=is_correct,
                 points_awarded=points_awarded,
             )
-            for question, choice, points_awarded in scored
+            for question, choice, answer, is_correct, points_awarded in scored
         )
         if draft is not None:
             # Cascading draft-answer cleanup is part of this atomic submission.
@@ -1242,6 +1511,12 @@ def official_result_is_stable(assignment, *, at=None):
     if official is None:
         return False
     current = current_assessment_attempt(assignment)
+    current_submission = _submission_for_attempt(current)
+    if (
+        current_submission is not None
+        and current_submission.status == Submission.Status.SUBMITTED
+    ):
+        return False
     if (
         assignment.assessment.status == Assessment.Status.PUBLISHED
         and current.attempt_number > _official_attempt_number(official)
@@ -1496,7 +1771,9 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
 
         assessment = (
             Assessment.objects.select_for_update()
-            .prefetch_related("questions")
+            .prefetch_related(
+                "questions__accepted_answer_groups__alternatives",
+            )
             .filter(pk=discovered["assessment_id"])
             .first()
         )
@@ -1550,7 +1827,10 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
         selections = []
         if draft is not None:
             selections = list(
-                StudentAssessmentDraftAnswer.objects.select_for_update()
+                # ``selected_choice`` is nullable for constructed-response
+                # drafts. Lock only the draft-answer rows so PostgreSQL does
+                # not try to lock the nullable side of the OUTER JOIN.
+                StudentAssessmentDraftAnswer.objects.select_for_update(of=("self",))
                 .select_related("selected_choice")
                 .filter(draft=draft)
                 .order_by("question_id", "id")
@@ -1558,22 +1838,63 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
 
         earned_points = 0
         scored = []
+        has_pending = False
         for selection in selections:
             question = questions.get(selection.question_id)
             choice = selection.selected_choice
-            if question is None or choice.question_id != selection.question_id:
+            if question is None:
                 raise ValidationError(
                     "The saved draft cannot be finalized.",
                     code="answers.invalid",
                 )
-            points_awarded = question.points if choice.is_correct else 0
-            earned_points += points_awarded
-            scored.append((question, choice, points_awarded))
+            answer = SubmittedAnswer(
+                question_id=selection.question_id,
+                choice_id=selection.selected_choice_id,
+                text_response=selection.text_response,
+                enumeration_response=(
+                    tuple(selection.enumeration_response)
+                    if selection.enumeration_response is not None
+                    else None
+                ),
+            )
+            if choice is not None:
+                if choice.question_id != selection.question_id:
+                    raise ValidationError(
+                        "The saved draft cannot be finalized.",
+                        code="answers.invalid",
+                    )
+                is_correct = choice.is_correct
+                points_awarded = question.points if is_correct else 0
+            else:
+                is_correct, points_awarded = _score_text_response(question, answer)
+            if points_awarded is None:
+                has_pending = True
+            else:
+                earned_points += points_awarded
+            scored.append((question, choice, answer, is_correct, points_awarded))
+
+        selected_question_ids = {selection.question_id for selection in selections}
+        for question in questions.values():
+            if question.pk in selected_question_ids or question.question_type not in {
+                Question.QuestionType.SHORT_ANSWER,
+                Question.QuestionType.ENUMERATION,
+            }:
+                continue
+            answer = (
+                SubmittedAnswer(question_id=question.pk, text_response="")
+                if question.question_type == Question.QuestionType.SHORT_ANSWER
+                else SubmittedAnswer(question_id=question.pk, enumeration_response=())
+            )
+            scored.append((question, None, answer, False, 0))
 
         submission = Submission.objects.create(
             assignment=assignment,
             attempt=attempt,
-            status=Submission.Status.SCORED,
+            status=(
+                Submission.Status.SUBMITTED
+                if has_pending
+                else Submission.Status.SCORED
+            ),
             earned_points=earned_points,
             total_points=sum(question.points for question in questions.values()),
         )
@@ -1582,10 +1903,16 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
                 submission=submission,
                 question=question,
                 selected_choice=choice,
-                is_correct=choice.is_correct,
+                text_response=answer.text_response,
+                enumeration_response=(
+                    list(answer.enumeration_response)
+                    if answer.enumeration_response is not None
+                    else None
+                ),
+                is_correct=is_correct,
                 points_awarded=points_awarded,
             )
-            for question, choice, points_awarded in scored
+            for question, choice, answer, is_correct, points_awarded in scored
         )
         if draft is not None:
             draft.delete()
@@ -1627,10 +1954,19 @@ DRAFT_CHOICE_QUESTION_MISMATCH_MESSAGE = (
 @dataclass(frozen=True)
 class StudentAssessmentDraftSelection:
     question_id: int
-    choice_id: int
+    choice_id: int | None = None
+    text_response: str | None = None
+    enumeration_response: tuple[str, ...] | None = None
 
     def as_dict(self):
-        return asdict(self)
+        payload = {"question_id": self.question_id}
+        if self.choice_id is not None:
+            payload["choice_id"] = self.choice_id
+        elif self.text_response is not None:
+            payload["text_response"] = self.text_response
+        else:
+            payload["enumeration_response"] = list(self.enumeration_response or ())
+        return payload
 
 
 @dataclass(frozen=True)
@@ -1670,9 +2006,34 @@ def _parse_draft_resource_id(value):
 
 def _read_draft_answer_entry(entry):
     try:
-        return (
-            _parse_draft_resource_id(entry["question_id"]),
-            _parse_draft_resource_id(entry["choice_id"]),
+        question_id = _parse_draft_resource_id(entry["question_id"])
+        allowed = {"question_id", "choice_id", "text_response", "enumeration_response"}
+        response_keys = set(entry) - {"question_id"}
+        if set(entry) - allowed or len(response_keys) != 1:
+            raise ValueError
+        if "choice_id" in response_keys:
+            return StudentAssessmentDraftSelection(
+                question_id=question_id,
+                choice_id=_parse_draft_resource_id(entry["choice_id"]),
+            )
+        if "text_response" in response_keys:
+            value = entry["text_response"]
+            if not isinstance(value, str):
+                raise ValueError
+            return StudentAssessmentDraftSelection(
+                question_id=question_id,
+                text_response=value,
+            )
+        values = entry["enumeration_response"]
+        if (
+            not isinstance(values, list)
+            or len(values) > MAX_CONSTRUCTED_RESPONSE_ITEMS
+            or any(not isinstance(value, str) for value in values)
+        ):
+            raise ValueError
+        return StudentAssessmentDraftSelection(
+            question_id=question_id,
+            enumeration_response=tuple(values),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ValidationError(
@@ -1699,7 +2060,8 @@ def _normalise_draft_answer_entries(answers):
     submitted = [_read_draft_answer_entry(entry) for entry in bounded_answers]
     seen = set()
     duplicated = set()
-    for question_id, _choice_id in submitted:
+    for answer in submitted:
+        question_id = answer.question_id
         if question_id in seen:
             duplicated.add(question_id)
         seen.add(question_id)
@@ -1776,15 +2138,18 @@ def _locked_draft_snapshot(draft):
         return _empty_student_draft_snapshot()
     answers = tuple(
         StudentAssessmentDraftSelection(
-            question_id=question_id,
-            choice_id=choice_id,
+            question_id=answer.question_id,
+            choice_id=answer.selected_choice_id,
+            text_response=answer.text_response,
+            enumeration_response=(
+                tuple(answer.enumeration_response)
+                if answer.enumeration_response is not None
+                else None
+            ),
         )
-        for question_id, choice_id in (
-            StudentAssessmentDraftAnswer.objects.select_for_update()
-            .filter(draft=draft)
-            .order_by("question_id", "id")
-            .values_list("question_id", "selected_choice_id")
-        )
+        for answer in StudentAssessmentDraftAnswer.objects.select_for_update()
+        .filter(draft=draft)
+        .order_by("question_id", "id")
     )
     return StudentAssessmentDraftSnapshot(
         revision=draft.revision,
@@ -1823,7 +2188,7 @@ def save_student_assessment_draft(
             student,
         )
 
-        question_ids = {question_id for question_id, _choice_id in submitted}
+        question_ids = {answer.question_id for answer in submitted}
         questions = {
             question.pk: question
             for question in Question.objects.filter(
@@ -1839,7 +2204,9 @@ def save_student_assessment_draft(
                 params={"question_ids": unknown},
             )
 
-        choice_ids = {choice_id for _question_id, choice_id in submitted}
+        choice_ids = {
+            answer.choice_id for answer in submitted if answer.choice_id is not None
+        }
         choice_questions = dict(
             Choice.objects.filter(pk__in=choice_ids).values_list(
                 "pk",
@@ -1847,9 +2214,26 @@ def save_student_assessment_draft(
             )
         )
         mismatched = sorted(
-            question_id
-            for question_id, choice_id in submitted
-            if choice_questions.get(choice_id) != question_id
+            answer.question_id
+            for answer in submitted
+            if (
+                questions[answer.question_id].question_type
+                in {Question.QuestionType.MULTIPLE_CHOICE, Question.QuestionType.TRUE_FALSE}
+                and (
+                    answer.choice_id is None
+                    or choice_questions.get(answer.choice_id) != answer.question_id
+                )
+            )
+            or (
+                questions[answer.question_id].question_type
+                == Question.QuestionType.SHORT_ANSWER
+                and answer.text_response is None
+            )
+            or (
+                questions[answer.question_id].question_type
+                == Question.QuestionType.ENUMERATION
+                and answer.enumeration_response is None
+            )
         )
         if mismatched:
             raise ValidationError(
@@ -1858,13 +2242,7 @@ def save_student_assessment_draft(
                 params={"question_ids": mismatched},
             )
 
-        requested_answers = tuple(
-            StudentAssessmentDraftSelection(
-                question_id=question_id,
-                choice_id=choice_id,
-            )
-            for question_id, choice_id in sorted(submitted)
-        )
+        requested_answers = tuple(sorted(submitted, key=lambda answer: answer.question_id))
         current = _locked_draft_snapshot(draft)
 
         if requested_answers == current.answers:
@@ -1911,6 +2289,12 @@ def save_student_assessment_draft(
                 draft=draft,
                 question_id=answer.question_id,
                 selected_choice_id=answer.choice_id,
+                text_response=answer.text_response,
+                enumeration_response=(
+                    list(answer.enumeration_response)
+                    if answer.enumeration_response is not None
+                    else None
+                ),
             )
             for answer in requested_answers
         )
@@ -1956,7 +2340,8 @@ def _prepare_teacher_assignment(assignment, *, at):
     status = _effective_attempt_status(assignment, attempt, at=at)
     assignment.current_attempt_number = attempt.attempt_number
     assignment.current_attempt_status = status
-    assignment.is_submitted = _submission_for_attempt(attempt) is not None
+    current_submission = _submission_for_attempt(attempt)
+    assignment.is_submitted = current_submission is not None
     assignment.has_submission_history = Submission.objects.filter(
         assignment=assignment,
     ).exists()
@@ -1968,6 +2353,10 @@ def _prepare_teacher_assignment(assignment, *, at):
             StudentAssessmentAttempt.Status.COMPLETED,
             StudentAssessmentAttempt.Status.EXPIRED,
         }
+        and (
+            current_submission is None
+            or current_submission.status != Submission.Status.SUBMITTED
+        )
     )
     return assignment
 
@@ -2014,8 +2403,18 @@ def grant_assessment_retake(
             raise Http404
 
         current = current_assessment_attempt(assignment, for_update=True)
+        current_submission = _submission_for_attempt(current, for_update=True)
 
         if assessment.status != Assessment.Status.PUBLISHED:
+            raise ValidationError(
+                RETAKE_INVALID_TRANSITION_MESSAGE,
+                code=RETAKE_INVALID_TRANSITION_CODE,
+            )
+
+        if (
+            current_submission is not None
+            and current_submission.status == Submission.Status.SUBMITTED
+        ):
             raise ValidationError(
                 RETAKE_INVALID_TRANSITION_MESSAGE,
                 code=RETAKE_INVALID_TRANSITION_CODE,
@@ -2320,6 +2719,111 @@ def get_teacher_submission_result(assessment_id, submission_id, actor):
     return submission
 
 
+GRADING_INVALID_TRANSITION_CODE = "grading.invalid_transition"
+GRADING_INVALID_TRANSITION_MESSAGE = (
+    "This answer is no longer awaiting teacher review."
+)
+
+
+def review_pending_student_answer(
+    assessment_id,
+    submission_id,
+    answer_id,
+    actor,
+    *,
+    accepted,
+):
+    """Atomically finalize one pending constructed response."""
+    with transaction.atomic():
+        assessment = _owned_assessment(assessment_id, actor, for_update=True)
+        if assessment is None:
+            raise Http404
+        discovered = (
+            Submission.objects.filter(
+                pk=submission_id,
+                assignment__assessment=assessment,
+            )
+            .values("assignment_id", "attempt_id")
+            .first()
+        )
+        if discovered is None:
+            raise Http404
+        assignment = (
+            StudentAssessmentAssignment.objects.select_for_update()
+            .filter(pk=discovered["assignment_id"], assessment=assessment)
+            .first()
+        )
+        if assignment is None:
+            raise Http404
+        if discovered["attempt_id"] is not None:
+            attempt = (
+                StudentAssessmentAttempt.objects.select_for_update()
+                .filter(
+                    pk=discovered["attempt_id"],
+                    assignment=assignment,
+                )
+                .first()
+            )
+            if attempt is None:
+                raise Http404
+        submission = (
+            Submission.objects.select_for_update()
+            .filter(pk=submission_id, assignment=assignment)
+            .first()
+        )
+        if submission is None:
+            raise Http404
+        answer = (
+            StudentAnswer.objects.select_for_update()
+            .select_related("question")
+            .filter(pk=answer_id, submission=submission)
+            .first()
+        )
+        if answer is None:
+            raise Http404
+
+        if answer.is_correct is not None:
+            if answer.reviewed_by_id is not None and answer.is_correct is accepted:
+                return submission
+            raise ValidationError(
+                GRADING_INVALID_TRANSITION_MESSAGE,
+                code=GRADING_INVALID_TRANSITION_CODE,
+            )
+        if assessment.status == Assessment.Status.ARCHIVED:
+            raise ValidationError(
+                GRADING_INVALID_TRANSITION_MESSAGE,
+                code=GRADING_INVALID_TRANSITION_CODE,
+            )
+        if submission.status != Submission.Status.SUBMITTED:
+            raise ValidationError(
+                GRADING_INVALID_TRANSITION_MESSAGE,
+                code=GRADING_INVALID_TRANSITION_CODE,
+            )
+
+        answer.is_correct = accepted
+        answer.points_awarded = answer.question.points if accepted else 0
+        answer.reviewed_by = actor
+        answer.reviewed_at = timezone.now()
+        answer.save(
+            update_fields=(
+                "is_correct",
+                "points_awarded",
+                "reviewed_by",
+                "reviewed_at",
+            )
+        )
+        if not submission.answers.filter(is_correct__isnull=True).exists():
+            submission.earned_points = sum(
+                points or 0
+                for points in submission.answers.values_list(
+                    "points_awarded", flat=True
+                )
+            )
+            submission.status = Submission.Status.SCORED
+            submission.save(update_fields=("earned_points", "status"))
+        return submission
+
+
 def _percentage_for(earned, possible):
     """Percent of the points available for a skill that were earned.
 
@@ -2368,7 +2872,7 @@ def compute_skill_breakdown(submission) -> list[SkillBreakdownEntry]:
                 {"skill_name": skill.name, "earned": 0, "possible": 0},
             )
             bucket["possible"] += question.points
-            bucket["earned"] += awarded_by_question.get(question.pk, 0)
+            bucket["earned"] += awarded_by_question.get(question.pk) or 0
 
     entries = []
     for skill_id, bucket in totals.items():
@@ -2469,7 +2973,12 @@ def _owned_specific_submission_for_recommendation(
     if for_update:
         queryset = queryset.select_for_update()
     submission = queryset.first()
-    if submission is None or _official_attempt_number(submission) is None:
+    if (
+        submission is None
+        or _official_attempt_number(submission) is None
+        or submission.status
+        not in {Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED}
+    ):
         raise Http404
     return submission
 

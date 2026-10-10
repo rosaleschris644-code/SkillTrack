@@ -300,6 +300,7 @@ class QuestionBankReuseTests(APITestCase):
                 "explanation",
                 "choices",
                 "skills",
+                "accepted_answer_groups",
             },
         )
         self.assertEqual(response.data["question_type"], Question.QuestionType.MULTIPLE_CHOICE)

@@ -40,6 +40,7 @@ type DraftStatus =
 
 type DraftRetry = "load" | "save" | "conflict" | null;
 type ResultRecoveryStatus = "idle" | "loading" | "failed";
+type AnswerValue = number | string | string[];
 
 function submitError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -113,7 +114,7 @@ interface StudentAssessmentTakeFormProps {
   assignmentId: number;
   assessment: StudentAssessmentDetail;
   onSubmitted: (result: StudentSubmissionResponse) => void;
-  onResultWithheld?: () => void;
+  onResultWithheld?: (gradingPending?: boolean) => void;
   onTimerGate?: (code: AssignmentTimerGateErrorCode) => void;
 }
 
@@ -124,7 +125,7 @@ export function StudentAssessmentTakeForm({
   onResultWithheld,
   onTimerGate,
 }: StudentAssessmentTakeFormProps) {
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [answers, setAnswers] = useState<Record<number, AnswerValue>>({});
   const [incompleteQuestions, setIncompleteQuestions] = useState<
     number[] | null
   >(null);
@@ -145,7 +146,7 @@ export function StudentAssessmentTakeForm({
     useState(false);
   const pendingRef = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
-  const answersRef = useRef<Record<number, number>>({});
+  const answersRef = useRef<Record<number, AnswerValue>>({});
   const dirtyQuestionIdsRef = useRef(new Set<number>());
   const revisionRef = useRef(0);
   const localVersionRef = useRef(0);
@@ -236,13 +237,16 @@ export function StudentAssessmentTakeForm({
         }
         if (
           existing.status === 409 &&
-          existing.error?.code === "result.not_released"
+          (existing.error?.code === "result.not_released" ||
+            existing.error?.code === "result.grading_pending")
         ) {
           draftStoppedRef.current = true;
           autosavePausedRef.current = true;
           setDraftRetry(null);
           setResultRecoveryStatus("idle");
-          onResultWithheldRef.current?.();
+          onResultWithheldRef.current?.(
+            existing.error.code === "result.grading_pending",
+          );
           return;
         }
         setResultRecoveryStatus("failed");
@@ -341,19 +345,31 @@ export function StudentAssessmentTakeForm({
           return;
         }
 
-        const knownChoices = new Map(
-          assessment.questions.map((question) => [
-            question.id,
-            new Set(question.choices.map((choice) => choice.id)),
-          ]),
+        const questionsById = new Map(
+          assessment.questions.map((question) => [question.id, question]),
         );
-        const recovered = Object.fromEntries(
-          result.data.answers
-            .filter((answer) =>
-              knownChoices.get(answer.question_id)?.has(answer.choice_id),
-            )
-            .map((answer) => [answer.question_id, answer.choice_id]),
-        );
+        const recovered: Record<number, AnswerValue> = {};
+        for (const answer of result.data.answers) {
+          const question = questionsById.get(answer.question_id);
+          if (!question) continue;
+          if (
+            "choice_id" in answer &&
+            question.choices.some((choice) => choice.id === answer.choice_id)
+          ) {
+            recovered[answer.question_id] = answer.choice_id;
+          } else if (
+            "text_response" in answer &&
+            question.question_type === "SHORT_ANSWER"
+          ) {
+            recovered[answer.question_id] = answer.text_response;
+          } else if (
+            "enumeration_response" in answer &&
+            question.question_type === "ENUMERATION" &&
+            answer.enumeration_response.length === question.response_item_count
+          ) {
+            recovered[answer.question_id] = answer.enumeration_response;
+          }
+        }
 
         if (
           mode === "replace" &&
@@ -456,12 +472,19 @@ export function StudentAssessmentTakeForm({
       }
 
       const savedLocalVersion = localVersionRef.current;
-      const snapshot: StudentDraftAnswer[] = assessment.questions.flatMap(
-        (question) => {
-          const choiceId = answersRef.current[question.id];
-          return choiceId === undefined
-            ? []
-            : [{ question_id: question.id, choice_id: choiceId }];
+      const snapshot = assessment.questions.flatMap<StudentDraftAnswer>(
+        (question): StudentDraftAnswer[] => {
+          const value = answersRef.current[question.id];
+          if (value === undefined) return [];
+          if (question.question_type === "SHORT_ANSWER" && typeof value === "string") {
+            return [{ question_id: question.id, text_response: value }];
+          }
+          if (question.question_type === "ENUMERATION" && Array.isArray(value)) {
+            return [{ question_id: question.id, enumeration_response: value }];
+          }
+          return typeof value === "number"
+            ? [{ question_id: question.id, choice_id: value }]
+            : [];
         },
       );
       const controller = new AbortController();
@@ -575,9 +598,26 @@ export function StudentAssessmentTakeForm({
     }
   }, [incompleteQuestions, failure, schedulingDenial]);
 
-  const answeredCount = Object.keys(answers).length;
+  const answeredCount = assessment.questions.filter((question) => {
+    const value = answers[question.id];
+    if (question.question_type === "SHORT_ANSWER") {
+      return typeof value === "string" && value.trim().length > 0;
+    }
+    if (question.question_type === "ENUMERATION") {
+      return Array.isArray(value) && value.some((item) => item.trim().length > 0);
+    }
+    return typeof value === "number";
+  }).length;
   const totalQuestions = assessment.questions.length;
-  const isComplete = answeredCount === totalQuestions;
+  const isComplete = assessment.questions.every((question) => {
+    if (
+      question.question_type === "SHORT_ANSWER" ||
+      question.question_type === "ENUMERATION"
+    ) {
+      return true;
+    }
+    return typeof answers[question.id] === "number";
+  });
 
   function handleAnswerChange(
     questionId: number,
@@ -604,6 +644,32 @@ export function StudentAssessmentTakeForm({
       if (!current) {
         return current;
       }
+      const next = current.filter((position) => position !== questionPosition);
+      return next.length > 0 ? next : null;
+    });
+  }
+
+  function handleTextAnswerChange(
+    questionId: number,
+    questionPosition: number,
+    value: string | string[],
+  ) {
+    if (pendingRef.current || schedulingDenial !== null) return;
+    dirtyQuestionIdsRef.current.add(questionId);
+    localVersionRef.current += 1;
+    setAnswers((current) => {
+      const next = { ...current, [questionId]: value };
+      answersRef.current = next;
+      return next;
+    });
+    if (!draftStoppedRef.current) {
+      setDraftStatus("saving");
+      setDraftRetry(null);
+      setDraftSaveVersion((version) => version + 1);
+    }
+    setFailure(null);
+    setIncompleteQuestions((current) => {
+      if (!current) return current;
       const next = current.filter((position) => position !== questionPosition);
       return next.length > 0 ? next : null;
     });
@@ -696,13 +762,31 @@ export function StudentAssessmentTakeForm({
     const submissionAnswers: SubmissionAnswerInput[] = [];
     const unanswered: number[] = [];
     for (const question of assessment.questions) {
-      const choiceId = answersRef.current[question.id];
-      if (choiceId === undefined) {
+      const value = answersRef.current[question.id];
+      if (
+        (question.question_type === "MCQ" || question.question_type === "TRUE_FALSE") &&
+        typeof value !== "number"
+      ) {
         unanswered.push(question.position);
+      } else if (question.question_type === "SHORT_ANSWER") {
+        submissionAnswers.push({
+          question_id: question.id,
+          text_response: typeof value === "string" ? value : "",
+        });
+      } else if (question.question_type === "ENUMERATION") {
+        submissionAnswers.push({
+          question_id: question.id,
+          enumeration_response: Array.isArray(value)
+            ? value
+            : Array.from(
+                { length: question.response_item_count ?? 1 },
+                () => "",
+              ),
+        });
       } else {
         submissionAnswers.push({
           question_id: question.id,
-          choice_id: choiceId,
+          choice_id: value as number,
         });
       }
     }
@@ -918,6 +1002,14 @@ export function StudentAssessmentTakeForm({
                 <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
                   True / False
                 </p>
+              ) : question.question_type === "SHORT_ANSWER" ? (
+                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
+                  Short Answer
+                </p>
+              ) : question.question_type === "ENUMERATION" ? (
+                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
+                  Enumeration
+                </p>
               ) : null}
               <h2 className="break-words text-base leading-7 font-semibold">
                 {question.prompt}
@@ -927,7 +1019,68 @@ export function StudentAssessmentTakeForm({
               </p>
             </div>
             <div className="mt-5 space-y-2">
-              {question.choices.map((choice) => {
+              {question.question_type === "SHORT_ANSWER" ? (
+                <label className="block text-sm font-medium text-foreground">
+                  Your answer
+                  <textarea
+                    value={
+                      typeof answers[question.id] === "string"
+                        ? (answers[question.id] as string)
+                        : ""
+                    }
+                    disabled={
+                      isSubmitting || submissionResolved || schedulingDenial !== null
+                    }
+                    onChange={(event) =>
+                      handleTextAnswerChange(
+                        question.id,
+                        question.position,
+                        event.target.value,
+                      )
+                    }
+                    className="mt-2 min-h-24 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+                  />
+                </label>
+              ) : question.question_type === "ENUMERATION" ? (
+                Array.from(
+                  { length: question.response_item_count ?? 1 },
+                  (_, index) => {
+                    const current = Array.isArray(answers[question.id])
+                      ? (answers[question.id] as string[])
+                      : [];
+                    return (
+                      <label
+                        key={index}
+                        className="block text-sm font-medium text-foreground"
+                      >
+                        Item {index + 1}
+                        <input
+                          type="text"
+                          value={current[index] ?? ""}
+                          disabled={
+                            isSubmitting ||
+                            submissionResolved ||
+                            schedulingDenial !== null
+                          }
+                          onChange={(event) => {
+                            const next = Array.from(
+                              { length: question.response_item_count ?? 1 },
+                              (_, itemIndex) => current[itemIndex] ?? "",
+                            );
+                            next[index] = event.target.value;
+                            handleTextAnswerChange(
+                              question.id,
+                              question.position,
+                              next,
+                            );
+                          }}
+                          className="mt-2 h-11 w-full rounded-xl border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+                        />
+                      </label>
+                    );
+                  },
+                )
+              ) : question.choices.map((choice) => {
                 const isSelected = answers[question.id] === choice.id;
                 return (
                   <label

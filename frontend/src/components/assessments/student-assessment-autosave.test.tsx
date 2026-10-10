@@ -43,6 +43,7 @@ const assessment: StudentAssessmentDetail = {
       position: 1,
       prompt: "Which material conducts electricity?",
       points: 1,
+      response_item_count: 1,
       choices: [
         { id: 101, text: "Copper", position: 1 },
         { id: 102, text: "Wood", position: 2 },
@@ -54,6 +55,7 @@ const assessment: StudentAssessmentDetail = {
       position: 2,
       prompt: "Which planet is closest to the Sun?",
       points: 1,
+      response_item_count: 1,
       choices: [
         { id: 103, text: "Mercury", position: 1 },
         { id: 104, text: "Mars", position: 2 },
@@ -536,6 +538,37 @@ describe("student assessment draft recovery and autosave", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
     await advanceAutosave();
     fireEvent.click(screen.getByRole("button", { name: "Submit assessment" }));
+
+    expect(mocks.saveStudentAssessmentDraft).not.toHaveBeenCalled();
+    expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();
+    expect(mocks.loadAssignedAssessmentResult).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops autosave and reports pending grading during already-submitted hydration recovery", async () => {
+    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: {
+        code: "submission.already_submitted",
+        detail: "This assessment has already been submitted.",
+      },
+    });
+    mocks.loadAssignedAssessmentResult.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      error: {
+        code: "result.grading_pending",
+        detail: "Your assessment was submitted and is awaiting teacher review.",
+      },
+    });
+    const onResultWithheld = vi.fn();
+    renderForm(undefined, undefined, onResultWithheld);
+
+    await settleEffects();
+    expect(onResultWithheld).toHaveBeenCalledWith(true);
+    expect(screen.getByRole("button", { name: "Submit assessment" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
+    await advanceAutosave();
 
     expect(mocks.saveStudentAssessmentDraft).not.toHaveBeenCalled();
     expect(mocks.submitAssignedAssessment).not.toHaveBeenCalled();

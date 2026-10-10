@@ -50,6 +50,7 @@ from .serializers import AiQuestionDraftApproveRequestSerializer
 from .serializers import AiQuestionDraftGenerateRequestSerializer
 from .serializers import AiQuestionDraftGenerateResponseSerializer
 from .serializers import DocumentQuestionDraftGenerateRequestSerializer
+from .serializers import GradingDecisionSerializer
 from .serializers import AddQuestionFromBankInputSerializer
 from .serializers import AssessmentDetailSerializer
 from .serializers import AssessmentDuplicateInputSerializer
@@ -141,8 +142,12 @@ from .services import RECOMMENDATION_ALREADY_EXISTS_CODE
 from .services import RECOMMENDATION_ALREADY_EXISTS_MESSAGE
 from .services import RECOMMENDATION_INVALID_TRANSITION_CODE
 from .services import RECOMMENDATION_INVALID_TRANSITION_MESSAGE
+from .services import GRADING_INVALID_TRANSITION_CODE
+from .services import GRADING_INVALID_TRANSITION_MESSAGE
 from .services import RESULT_NOT_RELEASED_CODE
 from .services import RESULT_NOT_RELEASED_MESSAGE
+from .services import RESULT_GRADING_PENDING_CODE
+from .services import RESULT_GRADING_PENDING_MESSAGE
 from .services import RESULT_RELEASE_INVALID_TRANSITION_CODE
 from .services import RESULT_RELEASE_INVALID_TRANSITION_MESSAGE
 from .services import RETAKE_INVALID_TRANSITION_CODE
@@ -194,6 +199,7 @@ from .services import load_student_assessment_draft
 from .services import publish_assessment
 from .services import reject_recommendation
 from .services import release_assessment_results
+from .services import review_pending_student_answer
 from .services import save_student_assessment_draft
 from .services import submit_assessment_answers
 from .services import start_timed_assessment_assignment
@@ -298,6 +304,7 @@ class AuthoringAPIView(APIView):
         if nested:
             queryset = queryset.prefetch_related(
                 "questions__choices",
+                "questions__accepted_answer_groups__alternatives",
                 "questions__skills",
             )
         return get_object_or_404(queryset, pk=assessment_id)
@@ -723,7 +730,11 @@ class AssessmentDuplicateView(APIView):
 
         duplicate = (
             Assessment.objects.select_related("created_by", "curriculum_subject")
-            .prefetch_related("questions__choices", "questions__skills")
+            .prefetch_related(
+                "questions__choices",
+                "questions__accepted_answer_groups__alternatives",
+                "questions__skills",
+            )
             .get(pk=duplicate.pk)
         )
         return Response(
@@ -747,6 +758,7 @@ class AssessmentDetailView(AuthoringAPIView):
             .select_related("created_by", "curriculum_subject")
             .prefetch_related(
                 "questions__choices",
+                "questions__accepted_answer_groups__alternatives",
                 "questions__skills",
             ),
             pk=assessment_id,
@@ -1021,6 +1033,46 @@ class TeacherSubmissionResultDetailView(APIView):
         return Response(serializer.data)
 
 
+class TeacherAnswerReviewView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def patch(self, request, assessment_id, submission_id, answer_id):
+        serializer = GradingDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            submission = review_pending_student_answer(
+                assessment_id,
+                submission_id,
+                answer_id,
+                request.user,
+                accepted=serializer.validated_data["decision"] == "accept",
+            )
+        except DjangoValidationError as exc:
+            if getattr(exc, "code", None) != GRADING_INVALID_TRANSITION_CODE:
+                raise
+            return Response(
+                {
+                    "code": GRADING_INVALID_TRANSITION_CODE,
+                    "detail": GRADING_INVALID_TRANSITION_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        submission = get_teacher_submission_result(
+            assessment_id,
+            submission_id,
+            request.user,
+        )
+        return Response(
+            TeacherResultDetailSerializer(
+                submission,
+                context={
+                    "skill_breakdown": compute_skill_breakdown(submission),
+                    "is_official": submission.is_official,
+                },
+            ).data
+        )
+
+
 def _recommendation_error_response(exc):
     """Turn a recommendation ValidationError into a safe machine-readable error.
 
@@ -1166,6 +1218,7 @@ class QuestionListCreateView(AuthoringAPIView):
         assessment = self.get_assessment(assessment_id)
         questions = assessment.questions.prefetch_related(
             "choices",
+            "accepted_answer_groups__alternatives",
             "skills",
         ).all()
         return Response(QuestionReadSerializer(questions, many=True).data)
@@ -1188,9 +1241,11 @@ class QuestionDetailView(AuthoringAPIView):
     def get(self, request, assessment_id, question_id):
         assessment = self.get_assessment(assessment_id)
         question = self.get_question(assessment, question_id)
-        question = Question.objects.prefetch_related("choices", "skills").get(
-            pk=question.pk
-        )
+        question = Question.objects.prefetch_related(
+            "choices",
+            "accepted_answer_groups__alternatives",
+            "skills",
+        ).get(pk=question.pk)
         return Response(QuestionReadSerializer(question).data)
 
     def put(self, request, assessment_id, question_id):
@@ -1523,11 +1578,13 @@ class StudentAssignedAssessmentListView(StudentDeliveryAPIView):
                 if attempts
                 else current_assessment_attempt(assignment)
             )
-            submission = official_submission_for_assignment(assignment)
-            assignment.is_submitted = (
-                submission is not None
-                and official_result_is_stable(assignment)
+            submission = current_submission_for_assignment(
+                assignment,
+                attempt=attempt,
             )
+            if submission is None and official_result_is_stable(assignment):
+                submission = official_submission_for_assignment(assignment)
+            assignment.is_submitted = submission is not None
             assignment.submitted_at = (
                 submission.submitted_at if assignment.is_submitted else None
             )
@@ -1551,7 +1608,10 @@ class StudentAssignmentDetailView(StudentDeliveryAPIView):
             except DjangoValidationError as exc:
                 return _submission_error_response(exc)
         assessment = (
-            Assessment.objects.prefetch_related("questions__choices")
+            Assessment.objects.prefetch_related(
+                "questions__choices",
+                "questions__accepted_answer_groups__alternatives",
+            )
             .filter(pk=assignment.assessment_id)
             .get()
         )
@@ -1606,7 +1666,7 @@ class StudentSubmitAssignmentView(StudentDeliveryAPIView):
             return _submission_error_response(exc)
         if not assessment_results_are_visible(
             submission.assignment.assessment,
-        ):
+        ) or submission.status == Submission.Status.SUBMITTED:
             return Response(WithheldSubmissionReceiptSerializer(submission).data)
         # 200, not 201: the useful payload is the score, not the new row.
         return _result_response(
@@ -1659,7 +1719,10 @@ class StudentFinalizeExpiredAssignmentView(StudentDeliveryAPIView):
                 status=response_status,
             )
 
-        if not assessment_results_are_visible(submission.assignment.assessment):
+        if (
+            not assessment_results_are_visible(submission.assignment.assessment)
+            or submission.status == Submission.Status.SUBMITTED
+        ):
             return Response(WithheldSubmissionReceiptSerializer(submission).data)
         return _result_response(
             official_submission_for_assignment(submission.assignment)
@@ -1669,6 +1732,22 @@ class StudentFinalizeExpiredAssignmentView(StudentDeliveryAPIView):
 class StudentResultView(StudentDeliveryAPIView):
     def get(self, request, assignment_id):
         assignment = self.get_assignment(assignment_id)
+        current = current_assessment_attempt(assignment)
+        current_submission = current_submission_for_assignment(
+            assignment,
+            attempt=current,
+        )
+        if (
+            current_submission is not None
+            and current_submission.status == Submission.Status.SUBMITTED
+        ):
+            return Response(
+                {
+                    "code": RESULT_GRADING_PENDING_CODE,
+                    "detail": RESULT_GRADING_PENDING_MESSAGE,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         submission = official_submission_for_assignment(assignment)
         if submission is None or not official_result_is_stable(assignment):
             # Ownership is already proven here, so saying "not submitted yet"

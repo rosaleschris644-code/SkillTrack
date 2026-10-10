@@ -64,6 +64,8 @@ describe("assessment result presentation", () => {
           skill_breakdown: skillBreakdown,
           attempt_number: 1,
           is_official: true,
+          grading_pending: false,
+          pending_answers: [],
         }}
       />,
     );
@@ -92,6 +94,7 @@ describe("assessment result presentation", () => {
             ...score,
             attempt_number: 1,
             is_official: true,
+            grading_pending: false,
           },
           {
             assignment_id: 5,
@@ -107,6 +110,7 @@ describe("assessment result presentation", () => {
             ...score,
             attempt_number: 2,
             is_official: false,
+            grading_pending: false,
           },
         ]}
       />,

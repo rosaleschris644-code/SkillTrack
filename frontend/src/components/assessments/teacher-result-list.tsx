@@ -70,12 +70,18 @@ export function TeacherResultList({
             <CardContent className="p-5 sm:p-6">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-sky-900 dark:text-sky-200">
-                    Score {result.earned_points} / {result.total_points}
-                    <span className="ml-2 font-normal text-muted-foreground">
-                      Percentage {result.percentage}%
-                    </span>
-                  </p>
+                  {result.grading_pending ? (
+                    <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                      Awaiting teacher review
+                    </p>
+                  ) : (
+                    <p className="text-sm font-semibold text-sky-900 dark:text-sky-200">
+                      Score {result.earned_points} / {result.total_points}
+                      <span className="ml-2 font-normal text-muted-foreground">
+                        Percentage {result.percentage}%
+                      </span>
+                    </p>
+                  )}
                   <p className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground">
                     <span>Attempt {result.attempt_number}</span>
                     {result.is_official ? (
@@ -102,7 +108,7 @@ export function TeacherResultList({
                     className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 sm:w-auto dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
                   >
                     <Eye aria-hidden="true" className="size-4" />
-                    View result
+                    {result.grading_pending ? "Review answers" : "View result"}
                   </Link>
                 </div>
               </div>

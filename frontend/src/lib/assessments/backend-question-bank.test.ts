@@ -87,6 +87,7 @@ describe("Question Bank backend boundary", () => {
       points: 1,
       explanation: "",
       choices: [],
+      accepted_answer_groups: [],
       skills: [],
     };
     const conflict = {

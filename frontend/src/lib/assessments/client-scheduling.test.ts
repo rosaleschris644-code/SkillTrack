@@ -91,6 +91,7 @@ describe("assessment scheduling client contracts", () => {
       assignment_id: 4,
       submitted_at: "2026-10-01T08:20:00Z",
       result_available: false,
+      grading_pending: false,
     };
     const early = {
       code: "assignment.not_expired",

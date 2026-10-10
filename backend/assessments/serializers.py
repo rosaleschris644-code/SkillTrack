@@ -9,6 +9,8 @@ from academics.models import Skill
 from academics.serializers import CurriculumSubjectConfigSerializer
 
 from .models import Assessment
+from .models import AcceptedAnswerAlternative
+from .models import AcceptedAnswerGroup
 from .models import Choice
 from .models import Question
 from .models import QuestionBankChoice
@@ -16,6 +18,7 @@ from .models import QuestionBankItem
 from .models import ResultRecommendation
 from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentAttempt
+from .models import StudentAnswer
 from .models import Submission
 # Imported rather than reimplemented: the breakdown and the overall score
 # must round the same way, so there is only ever one rounding rule.
@@ -24,6 +27,8 @@ from .services import _percentage_for
 from .services import deterministic_choice_order
 from .services import deterministic_question_order
 from .services import official_result_is_visible
+from .services import normalize_text_answer
+from .services import MAX_CONSTRUCTED_RESPONSE_ITEMS
 
 
 class ChoiceReadSerializer(serializers.ModelSerializer):
@@ -43,6 +48,13 @@ class ChoiceWriteSerializer(serializers.ModelSerializer):
         question = self.context["question"]
         instance = self.instance
 
+        if question.question_type in {
+            Question.QuestionType.SHORT_ANSWER,
+            Question.QuestionType.ENUMERATION,
+        }:
+            raise serializers.ValidationError(
+                "This question type does not use choices."
+            )
         if question.question_type == Question.QuestionType.TRUE_FALSE:
             if instance is None:
                 raise serializers.ValidationError(
@@ -85,8 +97,25 @@ class ChoiceWriteSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class AcceptedAnswerAlternativeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AcceptedAnswerAlternative
+        fields = ("id", "text")
+        read_only_fields = fields
+
+
+class AcceptedAnswerGroupSerializer(serializers.ModelSerializer):
+    alternatives = AcceptedAnswerAlternativeSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = AcceptedAnswerGroup
+        fields = ("id", "position", "alternatives")
+        read_only_fields = fields
+
+
 class QuestionReadSerializer(serializers.ModelSerializer):
     choices = ChoiceReadSerializer(many=True, read_only=True)
+    accepted_answer_groups = AcceptedAnswerGroupSerializer(many=True, read_only=True)
     skills = serializers.SerializerMethodField()
 
     class Meta:
@@ -99,6 +128,7 @@ class QuestionReadSerializer(serializers.ModelSerializer):
             "points",
             "explanation",
             "choices",
+            "accepted_answer_groups",
             "skills",
         )
         read_only_fields = fields
@@ -247,6 +277,7 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
         required=False,
         write_only=True,
     )
+    accepted_answer_groups = serializers.JSONField(required=False, write_only=True)
 
     class Meta:
         model = Question
@@ -257,6 +288,7 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
             "points",
             "explanation",
             "skill_ids",
+            "accepted_answer_groups",
         )
         validators = ()
 
@@ -326,8 +358,99 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
                 )
         return skill_ids
 
+    def validate(self, attrs):
+        question_type = attrs.get(
+            "question_type",
+            self.instance.question_type if self.instance is not None else None,
+        )
+        groups = attrs.get("accepted_answer_groups")
+        is_text_question = question_type in {
+            Question.QuestionType.SHORT_ANSWER,
+            Question.QuestionType.ENUMERATION,
+        }
+        if not is_text_question:
+            if groups not in (None, []):
+                raise serializers.ValidationError(
+                    {"accepted_answer_groups": "Choices are used for this question type."}
+                )
+            return attrs
+        if groups is None:
+            if self.instance is None:
+                raise serializers.ValidationError(
+                    {"accepted_answer_groups": "Add the accepted answers."}
+                )
+            return attrs
+        if (
+            not isinstance(groups, list)
+            or not groups
+            or len(groups) > MAX_CONSTRUCTED_RESPONSE_ITEMS
+        ):
+            raise serializers.ValidationError(
+                {"accepted_answer_groups": "Add the accepted answers."}
+            )
+        if question_type == Question.QuestionType.SHORT_ANSWER and len(groups) != 1:
+            raise serializers.ValidationError(
+                {"accepted_answer_groups": "Short Answer requires one answer group."}
+            )
+        normalized_groups = []
+        accepted_across_groups = set()
+        for position, group in enumerate(groups, start=1):
+            if not isinstance(group, dict) or set(group) != {"alternatives"}:
+                raise serializers.ValidationError(
+                    {"accepted_answer_groups": "Use valid accepted-answer groups."}
+                )
+            alternatives = group["alternatives"]
+            if not isinstance(alternatives, list) or not alternatives:
+                raise serializers.ValidationError(
+                    {"accepted_answer_groups": "Each group needs an accepted answer."}
+                )
+            cleaned = []
+            normalized = set()
+            for alternative in alternatives:
+                if not isinstance(alternative, str) or not alternative.strip():
+                    raise serializers.ValidationError(
+                        {"accepted_answer_groups": "Accepted answers cannot be blank."}
+                    )
+                value = alternative.strip()
+                key = normalize_text_answer(value)
+                if key in normalized:
+                    raise serializers.ValidationError(
+                        {"accepted_answer_groups": "Accepted answers must be distinct."}
+                    )
+                normalized.add(key)
+                cleaned.append(value)
+            if (
+                question_type == Question.QuestionType.ENUMERATION
+                and normalized & accepted_across_groups
+            ):
+                raise serializers.ValidationError(
+                    {
+                        "accepted_answer_groups": (
+                            "Accepted answers cannot overlap between items."
+                        )
+                    }
+                )
+            accepted_across_groups.update(normalized)
+            normalized_groups.append((position, cleaned))
+        attrs["accepted_answer_groups"] = normalized_groups
+        return attrs
+
+    @staticmethod
+    def _replace_accepted_answers(question, groups):
+        question.accepted_answer_groups.all().delete()
+        for position, alternatives in groups:
+            group = AcceptedAnswerGroup.objects.create(
+                question=question,
+                position=position,
+            )
+            AcceptedAnswerAlternative.objects.bulk_create(
+                AcceptedAnswerAlternative(group=group, text=text)
+                for text in alternatives
+            )
+
     def create(self, validated_data):
         skill_ids = validated_data.pop("skill_ids", None)
+        groups = validated_data.pop("accepted_answer_groups", None)
         question = super().create(validated_data)
         if question.question_type == Question.QuestionType.TRUE_FALSE:
             Choice.objects.bulk_create(
@@ -338,13 +461,18 @@ class QuestionWriteSerializer(serializers.ModelSerializer):
             )
         if skill_ids is not None:
             question.skills.set(skill_ids)
+        if groups is not None:
+            self._replace_accepted_answers(question, groups)
         return question
 
     def update(self, instance, validated_data):
         skill_ids = validated_data.pop("skill_ids", None)
+        groups = validated_data.pop("accepted_answer_groups", None)
         question = super().update(instance, validated_data)
         if skill_ids is not None:
             question.skills.set(skill_ids)
+        if groups is not None:
+            self._replace_accepted_answers(question, groups)
         return question
 
 
@@ -564,6 +692,7 @@ class StudentQuestionSerializer(serializers.ModelSerializer):
     """A question to answer: no explanation, no skill tags, no answer key."""
 
     choices = StudentChoiceSerializer(many=True, read_only=True)
+    response_item_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Question
@@ -574,8 +703,16 @@ class StudentQuestionSerializer(serializers.ModelSerializer):
             "position",
             "points",
             "choices",
+            "response_item_count",
         )
         read_only_fields = fields
+
+    def get_response_item_count(self, obj):
+        if obj.question_type == Question.QuestionType.SHORT_ANSWER:
+            return 1
+        if obj.question_type == Question.QuestionType.ENUMERATION:
+            return obj.accepted_answer_groups.count()
+        return None
 
 
 class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
@@ -877,14 +1014,23 @@ class SubmissionResultSerializer(serializers.ModelSerializer):
 
 class WithheldSubmissionReceiptSerializer(serializers.ModelSerializer):
     result_available = serializers.SerializerMethodField()
+    grading_pending = serializers.SerializerMethodField()
 
     class Meta:
         model = Submission
-        fields = ("assignment_id", "submitted_at", "result_available")
+        fields = (
+            "assignment_id",
+            "submitted_at",
+            "result_available",
+            "grading_pending",
+        )
         read_only_fields = fields
 
     def get_result_available(self, obj):
         return False
+
+    def get_grading_pending(self, obj):
+        return obj.status == Submission.Status.SUBMITTED
 
 
 class TeacherResultListItemSerializer(serializers.ModelSerializer):
@@ -924,6 +1070,7 @@ class TeacherResultListItemSerializer(serializers.ModelSerializer):
     percentage = serializers.SerializerMethodField()
     attempt_number = serializers.SerializerMethodField()
     is_official = serializers.BooleanField(read_only=True)
+    grading_pending = serializers.SerializerMethodField()
 
     class Meta:
         model = Submission
@@ -943,11 +1090,17 @@ class TeacherResultListItemSerializer(serializers.ModelSerializer):
             "percentage",
             "attempt_number",
             "is_official",
+            "grading_pending",
         )
         read_only_fields = fields
 
     def get_percentage(self, obj):
+        if obj.status == Submission.Status.SUBMITTED:
+            return None
         return _percentage_for(obj.earned_points, obj.total_points)
+
+    def get_grading_pending(self, obj):
+        return obj.status == Submission.Status.SUBMITTED
 
     def get_attempt_number(self, obj):
         return getattr(
@@ -955,6 +1108,32 @@ class TeacherResultListItemSerializer(serializers.ModelSerializer):
             "attempt_number",
             obj.attempt.attempt_number if obj.attempt_id else 1,
         )
+
+
+class PendingStudentAnswerSerializer(serializers.ModelSerializer):
+    question_id = serializers.IntegerField(read_only=True)
+    question_prompt = serializers.CharField(source="question.prompt", read_only=True)
+    question_type = serializers.CharField(source="question.question_type", read_only=True)
+    question_points = serializers.IntegerField(source="question.points", read_only=True)
+    accepted_answer_groups = AcceptedAnswerGroupSerializer(
+        source="question.accepted_answer_groups",
+        many=True,
+        read_only=True,
+    )
+
+    class Meta:
+        model = StudentAnswer
+        fields = (
+            "id",
+            "question_id",
+            "question_prompt",
+            "question_type",
+            "question_points",
+            "text_response",
+            "enumeration_response",
+            "accepted_answer_groups",
+        )
+        read_only_fields = fields
 
 
 class TeacherResultDetailSerializer(SubmissionResultSerializer):
@@ -983,6 +1162,8 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
     )
     attempt_number = serializers.SerializerMethodField()
     is_official = serializers.SerializerMethodField()
+    grading_pending = serializers.SerializerMethodField()
+    pending_answers = serializers.SerializerMethodField()
 
     class Meta(SubmissionResultSerializer.Meta):
         fields = (
@@ -1002,6 +1183,8 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
             "skill_breakdown",
             "attempt_number",
             "is_official",
+            "grading_pending",
+            "pending_answers",
         )
         read_only_fields = fields
 
@@ -1011,18 +1194,55 @@ class TeacherResultDetailSerializer(SubmissionResultSerializer):
     def get_is_official(self, obj):
         return bool(self.context.get("is_official"))
 
+    def get_percentage(self, obj):
+        if obj.status == Submission.Status.SUBMITTED:
+            return None
+        return super().get_percentage(obj)
 
-class StudentAnswerInputSerializer(serializers.Serializer):
-    question_id = serializers.IntegerField(min_value=1)
-    choice_id = serializers.IntegerField(min_value=1)
+    def get_skill_breakdown(self, obj):
+        if obj.status == Submission.Status.SUBMITTED:
+            return []
+        return super().get_skill_breakdown(obj)
+
+    def get_grading_pending(self, obj):
+        return obj.status == Submission.Status.SUBMITTED
+
+    def get_pending_answers(self, obj):
+        if obj.status != Submission.Status.SUBMITTED:
+            return []
+        return PendingStudentAnswerSerializer(
+            obj.answers.filter(is_correct__isnull=True)
+            .select_related("question")
+            .prefetch_related("question__accepted_answer_groups__alternatives"),
+            many=True,
+        ).data
 
 
-class StudentDraftAnswerInputSerializer(serializers.Serializer):
+class StudentAnswerInputSerializer(ExactFieldsSerializer):
+    question_id = serializers.JSONField()
+    choice_id = serializers.JSONField(required=False)
+    text_response = serializers.JSONField(required=False)
+    enumeration_response = serializers.JSONField(required=False)
+
+    def validate(self, attrs):
+        if len(set(attrs) - {"question_id"}) != 1:
+            raise serializers.ValidationError("Provide exactly one response.")
+        return attrs
+
+
+class StudentDraftAnswerInputSerializer(ExactFieldsSerializer):
     # Preserve the JSON value type so the draft service, rather than DRF's
     # coercive IntegerField, remains authoritative for strict identifier
     # validation (including rejecting booleans and floating-point values).
     question_id = serializers.JSONField()
-    choice_id = serializers.JSONField()
+    choice_id = serializers.JSONField(required=False)
+    text_response = serializers.JSONField(required=False)
+    enumeration_response = serializers.JSONField(required=False)
+
+    def validate(self, attrs):
+        if len(set(attrs) - {"question_id"}) != 1:
+            raise serializers.ValidationError("Provide exactly one response.")
+        return attrs
 
 
 class StudentDraftAnswersListField(serializers.ListField):
@@ -1045,7 +1265,16 @@ class StudentDraftWriteSerializer(serializers.Serializer):
 
 class StudentDraftAnswerSnapshotSerializer(serializers.Serializer):
     question_id = serializers.IntegerField(read_only=True)
-    choice_id = serializers.IntegerField(read_only=True)
+    choice_id = serializers.IntegerField(read_only=True, required=False)
+    text_response = serializers.CharField(read_only=True, required=False)
+    enumeration_response = serializers.ListField(
+        child=serializers.CharField(), read_only=True, required=False
+    )
+
+    def to_representation(self, instance):
+        if hasattr(instance, "as_dict"):
+            return instance.as_dict()
+        return super().to_representation(instance)
 
 
 class StudentDraftSnapshotSerializer(serializers.Serializer):
@@ -1067,6 +1296,10 @@ class SubmissionInputSerializer(serializers.Serializer):
         allow_empty=False,
         max_length=MAX_ANSWERS_PER_SUBMISSION,
     )
+
+
+class GradingDecisionSerializer(ExactFieldsSerializer):
+    decision = serializers.ChoiceField(choices=("accept", "reject"))
 
 
 class RecommendationActionSerializer(serializers.Serializer):

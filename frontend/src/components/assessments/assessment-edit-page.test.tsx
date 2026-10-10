@@ -178,6 +178,7 @@ const savedQuestion: QuestionRecord = {
   position: 1,
   points: 1,
   explanation: "",
+  accepted_answer_groups: [],
   choices: [
     { id: 21, text: "Sagot A", position: 1, is_correct: true },
     { id: 22, text: "Sagot B", position: 2, is_correct: false },

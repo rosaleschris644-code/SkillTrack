@@ -150,12 +150,14 @@ class TeacherResultsAPITests(APITestCase):
                 "percentage",
                 "attempt_number",
                 "is_official",
+                "grading_pending",
             },
         )
         self.assertEqual(row["assignment_id"], assignment.pk)
         self.assertEqual(row["submission_id"], submission.pk)
         self.assertEqual(row["attempt_number"], 1)
         self.assertTrue(row["is_official"])
+        self.assertFalse(row["grading_pending"])
         self.assertEqual(row["assessment_id"], assessment.pk)
         self.assertEqual(row["assessment_title"], assessment.title)
         self.assertEqual(row["student_id"], self.student.pk)
@@ -283,6 +285,8 @@ class TeacherResultsAPITests(APITestCase):
                 "skill_breakdown",
                 "attempt_number",
                 "is_official",
+                "grading_pending",
+                "pending_answers",
             },
         )
         self.assertEqual(response.data["id"], submission.pk)
@@ -302,6 +306,8 @@ class TeacherResultsAPITests(APITestCase):
         )
         self.assertEqual(response.data["total_points"], submission.total_points)
         self.assertEqual(response.data["percentage"], 100)
+        self.assertFalse(response.data["grading_pending"])
+        self.assertEqual(response.data["pending_answers"], [])
 
         breakdown = response.data["skill_breakdown"]
         self.assertEqual(len(breakdown), 1)

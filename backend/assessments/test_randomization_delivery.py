@@ -130,6 +130,7 @@ class RandomizedStudentDeliveryTests(StudentDeliveryAPITestCase):
                     "position",
                     "points",
                     "choices",
+                    "response_item_count",
                 },
             )
             question = next(

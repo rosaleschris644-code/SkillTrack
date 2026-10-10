@@ -51,6 +51,7 @@ const assessment: AssessmentDetail = {
       position: 2,
       points: 2,
       explanation: "Second explanation",
+      accepted_answer_groups: [],
       skills: [],
       choices: [
         { id: 203, text: "Later choice", position: 2, is_correct: false },
@@ -64,6 +65,7 @@ const assessment: AssessmentDetail = {
       position: 1,
       points: 1,
       explanation: "First explanation",
+      accepted_answer_groups: [],
       skills: [{ id: 11, name: "Scientific reasoning", is_active: true }],
       choices: [
         { id: 202, text: "Second choice", position: 2, is_correct: false },
@@ -143,6 +145,44 @@ describe("AssessmentReviewPage", () => {
 
     expect(await screen.findByRole("heading", { name: "No questions saved" })).toBeInTheDocument();
     expect(screen.getByText("This assessment does not contain any questions.")).toBeInTheDocument();
+  });
+
+  it("shows constructed question types and their accepted-answer key read-only", async () => {
+    mocks.loadAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        ...assessment,
+        questions: [
+          {
+            id: 301,
+            question_type: "SHORT_ANSWER",
+            prompt: "Name the process.",
+            position: 1,
+            points: 2,
+            explanation: "",
+            choices: [],
+            accepted_answer_groups: [
+              {
+                id: 401,
+                position: 1,
+                alternatives: [
+                  { id: 501, text: "Photosynthesis" },
+                  { id: 502, text: "Photo synthesis" },
+                ],
+              },
+            ],
+            skills: [],
+          },
+        ],
+      },
+    });
+
+    render(<AssessmentReviewPage assessmentId="42" />);
+
+    expect(await screen.findByText("Short Answer")).toBeInTheDocument();
+    expect(screen.getByText(/Photosynthesis or Photo synthesis/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /edit|save|delete|remove/i })).not.toBeInTheDocument();
   });
 
   it("shows a safe error and retries the existing strict detail request", async () => {

@@ -251,9 +251,10 @@ class TimeoutFinalizationAPITests(StudentDeliveryAPITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(
             set(response.data),
-            {"assignment_id", "submitted_at", "result_available"},
+            {"assignment_id", "submitted_at", "result_available", "grading_pending"},
         )
         self.assertFalse(response.data["result_available"])
+        self.assertFalse(response.data["grading_pending"])
 
         assessment.status = Assessment.Status.CLOSED
         assessment.save(update_fields=("status", "updated_at"))

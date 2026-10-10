@@ -15,6 +15,7 @@ describe("question type authoring client", () => {
       position: 1,
       points: 2,
       explanation: "",
+      accepted_answer_groups: [],
       choices: [
         { id: 21, text: "True", position: 1, is_correct: false },
         { id: 22, text: "False", position: 2, is_correct: false },
@@ -63,6 +64,7 @@ describe("question type authoring client", () => {
           position: 1,
           points: 1,
           explanation: "",
+          accepted_answer_groups: [],
           choices: [],
           skills: [],
         }),
