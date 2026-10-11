@@ -32,7 +32,299 @@ import {
   parseEssayGradingSuggestion,
   parseEssayGradingSuggestionApiError,
   parseTeacherGradingInput,
+  parseTeacherDashboardSummary,
 } from "@/lib/assessments/types";
+
+const validTeacherDashboardSummary = {
+  assessments_total: 4,
+  assessments_draft: 1,
+  assessments_published: 2,
+  assignments_total: 12,
+  submissions_total: 9,
+  recommendations_pending: 1,
+  responses_needing_review: 2,
+  parent_requests_pending: 1,
+  grading_attention: [
+    {
+      assessment_id: 31,
+      assessment_title: "Reading response",
+      assessment_status: "CLOSED",
+      responses_needing_review: 2,
+    },
+  ],
+  active_assessments: [
+    {
+      assessment_id: 25,
+      title: "Algebra check",
+      subject: "Mathematics",
+      grade_level: "Grade 8",
+      assigned_students: 10,
+      submitted_students: 7,
+      responses_needing_review: 0,
+    },
+  ],
+} as const;
+
+const validLegacyTeacherDashboardSummary = {
+  assessments_total: 4,
+  assessments_draft: 1,
+  assessments_published: 2,
+  assignments_total: 12,
+  submissions_total: 9,
+  recommendations_pending: 1,
+} as const;
+
+describe("teacher dashboard summary parser", () => {
+  it("accepts and preserves the exact legacy six-field response", () => {
+    expect(
+      parseTeacherDashboardSummary(validLegacyTeacherDashboardSummary),
+    ).toEqual(validLegacyTeacherDashboardSummary);
+  });
+
+  it("accepts the complete strict ten-field response and empty previews", () => {
+    expect(parseTeacherDashboardSummary(validTeacherDashboardSummary)).toEqual(
+      validTeacherDashboardSummary,
+    );
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: [],
+        active_assessments: [],
+      }),
+    ).not.toBeNull();
+  });
+
+  it("rejects missing and unexpected top-level fields", () => {
+    const missingField = Object.fromEntries(
+      Object.entries(validTeacherDashboardSummary).filter(
+        ([key]) => key !== "parent_requests_pending",
+      ),
+    );
+
+    expect(parseTeacherDashboardSummary(missingField)).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        unexpected: 1,
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects partial seven-, eight-, and nine-field contracts", () => {
+    const expandedEntries = [
+      ["responses_needing_review", 2],
+      ["parent_requests_pending", 1],
+      ["grading_attention", []],
+    ] as const;
+
+    for (let fieldCount = 1; fieldCount <= expandedEntries.length; fieldCount += 1) {
+      expect(
+        parseTeacherDashboardSummary({
+          ...validLegacyTeacherDashboardSummary,
+          ...Object.fromEntries(expandedEntries.slice(0, fieldCount)),
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it("rejects malformed legacy values and unexpected legacy fields", () => {
+    expect(
+      parseTeacherDashboardSummary({
+        ...validLegacyTeacherDashboardSummary,
+        submissions_total: Number.MAX_SAFE_INTEGER + 1,
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validLegacyTeacherDashboardSummary,
+        unexpected: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects missing and unexpected nested fields", () => {
+    const missingAttentionField = Object.fromEntries(
+      Object.entries(validTeacherDashboardSummary.grading_attention[0]).filter(
+        ([key]) => key !== "assessment_status",
+      ),
+    );
+    const missingActiveField = Object.fromEntries(
+      Object.entries(validTeacherDashboardSummary.active_assessments[0]).filter(
+        ([key]) => key !== "subject",
+      ),
+    );
+
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: [missingAttentionField],
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: [
+          {
+            ...validTeacherDashboardSummary.grading_attention[0],
+            unexpected: true,
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: [missingActiveField],
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: [
+          {
+            ...validTeacherDashboardSummary.active_assessments[0],
+            unexpected: true,
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid top-level count %s",
+    (invalidCount) => {
+      expect(
+        parseTeacherDashboardSummary({
+          ...validTeacherDashboardSummary,
+          responses_needing_review: invalidCount,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  it("rejects invalid nested counts and unsafe assessment ids", () => {
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: [
+          {
+            ...validTeacherDashboardSummary.grading_attention[0],
+            responses_needing_review: -1,
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: [
+          {
+            ...validTeacherDashboardSummary.active_assessments[0],
+            assigned_students: Number.MAX_SAFE_INTEGER + 1,
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: [
+          {
+            ...validTeacherDashboardSummary.active_assessments[0],
+            assessment_id: Number.MAX_SAFE_INTEGER + 1,
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it.each([0, -1, 1.5])("rejects invalid assessment id %s", (assessmentId) => {
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: [
+          {
+            ...validTeacherDashboardSummary.grading_attention[0],
+            assessment_id: assessmentId,
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects invalid assessment statuses", () => {
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: [
+          {
+            ...validTeacherDashboardSummary.grading_attention[0],
+            assessment_status: "ARCHIVED",
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects malformed or excessive preview arrays", () => {
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: {},
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: [null],
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: Array.from(
+          { length: 6 },
+          (_, index) => ({
+            ...validTeacherDashboardSummary.active_assessments[0],
+            assessment_id: index + 1,
+          }),
+        ),
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects duplicate assessment ids within either preview", () => {
+    const duplicateAttention = validTeacherDashboardSummary.grading_attention[0];
+    const duplicateActive = validTeacherDashboardSummary.active_assessments[0];
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        grading_attention: [duplicateAttention, duplicateAttention],
+      }),
+    ).toBeNull();
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: [duplicateActive, duplicateActive],
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects submitted coverage greater than assigned learners", () => {
+    expect(
+      parseTeacherDashboardSummary({
+        ...validTeacherDashboardSummary,
+        active_assessments: [
+          {
+            ...validTeacherDashboardSummary.active_assessments[0],
+            assigned_students: 4,
+            submitted_students: 5,
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+});
 
 describe("question type parsers", () => {
   const authoringQuestion = {

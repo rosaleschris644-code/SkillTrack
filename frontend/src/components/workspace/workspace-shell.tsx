@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
-  FilePlus2,
   FileText,
   GraduationCap,
   Inbox,
@@ -94,38 +93,7 @@ const WORKSPACE_TOOLS: Record<SafeUser["role"], readonly WorkspaceTool[]> = {
       href: "/workspace/curriculum",
     },
   ],
-  TEACHER: [
-    {
-      icon: FilePlus2,
-      title: "Create assessment",
-      description:
-        "Start a draft, add questions, and prepare it for assignment.",
-      ctaLabel: "Create assessment",
-      href: "/workspace/assessments/new",
-      isPrimary: true,
-    },
-    {
-      icon: ClipboardList,
-      title: "Assessments",
-      description: "Create, manage, assign, and review assessments.",
-      ctaLabel: "Open assessments",
-      href: "/workspace/assessments",
-    },
-    {
-      icon: BookOpenText,
-      title: "Question Bank",
-      description: "Create and reuse questions across assessment drafts.",
-      ctaLabel: "Open Question Bank",
-      href: "/workspace/question-bank",
-    },
-    {
-      icon: Inbox,
-      title: "Parent requests",
-      description: "Review parent requests for learner report access.",
-      ctaLabel: "Review requests",
-      href: "/workspace/parent-requests",
-    },
-  ],
+  TEACHER: [],
   STUDENT: [
     {
       icon: ClipboardCheck,
@@ -368,6 +336,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   ].filter((item) => item.isVisible);
   const currentMobileNavigationLabel =
     mobileNavigationItems.find((item) => item.isCurrent)?.label ?? "Dashboard";
+  const isTeacherDashboardLanding =
+    user.role === "TEACHER" && children === undefined;
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -658,8 +628,19 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
           </nav>
         </aside>
 
-        <main className="min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
-          <div className="mx-auto max-w-6xl">
+        <main
+          className={`min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10 ${
+            isTeacherDashboardLanding
+              ? "bg-[#f2f6fa] dark:bg-background"
+              : ""
+          }`}
+        >
+          <div
+            data-workspace-content
+            className={`mx-auto w-full ${
+              isTeacherDashboardLanding ? "max-w-[90rem]" : "max-w-6xl"
+            }`}
+          >
             {children === undefined ? (
               <>
             <section className="border-b border-sky-100 pb-5 sm:pb-6 dark:border-sky-900/40">
@@ -677,20 +658,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             </section>
 
             {user.role === "TEACHER" ? (
-              <section aria-labelledby="workspace-summary-heading" className="mt-8">
-                <p className="text-xs font-semibold tracking-[0.12em] text-sky-800 uppercase dark:text-sky-300">
-                  Live summary
-                </p>
-                <h2
-                  id="workspace-summary-heading"
-                  className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                  Assessment activity
-                </h2>
-                <div className="mt-5">
-                  <TeacherDashboardSummaryPanel />
-                </div>
-              </section>
+              <TeacherDashboardSummaryPanel />
             ) : null}
 
             {user.role === "STUDENT" ? (
@@ -710,7 +678,9 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               </section>
             ) : null}
 
-            <ToolsSection role={user.role} />
+            {user.role !== "TEACHER" ? (
+              <ToolsSection role={user.role} />
+            ) : null}
 
             <section
               aria-labelledby="identity-heading"

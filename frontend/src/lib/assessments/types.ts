@@ -304,13 +304,42 @@ export interface StudentAssignmentListItem {
   result_available: boolean;
 }
 
-export interface TeacherDashboardSummary {
+export interface TeacherDashboardLegacySummary {
   assessments_total: number;
   assessments_draft: number;
   assessments_published: number;
   assignments_total: number;
   submissions_total: number;
   recommendations_pending: number;
+}
+
+export interface TeacherDashboardExpandedSummary
+  extends TeacherDashboardLegacySummary {
+  responses_needing_review: number;
+  parent_requests_pending: number;
+  grading_attention: TeacherDashboardGradingAttention[];
+  active_assessments: TeacherDashboardActiveAssessment[];
+}
+
+export type TeacherDashboardSummary =
+  | TeacherDashboardLegacySummary
+  | TeacherDashboardExpandedSummary;
+
+export interface TeacherDashboardGradingAttention {
+  assessment_id: number;
+  assessment_title: string;
+  assessment_status: Extract<AssessmentStatus, "PUBLISHED" | "CLOSED">;
+  responses_needing_review: number;
+}
+
+export interface TeacherDashboardActiveAssessment {
+  assessment_id: number;
+  title: string;
+  subject: string;
+  grade_level: string;
+  assigned_students: number;
+  submitted_students: number;
+  responses_needing_review: number;
 }
 
 export interface StudentChoiceRecord {
@@ -2757,7 +2786,7 @@ export function parseStudentAssignmentList(
   return parseArray(value, parseStudentAssignmentListItem);
 }
 
-const TEACHER_DASHBOARD_SUMMARY_KEYS = [
+const TEACHER_DASHBOARD_LEGACY_SUMMARY_KEYS = [
   "assessments_total",
   "assessments_draft",
   "assessments_published",
@@ -2766,6 +2795,104 @@ const TEACHER_DASHBOARD_SUMMARY_KEYS = [
   "recommendations_pending",
 ] as const;
 
+const TEACHER_DASHBOARD_EXPANDED_SUMMARY_KEYS = [
+  ...TEACHER_DASHBOARD_LEGACY_SUMMARY_KEYS,
+  "responses_needing_review",
+  "parent_requests_pending",
+  "grading_attention",
+  "active_assessments",
+] as const;
+
+const TEACHER_DASHBOARD_GRADING_ATTENTION_KEYS = [
+  "assessment_id",
+  "assessment_title",
+  "assessment_status",
+  "responses_needing_review",
+] as const;
+
+const TEACHER_DASHBOARD_ACTIVE_ASSESSMENT_KEYS = [
+  "assessment_id",
+  "title",
+  "subject",
+  "grade_level",
+  "assigned_students",
+  "submitted_students",
+  "responses_needing_review",
+] as const;
+
+function parseTeacherDashboardGradingAttention(
+  value: unknown,
+): TeacherDashboardGradingAttention | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, TEACHER_DASHBOARD_GRADING_ATTENTION_KEYS) ||
+    !isSafeIntegerAtLeast(value.assessment_id, 1) ||
+    !isString(value.assessment_title) ||
+    (value.assessment_status !== "PUBLISHED" &&
+      value.assessment_status !== "CLOSED") ||
+    !isSafeIntegerAtLeast(value.responses_needing_review, 0)
+  ) {
+    return null;
+  }
+
+  return {
+    assessment_id: value.assessment_id,
+    assessment_title: value.assessment_title,
+    assessment_status: value.assessment_status,
+    responses_needing_review: value.responses_needing_review,
+  };
+}
+
+function parseTeacherDashboardActiveAssessment(
+  value: unknown,
+): TeacherDashboardActiveAssessment | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, TEACHER_DASHBOARD_ACTIVE_ASSESSMENT_KEYS) ||
+    !isSafeIntegerAtLeast(value.assessment_id, 1) ||
+    !isString(value.title) ||
+    !isString(value.subject) ||
+    !isString(value.grade_level) ||
+    !isSafeIntegerAtLeast(value.assigned_students, 0) ||
+    !isSafeIntegerAtLeast(value.submitted_students, 0) ||
+    value.submitted_students > value.assigned_students ||
+    !isSafeIntegerAtLeast(value.responses_needing_review, 0)
+  ) {
+    return null;
+  }
+
+  return {
+    assessment_id: value.assessment_id,
+    title: value.title,
+    subject: value.subject,
+    grade_level: value.grade_level,
+    assigned_students: value.assigned_students,
+    submitted_students: value.submitted_students,
+    responses_needing_review: value.responses_needing_review,
+  };
+}
+
+function parseTeacherDashboardPreview<T extends { assessment_id: number }>(
+  value: unknown,
+  parseItem: (item: unknown) => T | null,
+): T[] | null {
+  if (!Array.isArray(value) || value.length > 5) {
+    return null;
+  }
+
+  const parsed: T[] = [];
+  const assessmentIds = new Set<number>();
+  for (const item of value) {
+    const parsedItem = parseItem(item);
+    if (parsedItem === null || assessmentIds.has(parsedItem.assessment_id)) {
+      return null;
+    }
+    assessmentIds.add(parsedItem.assessment_id);
+    parsed.push(parsedItem);
+  }
+  return parsed;
+}
+
 export function parseTeacherDashboardSummary(
   value: unknown,
 ): TeacherDashboardSummary | null {
@@ -2773,15 +2900,15 @@ export function parseTeacherDashboardSummary(
     return null;
   }
 
-  // Exactly these six keys: an extra/unexpected field is rejected the same
-  // way a missing one is, rather than silently ignored.
-  const keys = Object.keys(value);
-  if (
-    keys.length !== TEACHER_DASHBOARD_SUMMARY_KEYS.length ||
-    !TEACHER_DASHBOARD_SUMMARY_KEYS.every((key) => key in value)
-  ) {
-    return null;
-  }
+  const isLegacyContract = hasExactKeys(
+    value,
+    TEACHER_DASHBOARD_LEGACY_SUMMARY_KEYS,
+  );
+  const isExpandedContract = hasExactKeys(
+    value,
+    TEACHER_DASHBOARD_EXPANDED_SUMMARY_KEYS,
+  );
+  if (!isLegacyContract && !isExpandedContract) return null;
 
   const {
     assessments_total,
@@ -2792,23 +2919,55 @@ export function parseTeacherDashboardSummary(
     recommendations_pending,
   } = value;
   if (
-    !isIntegerAtLeast(assessments_total, 0) ||
-    !isIntegerAtLeast(assessments_draft, 0) ||
-    !isIntegerAtLeast(assessments_published, 0) ||
-    !isIntegerAtLeast(assignments_total, 0) ||
-    !isIntegerAtLeast(submissions_total, 0) ||
-    !isIntegerAtLeast(recommendations_pending, 0)
+    !isSafeIntegerAtLeast(assessments_total, 0) ||
+    !isSafeIntegerAtLeast(assessments_draft, 0) ||
+    !isSafeIntegerAtLeast(assessments_published, 0) ||
+    !isSafeIntegerAtLeast(assignments_total, 0) ||
+    !isSafeIntegerAtLeast(submissions_total, 0) ||
+    !isSafeIntegerAtLeast(recommendations_pending, 0)
   ) {
     return null;
   }
 
-  return {
+  const legacySummary: TeacherDashboardLegacySummary = {
     assessments_total,
     assessments_draft,
     assessments_published,
     assignments_total,
     submissions_total,
     recommendations_pending,
+  };
+  if (isLegacyContract) return legacySummary;
+
+  const {
+    responses_needing_review,
+    parent_requests_pending,
+    grading_attention,
+    active_assessments,
+  } = value;
+  const parsedGradingAttention = parseTeacherDashboardPreview(
+    grading_attention,
+    parseTeacherDashboardGradingAttention,
+  );
+  const parsedActiveAssessments = parseTeacherDashboardPreview(
+    active_assessments,
+    parseTeacherDashboardActiveAssessment,
+  );
+  if (
+    !isSafeIntegerAtLeast(responses_needing_review, 0) ||
+    !isSafeIntegerAtLeast(parent_requests_pending, 0) ||
+    parsedGradingAttention === null ||
+    parsedActiveAssessments === null
+  ) {
+    return null;
+  }
+
+  return {
+    ...legacySummary,
+    responses_needing_review,
+    parent_requests_pending,
+    grading_attention: parsedGradingAttention,
+    active_assessments: parsedActiveAssessments,
   };
 }
 

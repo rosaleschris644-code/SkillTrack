@@ -264,65 +264,50 @@ describe("WorkspaceShell administrator workspace overview", () => {
 });
 
 describe("WorkspaceShell teacher workspace overview", () => {
-  it("shows all four Teacher actions with their existing routes", () => {
-    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
-
-    expect(
-      screen.getByRole("link", { name: /^create assessment$/i }),
-    ).toHaveAttribute("href", "/workspace/assessments/new");
-    expect(
-      screen.getByRole("heading", { name: /^assessments$/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /open assessments/i }),
-    ).toHaveAttribute("href", "/workspace/assessments");
-
-    expect(
-      screen.getByRole("link", { name: /open question bank/i }),
-    ).toHaveAttribute("href", "/workspace/question-bank");
-
-    expect(
-      screen.getByRole("heading", { name: /^parent requests$/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /review requests/i }),
-    ).toHaveAttribute("href", "/workspace/parent-requests");
-  });
-
-  it("makes Create assessment the single primary Teacher action", () => {
+  it("renders one consolidated operational dashboard without legacy Teacher tools", () => {
     const { container } = renderWithAuth(<WorkspaceShell />, {
       user: MOCK_USERS.TEACHER,
     });
 
-    const primaryActions = container.querySelectorAll(
-      '[data-primary-action="true"]',
+    expect(
+      container.querySelectorAll("[data-teacher-operational-dashboard]"),
+    ).toHaveLength(1);
+    expect(
+      screen.queryByRole("region", { name: "Teaching tools" }),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector("[data-dashboard-capabilities]"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not render the Teacher operational dashboard for other roles", () => {
+    for (const role of ["ADMIN", "STUDENT", "PARENT"] as const) {
+      const { container, unmount } = renderWithAuth(<WorkspaceShell />, {
+        user: MOCK_USERS[role],
+      });
+      expect(
+        container.querySelector("[data-teacher-operational-dashboard]"),
+      ).toBeNull();
+      unmount();
+    }
+  });
+
+  it("places the Teacher operational dashboard after the welcome header", () => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.TEACHER,
+    });
+
+    const welcome = screen.getByRole("heading", {
+      name: "Welcome back, Terry.",
+    }).closest("section");
+    const dashboard = container.querySelector(
+      "[data-teacher-operational-dashboard]",
     );
-    expect(primaryActions).toHaveLength(1);
-    expect(primaryActions[0]).toHaveTextContent("Create assessment");
+
+    expect(welcome).not.toBeNull();
+    expect(dashboard).not.toBeNull();
     expect(
-      screen.getByRole("navigation", {
-        name: "Teaching tools supporting actions",
-      }),
-    ).toHaveClass("sm:grid-cols-2", "lg:grid-cols-3");
-  });
-
-  it("still renders the live Teacher summary panel", () => {
-    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
-
-    expect(screen.getByText("Live summary")).toBeInTheDocument();
-  });
-
-  it("places the live Teacher summary before Teacher workflows", () => {
-    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.TEACHER });
-
-    const summary = screen
-      .getByRole("heading", { name: "Assessment activity" })
-      .closest("section");
-    const workflows = screen.getByRole("region", { name: "Teaching tools" });
-
-    expect(summary).not.toBeNull();
-    expect(
-      summary!.compareDocumentPosition(workflows) &
+      welcome!.compareDocumentPosition(dashboard!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -441,6 +426,56 @@ describe("WorkspaceShell removed status banners", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it("uses the expanded centered width and layered canvas only for the Teacher landing page", () => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.TEACHER,
+    });
+
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass(
+      "w-full",
+      "max-w-[90rem]",
+    );
+    expect(container.querySelector("main")).toHaveClass(
+      "bg-[#f2f6fa]",
+      "dark:bg-background",
+    );
+  });
+
+  it.each(["ADMIN", "STUDENT", "PARENT"] as const)(
+    "preserves the existing landing-page width for role %s",
+    (role) => {
+      const { container } = renderWithAuth(<WorkspaceShell />, {
+        user: MOCK_USERS[role],
+      });
+
+      expect(container.querySelector("[data-workspace-content]")).toHaveClass(
+        "max-w-6xl",
+      );
+      expect(
+        container.querySelector("[data-workspace-content]"),
+      ).not.toHaveClass("max-w-[90rem]");
+      expect(container.querySelector("main")).not.toHaveClass(
+        "bg-[#f2f6fa]",
+      );
+    },
+  );
+
+  it("preserves the normal content width on non-dashboard Teacher pages", () => {
+    const { container } = renderWithAuth(
+      <WorkspaceShell>
+        <div>Teacher page</div>
+      </WorkspaceShell>,
+      { user: MOCK_USERS.TEACHER },
+    );
+
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass(
+      "max-w-6xl",
+    );
+    expect(
+      container.querySelector("[data-workspace-content]"),
+    ).not.toHaveClass("max-w-[90rem]");
+  });
 });
 
 describe("WorkspaceShell users navigation", () => {
@@ -561,12 +596,13 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
     },
   );
 
-  it("keeps capability cards and live summaries while removing planned-module promotion", () => {
+  it("keeps role dashboards while removing planned-module promotion", () => {
     const { unmount } = renderWithAuth(<WorkspaceShell />, {
       user: MOCK_USERS.TEACHER,
     });
-    expect(screen.getByRole("heading", { name: "Assessments" })).toBeInTheDocument();
-    expect(screen.getByText("Live summary")).toBeInTheDocument();
+    expect(
+      document.querySelector("[data-teacher-operational-dashboard]"),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Planned modules" })).not.toBeInTheDocument();
     expect(screen.queryByText("Looking ahead")).not.toBeInTheDocument();
     unmount();
@@ -578,7 +614,6 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
 
   it.each([
     ["ADMIN", "Administration tools", "School setup"],
-    ["TEACHER", "Teaching tools", "Create assessment"],
     ["STUDENT", "Learning tools", "Assigned assessments"],
     ["PARENT", "Family tools", "Reports"],
   ] as const)(
