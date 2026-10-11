@@ -75,6 +75,11 @@ function largeConflictPreview() {
       email: "",
     },
     errors: {},
+    user_action: "CREATE",
+    matched_user: null,
+    enrollment_action: null,
+    student: null,
+    relationship_action: null,
   }));
   return {
     kind: "TEACHER",

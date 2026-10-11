@@ -365,15 +365,22 @@ export type BulkImportInput =
       end_date?: string | null;
     }
   | {
-      kind: "TEACHER" | "PARENT_GUARDIAN";
+      kind: "TEACHER";
       file: File;
+    }
+  | {
+      kind: "PARENT_GUARDIAN";
+      file: File;
+      verify_relationships?: true;
     };
 
 export type BulkImportRowField =
   | "username"
   | "first_name"
   | "last_name"
-  | "email";
+  | "email"
+  | "student_username"
+  | "section_id";
 
 export type BulkImportRequestField =
   | "kind"
@@ -381,6 +388,7 @@ export type BulkImportRequestField =
   | "section_id"
   | "start_date"
   | "end_date"
+  | "verify_relationships"
   | "non_field_errors";
 
 export type BulkImportRequestErrors = Partial<
@@ -402,8 +410,22 @@ export interface BulkImportStudentContext {
 
 export interface BulkImportPreviewRow {
   row_number: number;
-  data: Record<BulkImportRowField, string>;
+  data: Record<"username" | "first_name" | "last_name" | "email", string> & { student_username?: string };
   errors: Partial<Record<BulkImportRowField, string[]>>;
+  user_action: "CREATE" | "MATCH" | "REUSE_IN_FILE";
+  matched_user: BulkImportUser | null;
+  enrollment_action: "CREATE" | "EXISTS" | null;
+  student: BulkImportUser | null;
+  relationship_action: "CREATE_AND_VERIFY" | "VERIFY_EXISTING" | "ALREADY_VERIFIED" | null;
+}
+
+export interface BulkImportUser {
+  id: number;
+  username: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: ManagedRole;
 }
 
 export interface BulkImportPreview {
@@ -421,27 +443,29 @@ export interface BulkImportPreview {
 
 export interface BulkImportConfirmRow {
   row_number: number;
-  user: {
-    id: number;
-    username: string;
-    first_name: string;
-    last_name: string;
-    email: string;
-    role: ManagedRole;
-  };
+  user: BulkImportUser;
+  user_action: "CREATED" | "MATCHED" | "REUSED";
   student_enrollment: {
     id: number;
     section_id: number;
     start_date: string;
     end_date: string | null;
   } | null;
+  enrollment_action: "ENROLLED" | "EXISTING" | null;
+  student: BulkImportUser | null;
+  relationship: { id: number; is_verified: true } | null;
+  relationship_action: "VERIFIED" | "ALREADY_VERIFIED" | null;
 }
 
 export interface BulkImportConfirmResult {
   kind: BulkImportKind;
   summary: {
     created_users: number;
+    matched_users: number;
     created_enrollments: number;
+    existing_enrollments: number;
+    verified_relationships: number;
+    already_verified_relationships: number;
   };
   context: BulkImportStudentContext | null;
   rows: BulkImportConfirmRow[];
@@ -460,6 +484,8 @@ const BULK_IMPORT_ROW_FIELDS = new Set<BulkImportRowField>([
   "first_name",
   "last_name",
   "email",
+  "student_username",
+  "section_id",
 ]);
 const BULK_IMPORT_REQUEST_FIELDS = new Set<BulkImportRequestField>([
   "kind",
@@ -467,6 +493,7 @@ const BULK_IMPORT_REQUEST_FIELDS = new Set<BulkImportRequestField>([
   "section_id",
   "start_date",
   "end_date",
+  "verify_relationships",
   "non_field_errors",
 ]);
 const MAX_BULK_IMPORT_ROWS = 1000;
@@ -507,6 +534,23 @@ function isDateOnly(value: unknown): value is string {
 
 function isBoundedString(value: unknown, maximum = 1000): value is string {
   return typeof value === "string" && value.length <= maximum;
+}
+
+function parseBulkImportUser(value: unknown): BulkImportUser | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ["id", "username", "first_name", "last_name", "email", "role"]) ||
+    !isIntegerAtLeast(value.id, 1) ||
+    !isBoundedString(value.username, 150) ||
+    !isBoundedString(value.first_name, 150) ||
+    !isBoundedString(value.last_name, 150) ||
+    !isBoundedString(value.email, 254) ||
+    !isManagedRole(value.role)
+  ) return null;
+  return {
+    id: value.id, username: value.username, first_name: value.first_name,
+    last_name: value.last_name, email: value.email, role: value.role,
+  };
 }
 
 function parseSafeErrorMessages(value: unknown): string[] | null {
@@ -596,10 +640,11 @@ function parseBulkImportStudentContext(
 
 function parseBulkImportPreviewRow(
   value: unknown,
+  kind: BulkImportKind,
 ): BulkImportPreviewRow | null {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ["row_number", "data", "errors"]) ||
+    !hasExactKeys(value, ["row_number", "data", "errors", "user_action", "matched_user", "enrollment_action", "student", "relationship_action"]) ||
     !isIntegerAtLeast(value.row_number, 2) ||
     !isRecord(value.data) ||
     !hasExactKeys(value.data, [
@@ -607,38 +652,69 @@ function parseBulkImportPreviewRow(
       "first_name",
       "last_name",
       "email",
+      ...(kind === "PARENT_GUARDIAN" ? ["student_username"] : []),
     ]) ||
-    !isRecord(value.errors)
+    !isRecord(value.errors) ||
+    !["CREATE", "MATCH", "REUSE_IN_FILE"].includes(value.user_action as string) ||
+    (kind !== "PARENT_GUARDIAN" && value.user_action === "REUSE_IN_FILE")
   ) {
     return null;
   }
 
-  const { username, first_name, last_name, email } = value.data;
+  const { username, first_name, last_name, email, student_username } = value.data;
   if (
     !isBoundedString(username, 150) ||
     !isBoundedString(first_name, 150) ||
     !isBoundedString(last_name, 150) ||
-    !isBoundedString(email, 254)
+    !isBoundedString(email, 254) ||
+    (kind === "PARENT_GUARDIAN" && !isBoundedString(student_username, 150))
   ) {
     return null;
   }
+
+  const matchedUser = value.matched_user === null ? null : parseBulkImportUser(value.matched_user);
+  const student = value.student === null ? null : parseBulkImportUser(value.student);
+  const enrollmentAction = value.enrollment_action;
+  const relationshipAction = value.relationship_action;
+  if (
+    (value.matched_user !== null && !matchedUser) ||
+    (value.student !== null && !student) ||
+    (value.user_action === "MATCH" && matchedUser?.role !== (kind === "STUDENT_ROSTER" ? "STUDENT" : kind === "TEACHER" ? "TEACHER" : "PARENT")) ||
+    (value.user_action !== "MATCH" && matchedUser !== null) ||
+    (kind !== "STUDENT_ROSTER" && enrollmentAction !== null) ||
+    (kind === "STUDENT_ROSTER" && !["CREATE", "EXISTS"].includes(enrollmentAction as string)) ||
+    (kind !== "PARENT_GUARDIAN" && (student !== null || relationshipAction !== null)) ||
+    (kind === "PARENT_GUARDIAN" && student !== null && student.role !== "STUDENT") ||
+    (relationshipAction !== null && !["CREATE_AND_VERIFY", "VERIFY_EXISTING", "ALREADY_VERIFIED"].includes(relationshipAction as string))
+  ) return null;
 
   const errors: Partial<Record<BulkImportRowField, string[]>> = {};
   for (const [field, rawMessages] of Object.entries(value.errors)) {
     if (!BULK_IMPORT_ROW_FIELDS.has(field as BulkImportRowField)) {
       return null;
     }
+    if (field === "student_username" && kind !== "PARENT_GUARDIAN") return null;
+    if (field === "section_id" && kind !== "STUDENT_ROSTER") return null;
     const messages = parseSafeErrorMessages(rawMessages);
     if (!messages) {
       return null;
     }
     errors[field as BulkImportRowField] = messages;
   }
+  if (kind === "PARENT_GUARDIAN" && Object.keys(errors).length === 0 && (student === null || relationshipAction === null)) return null;
 
   return {
     row_number: value.row_number,
-    data: { username, first_name, last_name, email },
+    data: {
+      username, first_name, last_name, email,
+      ...(kind === "PARENT_GUARDIAN" ? { student_username: student_username as string } : {}),
+    },
     errors,
+    user_action: value.user_action as BulkImportPreviewRow["user_action"],
+    matched_user: matchedUser,
+    enrollment_action: enrollmentAction as BulkImportPreviewRow["enrollment_action"],
+    student,
+    relationship_action: relationshipAction as BulkImportPreviewRow["relationship_action"],
   };
 }
 
@@ -682,7 +758,7 @@ export function parseBulkImportPreview(
   const rows: BulkImportPreviewRow[] = [];
   const rowNumbers = new Set<number>();
   for (const rawRow of value.rows) {
-    const row = parseBulkImportPreviewRow(rawRow);
+    const row = parseBulkImportPreviewRow(rawRow, value.kind);
     if (!row || rowNumbers.has(row.row_number)) {
       return null;
     }
@@ -724,26 +800,16 @@ function parseBulkImportConfirmRow(
 ): BulkImportConfirmRow | null {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ["row_number", "user", "student_enrollment"]) ||
+    !hasExactKeys(value, ["row_number", "user", "user_action", "student_enrollment", "enrollment_action", "student", "relationship", "relationship_action"]) ||
     !isIntegerAtLeast(value.row_number, 2) ||
-    !isRecord(value.user) ||
-    !hasExactKeys(value.user, [
-      "id",
-      "username",
-      "first_name",
-      "last_name",
-      "email",
-      "role",
-    ]) ||
-    !isIntegerAtLeast(value.user.id, 1) ||
-    !isBoundedString(value.user.username, 150) ||
-    !isBoundedString(value.user.first_name, 150) ||
-    !isBoundedString(value.user.last_name, 150) ||
-    !isBoundedString(value.user.email, 254) ||
-    !isManagedRole(value.user.role)
+    !["CREATED", "MATCHED", "REUSED"].includes(value.user_action as string)
   ) {
     return null;
   }
+
+  const user = parseBulkImportUser(value.user);
+  const student = value.student === null ? null : parseBulkImportUser(value.student);
+  if (!user || (value.student !== null && !student)) return null;
 
   const expectedRole: ManagedRole =
     kind === "STUDENT_ROSTER"
@@ -751,7 +817,7 @@ function parseBulkImportConfirmRow(
       : kind === "TEACHER"
         ? "TEACHER"
         : "PARENT";
-  if (value.user.role !== expectedRole) {
+  if (user.role !== expectedRole || (kind !== "PARENT_GUARDIAN" && value.user_action === "REUSED")) {
     return null;
   }
 
@@ -782,24 +848,28 @@ function parseBulkImportConfirmRow(
       end_date: value.student_enrollment.end_date,
     };
   }
+  const enrollmentAction = value.enrollment_action;
+  const relationshipAction = value.relationship_action;
+  const relationship = value.relationship;
   if (
     (kind === "STUDENT_ROSTER" && studentEnrollment === null) ||
-    (kind !== "STUDENT_ROSTER" && studentEnrollment !== null)
+    (kind !== "STUDENT_ROSTER" && (studentEnrollment !== null || enrollmentAction !== null)) ||
+    (kind === "STUDENT_ROSTER" && !["ENROLLED", "EXISTING"].includes(enrollmentAction as string)) ||
+    (kind !== "PARENT_GUARDIAN" && (student !== null || relationship !== null || relationshipAction !== null)) ||
+    (kind === "PARENT_GUARDIAN" && (student?.role !== "STUDENT" || !isRecord(relationship) || !hasExactKeys(relationship, ["id", "is_verified"]) || !isIntegerAtLeast(relationship.id, 1) || relationship.is_verified !== true || !["VERIFIED", "ALREADY_VERIFIED"].includes(relationshipAction as string)))
   ) {
     return null;
   }
 
   return {
     row_number: value.row_number,
-    user: {
-      id: value.user.id,
-      username: value.user.username,
-      first_name: value.user.first_name,
-      last_name: value.user.last_name,
-      email: value.user.email,
-      role: value.user.role,
-    },
+    user,
+    user_action: value.user_action as BulkImportConfirmRow["user_action"],
     student_enrollment: studentEnrollment,
+    enrollment_action: enrollmentAction as BulkImportConfirmRow["enrollment_action"],
+    student,
+    relationship: relationship as BulkImportConfirmRow["relationship"],
+    relationship_action: relationshipAction as BulkImportConfirmRow["relationship_action"],
   };
 }
 
@@ -811,9 +881,13 @@ export function parseBulkImportConfirmResult(
     !hasExactKeys(value, ["kind", "summary", "context", "rows"]) ||
     !isBulkImportKind(value.kind) ||
     !isRecord(value.summary) ||
-    !hasExactKeys(value.summary, ["created_users", "created_enrollments"]) ||
+    !hasExactKeys(value.summary, ["created_users", "matched_users", "created_enrollments", "existing_enrollments", "verified_relationships", "already_verified_relationships"]) ||
     !isIntegerAtLeast(value.summary.created_users, 0) ||
     !isIntegerAtLeast(value.summary.created_enrollments, 0) ||
+    !isIntegerAtLeast(value.summary.matched_users, 0) ||
+    !isIntegerAtLeast(value.summary.existing_enrollments, 0) ||
+    !isIntegerAtLeast(value.summary.verified_relationships, 0) ||
+    !isIntegerAtLeast(value.summary.already_verified_relationships, 0) ||
     !Array.isArray(value.rows) ||
     value.rows.length > MAX_BULK_IMPORT_ROWS
   ) {
@@ -841,13 +915,14 @@ export function parseBulkImportConfirmResult(
     rowNumbers.add(row.row_number);
     rows.push(row);
   }
-  const enrollmentCount = rows.filter(
-    (row) => row.student_enrollment !== null,
-  ).length;
   if (
     rows.length === 0 ||
-    value.summary.created_users !== rows.length ||
-    value.summary.created_enrollments !== enrollmentCount ||
+    value.summary.created_users !== rows.filter((row) => row.user_action === "CREATED").length ||
+    value.summary.matched_users !== new Set(rows.filter((row) => row.user_action === "MATCHED").map((row) => row.user.id)).size ||
+    value.summary.created_enrollments !== rows.filter((row) => row.enrollment_action === "ENROLLED").length ||
+    value.summary.existing_enrollments !== rows.filter((row) => row.enrollment_action === "EXISTING").length ||
+    value.summary.verified_relationships !== rows.filter((row) => row.relationship_action === "VERIFIED").length ||
+    value.summary.already_verified_relationships !== rows.filter((row) => row.relationship_action === "ALREADY_VERIFIED").length ||
     (value.kind === "STUDENT_ROSTER" &&
       rows.some((row) => {
         const enrollment = row.student_enrollment;
@@ -866,7 +941,11 @@ export function parseBulkImportConfirmResult(
     kind: value.kind,
     summary: {
       created_users: value.summary.created_users,
+      matched_users: value.summary.matched_users,
       created_enrollments: value.summary.created_enrollments,
+      existing_enrollments: value.summary.existing_enrollments,
+      verified_relationships: value.summary.verified_relationships,
+      already_verified_relationships: value.summary.already_verified_relationships,
     },
     context,
     rows,

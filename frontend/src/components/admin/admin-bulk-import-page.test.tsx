@@ -62,6 +62,11 @@ const READY_PREVIEW = {
         email: "ana@example.com",
       },
       errors: {},
+      user_action: "CREATE" as const,
+      matched_user: null,
+      enrollment_action: "CREATE" as const,
+      student: null,
+      relationship_action: null,
     },
   ],
   errors: {},
@@ -86,7 +91,7 @@ const BLOCKED_PREVIEW = {
 
 const RESULT = {
   kind: "STUDENT_ROSTER" as const,
-  summary: { created_users: 1, created_enrollments: 1 },
+  summary: { created_users: 1, matched_users: 0, created_enrollments: 1, existing_enrollments: 0, verified_relationships: 0, already_verified_relationships: 0 },
   context: READY_PREVIEW.context,
   rows: [
     {
@@ -105,6 +110,11 @@ const RESULT = {
         start_date: "2026-06-08",
         end_date: null,
       },
+      user_action: "CREATED" as const,
+      enrollment_action: "ENROLLED" as const,
+      student: null,
+      relationship: null,
+      relationship_action: null,
     },
   ],
 };
@@ -149,7 +159,7 @@ describe("AdminBulkImportPage", () => {
 
     await user.selectOptions(screen.getByLabelText("Import type"), "PARENT_GUARDIAN");
     expect(screen.queryByLabelText("Section")).not.toBeInTheDocument();
-    expect(screen.getByText(/learners are not linked yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/verifies explicitly identified learner relationships/i)).toBeInTheDocument();
   });
 
   it("keeps Validate disabled until required file and student context exist", async () => {
@@ -203,7 +213,7 @@ describe("AdminBulkImportPage", () => {
       expect.any(AbortSignal),
     );
     const row = screen.getByText("ana.student").closest("tr")!;
-    expect(within(row).getByText("Valid")).toBeInTheDocument();
+    expect(within(row).getByText(/User created; Student enrolled/)).toBeInTheDocument();
   });
 
   it("prevents duplicate validation while the request is pending", async () => {
@@ -274,15 +284,15 @@ describe("AdminBulkImportPage", () => {
     const { user, file } = await configureStudentFile();
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     const advance = await screen.findByRole("button", { name: "Review and confirm" });
-    expect(screen.queryByRole("button", { name: "Create accounts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm import" })).not.toBeInTheDocument();
     await user.click(advance);
-    expect(screen.getByRole("button", { name: "Create accounts" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm import" })).toBeInTheDocument();
     expect(screen.getByText("Sampaguita", { selector: "dd" })).toBeInTheDocument();
     expect(screen.getByText("2026-06-08", { selector: "dd" })).toBeInTheDocument();
     expect(screen.getByText("Not set", { selector: "dd" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Create accounts" }));
+    await user.click(screen.getByRole("button", { name: "Confirm import" }));
 
-    expect(screen.getByRole("button", { name: "Creating accounts…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirming import…" })).toBeDisabled();
     expect(mockConfirmAdminBulkImport).toHaveBeenCalledTimes(1);
     expect(mockConfirmAdminBulkImport).toHaveBeenCalledWith(
       expect.objectContaining({ file, section_id: 12 }),
@@ -303,7 +313,7 @@ describe("AdminBulkImportPage", () => {
     const { user } = await configureStudentFile();
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     await user.click(await screen.findByRole("button", { name: "Review and confirm" }));
-    await user.click(screen.getByRole("button", { name: "Create accounts" }));
+    await user.click(screen.getByRole("button", { name: "Confirm import" }));
 
     expect(await screen.findByText(/import changed since validation/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Errors for row 7")).toBeInTheDocument();
@@ -316,10 +326,10 @@ describe("AdminBulkImportPage", () => {
     const { user } = await configureStudentFile();
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     await user.click(await screen.findByRole("button", { name: "Review and confirm" }));
-    await user.click(screen.getByRole("button", { name: "Create accounts" }));
+    await user.click(screen.getByRole("button", { name: "Confirm import" }));
 
-    expect(await screen.findByText(/created 1 account and 1 enrollment/i)).toBeInTheDocument();
-    expect(screen.getByText("2026-06-08")).toBeInTheDocument();
+    expect(await screen.findByText(/Created 1 account; matched 0 existing accounts/)).toBeInTheDocument();
+    expect(screen.getByText("ana.student")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Back to user administration" })).toHaveLength(2);
     for (const link of screen.getAllByRole("link", { name: "Back to user administration" })) {
       expect(link).toHaveAttribute("href", "/workspace/users");
@@ -340,12 +350,13 @@ describe("AdminBulkImportPage", () => {
     };
     const teacherResult = {
       kind: "TEACHER" as const,
-      summary: { created_users: 1, created_enrollments: 0 },
+      summary: { created_users: 1, matched_users: 0, created_enrollments: 0, existing_enrollments: 0, verified_relationships: 0, already_verified_relationships: 0 },
       context: null,
       rows: [{
         ...RESULT.rows[0],
         user: { ...RESULT.rows[0].user, role: "TEACHER" as const },
         student_enrollment: null,
+        enrollment_action: null,
       }],
     };
     mockPreviewAdminBulkImport.mockResolvedValue({ ok: true, status: 200, data: teacherPreview });
@@ -355,10 +366,45 @@ describe("AdminBulkImportPage", () => {
     await user.upload(screen.getByLabelText("CSV or XLSX file"), new File(["csv"], "teachers.csv"));
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     await user.click(await screen.findByRole("button", { name: "Review and confirm" }));
-    await user.click(screen.getByRole("button", { name: "Create accounts" }));
+    await user.click(screen.getByRole("button", { name: "Confirm import" }));
 
-    expect(await screen.findByText("TEACHER")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Import complete" })).toBeInTheDocument();
     expect(screen.queryByText(/enrollment/i)).not.toBeInTheDocument();
+  });
+
+  it("requires an initially unchecked Parent relationship attestation before confirmation", async () => {
+    const user = userEvent.setup();
+    const parentPreview = {
+      ...READY_PREVIEW,
+      kind: "PARENT_GUARDIAN" as const,
+      context: null,
+      rows: [{
+        ...READY_PREVIEW.rows[0],
+        data: { ...READY_PREVIEW.rows[0].data, student_username: "learner-one" },
+        enrollment_action: null,
+        student: { id: 70, username: "learner-one", first_name: "Learner", last_name: "One", email: "", role: "STUDENT" as const },
+        relationship_action: "CREATE_AND_VERIFY" as const,
+      }],
+    };
+    mockPreviewAdminBulkImport.mockResolvedValue({ ok: true, status: 200, data: parentPreview });
+    render(<AdminBulkImportPage />);
+    await user.selectOptions(screen.getByLabelText("Import type"), "PARENT_GUARDIAN");
+    await user.upload(screen.getByLabelText("CSV or XLSX file"), new File(["csv"], "parents.csv"));
+    await user.click(screen.getByRole("button", { name: "Validate file" }));
+    expect(await screen.findByText(/learner-one \(Learner One\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review and confirm" }));
+    const checkbox = screen.getByRole("checkbox", { name: /verified the Parent\/Guardian and learner relationships/i });
+    const confirm = screen.getByRole("button", { name: "Confirm import" });
+    expect(checkbox).not.toBeChecked();
+    expect(confirm).toBeDisabled();
+    await user.click(checkbox);
+    expect(confirm).toBeEnabled();
+    mockConfirmAdminBulkImport.mockReturnValue(new Promise(() => {}));
+    await user.click(confirm);
+    expect(mockConfirmAdminBulkImport).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "PARENT_GUARDIAN", verify_relationships: true }),
+      expect.any(AbortSignal),
+    );
   });
 
   it("uses an accessible file input and accepts only CSV or XLSX metadata", async () => {

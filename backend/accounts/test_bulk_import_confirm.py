@@ -18,6 +18,8 @@ from academics.models import StudentEnrollment
 from academics.models import TeacherClassAssignment
 from academics.services import create_student_enrollment
 from parent_portal.models import ParentStudentLink
+from parent_portal.services import ParentStudentLinkError
+from parent_portal.services import create_parent_student_link
 
 from .imports import BULK_IMPORT_CONFIRMATION_LOCK_KEY
 from .imports import BulkImportConflict
@@ -61,9 +63,9 @@ class BulkImportConfirmAPITests(APITestCase):
         self.client.force_authenticate(user=user or self.admin)
 
     @staticmethod
-    def csv_file(rows, name="users.csv"):
+    def csv_file(rows, name="users.csv", *, parent=False):
         lines = [
-            "username,first_name,last_name,email",
+            "username,first_name,last_name,email,student_username" if parent else "username,first_name,last_name,email",
             *(",".join(row) for row in rows),
         ]
         return SimpleUploadedFile(
@@ -78,7 +80,7 @@ class BulkImportConfirmAPITests(APITestCase):
             self.confirm_url,
             {
                 "kind": kind,
-                "file": self.csv_file(rows),
+                "file": self.csv_file(rows, parent=kind == PARENT_GUARDIAN),
                 **context,
             },
             format="multipart",
@@ -135,7 +137,7 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertEqual(response.data["kind"], TEACHER)
         self.assertEqual(
             response.data["summary"],
-            {"created_users": 2, "created_enrollments": 0},
+            {"created_users": 2, "matched_users": 0, "created_enrollments": 0, "existing_enrollments": 0, "verified_relationships": 0, "already_verified_relationships": 0},
         )
         self.assertIsNone(response.data["context"])
         self.assertEqual(
@@ -154,12 +156,14 @@ class BulkImportConfirmAPITests(APITestCase):
         mocked_send.assert_not_called()
         self.assert_safe_response(response)
 
-    def test_admin_confirms_parent_import_without_relationships(self):
+    def test_admin_confirms_parent_import_with_verified_relationship(self):
         self.authenticate()
+        learner = get_user_model().objects.create_user(username="parent-confirm-learner", role=get_user_model().Role.STUDENT)
 
         response = self.post_confirm(
             kind=PARENT_GUARDIAN,
-            rows=(("parent-new", "Pat", "Guardian", "pat@example.com"),),
+            rows=(("parent-new", "Pat", "Guardian", "pat@example.com", learner.username),),
+            verify_relationships="true",
         )
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
@@ -168,7 +172,7 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertFalse(user.has_usable_password())
         self.assertEqual(response.data["rows"][0]["user"]["role"], "PARENT")
         self.assertIsNone(response.data["rows"][0]["student_enrollment"])
-        self.assertFalse(ParentStudentLink.objects.exists())
+        self.assertTrue(ParentStudentLink.objects.get(parent=user, student=learner).is_verified)
         self.assertFalse(AccountSetupToken.objects.exists())
         self.assert_safe_response(response)
 
@@ -189,7 +193,7 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(
             response.data["summary"],
-            {"created_users": 2, "created_enrollments": 2},
+            {"created_users": 2, "matched_users": 0, "created_enrollments": 2, "existing_enrollments": 0, "verified_relationships": 0, "already_verified_relationships": 0},
         )
         self.assertEqual(response.data["context"]["section"]["id"], section.pk)
         students = get_user_model().objects.filter(
@@ -213,6 +217,111 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertFalse(AccountSetupToken.objects.exists())
         self.assert_safe_response(response)
 
+    def test_existing_teacher_matches_without_mutation(self):
+        self.authenticate()
+        user = get_user_model().objects.create_user(
+            username="Existing-Teacher", first_name="Ada", last_name="Lovelace",
+            email="ada@example.com", role=get_user_model().Role.TEACHER,
+            password="old-password",
+        )
+        response = self.post_confirm(rows=(("existing-teacher", "Ada", "Lovelace", ""),))
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["summary"]["matched_users"], 1)
+        self.assertEqual(response.data["rows"][0]["user_action"], "MATCHED")
+        user.refresh_from_db()
+        self.assertEqual(user.email, "ada@example.com")
+        self.assertTrue(user.check_password("old-password"))
+        self.assertEqual(get_user_model().objects.filter(username__iexact="existing-teacher").count(), 1)
+
+    def test_existing_student_exact_enrollment_is_noop_and_overlap_rejected(self):
+        section = self.make_section()
+        self.authenticate()
+        user = get_user_model().objects.create_user(
+            username="Existing-Student", first_name="Student", last_name="One",
+            role=get_user_model().Role.STUDENT,
+        )
+        first = self.post_confirm(kind=STUDENT_ROSTER, rows=(("existing-student", "Student", "One", ""),), **self.student_context(section))
+        second = self.post_confirm(kind=STUDENT_ROSTER, rows=(("existing-student", "Student", "One", ""),), **self.student_context(section))
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(first.data["summary"]["created_enrollments"], 1)
+        self.assertEqual(second.data["summary"]["existing_enrollments"], 1)
+        self.assertEqual(second.data["rows"][0]["enrollment_action"], "EXISTING")
+        self.assertEqual(StudentEnrollment.objects.filter(student=user).count(), 1)
+        overlap = self.post_confirm(kind=STUDENT_ROSTER, rows=(("existing-student", "Student", "One", ""),), section_id=str(section.pk), start_date="2032-06-02")
+        self.assertEqual(overlap.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn("section_id", overlap.data["preview"]["rows"][0]["errors"])
+        self.assertEqual(StudentEnrollment.objects.filter(student=user).count(), 1)
+
+    def test_parent_attestation_is_mandatory_and_existing_links_are_idempotent(self):
+        self.authenticate()
+        parent = get_user_model().objects.create_user(username="Known-Parent", first_name="Pat", last_name="Guardian", role=get_user_model().Role.PARENT)
+        learner = get_user_model().objects.create_user(username="known-learner", role=get_user_model().Role.STUDENT)
+        rows = (("known-parent", "Pat", "Guardian", "", learner.username),)
+        for attestation in (None, "false", "TRUE", "1"):
+            with self.subTest(attestation=attestation):
+                response = self.post_confirm(kind=PARENT_GUARDIAN, rows=rows, **({"verify_relationships": attestation} if attestation is not None else {}))
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("verify_relationships", response.data)
+                self.assertFalse(ParentStudentLink.objects.exists())
+        first = self.post_confirm(kind=PARENT_GUARDIAN, rows=rows, verify_relationships="true")
+        second = self.post_confirm(kind=PARENT_GUARDIAN, rows=rows, verify_relationships="true")
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(first.data["summary"]["verified_relationships"], 1)
+        self.assertEqual(second.data["summary"]["already_verified_relationships"], 1)
+        self.assertEqual(ParentStudentLink.objects.filter(parent=parent, student=learner).count(), 1)
+
+    def test_existing_unverified_parent_link_is_verified_without_replacement(self):
+        self.authenticate()
+        parent = get_user_model().objects.create_user(username="unverified-parent", first_name="Pat", last_name="Guardian", role=get_user_model().Role.PARENT)
+        learner = get_user_model().objects.create_user(username="unverified-learner", role=get_user_model().Role.STUDENT)
+        link = ParentStudentLink.objects.create(parent=parent, student=learner)
+        rows = ((parent.username, "Pat", "Guardian", "", learner.username),)
+        preview = self.client.post(self.preview_url, {"kind": PARENT_GUARDIAN, "file": self.csv_file(rows, parent=True)}, format="multipart")
+        self.assertEqual(preview.status_code, status.HTTP_200_OK)
+        self.assertEqual(preview.data["rows"][0]["relationship_action"], "VERIFY_EXISTING")
+        response = self.post_confirm(kind=PARENT_GUARDIAN, rows=rows, verify_relationships="true")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["rows"][0]["relationship"]["id"], link.pk)
+        link.refresh_from_db()
+        self.assertTrue(link.is_verified)
+
+    def test_teacher_and_student_confirm_reject_parent_attestation(self):
+        self.authenticate()
+        for kind in (TEACHER, STUDENT_ROSTER):
+            with self.subTest(kind=kind):
+                values = {"verify_relationships": "true"}
+                if kind == STUDENT_ROSTER:
+                    values.update(self.student_context(self.make_section()))
+                response = self.post_confirm(kind=kind, **values)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("verify_relationships", response.data)
+
+    def test_repeated_parent_rows_link_distinct_students_once(self):
+        self.authenticate()
+        first = get_user_model().objects.create_user(username="learner-a", role=get_user_model().Role.STUDENT)
+        second = get_user_model().objects.create_user(username="learner-b", role=get_user_model().Role.STUDENT)
+        rows = (("new-parent", "Pat", "Guardian", "", first.username), ("NEW-PARENT", "Pat", "Guardian", "", second.username))
+        response = self.post_confirm(kind=PARENT_GUARDIAN, rows=rows, verify_relationships="true")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["summary"]["created_users"], 1)
+        self.assertEqual(response.data["summary"]["verified_relationships"], 2)
+        self.assertEqual([row["user_action"] for row in response.data["rows"]], ["CREATED", "REUSED"])
+        self.assertEqual(ParentStudentLink.objects.filter(parent__username="new-parent", is_verified=True).count(), 2)
+
+    def test_repeated_existing_parent_counts_one_matched_account(self):
+        self.authenticate()
+        parent = get_user_model().objects.create_user(username="existing-parent", first_name="Pat", last_name="Guardian", role=get_user_model().Role.PARENT)
+        first = get_user_model().objects.create_user(username="existing-child-a", role=get_user_model().Role.STUDENT)
+        second = get_user_model().objects.create_user(username="existing-child-b", role=get_user_model().Role.STUDENT)
+        rows = ((parent.username, "Pat", "Guardian", "", first.username), (parent.username.upper(), "Pat", "Guardian", "", second.username))
+        response = self.post_confirm(kind=PARENT_GUARDIAN, rows=rows, verify_relationships="true")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["summary"]["matched_users"], 1)
+        self.assertEqual([row["user_action"] for row in response.data["rows"]], ["MATCHED", "MATCHED"])
+        self.assertEqual(ParentStudentLink.objects.filter(parent=parent, is_verified=True).count(), 2)
+
     def test_admin_kind_is_impossible_and_student_context_rules_are_preserved(self):
         self.authenticate()
         admin_response = self.post_confirm(kind="ADMIN")
@@ -225,6 +334,7 @@ class BulkImportConfirmAPITests(APITestCase):
                     kind=kind,
                     section_id="1",
                     start_date="2032-06-01",
+                    **({"verify_relationships": "true"} if kind == PARENT_GUARDIAN else {}),
                 )
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                 self.assertIn("section_id", response.data)
@@ -337,9 +447,9 @@ class BulkImportConfirmAPITests(APITestCase):
             events.append("lock")
             return real_lock()
 
-        def record_preview(data):
+        def record_preview(data, **kwargs):
             events.append("preview")
-            return real_preview(data)
+            return real_preview(data, **kwargs)
 
         with patch.object(imports, "_acquire_bulk_import_confirmation_lock", record_lock), patch.object(
             imports,
@@ -396,8 +506,8 @@ class BulkImportConfirmConcurrencyTests(TransactionTestCase):
         def confirm(username):
             start.wait()
             try:
-                confirm_bulk_import(self.data(username))
-                return "created"
+                result = confirm_bulk_import(self.data(username))
+                return "created" if result["summary"]["created_users"] else "matched"
             except BulkImportConflict:
                 return "conflict"
 
@@ -411,7 +521,7 @@ class BulkImportConfirmConcurrencyTests(TransactionTestCase):
             ]
             results = [future.result(timeout=15) for future in futures]
 
-        self.assertCountEqual(results, ["created", "conflict"])
+        self.assertCountEqual(results, ["created", "matched"])
         matches = get_user_model().objects.filter(
             username__iexact="concurrent-import"
         )
@@ -419,3 +529,35 @@ class BulkImportConfirmConcurrencyTests(TransactionTestCase):
         user = matches.get()
         self.assertEqual(user.role, get_user_model().Role.TEACHER)
         self.assertFalse(user.has_usable_password())
+
+    def test_concurrent_parent_import_and_manual_link_leave_one_verified_link(self):
+        user_model = get_user_model()
+        parent = user_model.objects.create_user(username="parallel-parent", first_name="Pat", last_name="Guardian", role=user_model.Role.PARENT)
+        learner = user_model.objects.create_user(username="parallel-learner", role=user_model.Role.STUDENT)
+        start = Barrier(2)
+
+        def import_link():
+            start.wait()
+            upload = SimpleUploadedFile(
+                "parents.csv",
+                b"username,first_name,last_name,email,student_username\nparallel-parent,Pat,Guardian,,parallel-learner",
+                content_type="text/csv",
+            )
+            return confirm_bulk_import({"kind": PARENT_GUARDIAN, "file": upload, "verify_relationships": "true"})
+
+        def manual_link():
+            start.wait()
+            try:
+                create_parent_student_link(parent.pk, learner.pk)
+            except ParentStudentLinkError as exc:
+                self.assertEqual(exc.code, "already_exists")
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            imported = executor.submit(self.run_in_thread, import_link)
+            manual = executor.submit(self.run_in_thread, manual_link)
+            result = imported.result(timeout=15)
+            manual.result(timeout=15)
+
+        self.assertEqual(result["summary"]["created_users"], 0)
+        self.assertEqual(ParentStudentLink.objects.filter(parent=parent, student=learner).count(), 1)
+        self.assertTrue(ParentStudentLink.objects.get(parent=parent, student=learner).is_verified)

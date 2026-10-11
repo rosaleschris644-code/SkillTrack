@@ -17,11 +17,15 @@ from rest_framework import serializers
 from academics.models import Section
 from academics.models import StudentEnrollment
 from academics.services import create_student_enrollment
+from parent_portal.models import ParentStudentLink
+from parent_portal.services import create_parent_student_link
+from parent_portal.services import set_parent_student_link_verified
 
 
 MAX_IMPORT_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_IMPORT_ROWS = 1000
 IMPORT_HEADERS = ("username", "first_name", "last_name", "email")
+PARENT_IMPORT_HEADERS = (*IMPORT_HEADERS, "student_username")
 STUDENT_ROSTER = "STUDENT_ROSTER"
 TEACHER = "TEACHER"
 PARENT_GUARDIAN = "PARENT_GUARDIAN"
@@ -76,15 +80,16 @@ def _is_blank(value):
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _validate_headers(values):
+def _validate_headers(values, kind):
     headers = list(values)
     if any(not isinstance(value, str) for value in headers):
         _raise_file_error("Column headers must be text.")
     if len(headers) != len(set(headers)):
         _raise_file_error("The file contains duplicate column headers.")
 
-    missing = [header for header in IMPORT_HEADERS if header not in headers]
-    unknown = [header for header in headers if header not in IMPORT_HEADERS]
+    required = PARENT_IMPORT_HEADERS if kind == PARENT_GUARDIAN else IMPORT_HEADERS
+    missing = [header for header in required if header not in headers]
+    unknown = [header for header in headers if header not in required]
     errors = []
     if missing:
         errors.append(f"Missing required columns: {', '.join(missing)}.")
@@ -95,7 +100,7 @@ def _validate_headers(values):
     return headers
 
 
-def _parse_csv(content):
+def _parse_csv(content, kind):
     try:
         text = content.decode("utf-8-sig")
         records = list(csv.reader(io.StringIO(text), strict=True))
@@ -104,7 +109,7 @@ def _parse_csv(content):
     if not records:
         _raise_file_error("The file must include a header row.")
 
-    headers = _validate_headers(records[0])
+    headers = _validate_headers(records[0], kind)
     rows = []
     for row_number, values in enumerate(records[1:], start=2):
         if len(values) > len(headers):
@@ -131,7 +136,7 @@ def _parse_csv(content):
     return rows
 
 
-def _parse_xlsx(content):
+def _parse_xlsx(content, kind):
     try:
         workbook = load_workbook(
             io.BytesIO(content),
@@ -150,7 +155,7 @@ def _parse_xlsx(content):
             _raise_file_error("The file must include a header row.")
         if any(cell.data_type == "f" for cell in header_cells):
             _raise_file_error("Formula cells are not allowed in the header row.")
-        headers = _validate_headers([cell.value for cell in header_cells])
+        headers = _validate_headers([cell.value for cell in header_cells], kind)
 
         rows = []
         for row_number, cells in enumerate(iterator, start=2):
@@ -194,7 +199,7 @@ def _parse_xlsx(content):
         workbook.close()
 
 
-def _read_import_rows(upload):
+def _read_import_rows(upload, kind):
     if upload.size > MAX_IMPORT_UPLOAD_BYTES:
         _raise_file_error("The upload must be 2 MiB or smaller.")
     extension = Path(upload.name or "").suffix.lower()
@@ -207,8 +212,8 @@ def _read_import_rows(upload):
     if len(content) > MAX_IMPORT_UPLOAD_BYTES:
         _raise_file_error("The upload must be 2 MiB or smaller.")
     if extension == ".csv":
-        return _parse_csv(content)
-    return _parse_xlsx(content)
+        return _parse_csv(content, kind)
+    return _parse_xlsx(content, kind)
 
 
 def _normalize_cell(field_name, cell):
@@ -230,17 +235,33 @@ def _append_error(errors, field_name, message):
     errors.setdefault(field_name, []).append(message)
 
 
-def _validate_rows(rows):
+def _safe_user_result(user):
+    return {
+        "id": user.pk,
+        "username": user.username,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "role": user.role,
+    }
+
+
+def _same_identity(value, stored):
+    return value.strip().casefold() == (stored or "").strip().casefold()
+
+
+def _validate_rows(rows, kind, context):
     username_field = User._meta.get_field("username")
     first_name_field = User._meta.get_field("first_name")
     last_name_field = User._meta.get_field("last_name")
     email_field = User._meta.get_field("email")
+    headers = PARENT_IMPORT_HEADERS if kind == PARENT_GUARDIAN else IMPORT_HEADERS
     normalized = []
 
     for row in rows:
         data = {}
         errors = {}
-        for field_name in IMPORT_HEADERS:
+        for field_name in headers:
             value, cell_errors = _normalize_cell(field_name, row.cells[field_name])
             data[field_name] = value
             if cell_errors:
@@ -250,6 +271,8 @@ def _validate_rows(rows):
         if not errors.get("username"):
             if not username:
                 _append_error(errors, "username", "Enter a username.")
+            elif len(username) > username_field.max_length:
+                _append_error(errors, "username", f"Ensure this value has at most {username_field.max_length} characters.")
             else:
                 try:
                     username_field.run_validators(username)
@@ -281,11 +304,28 @@ def _validate_rows(rows):
                 except DjangoValidationError:
                     _append_error(errors, "email", "Enter a valid email address.")
 
+        if kind == PARENT_GUARDIAN:
+            student_username = data["student_username"]
+            if not student_username and "student_username" not in errors:
+                _append_error(errors, "student_username", "Enter a learner username.")
+            elif len(student_username) > username_field.max_length and "student_username" not in errors:
+                _append_error(errors, "student_username", f"Ensure this value has at most {username_field.max_length} characters.")
+            elif student_username and "student_username" not in errors:
+                try:
+                    username_field.run_validators(student_username)
+                except DjangoValidationError as exc:
+                    errors["student_username"] = list(exc.messages)
+
         normalized.append(
             {
                 "row_number": row.row_number,
                 "data": data,
                 "errors": errors,
+                "user_action": "CREATE",
+                "matched_user": None,
+                "enrollment_action": None,
+                "student": None,
+                "relationship_action": None,
             }
         )
 
@@ -296,28 +336,111 @@ def _validate_rows(rows):
         and "username" not in item["errors"]
     )
     valid_usernames = set(username_counts)
-    existing_usernames = set(
+    student_keys = {
+        item["data"]["student_username"].lower()
+        for item in normalized
+        if kind == PARENT_GUARDIAN and item["data"]["student_username"]
+    }
+    existing = list(
         User.objects.annotate(normalized_username=Lower("username"))
-        .filter(normalized_username__in=valid_usernames)
-        .values_list("normalized_username", flat=True)
+        .filter(normalized_username__in=valid_usernames | student_keys)
+        .order_by("pk")
     )
+    users_by_name = {}
+    for user in existing:
+        users_by_name.setdefault(user.username.lower(), []).append(user)
+
+    parent_rows = {}
+    parent_pairs = set()
     for item in normalized:
         username = item["data"]["username"]
         key = username.lower()
         if not username or "username" in item["errors"]:
             continue
-        if username_counts[key] > 1:
+        if kind != PARENT_GUARDIAN and username_counts[key] > 1:
             _append_error(
                 item["errors"],
                 "username",
                 "This username appears more than once in the file.",
             )
-        if key in existing_usernames:
-            _append_error(
-                item["errors"],
-                "username",
-                "A user with this username already exists.",
-            )
+        if kind == PARENT_GUARDIAN:
+            previous = parent_rows.setdefault(key, item["data"])
+            if previous is not item["data"] and not users_by_name.get(key):
+                item["user_action"] = "REUSE_IN_FILE"
+            if any(
+                not _same_identity(item["data"][field], previous[field])
+                for field in IMPORT_HEADERS[1:]
+            ):
+                _append_error(item["errors"], "username", "Parent identity differs between rows.")
+            pair = (key, item["data"]["student_username"].lower())
+            if pair in parent_pairs:
+                _append_error(item["errors"], "student_username", "This Parent and learner pair appears more than once.")
+            parent_pairs.add(pair)
+
+        matches = users_by_name.get(key, [])
+        if len(matches) > 1:
+            _append_error(item["errors"], "username", "This username cannot be matched unambiguously.")
+            continue
+        if matches:
+            user = matches[0]
+            if user.role != IMPORT_ROLE_BY_KIND[kind]:
+                _append_error(item["errors"], "username", "This username belongs to a different account role.")
+            elif not user.is_active:
+                _append_error(item["errors"], "username", "The matched account must be active.")
+            else:
+                supplied = item["data"]
+                provided = [field for field in IMPORT_HEADERS[1:] if supplied[field]]
+                if len(provided) < 2:
+                    _append_error(item["errors"], "username", "Provide at least two matching name or email fields to confirm this identity.")
+                for field in provided:
+                    if not _same_identity(supplied[field], getattr(user, field)):
+                        _append_error(item["errors"], field, "This value conflicts with the matched account.")
+                if not item["errors"]:
+                    item["user_action"] = "MATCH"
+                    item["matched_user"] = _safe_user_result(user)
+
+        if kind == STUDENT_ROSTER and item["user_action"] == "MATCH":
+            user = matches[0]
+            start_date = date.fromisoformat(context["start_date"])
+            end_date = date.fromisoformat(context["end_date"]) if context["end_date"] else None
+            if StudentEnrollment.objects.filter(
+                student=user,
+                section_id=context["section"]["id"],
+                start_date=start_date,
+                end_date=end_date,
+            ).exists():
+                item["enrollment_action"] = "EXISTS"
+            else:
+                candidate = StudentEnrollment(
+                    student=user,
+                    section_id=context["section"]["id"],
+                    start_date=start_date,
+                    end_date=end_date,
+                )
+                try:
+                    candidate.full_clean()
+                except DjangoValidationError:
+                    _append_error(item["errors"], "section_id", "This learner has a conflicting enrollment or the selected Section is unavailable.")
+                else:
+                    item["enrollment_action"] = "CREATE"
+        elif kind == STUDENT_ROSTER:
+            item["enrollment_action"] = "CREATE"
+
+        if kind == PARENT_GUARDIAN and "student_username" not in item["errors"]:
+            learner_matches = users_by_name.get(item["data"]["student_username"].lower(), [])
+            if len(learner_matches) != 1 or learner_matches[0].role != User.Role.STUDENT or not learner_matches[0].is_active:
+                _append_error(item["errors"], "student_username", "Select an existing active Student username.")
+            else:
+                learner = learner_matches[0]
+                item["student"] = _safe_user_result(learner)
+                if item["user_action"] == "MATCH":
+                    link = ParentStudentLink.objects.filter(parent=matches[0], student=learner).first()
+                    item["relationship_action"] = (
+                        "ALREADY_VERIFIED" if link and link.is_verified else
+                        "VERIFY_EXISTING" if link else "CREATE_AND_VERIFY"
+                    )
+                elif not matches:
+                    item["relationship_action"] = "CREATE_AND_VERIFY"
     return normalized
 
 
@@ -380,7 +503,7 @@ def _validate_student_context(data):
     }
 
 
-def build_bulk_import_preview(data):
+def build_bulk_import_preview(data, *, parsed_rows=None):
     request_fields = set(data)
     allowed_fields = {"kind", "file", "section_id", "start_date", "end_date"}
     unexpected = sorted(request_fields - allowed_fields)
@@ -424,7 +547,11 @@ def build_bulk_import_preview(data):
             )
         context = None
 
-    rows = _validate_rows(_read_import_rows(upload))
+    rows = _validate_rows(
+        parsed_rows if parsed_rows is not None else _read_import_rows(upload, kind),
+        kind,
+        context,
+    )
     invalid_rows = sum(bool(row["errors"]) for row in rows)
     return {
         "kind": kind,
@@ -462,22 +589,37 @@ def _create_imported_user(*, data, role):
     )
 
 
-def _safe_user_result(user):
-    return {
-        "id": user.pk,
-        "username": user.username,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "email": user.email,
-        "role": user.role,
-    }
-
-
 def confirm_bulk_import(data):
+    kind = data.get("kind")
+    has_attestation = "verify_relationships" in data
+    if kind == PARENT_GUARDIAN:
+        if data.get("verify_relationships") != "true":
+            raise BulkImportRequestError({"verify_relationships": _field_error("Confirm that you verified the Parent and learner relationships.")})
+    elif has_attestation:
+        raise BulkImportRequestError({"verify_relationships": _field_error("This field is only allowed for Parent imports.")})
+    preview_data = {key: data.get(key) for key in data if key != "verify_relationships"}
     try:
         with transaction.atomic():
             _acquire_bulk_import_confirmation_lock()
-            preview = build_bulk_import_preview(data)
+            if kind not in IMPORT_ROLE_BY_KIND:
+                raise BulkImportRequestError({"kind": _field_error("Select a valid import kind.")})
+            upload = preview_data.get("file")
+            if upload is None or not hasattr(upload, "read"):
+                raise BulkImportRequestError({"file": _field_error("Upload a file.")})
+            parsed_rows = _read_import_rows(upload, kind)
+            names = {
+                str(row.cells[field].value).strip().lower()
+                for row in parsed_rows
+                for field in ("username", "student_username") if field in row.cells
+                if isinstance(row.cells[field].value, str)
+            }
+            list(
+                User.objects.select_for_update()
+                .annotate(normalized_username=Lower("username"))
+                .filter(normalized_username__in=names)
+                .order_by("pk")
+            )
+            preview = build_bulk_import_preview(preview_data, parsed_rows=parsed_rows)
             if not preview["summary"]["can_confirm"]:
                 raise BulkImportConflict(preview)
 
@@ -496,18 +638,47 @@ def confirm_bulk_import(data):
                 )
 
             result_rows = []
+            created_users = {}
+            created_count = 0
+            matched_user_ids = set()
             created_enrollments = 0
+            existing_enrollments = 0
+            verified_relationships = 0
+            already_verified_relationships = 0
             for row in preview["rows"]:
-                user = _create_imported_user(data=row["data"], role=role)
+                key = row["data"]["username"].lower()
+                if row["user_action"] == "MATCH":
+                    user = User.objects.get(pk=row["matched_user"]["id"])
+                    user_action = "MATCHED"
+                    matched_user_ids.add(user.pk)
+                elif key in created_users:
+                    user = created_users[key]
+                    user_action = "REUSED"
+                else:
+                    user = _create_imported_user(data=row["data"], role=role)
+                    created_users[key] = user
+                    user_action = "CREATED"
+                    created_count += 1
                 enrollment_result = None
+                enrollment_action = None
+                student = None
+                relationship_result = None
+                relationship_action = None
                 if preview["kind"] == STUDENT_ROSTER:
-                    enrollment = create_student_enrollment(
-                        student=user,
-                        section=section,
-                        start_date=start_date,
-                        end_date=end_date,
-                    )
-                    created_enrollments += 1
+                    if row["enrollment_action"] == "EXISTS":
+                        enrollment = StudentEnrollment.objects.get(
+                            student=user, section=section,
+                            start_date=start_date, end_date=end_date,
+                        )
+                        enrollment_action = "EXISTING"
+                        existing_enrollments += 1
+                    else:
+                        enrollment = create_student_enrollment(
+                            student=user, section=section,
+                            start_date=start_date, end_date=end_date,
+                        )
+                        enrollment_action = "ENROLLED"
+                        created_enrollments += 1
                     enrollment_result = {
                         "id": enrollment.pk,
                         "section_id": enrollment.section_id,
@@ -518,19 +689,41 @@ def confirm_bulk_import(data):
                             else None
                         ),
                     }
+                if preview["kind"] == PARENT_GUARDIAN:
+                    student = User.objects.get(pk=row["student"]["id"])
+                    link = ParentStudentLink.objects.filter(parent=user, student=student).first()
+                    if link is None:
+                        link = create_parent_student_link(user.pk, student.pk)
+                    if link.is_verified:
+                        relationship_action = "ALREADY_VERIFIED"
+                        already_verified_relationships += 1
+                    else:
+                        link = set_parent_student_link_verified(link.pk, True)
+                        relationship_action = "VERIFIED"
+                        verified_relationships += 1
+                    relationship_result = {"id": link.pk, "is_verified": link.is_verified}
                 result_rows.append(
                     {
                         "row_number": row["row_number"],
                         "user": _safe_user_result(user),
+                        "user_action": user_action,
                         "student_enrollment": enrollment_result,
+                        "enrollment_action": enrollment_action,
+                        "student": _safe_user_result(student) if student else None,
+                        "relationship": relationship_result,
+                        "relationship_action": relationship_action,
                     }
                 )
 
             return {
                 "kind": preview["kind"],
                 "summary": {
-                    "created_users": len(result_rows),
+                    "created_users": created_count,
+                    "matched_users": len(matched_user_ids),
                     "created_enrollments": created_enrollments,
+                    "existing_enrollments": existing_enrollments,
+                    "verified_relationships": verified_relationships,
+                    "already_verified_relationships": already_verified_relationships,
                 },
                 "context": context,
                 "rows": result_rows,

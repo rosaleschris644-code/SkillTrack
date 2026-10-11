@@ -37,13 +37,18 @@ const PREVIEW = {
         email: "",
       },
       errors: {},
+      user_action: "CREATE",
+      matched_user: null,
+      enrollment_action: "CREATE",
+      student: null,
+      relationship_action: null,
     },
   ],
   errors: {},
 } as const;
 const CONFIRMATION = {
   kind: "STUDENT_ROSTER",
-  summary: { created_users: 1, created_enrollments: 1 },
+  summary: { created_users: 1, matched_users: 0, created_enrollments: 1, existing_enrollments: 0, verified_relationships: 0, already_verified_relationships: 0 },
   context: CONTEXT,
   rows: [
     {
@@ -62,6 +67,11 @@ const CONFIRMATION = {
         start_date: "2030-06-01",
         end_date: null,
       },
+      user_action: "CREATED",
+      enrollment_action: "ENROLLED",
+      student: null,
+      relationship: null,
+      relationship_action: null,
     },
   ],
 } as const;
@@ -107,7 +117,7 @@ describe("bulk import browser client", () => {
   it("omits student context from teacher confirmation and parses 201", async () => {
     const teacherResult = {
       kind: "TEACHER",
-      summary: { created_users: 1, created_enrollments: 0 },
+      summary: { created_users: 1, matched_users: 0, created_enrollments: 0, existing_enrollments: 0, verified_relationships: 0, already_verified_relationships: 0 },
       context: null,
       rows: [
         {
@@ -121,6 +131,11 @@ describe("bulk import browser client", () => {
             role: "TEACHER",
           },
           student_enrollment: null,
+          user_action: "CREATED",
+          enrollment_action: null,
+          student: null,
+          relationship: null,
+          relationship_action: null,
         },
       ],
     };

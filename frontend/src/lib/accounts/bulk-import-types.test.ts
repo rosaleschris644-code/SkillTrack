@@ -21,7 +21,7 @@ const CONTEXT = {
   end_date: null,
 } as const;
 
-function previewRow(rowNumber: number, errors: Record<string, string[]> = {}) {
+function previewRow(rowNumber: number, errors: Record<string, string[]> = {}, parent = false) {
   return {
     row_number: rowNumber,
     data: {
@@ -29,14 +29,20 @@ function previewRow(rowNumber: number, errors: Record<string, string[]> = {}) {
       first_name: "First",
       last_name: "Last",
       email: "user@example.com",
+      ...(parent ? { student_username: "learner-one" } : {}),
     },
     errors,
+    user_action: "CREATE",
+    matched_user: null,
+    enrollment_action: null,
+    student: parent ? { id: 15, username: "learner-one", first_name: "Learner", last_name: "One", email: "", role: "STUDENT" } : null,
+    relationship_action: parent ? "CREATE_AND_VERIFY" : null,
   };
 }
 
 function previewValue(
   kind: "STUDENT_ROSTER" | "TEACHER" | "PARENT_GUARDIAN" = "TEACHER",
-  rows = [previewRow(2)],
+  rows = [{ ...previewRow(2, {}, kind === "PARENT_GUARDIAN"), enrollment_action: kind === "STUDENT_ROSTER" ? "CREATE" : null }],
 ) {
   const invalidRows = rows.filter(
     (row) => Object.keys(row.errors).length > 0,
@@ -75,7 +81,11 @@ function confirmValue(kind: "STUDENT_ROSTER" | "TEACHER" | "PARENT_GUARDIAN") {
     kind,
     summary: {
       created_users: 1,
+      matched_users: 0,
       created_enrollments: enrollment ? 1 : 0,
+      existing_enrollments: 0,
+      verified_relationships: kind === "PARENT_GUARDIAN" ? 1 : 0,
+      already_verified_relationships: 0,
     },
     context: kind === "STUDENT_ROSTER" ? CONTEXT : null,
     rows: [
@@ -90,6 +100,11 @@ function confirmValue(kind: "STUDENT_ROSTER" | "TEACHER" | "PARENT_GUARDIAN") {
           role,
         },
         student_enrollment: enrollment,
+        user_action: "CREATED",
+        enrollment_action: enrollment ? "ENROLLED" : null,
+        student: kind === "PARENT_GUARDIAN" ? { id: 15, username: "learner-one", first_name: "Learner", last_name: "One", email: "", role: "STUDENT" } : null,
+        relationship: kind === "PARENT_GUARDIAN" ? { id: 18, is_verified: true } : null,
+        relationship_action: kind === "PARENT_GUARDIAN" ? "VERIFIED" : null,
       },
     ],
   };
@@ -144,6 +159,34 @@ describe("bulk import response parsers", () => {
         ],
       }),
     ).toBeNull();
+  });
+
+  it("rejects inconsistent matching and Parent relationship preview metadata", () => {
+    const teacher = previewValue("TEACHER");
+    expect(parseBulkImportPreview({ ...teacher, rows: [{ ...teacher.rows[0], matched_user: { id: 3, username: "other", first_name: "", last_name: "", email: "", role: "TEACHER" } }] })).toBeNull();
+    const parent = previewValue("PARENT_GUARDIAN");
+    expect(parseBulkImportPreview({ ...parent, rows: [{ ...parent.rows[0], student: null }] })).toBeNull();
+    expect(parseBulkImportPreview({ ...parent, rows: [{ ...parent.rows[0], relationship_action: null }] })).toBeNull();
+  });
+
+  it("parses matched Student enrollment no-op and rejects summary miscounts", () => {
+    const base = confirmValue("STUDENT_ROSTER");
+    const matched = {
+      ...base,
+      summary: { ...base.summary, created_users: 0, matched_users: 1, created_enrollments: 0, existing_enrollments: 1 },
+      rows: [{ ...base.rows[0], user_action: "MATCHED", enrollment_action: "EXISTING" }],
+    };
+    expect(parseBulkImportConfirmResult(matched)).toEqual(matched);
+    expect(parseBulkImportConfirmResult({ ...matched, summary: { ...matched.summary, created_enrollments: 1 } })).toBeNull();
+  });
+
+  it("counts one matched Parent account across distinct learner rows", () => {
+    const base = confirmValue("PARENT_GUARDIAN");
+    const first = { ...base.rows[0], user_action: "MATCHED", relationship_action: "ALREADY_VERIFIED" };
+    const second = { ...first, row_number: 3, student: { id: 16, username: "learner-two", first_name: "Learner", last_name: "Two", email: "", role: "STUDENT" }, relationship: { id: 19, is_verified: true } };
+    const result = { ...base, summary: { ...base.summary, created_users: 0, matched_users: 1, verified_relationships: 0, already_verified_relationships: 2 }, rows: [first, second] };
+    expect(parseBulkImportConfirmResult(result)).toEqual(result);
+    expect(parseBulkImportConfirmResult({ ...result, summary: { ...result.summary, matched_users: 2 } })).toBeNull();
   });
 
   it("rejects invalid counts, row numbers, and summary inconsistencies", () => {

@@ -66,6 +66,9 @@ export function buildBulkImportFormData(input: BulkImportInput): FormData {
       formData.set("end_date", input.end_date);
     }
   }
+  if (input.kind === "PARENT_GUARDIAN" && input.verify_relationships) {
+    formData.set("verify_relationships", "true");
+  }
   return formData;
 }
 

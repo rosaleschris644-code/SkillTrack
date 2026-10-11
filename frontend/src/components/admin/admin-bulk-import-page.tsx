@@ -56,10 +56,10 @@ const KIND_LABELS: Record<BulkImportKind, string> = {
 
 const KIND_DESCRIPTIONS: Record<BulkImportKind, string> = {
   STUDENT_ROSTER:
-    "Creates Student accounts and enrolls each student into the selected section.",
-  TEACHER: "Creates Teacher accounts only. Teaching classes are not assigned.",
+    "Creates or matches Student accounts and enrolls them into the selected section.",
+  TEACHER: "Creates or matches Teacher accounts. Teaching classes are not assigned.",
   PARENT_GUARDIAN:
-    "Creates Parent accounts only. Learners are not linked yet.",
+    "Creates or matches Parent accounts and verifies explicitly identified learner relationships after your attestation.",
 };
 
 const STEPS = ["Upload", "Validate", "Preview", "Confirm", "Results"] as const;
@@ -123,6 +123,7 @@ export function AdminBulkImportPage() {
   const [workflow, setWorkflow] = useState<Workflow>({ kind: "configure" });
   const [errors, setErrors] = useState<BulkImportRequestErrors>({});
   const [message, setMessage] = useState<string | null>(null);
+  const [attested, setAttested] = useState(false);
   const [sectionsState, setSectionsState] = useState<SectionsState>({
     kind: "loading",
   });
@@ -195,6 +196,7 @@ export function AdminBulkImportPage() {
     setWorkflow({ kind: "configure" });
     setErrors({});
     setMessage(null);
+    setAttested(false);
   }
 
   function buildInput(): BulkImportInput | null {
@@ -247,6 +249,10 @@ export function AdminBulkImportPage() {
 
   async function confirmImport(): Promise<void> {
     if (workflow.kind !== "confirmation" || busy) return;
+    if (kind === "PARENT_GUARDIAN" && !attested) {
+      setErrors({ verify_relationships: ["Confirm that you verified the Parent and learner relationships."] });
+      return;
+    }
     const input = buildInput();
     if (!input) return;
     const preview = workflow.preview;
@@ -255,11 +261,15 @@ export function AdminBulkImportPage() {
     setMessage(null);
     setWorkflow({ kind: "confirming", preview });
     try {
-      const result = await confirmAdminBulkImport(input, controller.signal);
+      const result = await confirmAdminBulkImport(
+        input.kind === "PARENT_GUARDIAN" ? { ...input, verify_relationships: true } : input,
+        controller.signal,
+      );
       if (controller.signal.aborted) return;
       if (result.ok) {
         setWorkflow({ kind: "results", result: result.data });
       } else if (result.kind === "conflict") {
+        setAttested(false);
         setWorkflow({
           kind: "preview",
           preview: result.data.preview,
@@ -292,6 +302,7 @@ export function AdminBulkImportPage() {
     setEndDate("");
     setErrors({});
     setMessage(null);
+    setAttested(false);
     setWorkflow({ kind: "configure" });
   }
 
@@ -331,7 +342,7 @@ export function AdminBulkImportPage() {
         {workflow.kind === "validating"
           ? "Validating file."
           : workflow.kind === "confirming"
-            ? "Creating accounts."
+            ? "Confirming import."
             : ""}
       </div>
 
@@ -500,9 +511,9 @@ export function AdminBulkImportPage() {
                 <FileSpreadsheet aria-hidden="true" />
                 <AlertTitle>File requirements</AlertTitle>
                 <AlertDescription>
-                  <p>Required columns: username, first_name, last_name, email.</p>
+                  <p>Required columns: username, first_name, last_name, email{kind === "PARENT_GUARDIAN" ? ", student_username" : ""}.</p>
                   <p>Maximum 1,000 nonblank rows and 2 MiB. Passwords must not be included.</p>
-                  <p>Existing users are never silently updated.</p>
+                  <p>Existing users are matched only by username and never silently updated. Parent learner usernames must identify existing active Students.</p>
                 </AlertDescription>
               </Alert>
 
@@ -525,7 +536,7 @@ export function AdminBulkImportPage() {
           preview={preview}
           notice={workflow.notice}
           onEdit={() => setWorkflow({ kind: "configure" })}
-          onContinue={() => setWorkflow({ kind: "confirmation", preview })}
+          onContinue={() => { setAttested(false); setWorkflow({ kind: "confirmation", preview }); }}
         />
       ) : null}
 
@@ -533,7 +544,10 @@ export function AdminBulkImportPage() {
         <ConfirmationPanel
           preview={preview}
           pending={workflow.kind === "confirming"}
-          onBack={() => setWorkflow({ kind: "preview", preview })}
+          attested={attested}
+          onAttestedChange={(value) => { setAttested(value); setErrors({}); }}
+          attestationError={fieldMessage(errors, "verify_relationships")}
+          onBack={() => { setAttested(false); setWorkflow({ kind: "preview", preview }); }}
           onConfirm={() => void confirmImport()}
         />
       ) : null}
@@ -602,20 +616,26 @@ function PreviewPanel({
 function ConfirmationPanel({
   preview,
   pending,
+  attested,
+  onAttestedChange,
+  attestationError,
   onBack,
   onConfirm,
 }: {
   preview: BulkImportPreview;
   pending: boolean;
+  attested: boolean;
+  onAttestedChange: (value: boolean) => void;
+  attestationError: string | null;
   onBack: () => void;
   onConfirm: () => void;
 }) {
   return (
     <Card className="mt-5">
-      <CardHeader><CardTitle><h2>Confirm account creation</h2></CardTitle></CardHeader>
+      <CardHeader><CardTitle><h2>Confirm import</h2></CardTitle></CardHeader>
       <CardContent>
         <p className="text-sm leading-6 text-muted-foreground">
-          Create {preview.summary.valid_rows} {KIND_LABELS[preview.kind].toLowerCase()} account{preview.summary.valid_rows === 1 ? "" : "s"}
+          Confirm {preview.summary.valid_rows} {KIND_LABELS[preview.kind].toLowerCase()} row{preview.summary.valid_rows === 1 ? "" : "s"}
           {preview.context ? ` for ${preview.context.section.name}` : ""}.
         </p>
         {preview.context ? (
@@ -643,13 +663,24 @@ function ConfirmationPanel({
         <Alert className="mt-4">
           <AlertCircle aria-hidden="true" />
           <AlertDescription>
-            Accounts are created without passwords. Use the existing account-setup process afterward. This action does not automatically send setup invitations.
+            New accounts are created without passwords. Use the existing account-setup process afterward. This action does not automatically send setup invitations.
           </AlertDescription>
         </Alert>
+        {preview.kind === "PARENT_GUARDIAN" ? (
+          <div className="mt-4 rounded-xl border border-border p-4">
+            <label htmlFor="bulk-import-verify-relationships" className="flex items-start gap-3 text-sm leading-6">
+              <input id="bulk-import-verify-relationships" type="checkbox" checked={attested} disabled={pending}
+                aria-invalid={Boolean(attestationError)} aria-describedby={attestationError ? "bulk-import-attestation-error" : undefined}
+                onChange={(event) => onAttestedChange(event.target.checked)} className="mt-1 size-4 accent-sky-700" />
+              I confirm that I have verified the Parent/Guardian and learner relationships shown in this import.
+            </label>
+            {attestationError ? <p id="bulk-import-attestation-error" role="alert" className="mt-2 text-sm text-destructive">{attestationError}</p> : null}
+          </div>
+        ) : null}
         <div className="mt-5 flex flex-wrap gap-3">
           <CurriculumSecondaryButton type="button" disabled={pending} onClick={onBack}>Back to preview</CurriculumSecondaryButton>
-          <CurriculumPrimaryButton type="button" disabled={pending} onClick={onConfirm}>
-            {pending ? "Creating accounts…" : "Create accounts"}
+          <CurriculumPrimaryButton type="button" disabled={pending || (preview.kind === "PARENT_GUARDIAN" && !attested)} onClick={onConfirm}>
+            {pending ? "Confirming import…" : "Confirm import"}
           </CurriculumPrimaryButton>
         </div>
       </CardContent>
@@ -665,8 +696,9 @@ function ResultsPanel({ result, onReset }: { result: BulkImportConfirmResult; on
         <Alert variant="success">
           <CheckCircle2 aria-hidden="true" />
           <AlertDescription>
-            Created {result.summary.created_users} account{result.summary.created_users === 1 ? "" : "s"}
-            {result.kind === "STUDENT_ROSTER" ? ` and ${result.summary.created_enrollments} enrollment${result.summary.created_enrollments === 1 ? "" : "s"}` : ""}.
+            Created {result.summary.created_users} account{result.summary.created_users === 1 ? "" : "s"}; matched {result.summary.matched_users} existing account{result.summary.matched_users === 1 ? "" : "s"}.
+            {result.kind === "STUDENT_ROSTER" ? ` ${result.summary.created_enrollments} enrolled; ${result.summary.existing_enrollments} enrollment${result.summary.existing_enrollments === 1 ? "" : "s"} already existed.` : ""}
+            {result.kind === "PARENT_GUARDIAN" ? ` ${result.summary.verified_relationships} relationship${result.summary.verified_relationships === 1 ? "" : "s"} verified; ${result.summary.already_verified_relationships} already verified.` : ""}
           </AlertDescription>
         </Alert>
         <p className="mt-4 text-sm text-muted-foreground">
@@ -675,8 +707,8 @@ function ResultsPanel({ result, onReset }: { result: BulkImportConfirmResult; on
         </p>
         <div className="mt-4 overflow-x-auto rounded-xl border">
           <table className="w-full min-w-160 text-left text-sm">
-            <thead className="bg-muted/60"><tr><th className="p-3">Row</th><th className="p-3">Username</th><th className="p-3">Name</th><th className="p-3">Email</th><th className="p-3">Role</th>{result.kind === "STUDENT_ROSTER" ? <th className="p-3">Enrollment</th> : null}</tr></thead>
-            <tbody>{result.rows.map((row) => <tr key={row.row_number} className="border-t"><td className="p-3">{row.row_number}</td><td className="p-3">{row.user.username}</td><td className="p-3">{displayName(row.user.first_name, row.user.last_name)}</td><td className="p-3">{row.user.email || "—"}</td><td className="p-3">{row.user.role}</td>{result.kind === "STUDENT_ROSTER" ? <td className="p-3">{row.student_enrollment ? `${row.student_enrollment.start_date}${row.student_enrollment.end_date ? ` – ${row.student_enrollment.end_date}` : ""}` : "—"}</td> : null}</tr>)}</tbody>
+            <thead className="bg-muted/60"><tr><th className="p-3">Row</th><th className="p-3">Username</th><th className="p-3">Name</th><th className="p-3">Account</th>{result.kind === "STUDENT_ROSTER" ? <th className="p-3">Enrollment</th> : null}{result.kind === "PARENT_GUARDIAN" ? <><th className="p-3">Learner</th><th className="p-3">Relationship</th></> : null}</tr></thead>
+            <tbody>{result.rows.map((row) => <tr key={row.row_number} className="border-t"><td className="p-3">{row.row_number}</td><td className="p-3">{row.user.username}</td><td className="p-3">{displayName(row.user.first_name, row.user.last_name)}</td><td className="p-3">{row.user_action === "CREATED" ? "User created" : row.user_action === "MATCHED" ? "Existing user matched" : "User reused from this file"}</td>{result.kind === "STUDENT_ROSTER" ? <td className="p-3">{row.enrollment_action === "ENROLLED" ? "Student enrolled" : "Enrollment already exists"}</td> : null}{result.kind === "PARENT_GUARDIAN" ? <><td className="p-3">{row.student?.username}</td><td className="p-3">{row.relationship_action === "VERIFIED" ? "Relationship verified" : "Relationship already verified"}</td></> : null}</tr>)}</tbody>
           </table>
         </div>
         <p className="mt-4 text-sm text-muted-foreground">Account setup can be sent or generated from User Administration.</p>
@@ -697,11 +729,13 @@ function ImportRowsTable({ preview }: { preview: BulkImportPreview }) {
   return (
     <div className="mt-4 overflow-x-auto rounded-xl border">
       <table className="w-full min-w-180 text-left text-sm">
-        <thead className="bg-muted/60"><tr><th className="p-3">Row</th><th className="p-3">Username</th><th className="p-3">Name</th><th className="p-3">Email</th><th className="p-3">Validation</th></tr></thead>
+        <thead className="bg-muted/60"><tr><th className="p-3">Row</th><th className="p-3">Username</th><th className="p-3">Name</th>{preview.kind === "PARENT_GUARDIAN" ? <th className="p-3">Exact learner</th> : null}<th className="p-3">Planned action / validation</th></tr></thead>
         <tbody>
           {preview.rows.map((row) => {
             const messages = Object.entries(row.errors).flatMap(([field, values]) => (values ?? []).map((value) => `${field}: ${value}`));
-            return <tr key={row.row_number} className={cn("border-t align-top", messages.length > 0 && "bg-rose-50/70 dark:bg-rose-950/20")}><td className="p-3">{row.row_number}</td><td className="p-3">{row.data.username}</td><td className="p-3">{displayName(row.data.first_name, row.data.last_name)}</td><td className="p-3">{row.data.email || "—"}</td><td className="p-3">{messages.length === 0 ? <span className="font-medium text-emerald-700 dark:text-emerald-300">Valid</span> : <ul aria-label={`Errors for row ${row.row_number}`} className="list-disc space-y-1 pl-4 text-destructive">{messages.map((item) => <li key={item}>{item}</li>)}</ul>}</td></tr>;
+            const userAction = row.user_action === "MATCH" ? `Existing user matched: ${row.matched_user?.username}` : row.user_action === "REUSE_IN_FILE" ? "Parent account reused from this file" : "User created";
+            const domainAction = preview.kind === "STUDENT_ROSTER" ? (row.enrollment_action === "EXISTS" ? "Enrollment already exists" : "Student enrolled") : preview.kind === "PARENT_GUARDIAN" ? (row.relationship_action === "ALREADY_VERIFIED" ? "Relationship already verified" : row.relationship_action === "VERIFY_EXISTING" ? "Existing relationship awaiting verification" : "New relationship to verify") : null;
+            return <tr key={row.row_number} className={cn("border-t align-top", messages.length > 0 && "bg-rose-50/70 dark:bg-rose-950/20")}><td className="p-3">{row.row_number}</td><td className="p-3">{row.data.username}</td><td className="p-3">{displayName(row.data.first_name, row.data.last_name)}</td>{preview.kind === "PARENT_GUARDIAN" ? <td className="p-3">{row.student ? `${row.student.username} (${displayName(row.student.first_name, row.student.last_name)})` : row.data.student_username}</td> : null}<td className="p-3">{messages.length === 0 ? <span className="font-medium text-emerald-700 dark:text-emerald-300">{userAction}{domainAction ? `; ${domainAction}` : ""}</span> : <ul aria-label={`Errors for row ${row.row_number}`} className="list-disc space-y-1 pl-4 text-destructive">{messages.map((item) => <li key={item}>{item}</li>)}</ul>}</td></tr>;
           })}
         </tbody>
       </table>

@@ -12,6 +12,7 @@ from academics.models import AcademicYear
 from academics.models import GradeLevel
 from academics.models import Section
 from academics.models import StudentEnrollment
+from parent_portal.models import ParentStudentLink
 
 from .imports import IMPORT_ROLE_BY_KIND
 from .imports import PARENT_GUARDIAN
@@ -142,15 +143,17 @@ class BulkImportPreviewAPITests(APITestCase):
 
     def test_admin_can_preview_xlsx(self):
         self.authenticate()
+        learner = get_user_model().objects.create_user(username="parent-preview-learner", role=get_user_model().Role.STUDENT)
 
         response = self.post_preview(
             kind=PARENT_GUARDIAN,
-            upload=self.xlsx_file((("parent-new", "Pat", "Parent", "pat@example.com"),)),
+            upload=self.xlsx_file((("parent-new", "Pat", "Parent", "pat@example.com", learner.username),), headers=(*self.default_headers(), "student_username")),
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["kind"], PARENT_GUARDIAN)
         self.assertEqual(response.data["rows"][0]["data"]["username"], "parent-new")
+        self.assertEqual(response.data["rows"][0]["student"]["id"], learner.pk)
 
     def test_permissions_require_admin(self):
         for user in (self.teacher, self.student, self.parent):
@@ -254,7 +257,13 @@ class BulkImportPreviewAPITests(APITestCase):
         self.assertEqual(response.data["summary"]["invalid_rows"], 2)
         self.assertFalse(response.data["summary"]["can_confirm"])
 
-    def test_duplicate_and_existing_usernames_are_case_insensitive_row_errors(self):
+    def test_overlong_usernames_are_row_errors_before_confirmation(self):
+        self.authenticate()
+        response = self.post_preview(upload=self.csv_file((("x" * 151, "Long", "Name", ""),)))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("150 characters", response.data["rows"][0]["errors"]["username"][0])
+
+    def test_duplicate_and_unverified_existing_usernames_are_case_insensitive_row_errors(self):
         get_user_model().objects.create_user(
             username="Already-Used",
             role=get_user_model().Role.TEACHER,
@@ -276,8 +285,49 @@ class BulkImportPreviewAPITests(APITestCase):
             self.assertIn("appears more than once", row["errors"]["username"][0])
         self.assertEqual(
             response.data["rows"][2]["errors"]["username"],
-            ["A user with this username already exists."],
+            ["Provide at least two matching name or email fields to confirm this identity."],
         )
+
+    def test_existing_account_matching_rejects_wrong_role_inactive_and_conflicts(self):
+        user_model = get_user_model()
+        user_model.objects.create_user(username="Wrong-Role", first_name="Pat", last_name="Parent", role=user_model.Role.PARENT)
+        user_model.objects.create_user(username="Inactive-Teacher", first_name="Ina", last_name="Active", role=user_model.Role.TEACHER, is_active=False)
+        user_model.objects.create_user(username="Known-Teacher", first_name="Ada", last_name="Lovelace", email="ada@example.com", role=user_model.Role.TEACHER)
+        self.authenticate()
+        response = self.post_preview(upload=self.csv_file((
+            ("wrong-role", "Pat", "Parent", ""),
+            ("inactive-teacher", "Ina", "Active", ""),
+            ("known-teacher", "Ada", "Wrong", ""),
+            ("KNOWN-TEACHER", "Ada", "Lovelace", ""),
+        )))
+        rows = response.data["rows"]
+        self.assertIn("different account role", rows[0]["errors"]["username"][0])
+        self.assertIn("must be active", rows[1]["errors"]["username"][0])
+        self.assertIn("conflicts", rows[2]["errors"]["last_name"][0])
+        self.assertIn("appears more than once", rows[3]["errors"]["username"][0])
+
+    def test_parent_preview_requires_exact_active_student_and_rejects_duplicate_pair(self):
+        user_model = get_user_model()
+        learner = user_model.objects.create_user(username="Known-Learner", role=user_model.Role.STUDENT)
+        user_model.objects.create_user(username="not-a-learner", role=user_model.Role.TEACHER)
+        user_model.objects.create_user(username="inactive-learner", role=user_model.Role.STUDENT, is_active=False)
+        self.authenticate()
+        headers = (*self.default_headers(), "student_username")
+        response = self.post_preview(kind=PARENT_GUARDIAN, upload=self.csv_file((
+            ("parent-one", "Pat", "One", "", "known-learner"),
+            ("PARENT-ONE", "Pat", "One", "", "KNOWN-LEARNER"),
+            ("parent-two", "Pat", "Two", "", "missing-learner"),
+            ("parent-three", "Pat", "Three", "", "not-a-learner"),
+            ("parent-four", "Pat", "Four", "", "inactive-learner"),
+        ), headers=headers))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data["rows"]
+        self.assertEqual(rows[0]["student"]["id"], learner.pk)
+        self.assertEqual(rows[0]["relationship_action"], "CREATE_AND_VERIFY")
+        self.assertIn("appears more than once", rows[1]["errors"]["student_username"][0])
+        for row in rows[2:]:
+            self.assertIn("existing active Student", row["errors"]["student_username"][0])
+        self.assertFalse(ParentStudentLink.objects.exists())
 
     def test_xlsx_numeric_username_and_formula_cells_are_rejected(self):
         self.authenticate()

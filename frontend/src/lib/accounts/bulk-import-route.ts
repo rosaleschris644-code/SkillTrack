@@ -18,6 +18,7 @@ const ALLOWED_FIELDS = new Set([
   "section_id",
   "start_date",
   "end_date",
+  "verify_relationships",
 ]);
 const STUDENT_CONTEXT_FIELDS = [
   "section_id",
@@ -45,6 +46,7 @@ function fieldError(field: string, message: string): ParsedBulkImportForm {
 
 async function parseBulkImportForm(
   request: Request,
+  confirm: boolean,
 ): Promise<ParsedBulkImportForm> {
   const contentType = request.headers.get("content-type")?.toLowerCase();
   if (contentType?.split(";", 1)[0].trim() !== "multipart/form-data") {
@@ -74,6 +76,14 @@ async function parseBulkImportForm(
     return fieldError("kind", "Select a valid import kind.");
   }
   const kind: BulkImportKind = rawKind;
+  const attestation = values.get("verify_relationships");
+  if (kind === "PARENT_GUARDIAN" && confirm) {
+    if (attestation !== "true") {
+      return fieldError("verify_relationships", "Confirm that you verified the Parent and learner relationships.");
+    }
+  } else if (attestation !== undefined) {
+    return fieldError("verify_relationships", "This field is not allowed for this import step.");
+  }
 
   const file = values.get("file");
   if (!(file instanceof File)) {
@@ -116,6 +126,7 @@ async function parseBulkImportForm(
       body.set("end_date", endDate);
     }
   }
+  if (kind === "PARENT_GUARDIAN" && confirm) body.set("verify_relationships", "true");
   return { ok: true, body };
 }
 
@@ -140,7 +151,7 @@ export async function handleBulkImportMutation<T>(
     return originError;
   }
 
-  const parsed = await parseBulkImportForm(request);
+  const parsed = await parseBulkImportForm(request, allowConflict);
   if (!parsed.ok) {
     return parsed.response;
   }

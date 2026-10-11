@@ -119,6 +119,37 @@ describe("bulk import BFF routes", () => {
     expect(mockRequestBackend).not.toHaveBeenCalled();
   });
 
+  it("requires explicit Parent attestation only for confirmation", async () => {
+    const parent = validForm("PARENT_GUARDIAN");
+    const missing = await confirmRoute.POST(requestWithForm(parent, "confirm"));
+    expect(missing.status).toBe(400);
+    await expect(missing.json()).resolves.toEqual({ verify_relationships: ["Confirm that you verified the Parent and learner relationships."] });
+    expect(mockRequestBackend).not.toHaveBeenCalled();
+
+    for (const malformed of ["false", "TRUE", "1"]) {
+      const form = validForm("PARENT_GUARDIAN");
+      form.set("verify_relationships", malformed);
+      const response = await confirmRoute.POST(requestWithForm(form, "confirm"));
+      expect(response.status).toBe(400);
+      expect(mockRequestBackend).not.toHaveBeenCalled();
+    }
+
+    const attested = validForm("PARENT_GUARDIAN");
+    attested.set("verify_relationships", "true");
+    const response = await confirmRoute.POST(requestWithForm(attested, "confirm"));
+    expect(response.status).toBe(204);
+    const body = mockRequestBackend.mock.calls[0][0].body as FormData;
+    expect([...body.keys()]).toEqual(["kind", "file", "verify_relationships"]);
+    expect(body.get("verify_relationships")).toBe("true");
+
+    mockRequestBackend.mockClear();
+    expect((await previewRoute.POST(requestWithForm(attested))).status).toBe(400);
+    const teacher = validForm();
+    teacher.set("verify_relationships", "true");
+    expect((await confirmRoute.POST(requestWithForm(teacher, "confirm"))).status).toBe(400);
+    expect(mockRequestBackend).not.toHaveBeenCalled();
+  });
+
   it("rejects oversized files and malformed multipart locally", async () => {
     const oversized = validForm();
     oversized.set(
