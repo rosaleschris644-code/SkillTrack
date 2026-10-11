@@ -3,10 +3,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockCompleteAccountSetup = vi.fn();
+const mockCompletePasswordReset = vi.fn();
 
 vi.mock("@/lib/accounts/client", () => ({
   completeAccountSetup: (...args: unknown[]) =>
     mockCompleteAccountSetup(...args),
+  completePasswordReset: (...args: unknown[]) => mockCompletePasswordReset(...args),
 }));
 
 import { AccountSetupForm } from "@/components/auth/account-setup-form";
@@ -29,10 +31,25 @@ async function fillPasswords(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   mockCompleteAccountSetup.mockReset();
+  mockCompletePasswordReset.mockReset();
   window.history.replaceState({}, "", "/setup");
 });
 
 describe("AccountSetupForm", () => {
+  it("uses the reset endpoint in reset mode and removes the fragment", async () => {
+    window.history.replaceState({}, "", "/reset-password#token=reset-code");
+    mockCompletePasswordReset.mockResolvedValue({ ok: true, status: 204 });
+    render(<AccountSetupForm mode="reset" />);
+    expect(await screen.findByText("Reset link ready.")).toBeInTheDocument();
+    expect(window.location.hash).toBe("");
+    const user = userEvent.setup();
+    await fillPasswords(user);
+    await user.click(screen.getByRole("button", { name: "Set password" }));
+    await waitFor(() => expect(mockCompletePasswordReset).toHaveBeenCalledWith(
+      { token: "reset-code", password: "Secure-Pass-42" }, expect.any(AbortSignal),
+    ));
+    expect(mockCompleteAccountSetup).not.toHaveBeenCalled();
+  });
   it("captures only a nonempty fragment token and removes it from the URL", async () => {
     window.history.replaceState(
       {},
@@ -213,7 +230,7 @@ describe("AccountSetupForm", () => {
       await screen.findByText("Password set successfully."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("You can now sign in with your SkillTrack account."),
+      screen.getByText("If your school has activated the account, you can sign in. Otherwise, ask an administrator to activate it."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /go to sign in/i })).toHaveAttribute(
       "href",

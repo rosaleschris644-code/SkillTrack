@@ -13,6 +13,9 @@ from .views import LoginView
 from .views import LogoutView
 from .views import RefreshView
 from .views import StudentListView
+from .views import PasswordResetRequestView
+from .views import PasswordResetCompleteView
+from .views import AdminPasswordResetView
 
 app_name = "accounts"
 
@@ -21,6 +24,8 @@ urlpatterns = [
     path("refresh/", RefreshView.as_view(), name="refresh"),
     path("me/", CurrentUserView.as_view(), name="me"),
     path("logout/", LogoutView.as_view(), name="logout"),
+    path("password-reset/request/", PasswordResetRequestView.as_view(), name="password-reset-request"),
+    path("password-reset/complete/", PasswordResetCompleteView.as_view(), name="password-reset-complete"),
     path("students/", StudentListView.as_view(), name="students"),
     path(
         "admin/imports/confirm/",
@@ -56,6 +61,11 @@ urlpatterns = [
         "admin/users/<int:user_id>/setup-invitation/",
         AdminAccountSetupInvitationView.as_view(),
         name="admin-user-setup-invitation",
+    ),
+    path(
+        "admin/users/<int:user_id>/password-reset/",
+        AdminPasswordResetView.as_view(),
+        name="admin-user-password-reset",
     ),
     path(
         "setup/complete/",

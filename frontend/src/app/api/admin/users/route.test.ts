@@ -64,16 +64,15 @@ describe("POST /api/admin/users", () => {
 
   it("forwards the create payload to the Django endpoint", async () => {
     await POST(
-      jsonRequest({ username: "new-teacher", role: "TEACHER", password: "x" }),
+      jsonRequest({ username: "new-teacher", role: "TEACHER" }),
     );
 
     expect(mockRequestBackend).toHaveBeenCalledWith(
       expect.objectContaining({
         path: "/api/auth/admin/users/",
         method: "POST",
-        body: { username: "new-teacher", role: "TEACHER", password: "x" },
+        body: { username: "new-teacher", role: "TEACHER" },
         passthroughErrorStatuses: new Set([400]),
-        allowPasswordValidationError: true,
       }),
     );
   });
@@ -86,9 +85,15 @@ describe("POST /api/admin/users", () => {
     mockRequestBackend.mockResolvedValueOnce(validationError);
 
     const result = await POST(
-      jsonRequest({ username: "dup", role: "TEACHER", password: "x" }),
+      jsonRequest({ username: "dup", role: "TEACHER" }),
     );
 
     expect(result).toBe(validationError);
+  });
+
+  it("rejects Admin-chosen passwords before contacting Django", async () => {
+    const response = await POST(jsonRequest({ username: "new", role: "TEACHER", password: "" }));
+    expect(response.status).toBe(400);
+    expect(mockRequestBackend).not.toHaveBeenCalled();
   });
 });

@@ -47,26 +47,23 @@ describe("Admin user email clients", () => {
       {
         username: "teacher-one",
         role: "TEACHER",
-        password: "secret",
         email: "  teacher@example.com  ",
       },
       signal,
     );
     await createAdminUser(
-      { username: "teacher-two", role: "TEACHER", password: "secret" },
+      { username: "teacher-two", role: "TEACHER" },
       signal,
     );
 
     expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
       username: "teacher-one",
       role: "TEACHER",
-      password: "secret",
       email: "  teacher@example.com  ",
     });
     expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({
       username: "teacher-two",
       role: "TEACHER",
-      password: "secret",
     });
   });
 

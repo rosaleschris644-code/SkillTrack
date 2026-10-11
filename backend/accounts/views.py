@@ -3,6 +3,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics
 from rest_framework import serializers
 from rest_framework import status
@@ -11,6 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.views import TokenRefreshView
 
@@ -20,6 +22,7 @@ from .imports import BulkImportRequestError
 from .imports import build_bulk_import_preview
 from .imports import confirm_bulk_import
 from .models import User
+from .models import AccountSetupToken
 from .permissions import IsAdminRole
 from .permissions import IsTeacherOrAdmin
 from .serializers import AdminUserCreateSerializer
@@ -31,6 +34,9 @@ from .serializers import AccountSetupCompleteSerializer
 from .serializers import AccountSetupInvitationResponseSerializer
 from .serializers import AccountSetupTokenIssueResponseSerializer
 from .serializers import LoginSerializer
+from .serializers import LockedRefreshSerializer
+from .serializers import PasswordResetRequestSerializer
+from .serializers import PasswordResetCompleteSerializer
 from .serializers import LogoutSerializer
 from .serializers import MANAGED_ROLE_VALUES
 from .serializers import StudentPickerSerializer
@@ -40,6 +46,7 @@ from .services import send_account_setup_invitation
 from .services import AccountSetupInvitationDeliveryError
 from .services import AccountSetupInvitationEmailError
 from .services import AccountSetupTargetError
+from .services import send_password_reset
 
 
 class LoginView(TokenObtainPairView):
@@ -49,6 +56,49 @@ class LoginView(TokenObtainPairView):
 
 class RefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
+    serializer_class = LockedRefreshSerializer
+
+
+class PasswordResetRequestThrottle(SimpleRateThrottle):
+    scope = "password_reset_request"
+    rate = "5/hour"
+
+    def get_cache_key(self, request, view):
+        # A reset request is public even when a caller happens to be signed in.
+        # Use the same IP bucket for both caller states.
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetRequestThrottle]
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        target = User.objects.filter(
+            username__iexact=serializer.validated_data["username"],
+            email__iexact=serializer.validated_data["email"],
+            is_active=True,
+        ).first()
+        if target is not None:
+            try:
+                send_password_reset(user=target)
+            except (User.DoesNotExist, AccountSetupTargetError, AccountSetupInvitationEmailError,
+                    AccountSetupInvitationDeliveryError):
+                pass
+        # Never disclose account existence or delivery outcome.
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PasswordResetCompleteView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetCompleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class CurrentUserView(APIView):
@@ -114,6 +164,10 @@ class AdminUserListCreateView(APIView):
         return Response(AdminUserListSerializer(queryset, many=True).data)
 
     def post(self, request):
+        if "password" in request.data or set(request.data) - {
+            "username", "role", "first_name", "last_name", "email",
+        }:
+            raise serializers.ValidationError("This request has unknown fields.")
         serializer = AdminUserCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
@@ -187,6 +241,11 @@ class AdminUserStatusView(APIView):
         serializer = AdminUserStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        if serializer.validated_data["is_active"] and not user.has_usable_password():
+            raise serializers.ValidationError({
+                "is_active": ["Complete account setup before activating this account."],
+            })
+
         user.is_active = serializer.validated_data["is_active"]
         try:
             user.full_clean(validate_constraints=False)
@@ -212,8 +271,13 @@ class AdminUserEmailView(APIView):
                 pk=user_id,
                 role__in=MANAGED_ROLE_VALUES,
             )
+            changed = user.email != serializer.validated_data["email"]
             user.email = serializer.validated_data["email"]
             user.save(update_fields=["email"])
+            if changed:
+                AccountSetupToken.objects.filter(
+                    user=user, consumed_at__isnull=True, invalidated_at__isnull=True,
+                ).update(invalidated_at=timezone.now())
         return Response(AdminUserListSerializer(user).data)
 
 
@@ -273,6 +337,32 @@ class AdminAccountSetupInvitationView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        response = AccountSetupInvitationResponseSerializer(
+            {"expires_at": token.expires_at},
+        )
+        return Response(response.data, status=status.HTTP_201_CREATED)
+
+
+class AdminPasswordResetView(APIView):
+    permission_classes = [IsAuthenticated, IsAdminRole]
+
+    def post(self, request, user_id):
+        user = get_object_or_404(User, pk=user_id, role__in=MANAGED_ROLE_VALUES)
+        request_serializer = AdminAccountSetupTokenIssueSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        try:
+            token = send_password_reset(user=user, issued_by=request.user)
+        except (User.DoesNotExist, AccountSetupTargetError) as exc:
+            raise Http404 from exc
+        except AccountSetupInvitationEmailError as exc:
+            raise serializers.ValidationError({
+                "email": ["Add a valid email address before sending a password reset."],
+            }) from exc
+        except AccountSetupInvitationDeliveryError:
+            return Response(
+                {"detail": "We could not send the password reset. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         response = AccountSetupInvitationResponseSerializer(
             {"expires_at": token.expires_at},
         )

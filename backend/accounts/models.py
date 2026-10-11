@@ -178,6 +178,7 @@ class User(AbstractUser):
 class AccountSetupToken(models.Model):
     class Purpose(models.TextChoices):
         ACCOUNT_SETUP = "ACCOUNT_SETUP", "Account setup"
+        PASSWORD_RESET = "PASSWORD_RESET", "Password reset"
 
     user = models.ForeignKey(
         User,

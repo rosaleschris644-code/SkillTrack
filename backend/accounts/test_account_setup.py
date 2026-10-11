@@ -41,7 +41,7 @@ class AccountSetupAPITests(APITestCase):
         )
         cls.teacher = user_model.objects.create_user(
             username="setup-teacher",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.TEACHER,
             first_name="Terry",
             last_name="Teacher",
@@ -49,12 +49,12 @@ class AccountSetupAPITests(APITestCase):
         )
         cls.student = user_model.objects.create_user(
             username="setup-student",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.STUDENT,
         )
         cls.parent = user_model.objects.create_user(
             username="setup-parent",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.PARENT,
         )
 
@@ -163,7 +163,7 @@ class AccountSetupAPITests(APITestCase):
         )
         self.assertEqual(new_response.status_code, status.HTTP_204_NO_CONTENT)
 
-    def test_valid_setup_changes_only_password_and_consumes_without_session_data(self):
+    def test_valid_setup_preserves_admin_status_and_consumes_without_session_data(self):
         original = {
             "username": self.teacher.username,
             "role": self.teacher.role,
@@ -311,7 +311,7 @@ class AccountSetupAPITests(APITestCase):
         token = AccountSetupToken.objects.get(user=self.student)
         self.assertIsNone(token.consumed_at)
         self.student.refresh_from_db()
-        self.assertTrue(self.student.check_password("old-test-password"))
+        self.assertFalse(self.student.has_usable_password())
 
     def test_password_save_failure_rolls_back_password_and_consumption(self):
         issued = self.issue(self.parent)
@@ -343,7 +343,7 @@ class AccountSetupTokenModelTests(APITestCase):
         )
         cls.teacher = user_model.objects.create_user(
             username="token-model-teacher",
-            password="test-password",
+            password=None,
             role=user_model.Role.TEACHER,
         )
 
@@ -391,7 +391,7 @@ class AccountSetupServiceConcurrencyTests(TransactionTestCase):
         )
         self.student = user_model.objects.create_user(
             username="concurrent-setup-student",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.STUDENT,
         )
 
@@ -478,10 +478,13 @@ class AccountSetupServiceConcurrencyTests(TransactionTestCase):
         def reissue():
             user_model = get_user_model()
             start.wait()
-            return issue_account_setup_token(
-                user=user_model.objects.get(pk=self.student.pk),
-                issued_by=user_model.objects.get(pk=self.admin.pk),
-            )
+            try:
+                return issue_account_setup_token(
+                    user=user_model.objects.get(pk=self.student.pk),
+                    issued_by=user_model.objects.get(pk=self.admin.pk),
+                )
+            except AccountSetupTargetError:
+                return None
 
         def consume_old():
             start.wait()
@@ -497,7 +500,7 @@ class AccountSetupServiceConcurrencyTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as executor:
             reissue_future = executor.submit(self.run_in_thread, reissue)
             consume_future = executor.submit(self.run_in_thread, consume_old)
-            replacement, replacement_raw_token = reissue_future.result(timeout=15)
+            replacement_result = reissue_future.result(timeout=15)
             consume_result = consume_future.result(timeout=15)
 
         self.assertIn(consume_result, {"success", "invalid"})
@@ -507,6 +510,12 @@ class AccountSetupServiceConcurrencyTests(TransactionTestCase):
             invalidated_at__isnull=True,
             expires_at__gt=timezone.now(),
         )
+        if replacement_result is None:
+            self.assertEqual(consume_result, "success")
+            self.assertFalse(outstanding.exists())
+            return
+        replacement, replacement_raw_token = replacement_result
+        self.assertEqual(consume_result, "invalid")
         self.assertEqual(list(outstanding.values_list("pk", flat=True)), [replacement.pk])
 
         with transaction.atomic():

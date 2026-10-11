@@ -23,6 +23,7 @@ export interface AdminUserRecord {
   first_name: string;
   last_name: string;
   email: string;
+  setup_available?: boolean;
 }
 
 export interface AccountSetupTokenIssueRecord {
@@ -40,7 +41,6 @@ export type AccountSetupInvitationField = "email";
 export type AdminUserField =
   | "username"
   | "role"
-  | "password"
   | "first_name"
   | "last_name"
   | "is_active"
@@ -169,7 +169,7 @@ export function parseAdminUserRecord(value: unknown): AdminUserRecord | null {
     return null;
   }
 
-  const { id, username, role, is_active, first_name, last_name, email } = value;
+  const { id, username, role, is_active, first_name, last_name, email, setup_available } = value;
   if (
     !isIntegerAtLeast(id, 1) ||
     !isString(username) ||
@@ -177,12 +177,13 @@ export function parseAdminUserRecord(value: unknown): AdminUserRecord | null {
     typeof is_active !== "boolean" ||
     !isString(first_name) ||
     !isString(last_name) ||
-    !isString(email)
+    !isString(email) ||
+    (setup_available !== undefined && typeof setup_available !== "boolean")
   ) {
     return null;
   }
 
-  return { id, username, role, is_active, first_name, last_name, email };
+  return { id, username, role, is_active, first_name, last_name, email, ...(setup_available === undefined ? {} : { setup_available }) };
 }
 
 export function parseAdminUserList(value: unknown): AdminUserRecord[] | null {
@@ -227,7 +228,6 @@ export function parseAccountSetupInvitationRecord(
 const ADMIN_USER_FIELDS = new Set<AdminUserField>([
   "username",
   "role",
-  "password",
   "first_name",
   "last_name",
   "is_active",

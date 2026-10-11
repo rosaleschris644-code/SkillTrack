@@ -369,7 +369,6 @@ async function requestAdminUserMutation(
 export interface AdminUserCreateInput {
   username: string;
   role: ManagedRole;
-  password: string;
   first_name?: string;
   last_name?: string;
   email?: string;
@@ -544,4 +543,59 @@ export async function completeAccountSetup(
         fieldErrors: {},
         nonFieldError: ACCOUNT_SETUP_MUTATION_FALLBACK,
       };
+}
+
+export async function requestPasswordReset(
+  username: string,
+  email: string,
+  signal: AbortSignal,
+): Promise<{ ok: boolean; status: number }> {
+  const response = await fetch("/api/auth/password-reset/request", {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, email }),
+  });
+  return { ok: response.status === 204, status: response.status };
+}
+
+export async function completePasswordReset(
+  input: AccountSetupCompletionInput,
+  signal: AbortSignal,
+): Promise<AccountSetupCompletionResult> {
+  const response = await fetch("/api/auth/password-reset/complete", {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) return accountSetupFailure(response);
+  return response.status === 204
+    ? { ok: true, status: 204 }
+    : { ok: false, status: 502, fieldErrors: {}, nonFieldError: "We could not reset your password. Please try again." };
+}
+
+export async function sendAdminPasswordReset(
+  userId: number,
+  signal: AbortSignal,
+): Promise<AccountSetupInvitationResult> {
+  const response = await fetch(`/api/admin/users/${userId}/password-reset`, {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  if (!response.ok) {
+    let errorValue: unknown = null;
+    try { errorValue = await response.json(); } catch { /* safe fallback */ }
+    const { fieldErrors, nonFieldError } = parseAccountSetupInvitationMutationErrors(
+      errorValue, "We could not send the password reset. Please try again.",
+    );
+    return { ok: false, status: response.status, fieldErrors, nonFieldError };
+  }
+  let value: unknown;
+  try { value = await response.json(); } catch {
+    return { ok: false, status: 502, fieldErrors: {}, nonFieldError: "We could not send the password reset. Please try again." };
+  }
+  const data = parseAccountSetupInvitationRecord(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502, fieldErrors: {}, nonFieldError: "We could not send the password reset. Please try again." };
 }

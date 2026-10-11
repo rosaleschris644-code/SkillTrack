@@ -45,26 +45,26 @@ class AccountSetupInvitationAPITests(APITestCase):
         )
         cls.teacher = user_model.objects.create_user(
             username="invitation-teacher",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.TEACHER,
             email="teacher@example.com",
         )
         cls.student = user_model.objects.create_user(
             username="invitation-student",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.STUDENT,
             email="student@example.com",
         )
         cls.parent = user_model.objects.create_user(
             username="invitation-parent",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.PARENT,
             email="parent@example.com",
             is_active=False,
         )
         cls.no_email = user_model.objects.create_user(
             username="invitation-no-email",
-            password="old-test-password",
+            password=None,
             role=user_model.Role.STUDENT,
         )
 
@@ -139,7 +139,7 @@ class AccountSetupInvitationAPITests(APITestCase):
     def test_no_or_invalid_stored_email_is_safe_and_issues_no_token(self):
         invalid_email = get_user_model().objects.create_user(
             username="invitation-invalid-email",
-            password="old-test-password",
+            password=None,
             role=get_user_model().Role.PARENT,
         )
         get_user_model().objects.filter(pk=invalid_email.pk).update(

@@ -181,6 +181,7 @@ export function AdminUsersPage() {
                   className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
                 >
                   <CurriculumStatusBadge isActive={user.is_active} />
+                  {user.setup_available === true ? <span className="text-xs text-muted-foreground">Password setup needed</span> : null}
                   <Button
                     type="button"
                     variant="outline"
@@ -198,6 +199,7 @@ export function AdminUsersPage() {
                     size="sm"
                     aria-label={`${user.is_active ? "Deactivate" : "Activate"} ${user.username}`}
                     onClick={() => setStatusRecord(user)}
+                    disabled={!user.is_active && user.setup_available === true}
                     className={
                       user.is_active
                         ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)

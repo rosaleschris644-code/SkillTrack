@@ -11,6 +11,7 @@ from django.core.validators import validate_email
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from .models import AccountSetupToken
 from .models import User
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 ACCOUNT_SETUP_TOKEN_TTL = timedelta(hours=24)
+PASSWORD_RESET_TOKEN_TTL = timedelta(hours=1)
 _MANAGED_ACCOUNT_ROLES = {
     User.Role.TEACHER,
     User.Role.STUDENT,
@@ -47,6 +49,10 @@ class AccountSetupInvitationDeliveryError(Exception):
     """Synchronous invitation delivery failed without exposing provider data."""
 
 
+class InvalidPasswordResetToken(Exception):
+    """Publicly indistinguishable unusable reset-token state."""
+
+
 def digest_account_setup_token(raw_token):
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
@@ -57,13 +63,108 @@ def build_account_setup_url(raw_token):
     return f"{base_url}/setup#token={encoded_token}"
 
 
+def build_password_reset_url(raw_token):
+    base_url = settings.SKILLTRACK_FRONTEND_BASE_URL.rstrip("/")
+    encoded_token = quote(raw_token, safe="-_.!~*'()")
+    return f"{base_url}/reset-password#token={encoded_token}"
+
+
+@transaction.atomic
+def send_password_reset(*, user, issued_by=None):
+    """Issue one reset link, or roll issuance back if delivery fails."""
+    target = User.objects.select_for_update().get(pk=user.pk)
+    if issued_by is not None and issued_by.role != User.Role.ADMIN:
+        raise AccountSetupIssuerError
+    if not target.is_active or not target.has_usable_password():
+        raise AccountSetupTargetError
+    try:
+        validate_email(target.email)
+    except DjangoValidationError as exc:
+        raise AccountSetupInvitationEmailError from exc
+
+    now = timezone.now()
+    AccountSetupToken.objects.filter(
+        user=target,
+        purpose=AccountSetupToken.Purpose.PASSWORD_RESET,
+        consumed_at__isnull=True,
+        invalidated_at__isnull=True,
+    ).update(invalidated_at=now)
+    raw_token = secrets.token_urlsafe(32)
+    token = AccountSetupToken.objects.create(
+        user=target,
+        token_digest=digest_account_setup_token(raw_token),
+        purpose=AccountSetupToken.Purpose.PASSWORD_RESET,
+        expires_at=now + PASSWORD_RESET_TOKEN_TTL,
+        issued_by=issued_by,
+    )
+    message = (
+        "A password reset was requested for your SkillTrack account.\n\n"
+        f"Use this one-time link: {build_password_reset_url(raw_token)}\n\n"
+        "This link expires in one hour. If you did not request it, ignore this email."
+    )
+    try:
+        sent_count = send_mail(
+            subject="Reset your SkillTrack password",
+            message=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[target.email],
+            fail_silently=False,
+        )
+    except Exception as exc:
+        logger.error("Password reset delivery failed: exception_class=%s", type(exc).__name__)
+        raise AccountSetupInvitationDeliveryError from exc
+    if sent_count != 1:
+        raise AccountSetupInvitationDeliveryError
+    return token
+
+
+@transaction.atomic
+def consume_password_reset_token(*, raw_token, new_password):
+    identity = AccountSetupToken.objects.filter(
+        token_digest=digest_account_setup_token(raw_token),
+        purpose=AccountSetupToken.Purpose.PASSWORD_RESET,
+    ).values("pk", "user_id").first()
+    if identity is None:
+        raise InvalidPasswordResetToken
+    try:
+        target = User.objects.select_for_update().get(pk=identity["user_id"])
+        token = AccountSetupToken.objects.select_for_update().get(pk=identity["pk"])
+    except (User.DoesNotExist, AccountSetupToken.DoesNotExist) as exc:
+        raise InvalidPasswordResetToken from exc
+    now = timezone.now()
+    if (
+        token.user_id != target.pk
+        or token.purpose != AccountSetupToken.Purpose.PASSWORD_RESET
+        or token.expires_at <= now
+        or token.consumed_at is not None
+        or token.invalidated_at is not None
+        or not target.is_active
+        or not target.has_usable_password()
+    ):
+        raise InvalidPasswordResetToken
+    validate_password(new_password, user=target)
+    target.set_password(new_password)
+    target.save(update_fields=["password"])
+    # The User lock serializes this sweep with login and refresh issuance.
+    for outstanding in OutstandingToken.objects.filter(user=target, expires_at__gt=now):
+        BlacklistedToken.objects.get_or_create(token=outstanding)
+    AccountSetupToken.objects.filter(
+        user=target,
+        consumed_at__isnull=True,
+        invalidated_at__isnull=True,
+    ).exclude(pk=token.pk).update(invalidated_at=now)
+    token.consumed_at = now
+    token.save(update_fields=["consumed_at"])
+    return token
+
+
 @transaction.atomic
 def issue_account_setup_token(*, user, issued_by):
     if issued_by is not None and issued_by.role != User.Role.ADMIN:
         raise AccountSetupIssuerError
 
     target = User.objects.select_for_update().get(pk=user.pk)
-    if target.role not in _MANAGED_ACCOUNT_ROLES:
+    if target.role not in _MANAGED_ACCOUNT_ROLES or target.has_usable_password():
         raise AccountSetupTargetError
 
     now = timezone.now()
@@ -91,7 +192,7 @@ def send_account_setup_invitation(*, user, issued_by):
         target = User.objects.select_for_update().get(pk=user.pk)
     except User.DoesNotExist as exc:
         raise AccountSetupTargetError from exc
-    if target.role not in _MANAGED_ACCOUNT_ROLES:
+    if target.role not in _MANAGED_ACCOUNT_ROLES or target.has_usable_password():
         raise AccountSetupTargetError
 
     try:
@@ -163,6 +264,7 @@ def consume_account_setup_token(*, raw_token, new_password):
         or token.consumed_at is not None
         or token.invalidated_at is not None
         or target.role not in _MANAGED_ACCOUNT_ROLES
+        or target.has_usable_password()
     ):
         raise InvalidAccountSetupToken
 

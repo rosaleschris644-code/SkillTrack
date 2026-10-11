@@ -8,14 +8,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { issueAdminAccountSetupToken, sendAdminAccountSetupInvitation, updateAdminUserEmail } from "@/lib/accounts/client";
+import { issueAdminAccountSetupToken, sendAdminAccountSetupInvitation, sendAdminPasswordReset, updateAdminUserEmail } from "@/lib/accounts/client";
 import type { AdminUserRecord, ManagedRole } from "@/lib/accounts/types";
 
 const ROLE_LABELS: Record<ManagedRole, string> = { TEACHER: "Teacher", STUDENT: "Student", PARENT: "Parent" };
 interface GeneratedSetupLink { url: string; expiresAt: string }
-interface InvitationConfirmation { recipient: string; expiresAt: string }
+interface InvitationConfirmation { recipient: string; expiresAt: string; kind: "setup" | "reset" }
 interface CopyFeedback { kind: "success" | "error"; message: string }
-type MutationKind = "save-email" | "send-email" | "generate-link";
+type MutationKind = "save-email" | "send-email" | "send-reset" | "generate-link";
 
 interface Props {
   open: boolean;
@@ -39,6 +39,7 @@ function statusErrorMessage(status: number, action: MutationKind) {
   if (status === 503) return "SkillTrack is temporarily unavailable. Please try again.";
   if (action === "save-email") return "We could not save this email address. Please try again.";
   if (action === "send-email") return "We could not send the setup invitation. Please try again.";
+  if (action === "send-reset") return "We could not send the password reset. Please try again.";
   return "We could not generate a setup link. Please try again.";
 }
 
@@ -62,6 +63,7 @@ export function AdminUserSetupAccessDialog({ open, onOpenChange, user, onUserUpd
   const isPending = pendingKind !== null;
   const emailChanged = emailDraft !== persistedUser.email;
   const canSendInvitation = persistedUser.email.trim().length > 0 && !emailChanged && !isPending;
+  const setupAvailable = persistedUser.setup_available === true;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -145,7 +147,7 @@ export function AdminUserSetupAccessDialog({ open, onOpenChange, user, onUserUpd
   }
 
   async function handleSendInvitation() {
-    if (!canSendInvitation) return;
+    if (!canSendInvitation || !setupAvailable) return;
     const recipient = persistedUser.email;
     const request = beginMutation("send-email");
     if (!request) return;
@@ -154,7 +156,7 @@ export function AdminUserSetupAccessDialog({ open, onOpenChange, user, onUserUpd
       const result = await sendAdminAccountSetupInvitation(persistedUser.id, request.controller.signal);
       if (!isCurrent(request.controller, request.generation)) return;
       if (result.ok) {
-        setInvitation({ recipient, expiresAt: result.data.expires_at });
+        setInvitation({ recipient, expiresAt: result.data.expires_at, kind: "setup" });
         return;
       }
       setEmailError(result.fieldErrors.email ?? null);
@@ -171,7 +173,34 @@ export function AdminUserSetupAccessDialog({ open, onOpenChange, user, onUserUpd
     } finally { finishMutation(request.generation); }
   }
 
+  async function handleSendReset() {
+    if (!canSendInvitation || setupAvailable || !persistedUser.is_active) return;
+    const recipient = persistedUser.email;
+    const request = beginMutation("send-reset");
+    if (!request) return;
+    try {
+      const result = await sendAdminPasswordReset(persistedUser.id, request.controller.signal);
+      if (!isCurrent(request.controller, request.generation)) return;
+      if (result.ok) {
+        setInvitation({ recipient, expiresAt: result.data.expires_at, kind: "reset" });
+        return;
+      }
+      setEmailError(result.fieldErrors.email ?? null);
+      if (!result.fieldErrors.email) {
+        setError(statusErrorMessage(result.status, "send-reset"));
+        focusError();
+      }
+    } catch (reason: unknown) {
+      if (request.controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
+      if (isCurrent(request.controller, request.generation)) {
+        setError(statusErrorMessage(0, "send-reset"));
+        focusError();
+      }
+    } finally { finishMutation(request.generation); }
+  }
+
   async function handleGenerate() {
+    if (!setupAvailable) return;
     const request = beginMutation("generate-link");
     if (!request) return;
     try {
@@ -218,25 +247,25 @@ export function AdminUserSetupAccessDialog({ open, onOpenChange, user, onUserUpd
       <DialogContent closeDisabled={isPending}>
         <DialogHeader>
           <DialogTitle>Set up account access</DialogTitle>
-          <DialogDescription>Send an invitation or create a one-time setup link so this user can choose a password.</DialogDescription>
+          <DialogDescription>{setupAvailable ? "Send an invitation or create a one-time setup link so this user can choose a password." : "Send a password reset to an existing account holder."}</DialogDescription>
         </DialogHeader>
         <DialogBody className="grid gap-4">
           <div className="rounded-xl border border-border bg-muted/40 p-4">
             <p className="font-semibold text-foreground">{displayName(persistedUser)}</p>
             <p className="mt-1 text-sm text-muted-foreground">@{persistedUser.username} · {ROLE_LABELS[persistedUser.role]}</p>
           </div>
-          {!persistedUser.is_active ? <p className="text-sm text-muted-foreground">This account is inactive and cannot sign in until it is activated.</p> : null}
+          {!persistedUser.is_active ? <p className="text-sm text-muted-foreground">{setupAvailable ? "This account is inactive. After password setup, an administrator must activate it before sign-in." : "This account is inactive and cannot sign in until an administrator reactivates it."}</p> : setupAvailable ? <p className="text-sm text-muted-foreground">This roster account is active but cannot sign in until password setup is complete.</p> : null}
 
           {!showingOutcome ? <>
-            <Alert>
+            {setupAvailable ? <Alert>
               <TriangleAlert aria-hidden="true" />
               <AlertTitle>Before sending a new invitation</AlertTitle>
               <AlertDescription>Sending a new setup email or generating a new setup link makes any previous unused setup link for this account stop working.</AlertDescription>
-            </Alert>
+            </Alert> : null}
             <section aria-labelledby="setup-email-heading" className="grid gap-3">
               <div>
-                <h3 id="setup-email-heading" className="font-semibold">Email invitation</h3>
-                <p className="text-sm text-muted-foreground">Save an address, then send the one-time invitation explicitly.</p>
+                <h3 id="setup-email-heading" className="font-semibold">{setupAvailable ? "Email invitation" : "Password reset email"}</h3>
+                <p className="text-sm text-muted-foreground">Save an address, then send the one-time {setupAvailable ? "invitation" : "password reset"} explicitly.</p>
               </div>
               <div>
                 <Label htmlFor="admin-user-setup-email">Email</Label>
@@ -254,28 +283,31 @@ export function AdminUserSetupAccessDialog({ open, onOpenChange, user, onUserUpd
                   {pendingKind === "save-email" ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Save aria-hidden="true" className="size-4" />}
                   {pendingKind === "save-email" ? "Saving…" : "Save email"}
                 </CurriculumSecondaryButton>
-                <CurriculumPrimaryButton type="button" disabled={!canSendInvitation} onClick={() => void handleSendInvitation()}>
+                {setupAvailable ? <CurriculumPrimaryButton type="button" disabled={!canSendInvitation} onClick={() => void handleSendInvitation()}>
                   {pendingKind === "send-email" ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Mail aria-hidden="true" className="size-4" />}
                   {pendingKind === "send-email" ? "Sending…" : "Send setup email"}
-                </CurriculumPrimaryButton>
+                </CurriculumPrimaryButton> : <CurriculumSecondaryButton type="button" disabled={!canSendInvitation || !persistedUser.is_active} onClick={() => void handleSendReset()}>
+                  {pendingKind === "send-reset" ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <KeyRound aria-hidden="true" className="size-4" />}
+                  {pendingKind === "send-reset" ? "Sending…" : "Send password reset"}
+                </CurriculumSecondaryButton>}
               </div>
-              {emailChanged ? <p className="text-sm text-muted-foreground">Save the email change before sending an invitation.</p> : null}
-              {!emailChanged && !persistedUser.email.trim() ? <p className="text-sm text-muted-foreground">Save an email address to enable email invitations.</p> : null}
+              {emailChanged ? <p className="text-sm text-muted-foreground">Save the email change before sending {setupAvailable ? "an invitation" : "a password reset"}.</p> : null}
+              {!emailChanged && !persistedUser.email.trim() ? <p className="text-sm text-muted-foreground">Save an email address to enable {setupAvailable ? "email invitations" : "password resets"}.</p> : null}
             </section>
-            <section aria-labelledby="manual-setup-heading" className="grid gap-2 border-t border-border pt-4">
+            {setupAvailable ? <section aria-labelledby="manual-setup-heading" className="grid gap-2 border-t border-border pt-4">
               <div>
                 <h3 id="manual-setup-heading" className="font-semibold">Manual setup-link fallback</h3>
-                <p className="text-sm text-muted-foreground">Generate a link only when you need to share it through another trusted channel.</p>
+                <p className="text-sm text-muted-foreground">For a Student without email, verify the learner through the school&apos;s approved process before sharing a one-time link through a trusted channel.</p>
               </div>
               <div><CurriculumSecondaryButton type="button" disabled={isPending} onClick={() => void handleGenerate()}>
                 {pendingKind === "generate-link" ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <KeyRound aria-hidden="true" className="size-4" />}
                 {pendingKind === "generate-link" ? "Generating…" : "Generate setup link"}
               </CurriculumSecondaryButton></div>
-            </section>
+            </section> : null}
           </> : invitation ? (
             <Alert variant="success" role="status" aria-live="polite">
-              <AlertTitle>Setup invitation sent</AlertTitle>
-              <AlertDescription><span className="block">Setup email sent to {invitation.recipient}.</span><span className="mt-1 block">Expires <time dateTime={invitation.expiresAt}>{formatExpiry(invitation.expiresAt)}</time></span></AlertDescription>
+              <AlertTitle>{invitation.kind === "reset" ? "Password reset sent" : "Setup invitation sent"}</AlertTitle>
+              <AlertDescription><span className="block">{invitation.kind === "reset" ? "Password reset email" : "Setup email"} sent to {invitation.recipient}.</span><span className="mt-1 block">Expires <time dateTime={invitation.expiresAt}>{formatExpiry(invitation.expiresAt)}</time></span></AlertDescription>
             </Alert>
           ) : generated ? <>
             <Alert variant="success" role="status" aria-live="polite"><AlertDescription>The setup link is ready. This link is shown only once. Copy it before closing.</AlertDescription></Alert>
@@ -285,7 +317,7 @@ export function AdminUserSetupAccessDialog({ open, onOpenChange, user, onUserUpd
           </> : null}
 
           {error ? <Alert ref={errorRef} variant="destructive" role="alert" aria-live="assertive" tabIndex={-1} className="outline-none focus-visible:ring-3 focus-visible:ring-destructive/30"><AlertTitle>We could not complete this request.</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
-          <span role="status" aria-live="polite" className="sr-only">{pendingKind === "save-email" ? "Saving email…" : pendingKind === "send-email" ? "Sending setup email…" : pendingKind === "generate-link" ? "Generating setup link…" : ""}</span>
+          <span role="status" aria-live="polite" className="sr-only">{pendingKind === "save-email" ? "Saving email…" : pendingKind === "send-email" ? "Sending setup email…" : pendingKind === "send-reset" ? "Sending password reset…" : pendingKind === "generate-link" ? "Generating setup link…" : ""}</span>
         </DialogBody>
         <DialogFooter>
           <DialogClose render={<CurriculumSecondaryButton type="button" disabled={isPending} />}>{showingOutcome ? "Done" : "Cancel"}</DialogClose>

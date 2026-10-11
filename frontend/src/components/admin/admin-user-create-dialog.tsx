@@ -39,8 +39,6 @@ const ROLE_LABELS: Record<ManagedRole, string> = {
 interface FormValues {
   username: string;
   role: ManagedRole;
-  password: string;
-  confirmPassword: string;
   first_name: string;
   last_name: string;
   email: string;
@@ -49,24 +47,16 @@ interface FormValues {
 const EMPTY_VALUES: FormValues = {
   username: "",
   role: "TEACHER",
-  password: "",
-  confirmPassword: "",
   first_name: "",
   last_name: "",
   email: "",
 };
 
 function validate(values: FormValues) {
-  const errors: Partial<Record<AdminUserField | "confirmPassword", string>> =
+  const errors: Partial<Record<AdminUserField, string>> =
     {};
   if (!values.username.trim()) {
     errors.username = "Enter a username.";
-  }
-  if (!values.password) {
-    errors.password = "Enter a password.";
-  }
-  if (values.password && values.password !== values.confirmPassword) {
-    errors.confirmPassword = "Passwords do not match.";
   }
   return errors;
 }
@@ -95,7 +85,7 @@ export function AdminUserCreateDialog({
 }: AdminUserCreateDialogProps) {
   const [values, setValues] = useState<FormValues>(EMPTY_VALUES);
   const [fieldErrors, setFieldErrors] = useState<
-    Partial<Record<AdminUserField | "confirmPassword", string>>
+    Partial<Record<AdminUserField, string>>
   >({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
@@ -137,11 +127,11 @@ export function AdminUserCreateDialog({
   ) {
     setValues((current) => ({ ...current, [field]: value }));
     setFieldErrors((current) => {
-      if (!current[field as AdminUserField | "confirmPassword"]) {
+      if (!current[field as AdminUserField]) {
         return current;
       }
       const next = { ...current };
-      delete next[field as AdminUserField | "confirmPassword"];
+      delete next[field as AdminUserField];
       return next;
     });
     setFormError(null);
@@ -174,7 +164,6 @@ export function AdminUserCreateDialog({
         {
           username: values.username.trim(),
           role: values.role,
-          password: values.password,
           first_name: values.first_name.trim(),
           last_name: values.last_name.trim(),
           ...(values.email ? { email: values.email } : {}),
@@ -372,70 +361,9 @@ export function AdminUserCreateDialog({
               ) : null}
             </div>
 
-            <div>
-              <Label htmlFor="admin-user-password" className="text-foreground">
-                Password
-                <RequiredMark />
-              </Label>
-              <Input
-                id="admin-user-password"
-                type="password"
-                autoComplete="new-password"
-                value={values.password}
-                required
-                disabled={isPending}
-                aria-invalid={Boolean(fieldErrors.password)}
-                aria-describedby={
-                  fieldErrors.password ? "admin-user-password-error" : undefined
-                }
-                onChange={(event) => updateField("password", event.target.value)}
-                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
-              />
-              {fieldErrors.password ? (
-                <p
-                  id="admin-user-password-error"
-                  className="mt-1.5 text-sm text-destructive"
-                >
-                  {fieldErrors.password}
-                </p>
-              ) : null}
-            </div>
-
-            <div>
-              <Label
-                htmlFor="admin-user-confirm-password"
-                className="text-foreground"
-              >
-                Confirm password
-                <RequiredMark />
-              </Label>
-              <Input
-                id="admin-user-confirm-password"
-                type="password"
-                autoComplete="new-password"
-                value={values.confirmPassword}
-                required
-                disabled={isPending}
-                aria-invalid={Boolean(fieldErrors.confirmPassword)}
-                aria-describedby={
-                  fieldErrors.confirmPassword
-                    ? "admin-user-confirm-password-error"
-                    : undefined
-                }
-                onChange={(event) =>
-                  updateField("confirmPassword", event.target.value)
-                }
-                className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
-              />
-              {fieldErrors.confirmPassword ? (
-                <p
-                  id="admin-user-confirm-password-error"
-                  className="mt-1.5 text-sm text-destructive"
-                >
-                  {fieldErrors.confirmPassword}
-                </p>
-              ) : null}
-            </div>
+            <p className="text-sm text-muted-foreground">
+              The account starts inactive without a password. Use a one-time setup link so the user can choose a private password, then activate the account.
+            </p>
           </DialogBody>
 
           <DialogFooter>

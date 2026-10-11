@@ -7,6 +7,7 @@ const mockCreateAdminUser = vi.fn();
 const mockIssueAdminAccountSetupToken = vi.fn();
 const mockUpdateAdminUserEmail = vi.fn();
 const mockSendAdminAccountSetupInvitation = vi.fn();
+const mockSendAdminPasswordReset = vi.fn();
 const mockUpdateAdminUserStatus = vi.fn();
 
 vi.mock("@/lib/accounts/client", () => ({
@@ -18,6 +19,7 @@ vi.mock("@/lib/accounts/client", () => ({
     mockUpdateAdminUserEmail(...args),
   sendAdminAccountSetupInvitation: (...args: unknown[]) =>
     mockSendAdminAccountSetupInvitation(...args),
+  sendAdminPasswordReset: (...args: unknown[]) => mockSendAdminPasswordReset(...args),
   updateAdminUserStatus: (...args: unknown[]) =>
     mockUpdateAdminUserStatus(...args),
 }));
@@ -32,6 +34,7 @@ const TEACHER = {
   first_name: "Terry",
   last_name: "Teach",
   email: "teacher@example.com",
+  setup_available: true,
 };
 
 const INACTIVE_STUDENT = {
@@ -50,6 +53,7 @@ beforeEach(() => {
   mockIssueAdminAccountSetupToken.mockReset();
   mockUpdateAdminUserEmail.mockReset();
   mockSendAdminAccountSetupInvitation.mockReset();
+  mockSendAdminPasswordReset.mockReset();
   mockUpdateAdminUserStatus.mockReset();
 });
 
@@ -341,11 +345,6 @@ describe("AdminUsersPage", () => {
     await user.click(screen.getByRole("button", { name: /add user/i }));
     const dialog = await screen.findByRole("dialog", { name: /add user/i });
     await user.type(within(dialog).getByLabelText(/^username/i), "new-teacher");
-    await user.type(within(dialog).getByLabelText(/^password/i), "Correct-Horse-42");
-    await user.type(
-      within(dialog).getByLabelText(/confirm password/i),
-      "Correct-Horse-42",
-    );
     await user.click(within(dialog).getByRole("button", { name: /create user/i }));
 
     expect(

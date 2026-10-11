@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { completeAccountSetup } from "@/lib/accounts/client";
+import { completeAccountSetup, completePasswordReset } from "@/lib/accounts/client";
 
 interface FieldErrors {
   token?: string;
@@ -40,7 +40,8 @@ function getFormError(status: number, message: string | null): string {
   return "We could not complete account setup. Please try again.";
 }
 
-export function AccountSetupForm() {
+export function AccountSetupForm({ mode = "setup" }: { mode?: "setup" | "reset" }) {
+  const isReset = mode === "reset";
   const [fragmentChecked, setFragmentChecked] = useState(false);
   const [capturedToken, setCapturedToken] = useState<string | null>(null);
   const [manualToken, setManualToken] = useState("");
@@ -93,7 +94,7 @@ export function AccountSetupForm() {
 
     const token = capturedToken ?? manualToken;
     const nextErrors: FieldErrors = {};
-    if (!token) nextErrors.token = "Enter your setup code.";
+    if (!token) nextErrors.token = isReset ? "Enter your reset code." : "Enter your setup code.";
     if (!password) nextErrors.password = "Enter a new password.";
     if (!confirmPassword) {
       nextErrors.confirmPassword = "Confirm your new password.";
@@ -113,7 +114,7 @@ export function AccountSetupForm() {
     requestGenerationRef.current = generation;
 
     try {
-      const result = await completeAccountSetup(
+      const result = await (isReset ? completePasswordReset : completeAccountSetup)(
         { token, password },
         controller.signal,
       );
@@ -137,7 +138,7 @@ export function AccountSetupForm() {
       }
 
       const nextFieldErrors = {
-        token: result.fieldErrors.token ? TOKEN_ERROR : undefined,
+        token: result.fieldErrors.token ? (isReset ? "This reset link is invalid or expired." : TOKEN_ERROR) : undefined,
         password: result.fieldErrors.password,
       };
       setFieldErrors(nextFieldErrors);
@@ -156,7 +157,7 @@ export function AccountSetupForm() {
       ) {
         return;
       }
-      setFormError("We could not complete account setup. Please try again.");
+      setFormError(isReset ? "We could not reset your password. Please try again." : "We could not complete account setup. Please try again.");
       focusFeedback();
     } finally {
       if (requestGenerationRef.current === generation) {
@@ -174,10 +175,10 @@ export function AccountSetupForm() {
           <KeyRound aria-hidden="true" className="size-5" />
         </div>
         <CardTitle className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-          Set up your account
+          {isReset ? "Reset your password" : "Set up your account"}
         </CardTitle>
         <CardDescription className="text-sm leading-6">
-          Create a password to finish setting up your SkillTrack access.
+          {isReset ? "Choose a new password for your SkillTrack account." : "Create a password to finish setting up your SkillTrack access."}
         </CardDescription>
       </CardHeader>
 
@@ -197,9 +198,9 @@ export function AccountSetupForm() {
               <div className="flex items-start gap-3">
                 <CheckCircle2 aria-hidden="true" className="mt-0.5 size-5" />
                 <div>
-                  <p className="font-semibold">Password set successfully.</p>
+                  <p className="font-semibold">{isReset ? "Password reset successfully." : "Password set successfully."}</p>
                   <p className="mt-1 text-sm leading-6">
-                    You can now sign in with your SkillTrack account.
+                    If your school has activated the account, you can sign in. Otherwise, ask an administrator to activate it.
                   </p>
                 </div>
               </div>
@@ -232,7 +233,7 @@ export function AccountSetupForm() {
             <form className="space-y-5" noValidate onSubmit={handleSubmit}>
               {!fragmentChecked ? (
                 <p role="status" className="text-sm text-muted-foreground">
-                  Preparing account setup…
+                  {isReset ? "Preparing password reset…" : "Preparing account setup…"}
                 </p>
               ) : capturedToken ? (
                 <div
@@ -241,14 +242,14 @@ export function AccountSetupForm() {
                     fieldErrors.token ? "setup-token-error" : undefined
                   }
                 >
-                  <p className="font-medium">Setup link ready.</p>
+                  <p className="font-medium">{isReset ? "Reset link ready." : "Setup link ready."}</p>
                   <p className="mt-1 leading-5 text-sky-800/80 dark:text-sky-200/80">
-                    Your setup code was captured securely for this session.
+                    Your {isReset ? "reset" : "setup"} code was captured securely for this session.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <Label htmlFor="setup-token">Setup code</Label>
+                  <Label htmlFor="setup-token">{isReset ? "Reset code" : "Setup code"}</Label>
                   <Input
                     id="setup-token"
                     name="token"
@@ -387,8 +388,8 @@ export function AccountSetupForm() {
                 className="mt-0.5 size-4 shrink-0 text-sky-700 dark:text-sky-300"
               />
               <p>
-                Your setup code and new password are sent only through
-                SkillTrack&apos;s same-origin account setup endpoint.
+                Your {isReset ? "reset" : "setup"} code and new password are sent only through
+                SkillTrack&apos;s same-origin account endpoint.
               </p>
             </div>
           </>

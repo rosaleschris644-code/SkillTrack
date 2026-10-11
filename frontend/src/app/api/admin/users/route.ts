@@ -4,6 +4,9 @@ import {
   handleAccountsMutation,
 } from "@/lib/accounts/handlers";
 import { parseAdminUserList, parseAdminUserRecord } from "@/lib/accounts/types";
+import { readJsonObject } from "@/lib/assessments/validation";
+import { authJsonResponse } from "@/lib/auth/responses";
+import { validateMutationOrigin } from "@/lib/auth/origin";
 
 const DJANGO_ADMIN_USERS_PATH = "/api/auth/admin/users/";
 const ALLOWED_PARAMS = ["search", "role", "status"] as const;
@@ -24,12 +27,19 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const originError = validateMutationOrigin(request);
+  if (originError) return originError;
+  const parsed = await readJsonObject(request.clone());
+  if (parsed.error) return parsed.error;
+  if ("password" in parsed.body) return authJsonResponse(
+    { non_field_errors: ["This request has unknown fields."] },
+    { status: 400 },
+  );
   return handleAccountsMutation(
     request,
     DJANGO_ADMIN_USERS_PATH,
     "POST",
     parseAdminUserRecord,
     PASSTHROUGH_STATUSES,
-    { allowPasswordValidationError: true },
   );
 }

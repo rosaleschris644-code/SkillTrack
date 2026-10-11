@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mockIssueAdminAccountSetupToken = vi.fn();
 const mockUpdateAdminUserEmail = vi.fn();
 const mockSendAdminAccountSetupInvitation = vi.fn();
+const mockSendAdminPasswordReset = vi.fn();
 
 vi.mock("@/lib/accounts/client", () => ({
   issueAdminAccountSetupToken: (...args: unknown[]) =>
@@ -14,6 +15,7 @@ vi.mock("@/lib/accounts/client", () => ({
     mockUpdateAdminUserEmail(...args),
   sendAdminAccountSetupInvitation: (...args: unknown[]) =>
     mockSendAdminAccountSetupInvitation(...args),
+  sendAdminPasswordReset: (...args: unknown[]) => mockSendAdminPasswordReset(...args),
 }));
 
 import { AdminUserSetupAccessDialog } from "@/components/admin/admin-user-setup-access-dialog";
@@ -27,6 +29,7 @@ const ACTIVE_USER: AdminUserRecord = {
   first_name: "Terry",
   last_name: "Teach",
   email: "teacher@example.com",
+  setup_available: true,
 };
 
 const EXPIRES_AT = "2026-09-16T08:30:00Z";
@@ -65,6 +68,7 @@ beforeEach(() => {
   mockIssueAdminAccountSetupToken.mockReset();
   mockUpdateAdminUserEmail.mockReset();
   mockSendAdminAccountSetupInvitation.mockReset();
+  mockSendAdminPasswordReset.mockReset();
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -72,6 +76,28 @@ beforeEach(() => {
 });
 
 describe("AdminUserSetupAccessDialog", () => {
+  it("sends an explicit password reset only for an active account with saved email", async () => {
+    mockSendAdminPasswordReset.mockResolvedValue({ ok: true, status: 201, data: { expires_at: EXPIRES_AT } });
+    const user = userEvent.setup();
+    renderDialog({ ...ACTIVE_USER, setup_available: false });
+    await user.click(screen.getByRole("button", { name: "Send password reset" }));
+    expect(mockSendAdminPasswordReset).toHaveBeenCalledWith(5, expect.any(AbortSignal));
+    expect(await screen.findByText("Password reset sent")).toBeInTheDocument();
+    expect(mockSendAdminPasswordReset).toHaveBeenCalledTimes(1);
+    expect(mockSendAdminAccountSetupInvitation).not.toHaveBeenCalled();
+  });
+
+  it("does not offer a reset for an inactive or email-less account", () => {
+    renderDialog({ ...ACTIVE_USER, setup_available: false, is_active: false, email: "" });
+    expect(screen.getByRole("button", { name: "Send password reset" })).toBeDisabled();
+  });
+
+  it("does not offer setup links to an established password holder", () => {
+    renderDialog({ ...ACTIVE_USER, setup_available: false });
+    expect(screen.queryByRole("button", { name: "Send setup email" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Generate setup link" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send password reset" })).toBeEnabled();
+  });
   it("starts with account context and the reissue warning without generating", () => {
     renderDialog();
 
@@ -274,7 +300,7 @@ describe("AdminUserSetupAccessDialog", () => {
 
     expect(
       screen.getByText(
-        "This account is inactive and cannot sign in until it is activated.",
+        "This account is inactive. After password setup, an administrator must activate it before sign-in.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -298,7 +324,7 @@ describe("AdminUserSetupAccessDialog", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "This account is inactive and cannot sign in until it is activated.",
+        "This account is inactive. After password setup, an administrator must activate it before sign-in.",
       ),
     ).toBeInTheDocument();
   });

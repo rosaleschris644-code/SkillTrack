@@ -98,6 +98,7 @@ class AdminUserListAPITests(APITestCase):
                 "first_name",
                 "last_name",
                 "email",
+                "setup_available",
             },
         )
         self.assertEqual(row["email"], "teacher@example.com")
@@ -176,7 +177,6 @@ class AdminUserCreateAPITests(APITestCase):
         values = {
             "username": "new-teacher",
             "role": "TEACHER",
-            "password": "Correct-Horse-Battery-42",
         }
         values.update(overrides)
         return values
@@ -187,7 +187,8 @@ class AdminUserCreateAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["role"], "TEACHER")
-        self.assertTrue(response.data["is_active"])
+        self.assertFalse(response.data["is_active"])
+        self.assertTrue(response.data["setup_available"])
 
     def test_admin_can_create_student(self):
         self.authenticate()
@@ -249,7 +250,7 @@ class AdminUserCreateAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(set(response.data), {"email"})
 
-    def test_password_is_hashed_and_usable_and_never_returned(self):
+    def test_creation_has_unusable_password_and_never_returns_credentials(self):
         self.authenticate()
         response = self.client.post(self.url(), self.valid_payload())
 
@@ -257,8 +258,8 @@ class AdminUserCreateAPITests(APITestCase):
 
         user_model = get_user_model()
         created = user_model.objects.get(username="new-teacher")
-        self.assertNotEqual(created.password, "Correct-Horse-Battery-42")
-        self.assertTrue(created.check_password("Correct-Horse-Battery-42"))
+        self.assertFalse(created.has_usable_password())
+        self.assertFalse(created.is_active)
 
     def test_duplicate_username_is_rejected(self):
         self.authenticate()
@@ -303,15 +304,16 @@ class AdminUserCreateAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_weak_password_is_rejected(self):
+    def test_any_admin_supplied_password_is_rejected(self):
         self.authenticate()
-        response = self.client.post(
-            self.url(),
-            self.valid_payload(username="weak-pw-user", password="12345678"),
-        )
-
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("password", response.data)
+        for supplied in ("12345678", "", "Correct-Horse-Battery-42"):
+            with self.subTest(supplied=supplied):
+                response = self.client.post(
+                    self.url(),
+                    self.valid_payload(username="no-admin-password", password=supplied),
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertFalse(get_user_model().objects.filter(username="no-admin-password").exists())
 
     def test_non_admin_creation_is_forbidden(self):
         self.authenticate(self.teacher)
@@ -386,6 +388,18 @@ class AdminUserStatusAPITests(APITestCase):
         self.assertTrue(response.data["is_active"])
         student.refresh_from_db()
         self.assertTrue(student.is_active)
+
+    def test_admin_cannot_activate_passwordless_unset_account(self):
+        student = get_user_model().objects.create_user(
+            username="status-unset-student", password=None,
+            role=get_user_model().Role.STUDENT, is_active=False,
+        )
+        self.authenticate()
+        response = self.client.patch(self.url(student.id), {"is_active": True}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        student.refresh_from_db()
+        self.assertFalse(student.is_active)
+        self.assertFalse(student.has_usable_password())
 
     def test_admin_account_cannot_be_mutated_through_this_endpoint(self):
         self.authenticate()

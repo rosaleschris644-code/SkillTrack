@@ -1,13 +1,18 @@
-from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.tokens import TokenError
+from django.db import transaction
 
 from .models import User
 from .services import InvalidAccountSetupToken
 from .services import consume_account_setup_token
+from .services import consume_password_reset_token
+from .services import InvalidPasswordResetToken
 
 # The v1 Admin User Management surface manages only these three roles.
 # ADMIN accounts are deliberately never listed, created, or mutated
@@ -43,6 +48,11 @@ class AdminUserListSerializer(serializers.ModelSerializer):
     the fields the Admin Users UI needs to display and act on.
     """
 
+    setup_available = serializers.SerializerMethodField()
+
+    def get_setup_available(self, obj):
+        return not obj.has_usable_password()
+
     class Meta:
         model = User
         fields = (
@@ -53,6 +63,7 @@ class AdminUserListSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "email",
+            "setup_available",
         )
         read_only_fields = fields
 
@@ -60,17 +71,13 @@ class AdminUserListSerializer(serializers.ModelSerializer):
 class AdminUserCreateSerializer(serializers.Serializer):
     """Creates one TEACHER/STUDENT/PARENT account for the Admin Users UI.
 
-    A plain ``Serializer`` rather than a ``ModelSerializer``: password
-    hashing must go through ``User.objects.create_user()``, not a
-    ModelSerializer's default unhashed instance construction, so this
-    validates the input shape and hands the actual creation to ``save()``.
+    Managed users choose their own password through a one-time setup link.
     """
 
     username = serializers.CharField(max_length=150)
     role = serializers.ChoiceField(
         choices=[(role.value, role.label) for role in MANAGED_ROLES],
     )
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
     first_name = serializers.CharField(
         max_length=150, required=False, allow_blank=True, default="",
     )
@@ -89,22 +96,15 @@ class AdminUserCreateSerializer(serializers.Serializer):
             )
         return value
 
-    def validate_password(self, value):
-        try:
-            validate_password(value)
-        except DjangoValidationError as exc:
-            raise serializers.ValidationError(list(exc.messages)) from exc
-        return value
-
     def create(self, validated_data):
         return User.objects.create_user(
             username=validated_data["username"],
-            password=validated_data["password"],
+            password=None,
             role=validated_data["role"],
             first_name=validated_data.get("first_name", ""),
             last_name=validated_data.get("last_name", ""),
             email=validated_data.get("email", ""),
-            is_active=True,
+            is_active=False,
         )
 
 
@@ -193,10 +193,67 @@ class AccountSetupCompleteSerializer(serializers.Serializer):
 
 
 class LoginSerializer(TokenObtainPairSerializer):
+    @transaction.atomic
     def validate(self, attrs):
+        # Serialize issuance with a password reset's revocation sweep.
+        User.objects.select_for_update().filter(
+            username=attrs.get("username"),
+        ).first()
         data = super().validate(attrs)
         data["user"] = UserSerializer(self.user).data
         return data
+
+
+class LockedRefreshSerializer(TokenRefreshSerializer):
+    @transaction.atomic
+    def validate(self, attrs):
+        # Decode only to locate the owner; the parent revalidates the token
+        # after acquiring the same User lock used by password reset.
+        candidate = RefreshToken(attrs["refresh"])
+        user_id = candidate.payload.get(api_settings.USER_ID_CLAIM)
+        if user_id is None or not User.objects.select_for_update().filter(
+            **{api_settings.USER_ID_FIELD: user_id},
+        ).exists():
+            raise AuthenticationFailed("No active account found for the given token.")
+        return super().validate(attrs)
+
+
+INVALID_RESET_TOKEN_ERROR = "This reset link is invalid or expired."
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+
+    def validate(self, attrs):
+        if set(self.initial_data) != {"username", "email"}:
+            raise serializers.ValidationError(UNKNOWN_FIELDS_ERROR)
+        return attrs
+
+
+class PasswordResetCompleteSerializer(serializers.Serializer):
+    token = serializers.CharField(write_only=True, trim_whitespace=False)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate(self, attrs):
+        if set(self.initial_data) != {"token", "password"}:
+            raise serializers.ValidationError(UNKNOWN_FIELDS_ERROR)
+        return attrs
+
+    def create(self, validated_data):
+        try:
+            return consume_password_reset_token(
+                raw_token=validated_data["token"],
+                new_password=validated_data["password"],
+            )
+        except InvalidPasswordResetToken as exc:
+            raise serializers.ValidationError(
+                {"token": [INVALID_RESET_TOKEN_ERROR]},
+            ) from exc
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(
+                {"password": list(exc.messages)},
+            ) from exc
 
 
 class LogoutSerializer(serializers.Serializer):

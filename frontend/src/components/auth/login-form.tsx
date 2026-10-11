@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -419,6 +420,12 @@ export function LoginForm({
                 {fieldErrors.password}
               </p>
             ) : null}
+          </div>
+
+          <div className="text-right">
+            <Link href="/forgot-password" className="text-sm font-medium text-sky-800 underline dark:text-sky-300">
+              Forgot password?
+            </Link>
           </div>
 
           <Button
