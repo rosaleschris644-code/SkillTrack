@@ -3967,15 +3967,35 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 **Coverage limitations.** Parent relationship verification persistence passed automated tests but was deliberately not manually confirmed in production because relationship authorization had not been established. New Teacher account creation was previewed, not manually confirmed in production. Neither path is claimed as manually verified.
 
-**Next bounded scope.** Area 5 Slice B remains pending: secure forgot-password and reset-password completion with expiring single-use links and token handling; blacklisting outstanding refresh tokens after a successful reset; Admin resend-invitation and send-password-reset actions; account creation and activation alignment; and secure school-assisted activation for Students without email. Existing access JWTs may remain valid for up to 15 minutes in v1; immediate access-token revocation and OTP are out of scope.
+**Superseded next-scope note.** Area 5 Slice B was the next bounded scope at this Slice A checkpoint. It is now complete in Section 12.50; this paragraph is retained only to preserve the Slice A handoff boundary.
+
+### 12.50 Phase 2 Area 5, Slice B: Password Reset & Account Access
+
+**Status:** COMPLETE within the approved Slice B scope — implemented, committed, deployed, and controlled production QA passed, subject to the limitations below.
+
+**Backend and frontend implementation commit:** `b6db4d6ff4599518cd17019729729d9eae2e00f6` — `feat: complete area 5 password reset and account access` (33 files changed).
+
+**Implemented functionality.** SkillTrack now provides a public forgot-password request using username plus account email, with a generic response that does not disclose whether an account exists. Password-reset tokens are single-use, expire after one hour, and are stored only as SHA-256 digests. Reset completion applies password validation and blacklists outstanding SimpleJWT refresh tokens after a successful password change. Administrators can send password-reset emails and send or resend account-setup invitations. Admin-created Teacher, Student, and Parent accounts begin passwordless; activation follows password setup. A school-assisted one-time setup-link fallback supports users without email. Password-reset requests use one IP-keyed throttle for both authenticated and unauthenticated callers. Existing access JWTs are not immediately revoked and may remain valid until expiration, up to approximately 15 minutes.
+
+**Frontend UI correction:** `662827017d04b9b877f3189bc1914266011733c2` — `fix: align password recovery UI with auth design` (five frontend files changed). Forgot Password and Reset Password now share an authentication-recovery layout consistent with SkillTrack's Ocean Blue two-column sign-in and setup experience. The pages retain responsive behavior, light/dark theme support, and the theme toggle. Authentication contracts and reset-token handling were unchanged by this presentation correction.
+
+**Automated verification.** The reported complete implementation regression passed **1,973/1,973 backend tests** and **1,998/1,998 frontend tests across 168 files**, for **3,971 tests passed**. TypeScript, ESLint, Django system check, migration-drift verification, and Git whitespace checks passed. The final UI correction passed **14/14 focused tests**. The complete implementation regression preceded the final focused B3 throttling correction; the password-reset regression passed afterward. The complete suites are not claimed as rerun after every final edit.
+
+**Production release.** GitHub `main` contains UI correction commit `6628270`. Render verified backend implementation commit `b6db4d6` LIVE, and Vercel verified frontend UI correction commit `6628270` READY in production. Render build logs confirmed successful application of migration `accounts.0003_accountsetuptoken_password_reset`.
+
+**Controlled production QA.** A nonexistent forgot-password identity returned the generic confirmation. A dedicated passwordless Parent QA account (`qa_recovery_parent_1011`) received a Gmail setup invitation; the setup link opened, its token was captured, an initial password was configured, the Administrator activated the account, and the initial login succeeded. The active account then received a password-reset email; its reset link opened, its token was captured, and a new password was configured. Login with the new password succeeded, login with the old password was rejected, and the consumed reset link could not be reused. No password, email token, reset URL, or other secret is recorded here.
+
+**Coverage limitations.** Production QA proved single use but did not wait one hour to exercise expiry. Refresh-token blacklisting passed automated verification but production session revocation was not separately exercised. The setup-invitation email used in QA was exercised; the Admin-issued password-reset email action and manual no-email setup fallback are implemented but were not individually exercised in production. Visual production QA covered desktop dark mode; mobile and light mode were not manually verified. This was controlled smoke testing, not exhaustive security testing.
+
+**Roadmap status.** Area 5 Slice A and Slice B are complete within their approved bounded scopes. This does not complete the full Phase 2 roadmap or authorize another implementation area; the next approved roadmap area must be selected separately.
 
 ## 13. Work Currently in Progress
 
-### 13.1 Phase 2 Area 5 Slice A complete; Slice B pending
+### 13.1 Phase 2 Area 5 Slices A and B complete
 
 #### Current state
 
-Phase 2 Area 5 Slice A Bulk Import Matching and Verified Parent Relationships is complete within its approved scope at `770bb15bd67de62e1938161ac2ceac954bffce02` (Section 12.49). Area 5 Slice B is the next approved implementation scope, as bounded in Section 12.49 and Section 14.1; it has not been implemented. Phase 2 Area 10 Slice 4 and Areas 11, 12, and 13 remain complete in their recorded scopes.
+Phase 2 Area 5 Slice A Bulk Import Matching and Verified Parent Relationships is complete within its approved scope at `770bb15bd67de62e1938161ac2ceac954bffce02` (Section 12.49). Area 5 Slice B Password Reset & Account Access is complete through implementation commit `b6db4d6ff4599518cd17019729729d9eae2e00f6` and UI correction commit `662827017d04b9b877f3189bc1914266011733c2` (Section 12.50). No implementation is currently in progress, and the next roadmap area must be authorized separately. Phase 2 Area 10 Slice 4 and Areas 11, 12, and 13 remain complete in their recorded scopes.
 
 #### Historical status through Section 12.39
 
@@ -4003,9 +4023,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Immediate next task
 
-#### A. Phase 2 Area 5 Slice A complete; Slice B pending
+#### A. Phase 2 Area 5 Slices A and B complete
 
-**Superseding roadmap status.** Section 12.49 records completed Area 5 Slice A and its production-QA limitations. Area 5 Slice B is the next approved bounded scope: expiring single-use forgot/reset-password links and completion, reset-token handling, blacklisting outstanding refresh tokens after successful reset, Admin resend-invitation and send-password-reset actions, account creation/activation alignment, and secure school-assisted activation for Students without email. Existing access JWTs may remain valid for up to 15 minutes in v1; immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively. Do not infer additional scope from this roadmap update.
+**Superseding roadmap status.** Sections 12.49 and 12.50 record completed Area 5 Slices A and B and their production-QA limitations. Existing access JWTs may remain valid for up to approximately 15 minutes; immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively. No next implementation area is authorized by this completion record; it must be selected separately.
 
 #### Historical roadmap through Section 12.39
 
@@ -5530,7 +5550,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The current latest milestone is Phase 2 Area 5 Slice A Bulk Import Matching and Verified Parent Relationships, complete at `770bb15bd67de62e1938161ac2ceac954bffce02` (Section 12.49). The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
+The current latest milestone is Phase 2 Area 5 Slice B Password Reset & Account Access, complete through implementation commit `b6db4d6ff4599518cd17019729729d9eae2e00f6` and UI correction commit `662827017d04b9b877f3189bc1914266011733c2` (Section 12.50). The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
 
 The latest completed work is **Phase 2 Area 12 Question Bank and Assessment Reuse**, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -5680,7 +5700,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-Current answer: no implementation is in progress; Area 5 Slice A is complete at the current `770bb15bd67de62e1938161ac2ceac954bffce02` checkpoint, and Area 5 Slice B is the next approved bounded scope (Sections 12.49 and 14.1). The older Area 12 checkpoint statement immediately below is superseded historical wording.
+Current answer: no implementation is in progress. Area 5 Slices A and B are complete through the current `662827017d04b9b877f3189bc1914266011733c2` checkpoint (Sections 12.49 and 12.50). The next roadmap area must be selected and authorized separately. The older Area 12 checkpoint statement immediately below is superseded historical wording.
 
 No feature implementation is currently in progress. Phase 2 Area 12 Question Bank and Assessment Reuse is complete through the committed `ccc41cb feat: duplicate assessments as drafts` checkpoint plus the final unstaged short-viewport dialog correction under independent review. No next feature area has been selected.
 
@@ -5690,7 +5710,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Phase 2 Area 5 Slice A is complete through Section 12.49. Area 5 Slice B is the next approved implementation scope, bounded in Sections 12.49 and 14.1; verify the current repository before starting it. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, Randomization, Question Bank, or Teacher Batch Review behavior without a confirmed defect.
+Phase 2 Area 5 Slices A and B are complete through Sections 12.49 and 12.50. No next implementation area is authorized by this handoff update; select it separately after verifying the current repository. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, Randomization, Question Bank, Teacher Batch Review, bulk-import, or account-recovery behavior without a confirmed defect.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6169,10 +6189,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Phase 2 Area 12: Question Bank and Assessment Reuse (Section 12.46)
 - Phase 2 Area 10, Slice 4: Teacher Batch Review (Section 12.48)
 - Phase 2 Area 5, Slice A: Bulk Import Matching and Verified Parent Relationships (Section 12.49)
+- Phase 2 Area 5, Slice B: Password Reset & Account Access (Section 12.50)
 
 ### Current status
 
-Current committed source checkpoint: `770bb15bd67de62e1938161ac2ceac954bffce02` (Section 12.49). Phase 2 Area 5 Slice A is complete within its approved scope, with the production-QA limitations recorded there. Area 5 Slice B is the next approved bounded scope and remains pending. Area 10 Slice 4 and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this checkpoint.
+Current committed source checkpoint: `662827017d04b9b877f3189bc1914266011733c2` (Section 12.50). Phase 2 Area 5 Slices A and B are complete within their approved scopes, with their production-QA limitations recorded in Sections 12.49 and 12.50. No next implementation area is currently authorized. Area 10 Slice 4 and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this checkpoint.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6260,7 +6281,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Phase 2 Area 5 Slice A is complete within its approved scope (Section 12.49). Area 5 Slice B is the next approved bounded implementation scope and remains pending (Sections 12.49 and 14.1). Do not infer additional work beyond that scope; other deferred items remain as recorded in their milestone sections.
+Phase 2 Area 5 Slices A and B are complete within their approved scopes (Sections 12.49 and 12.50). No next implementation area is authorized by this documentation checkpoint; select and scope it separately. Other deferred items remain as recorded in their milestone sections.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
