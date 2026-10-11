@@ -1606,12 +1606,38 @@ class StudentRecommendationSerializer(serializers.Serializer):
         return obj.final_content != obj.generated_content
 
 
+class TeacherDashboardGradingAttentionSerializer(serializers.Serializer):
+    assessment_id = serializers.IntegerField(min_value=1, read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    assessment_status = serializers.ChoiceField(
+        choices=(Assessment.Status.PUBLISHED, Assessment.Status.CLOSED),
+        read_only=True,
+    )
+    responses_needing_review = serializers.IntegerField(
+        min_value=0,
+        read_only=True,
+    )
+
+
+class TeacherDashboardActiveAssessmentSerializer(serializers.Serializer):
+    assessment_id = serializers.IntegerField(min_value=1, read_only=True)
+    title = serializers.CharField(read_only=True)
+    subject = serializers.CharField(read_only=True)
+    grade_level = serializers.CharField(read_only=True)
+    assigned_students = serializers.IntegerField(min_value=0, read_only=True)
+    submitted_students = serializers.IntegerField(min_value=0, read_only=True)
+    responses_needing_review = serializers.IntegerField(
+        min_value=0,
+        read_only=True,
+    )
+
+
 class TeacherDashboardSummarySerializer(serializers.Serializer):
-    """Small, owner-scoped counts for the teacher/admin workspace landing.
+    """Owner-scoped operational summary for the teacher/admin landing.
 
     A plain ``Serializer`` rather than a ``ModelSerializer``: the source is
-    a synthetic dict of counts (see ``get_teacher_dashboard_summary``), not
-    a single model instance.
+    a synthetic aggregate payload (see ``get_teacher_dashboard_summary``),
+    not a single model instance.
     """
 
     assessments_total = serializers.IntegerField()
@@ -1620,6 +1646,10 @@ class TeacherDashboardSummarySerializer(serializers.Serializer):
     assignments_total = serializers.IntegerField()
     submissions_total = serializers.IntegerField()
     recommendations_pending = serializers.IntegerField()
+    responses_needing_review = serializers.IntegerField(min_value=0)
+    parent_requests_pending = serializers.IntegerField(min_value=0)
+    grading_attention = TeacherDashboardGradingAttentionSerializer(many=True)
+    active_assessments = TeacherDashboardActiveAssessmentSerializer(many=True)
 
 
 AI_QUESTION_DRAFT_DIFFICULTIES = ("easy", "medium", "hard")

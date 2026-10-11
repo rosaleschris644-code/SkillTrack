@@ -3392,33 +3392,143 @@ def get_student_recommendation(assignment_id, student) -> ResultRecommendation:
 
 
 def get_teacher_dashboard_summary(actor) -> dict:
-    """Small, owner-scoped counts for the teacher/admin workspace landing.
+    """Owner-scoped operational data for the teacher/admin workspace landing.
 
-    Every count is filtered to the actor's own assessments, the same
+    Every value is filtered to the actor's own assessments, the same
     ``created_by=actor`` scoping every other teacher view in this module
     uses. There is no not-found case: a teacher who owns nothing simply
-    gets all-zero counts.
+    gets all-zero counts and empty previews.
+
+    Preview queries are deliberately capped and contain aggregate assessment
+    metadata only. Overall counts always cover the full authorized dataset.
     """
     assessments = Assessment.objects.filter(created_by=actor)
+    assessment_counts = assessments.aggregate(
+        assessments_total=Count("id"),
+        assessments_draft=Count(
+            "id",
+            filter=Q(status=Assessment.Status.DRAFT),
+        ),
+        assessments_published=Count(
+            "id",
+            filter=Q(status=Assessment.Status.PUBLISHED),
+        ),
+    )
+
+    owned_submissions = Submission.objects.filter(
+        assignment__assessment__created_by=actor,
+    )
+    submission_counts = owned_submissions.aggregate(
+        # This query also joins ParentReportRequest below. Keep the historical
+        # Submission-row total independent of how many parents requested it.
+        submissions_total=Count("id", distinct=True),
+        responses_needing_review=Count(
+            "id",
+            filter=Q(
+                status=Submission.Status.SUBMITTED,
+                assignment__assessment__status__in=(
+                    Assessment.Status.PUBLISHED,
+                    Assessment.Status.CLOSED,
+                ),
+            ),
+            distinct=True,
+        ),
+        parent_requests_pending=Count(
+            "parent_report_requests",
+            filter=Q(parent_report_requests__status="PENDING"),
+            distinct=True,
+        ),
+    )
+
+    grading_attention = list(
+        assessments.filter(
+            status__in=(Assessment.Status.PUBLISHED, Assessment.Status.CLOSED),
+        )
+        .annotate(
+            responses_needing_review=Count(
+                "student_assignments__submissions",
+                filter=Q(
+                    student_assignments__submissions__status=(
+                        Submission.Status.SUBMITTED
+                    ),
+                ),
+                distinct=True,
+            ),
+        )
+        .filter(responses_needing_review__gt=0)
+        .order_by("-responses_needing_review", "-updated_at", "-id")
+        .values(
+            "id",
+            "title",
+            "status",
+            "responses_needing_review",
+        )[:5]
+    )
+    for item in grading_attention:
+        item["assessment_id"] = item.pop("id")
+        item["assessment_title"] = item.pop("title")
+        item["assessment_status"] = item.pop("status")
+
+    submitted_statuses = (
+        Submission.Status.SUBMITTED,
+        Submission.Status.SCORED,
+        Submission.Status.RESULT_PUBLISHED,
+    )
+    active_assessments = list(
+        assessments.filter(status=Assessment.Status.PUBLISHED)
+        .annotate(
+            assigned_students=Count("student_assignments", distinct=True),
+            submitted_students=Count(
+                "student_assignments",
+                filter=Q(
+                    student_assignments__submissions__status__in=(
+                        submitted_statuses
+                    ),
+                ),
+                distinct=True,
+            ),
+            responses_needing_review=Count(
+                "student_assignments__submissions",
+                filter=Q(
+                    student_assignments__submissions__status=(
+                        Submission.Status.SUBMITTED
+                    ),
+                ),
+                distinct=True,
+            ),
+        )
+        .order_by("-updated_at", "-id")
+        .values(
+            "id",
+            "title",
+            "subject",
+            "grade_level",
+            "assigned_students",
+            "submitted_students",
+            "responses_needing_review",
+        )[:5]
+    )
+    for item in active_assessments:
+        item["assessment_id"] = item.pop("id")
 
     return {
-        "assessments_total": assessments.count(),
-        "assessments_draft": assessments.filter(
-            status=Assessment.Status.DRAFT,
-        ).count(),
-        "assessments_published": assessments.filter(
-            status=Assessment.Status.PUBLISHED,
-        ).count(),
+        **assessment_counts,
         "assignments_total": StudentAssessmentAssignment.objects.filter(
             assessment__created_by=actor,
         ).count(),
-        "submissions_total": Submission.objects.filter(
-            assignment__assessment__created_by=actor,
-        ).count(),
+        "submissions_total": submission_counts["submissions_total"],
         "recommendations_pending": ResultRecommendation.objects.filter(
             submission__assignment__assessment__created_by=actor,
             status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
         ).count(),
+        "responses_needing_review": submission_counts[
+            "responses_needing_review"
+        ],
+        "parent_requests_pending": submission_counts[
+            "parent_requests_pending"
+        ],
+        "grading_attention": grading_attention,
+        "active_assessments": active_assessments,
     }
 
 
