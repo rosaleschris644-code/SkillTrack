@@ -3953,13 +3953,29 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 **Scope boundary.** This milestone does not add backend batch review, automatic grading, or bulk finalization. No new Phase 2 area is selected by this completion record.
 
+### 12.49 Phase 2 Area 5, Slice A: Bulk Import Matching and Verified Parent Relationships
+
+**Status:** COMPLETE within the approved Slice A scope — implemented, committed, deployed, and executed production QA passed, subject to the limitations below.
+
+**Implementation commit:** `770bb15bd67de62e1938161ac2ceac954bffce02`.
+
+**Implemented functionality.** The guided CSV/XLSX workflow imports Students, Teachers, and Parents. It matches existing accounts by exact case-insensitive username, checks role, active status, and supplied identity fields, and never silently changes a matched account. Student rosters can enroll an existing Student, while an identical enrollment is reported as an explicit no-op. Parent files require `student_username` to identify an existing active Student; preview distinguishes new, unverified, and already-verified Parent–Student links. Parent confirmation requires an explicit Admin attestation before the exact relationships are verified. Confirmation revalidates current data and applies changes transactionally. Strict backend, BFF, and frontend contracts expose planned actions, field errors, outcomes, and accurate counts without accepting spreadsheet passwords.
+
+**Automated verification.** The full frontend regression passed **1,984/1,984 tests across 165 files**; the full backend regression passed **1,958/1,958 tests**, for **3,942/3,942 combined**. Django system check reported **0 issues**, and the Git whitespace check passed.
+
+**Production release and QA.** GitHub `main` contains the exact implementation commit. Its Render deployment was independently verified LIVE; the user reported the Vercel production deployment READY. Production QA confirmed an existing Teacher match and confirmation (0 created, 1 matched), an existing Student match and enrollment (0 accounts created, 1 enrollment created), and a repeated exact enrollment as a no-op (0 created, 1 existing). Parent matching and detection of an existing unverified link passed. The Parent attestation checkbox was initially unchecked with Confirm disabled. Wrong-role account, nonexistent learner, duplicate Parent–Student pair, and invalid-file checks prevented confirmation.
+
+**Coverage limitations.** Parent relationship verification persistence passed automated tests but was deliberately not manually confirmed in production because relationship authorization had not been established. New Teacher account creation was previewed, not manually confirmed in production. Neither path is claimed as manually verified.
+
+**Next bounded scope.** Area 5 Slice B remains pending: secure forgot-password and reset-password completion with expiring single-use links and token handling; blacklisting outstanding refresh tokens after a successful reset; Admin resend-invitation and send-password-reset actions; account creation and activation alignment; and secure school-assisted activation for Students without email. Existing access JWTs may remain valid for up to 15 minutes in v1; immediate access-token revocation and OTP are out of scope.
+
 ## 13. Work Currently in Progress
 
-### 13.1 Phase 2 Area 10 Slice 4 complete; no next area selected
+### 13.1 Phase 2 Area 5 Slice A complete; Slice B pending
 
 #### Current state
 
-Phase 2 Area 10 Slice 4 Teacher Batch Review is complete, committed, deployed, and production-verified at `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` (Section 12.48). Phase 2 Areas 11, 12, and 13 are also complete in their recorded scopes. No new implementation area is selected here; follow the approved roadmap and require a separately authorized bounded scope before starting additional work.
+Phase 2 Area 5 Slice A Bulk Import Matching and Verified Parent Relationships is complete within its approved scope at `770bb15bd67de62e1938161ac2ceac954bffce02` (Section 12.49). Area 5 Slice B is the next approved implementation scope, as bounded in Section 12.49 and Section 14.1; it has not been implemented. Phase 2 Area 10 Slice 4 and Areas 11, 12, and 13 remain complete in their recorded scopes.
 
 #### Historical status through Section 12.39
 
@@ -3987,9 +4003,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Immediate next task
 
-#### A. Phase 2 Area 10 Slice 4 complete; next work requires explicit authorization
+#### A. Phase 2 Area 5 Slice A complete; Slice B pending
 
-**Superseding roadmap status.** Section 12.48 records completed Phase 2 Area 10 Slice 4. Sections 12.41-12.45 complete Area 11, Section 12.46 completes Area 12, and Section 12.47 completes Area 13. No subsequent feature area is selected here. Deferred capabilities recorded in those milestone sections remain deferred. Any next implementation requires an explicitly authorized bounded scope.
+**Superseding roadmap status.** Section 12.49 records completed Area 5 Slice A and its production-QA limitations. Area 5 Slice B is the next approved bounded scope: expiring single-use forgot/reset-password links and completion, reset-token handling, blacklisting outstanding refresh tokens after successful reset, Admin resend-invitation and send-password-reset actions, account creation/activation alignment, and secure school-assisted activation for Students without email. Existing access JWTs may remain valid for up to 15 minutes in v1; immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively. Do not infer additional scope from this roadmap update.
 
 #### Historical roadmap through Section 12.39
 
@@ -5514,7 +5530,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The current latest milestone is Phase 2 Area 10 Slice 4 Teacher Batch Review, committed and production-verified at `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` (Section 12.48). The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
+The current latest milestone is Phase 2 Area 5 Slice A Bulk Import Matching and Verified Parent Relationships, complete at `770bb15bd67de62e1938161ac2ceac954bffce02` (Section 12.49). The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
 
 The latest completed work is **Phase 2 Area 12 Question Bank and Assessment Reuse**, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -5664,7 +5680,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-Current answer: no implementation is in progress; Area 10 Slice 4 is complete at the current `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0` checkpoint, and no next feature area has been selected. The older Area 12 checkpoint statement immediately below is superseded historical wording.
+Current answer: no implementation is in progress; Area 5 Slice A is complete at the current `770bb15bd67de62e1938161ac2ceac954bffce02` checkpoint, and Area 5 Slice B is the next approved bounded scope (Sections 12.49 and 14.1). The older Area 12 checkpoint statement immediately below is superseded historical wording.
 
 No feature implementation is currently in progress. Phase 2 Area 12 Question Bank and Assessment Reuse is complete through the committed `ccc41cb feat: duplicate assessments as drafts` checkpoint plus the final unstaged short-viewport dialog correction under independent review. No next feature area has been selected.
 
@@ -5674,7 +5690,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Phase 2 Area 10 Slice 4 Teacher Batch Review is complete through Section 12.48. No next feature area has been authorized; inspect the current repository and approved roadmap before selecting another bounded scope. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, Randomization, Question Bank, or Teacher Batch Review behavior without a confirmed defect.
+Phase 2 Area 5 Slice A is complete through Section 12.49. Area 5 Slice B is the next approved implementation scope, bounded in Sections 12.49 and 14.1; verify the current repository before starting it. Do not reopen completed lifecycle, scheduling, timer, autosave, expiry-hard-stop, Result Release, Retakes, official-result, Randomization, Question Bank, or Teacher Batch Review behavior without a confirmed defect.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6152,10 +6168,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Phase 2 Area 11: Result Release Rules v1, Retakes v1, and Randomization v1 (Sections 12.41-12.45)
 - Phase 2 Area 12: Question Bank and Assessment Reuse (Section 12.46)
 - Phase 2 Area 10, Slice 4: Teacher Batch Review (Section 12.48)
+- Phase 2 Area 5, Slice A: Bulk Import Matching and Verified Parent Relationships (Section 12.49)
 
 ### Current status
 
-Current committed source checkpoint: `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0 feat: add teacher batch review queue` (Section 12.48). Phase 2 Area 10 Slice 4 is complete and production-verified. Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this checkpoint; no next feature area is selected.
+Current committed source checkpoint: `770bb15bd67de62e1938161ac2ceac954bffce02` (Section 12.49). Phase 2 Area 5 Slice A is complete within its approved scope, with the production-QA limitations recorded there. Area 5 Slice B is the next approved bounded scope and remains pending. Area 10 Slice 4 and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this checkpoint.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6243,7 +6260,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Phase 2 Area 10 Slice 4 Teacher Batch Review is complete and production-verified (Section 12.48). No next feature area has been selected; do not infer or add scope without explicit roadmap authorization. Deferred work remains as recorded in the relevant completed milestone sections.
+Phase 2 Area 5 Slice A is complete within its approved scope (Section 12.49). Area 5 Slice B is the next approved bounded implementation scope and remains pending (Sections 12.49 and 14.1). Do not infer additional work beyond that scope; other deferred items remain as recorded in their milestone sections.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
