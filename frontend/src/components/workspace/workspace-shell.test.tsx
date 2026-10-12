@@ -13,6 +13,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 
+vi.mock("@/components/workspace/admin-dashboard-summary", () => ({
+  AdminDashboardSummaryPanel: () => (
+    <section data-admin-operational-dashboard>Admin operational dashboard</section>
+  ),
+}));
+
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
@@ -180,66 +186,39 @@ describe("WorkspaceShell Question Bank navigation", () => {
 });
 
 describe("WorkspaceShell administrator workspace overview", () => {
-  it("shows School Setup as a real dashboard action", () => {
-    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
-
-    expect(
-      screen.getByRole("heading", { name: "School setup", level: 3 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Open school setup" }),
-    ).toHaveAttribute("href", "/workspace/school-setup");
-  });
-
-  it("describes user administration as an implemented SkillTrack capability card, not Django-Admin-only or Planned", () => {
-    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
-
-    expect(screen.getByText("User administration")).toBeInTheDocument();
-    expect(
-      screen.getByText(/manage teacher, student, and parent accounts/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/handled through django admin for this prototype/i),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/advanced administration remains available through django admin/i),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("User access")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Manage approved accounts and role assignments."),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows a Curriculum configuration capability card", () => {
-    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
-
-    expect(screen.getByText("Curriculum configuration")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /manage frameworks, grade levels, subjects, and curriculum offerings/i,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("links all three administration actions to their existing routes", () => {
-    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
-
-    expect(
-      screen.getByRole("link", { name: /open school setup/i }),
-    ).toHaveAttribute("href", "/workspace/school-setup");
-    expect(
-      screen.getByRole("link", { name: /manage users/i }),
-    ).toHaveAttribute("href", "/workspace/users");
-    expect(
-      screen.getByRole("link", { name: /manage curriculum/i }),
-    ).toHaveAttribute("href", "/workspace/curriculum");
-
-    const supportingActions = screen.getByRole("navigation", {
-      name: "Administration tools supporting actions",
+  it("renders one consolidated Admin dashboard without legacy tool cards", () => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.ADMIN,
     });
-    expect(supportingActions).toHaveClass("sm:grid-cols-2");
-    expect(supportingActions).not.toHaveClass("lg:grid-cols-3");
+
+    expect(
+      container.querySelectorAll("[data-admin-operational-dashboard]"),
+    ).toHaveLength(1);
+    expect(container.querySelector("[data-dashboard-capabilities]")).toBeNull();
+    expect(screen.queryByText("Administration tools")).not.toBeInTheDocument();
   });
+
+  it("uses the wider operational-dashboard content layout", () => {
+    const { container } = renderWithAuth(<WorkspaceShell />, {
+      user: MOCK_USERS.ADMIN,
+    });
+
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass(
+      "max-w-[90rem]",
+    );
+  });
+
+  it.each(["TEACHER", "STUDENT", "PARENT"] as const)(
+    "does not render the Admin dashboard for %s",
+    (role) => {
+      const { container } = renderWithAuth(<WorkspaceShell />, {
+        user: MOCK_USERS[role],
+      });
+      expect(
+        container.querySelector("[data-admin-operational-dashboard]"),
+      ).toBeNull();
+    },
+  );
 
   it("does not show speculative administration modules", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
@@ -427,22 +406,25 @@ describe("WorkspaceShell removed status banners", () => {
     },
   );
 
-  it("uses the expanded centered width and layered canvas only for the Teacher landing page", () => {
-    const { container } = renderWithAuth(<WorkspaceShell />, {
-      user: MOCK_USERS.TEACHER,
-    });
+  it.each(["ADMIN", "TEACHER"] as const)(
+    "uses the expanded centered width and layered canvas for the %s operational dashboard",
+    (role) => {
+      const { container } = renderWithAuth(<WorkspaceShell />, {
+        user: MOCK_USERS[role],
+      });
 
-    expect(container.querySelector("[data-workspace-content]")).toHaveClass(
-      "w-full",
-      "max-w-[90rem]",
-    );
-    expect(container.querySelector("main")).toHaveClass(
-      "bg-[#f2f6fa]",
-      "dark:bg-background",
-    );
-  });
+      expect(container.querySelector("[data-workspace-content]")).toHaveClass(
+        "w-full",
+        "max-w-[90rem]",
+      );
+      expect(container.querySelector("main")).toHaveClass(
+        "bg-[#f2f6fa]",
+        "dark:bg-background",
+      );
+    },
+  );
 
-  it.each(["ADMIN", "STUDENT", "PARENT"] as const)(
+  it.each(["STUDENT", "PARENT"] as const)(
     "preserves the existing landing-page width for role %s",
     (role) => {
       const { container } = renderWithAuth(<WorkspaceShell />, {
@@ -613,7 +595,6 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
   });
 
   it.each([
-    ["ADMIN", "Administration tools", "School setup"],
     ["STUDENT", "Learning tools", "Assigned assessments"],
     ["PARENT", "Family tools", "Reports"],
   ] as const)(

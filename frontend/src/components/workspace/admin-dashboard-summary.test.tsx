@@ -1,0 +1,354 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  loadAdminDashboardSummary: vi.fn(),
+}));
+
+vi.mock("@/lib/academics/client", () => ({
+  loadAdminDashboardSummary: (...args: unknown[]) =>
+    mocks.loadAdminDashboardSummary(...args),
+}));
+
+import { AdminDashboardSummaryPanel } from "@/components/workspace/admin-dashboard-summary";
+import type { AdminDashboardSummary } from "@/lib/academics/types";
+
+const currentSummary: AdminDashboardSummary = {
+  active_academic_year: {
+    id: 8,
+    name: "A deliberately long Academic Year 2026-2027 name",
+    starts_on: "2026-06-01",
+    ends_on: "2027-03-31",
+    state: "CURRENT",
+  },
+  operational_reference_date: "2026-10-12",
+  school_setup: {
+    sections_total: 8,
+    sections_without_active_classes: 2,
+    active_teaching_classes_total: 7,
+    active_teaching_classes_without_primary_teacher: 1,
+    active_students_total: 90,
+    active_students_without_relevant_enrollment: 3,
+  },
+  curriculum: {
+    effective_active_offerings_total: 18,
+    effective_active_offerings_without_active_skills: 2,
+    active_year_grade_levels_without_offerings: 1,
+  },
+  accounts: { managed_accounts_awaiting_setup: 4 },
+};
+
+function healthySummary(): AdminDashboardSummary {
+  return {
+    ...structuredClone(currentSummary),
+    school_setup: {
+      sections_total: 8,
+      sections_without_active_classes: 0,
+      active_teaching_classes_total: 7,
+      active_teaching_classes_without_primary_teacher: 0,
+      active_students_total: 90,
+      active_students_without_relevant_enrollment: 0,
+    },
+    curriculum: {
+      effective_active_offerings_total: 18,
+      effective_active_offerings_without_active_skills: 0,
+      active_year_grade_levels_without_offerings: 0,
+    },
+    accounts: { managed_accounts_awaiting_setup: 0 },
+  };
+}
+
+function unavailableYearSummary(
+  state: "ENDED" | null,
+): AdminDashboardSummary {
+  const summary = healthySummary();
+  return {
+    ...summary,
+    active_academic_year:
+      state === null
+        ? null
+        : { ...summary.active_academic_year!, state: "ENDED" },
+    operational_reference_date: null,
+    school_setup: {
+      ...summary.school_setup,
+      sections_total: null,
+      sections_without_active_classes: null,
+      active_teaching_classes_total: null,
+      active_teaching_classes_without_primary_teacher: null,
+      active_students_without_relevant_enrollment: null,
+    },
+    curriculum: {
+      ...summary.curriculum,
+      active_year_grade_levels_without_offerings: null,
+    },
+  };
+}
+
+function resolveSummary(summary: AdminDashboardSummary = currentSummary) {
+  mocks.loadAdminDashboardSummary.mockResolvedValue({
+    ok: true,
+    status: 200,
+    data: summary,
+  });
+}
+
+function expectAttentionLink(title: string, href: string) {
+  const item = screen.getByRole("heading", { name: title }).closest("li");
+  expect(item).not.toBeNull();
+  expect(within(item!).getByRole("link")).toHaveAttribute("href", href);
+}
+
+beforeEach(() => {
+  mocks.loadAdminDashboardSummary.mockReset();
+});
+
+describe("AdminDashboardSummaryPanel", () => {
+  it("renders a current-year operational dashboard from one request", async () => {
+    resolveSummary();
+    render(<AdminDashboardSummaryPanel />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Needs attention" }),
+    ).toBeInTheDocument();
+    expect(mocks.loadAdminDashboardSummary).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole("heading", { name: "Sections without operational classes" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        name: "Classes without Primary Teacher coverage",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Students without relevant enrollment" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Grade levels without curriculum offerings")).toBeInTheDocument();
+    expect(screen.getByText("Curriculum offerings without active Skills")).toBeInTheDocument();
+    expect(screen.getByText("Accounts awaiting password setup")).toBeInTheDocument();
+    expect(screen.getByText(/readiness reference date: 2026-10-12/i)).toBeInTheDocument();
+  });
+
+  it("explains an upcoming-year snapshot against its start date", async () => {
+    const summary = healthySummary();
+    summary.active_academic_year = {
+      ...summary.active_academic_year!,
+      state: "UPCOMING",
+    };
+    summary.operational_reference_date = summary.active_academic_year.starts_on;
+    resolveSummary(summary);
+
+    render(<AdminDashboardSummaryPanel />);
+
+    expect(
+      await screen.findByText(/evaluated for the upcoming start date, 2026-06-01/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No tracked setup exceptions.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["ENDED" as const, "Active academic year has ended"],
+    [null, "No active academic year"],
+  ])("handles %s year readiness truthfully", async (state, message) => {
+    resolveSummary(unavailableYearSummary(state));
+    render(<AdminDashboardSummaryPanel />);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(
+      screen.getByText(/academic-year-dependent readiness counts are unavailable/i),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(1);
+    expect(screen.getByText("18")).toBeInTheDocument();
+    expect(
+      screen.getByText("Managed accounts awaiting password setup"),
+    ).toBeInTheDocument();
+  });
+
+  it("uses a restrained healthy state without claiming total configuration", async () => {
+    resolveSummary(healthySummary());
+    render(<AdminDashboardSummaryPanel />);
+
+    expect(
+      await screen.findByText("No tracked setup exceptions."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/fully configured/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/all caught up/i)).not.toBeInTheDocument();
+  });
+
+  it.each(["CURRENT", "UPCOMING"] as const)(
+    "shows all foundational setup gaps for an empty %s year",
+    async (state) => {
+      const summary = healthySummary();
+      summary.active_academic_year = {
+        ...summary.active_academic_year!,
+        state,
+      };
+      summary.operational_reference_date =
+        state === "UPCOMING"
+          ? summary.active_academic_year.starts_on
+          : "2026-10-12";
+      summary.school_setup.sections_total = 0;
+      summary.school_setup.active_teaching_classes_total = 0;
+      summary.school_setup.active_students_total = 0;
+      summary.curriculum.effective_active_offerings_total = 0;
+      resolveSummary(summary);
+
+      render(<AdminDashboardSummaryPanel />);
+
+      expect(
+        await screen.findByRole("heading", { name: "No sections configured" }),
+      ).toBeInTheDocument();
+      expectAttentionLink("No sections configured", "/workspace/school-setup");
+      expectAttentionLink("No active Student accounts", "/workspace/users");
+      expectAttentionLink(
+        "No active curriculum offerings",
+        "/workspace/curriculum",
+      );
+      expect(
+        screen.queryByText("No tracked setup exceptions."),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", {
+          name: "Sections without operational classes",
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [
+      "sections",
+      "No sections configured",
+      "/workspace/school-setup",
+    ],
+    [
+      "students",
+      "No active Student accounts",
+      "/workspace/users",
+    ],
+    [
+      "offerings",
+      "No active curriculum offerings",
+      "/workspace/curriculum",
+    ],
+  ] as const)(
+    "shows the isolated foundational %s gap with its correct action",
+    async (gap, title, href) => {
+      const summary = healthySummary();
+      if (gap === "sections") {
+        summary.school_setup.sections_total = 0;
+        summary.school_setup.active_teaching_classes_total = 0;
+      } else if (gap === "students") {
+        summary.school_setup.active_students_total = 0;
+      } else {
+        summary.curriculum.effective_active_offerings_total = 0;
+      }
+      resolveSummary(summary);
+
+      render(<AdminDashboardSummaryPanel />);
+
+      await screen.findByRole("heading", { name: title });
+      expectAttentionLink(title, href);
+      expect(
+        screen.queryByText("No tracked setup exceptions."),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["ENDED" as const, null])(
+    "does not invent year-scoped empty warnings for %s readiness",
+    async (state) => {
+      const summary = unavailableYearSummary(state);
+      summary.school_setup.active_students_total = 0;
+      summary.curriculum.effective_active_offerings_total = 0;
+      resolveSummary(summary);
+      render(<AdminDashboardSummaryPanel />);
+
+      await screen.findByRole("heading", { name: "Needs attention" });
+      expect(
+        screen.queryByRole("heading", { name: "No sections configured" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", { name: "No active Student accounts" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", {
+          name: "No active curriculum offerings",
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/academic-year-dependent readiness counts are unavailable/i),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("keeps exactly three Quick Actions accessible while loading", () => {
+    mocks.loadAdminDashboardSummary.mockReturnValue(new Promise(() => {}));
+    const { container } = render(<AdminDashboardSummaryPanel />);
+
+    const actions = screen.getByRole("navigation", {
+      name: "Admin dashboard quick actions",
+    });
+    expect(within(actions).getAllByRole("link")).toHaveLength(3);
+    expect(within(actions).getByRole("link", { name: /school setup/i })).toHaveAttribute(
+      "href",
+      "/workspace/school-setup",
+    );
+    expect(within(actions).getByRole("link", { name: /user administration/i })).toHaveAttribute(
+      "href",
+      "/workspace/users",
+    );
+    expect(within(actions).getByRole("link", { name: /curriculum configuration/i })).toHaveAttribute(
+      "href",
+      "/workspace/curriculum",
+    );
+    expect(container.querySelectorAll("[data-primary-action='true']")).toHaveLength(1);
+    expect(container.querySelector("[data-admin-dashboard-loading]")).not.toBeNull();
+  });
+
+  it.each([
+    [401, /session has expired/i],
+    [403, /available only to administrators/i],
+  ])("shows a safe %s failure while preserving Quick Actions", async (status, message) => {
+    mocks.loadAdminDashboardSummary.mockResolvedValue({ ok: false, status });
+    render(<AdminDashboardSummaryPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(
+      screen.getByRole("navigation", { name: "Admin dashboard quick actions" }),
+    ).toBeInTheDocument();
+  });
+
+  it("retries an unavailable request without duplicating actions", async () => {
+    mocks.loadAdminDashboardSummary
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: healthySummary() });
+    const user = userEvent.setup();
+    const { container } = render(<AdminDashboardSummaryPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /temporarily unavailable/i,
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(
+      await screen.findByText("No tracked setup exceptions."),
+    ).toBeInTheDocument();
+    expect(mocks.loadAdminDashboardSummary).toHaveBeenCalledTimes(2);
+    expect(container.querySelectorAll("[data-admin-quick-actions]")).toHaveLength(1);
+  });
+
+  it("aborts its request when the dashboard unmounts", async () => {
+    let signal: AbortSignal | undefined;
+    mocks.loadAdminDashboardSummary.mockImplementation((nextSignal: AbortSignal) => {
+      signal = nextSignal;
+      return new Promise(() => {});
+    });
+
+    const { unmount } = render(<AdminDashboardSummaryPanel />);
+    await waitFor(() => expect(signal).toBeDefined());
+    unmount();
+
+    expect(signal?.aborted).toBe(true);
+  });
+});

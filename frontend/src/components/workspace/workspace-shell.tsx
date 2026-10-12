@@ -24,6 +24,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth/use-auth";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { ROLE_WORKSPACE_CONFIG } from "@/components/workspace/role-workspace-config";
+import { AdminDashboardSummaryPanel } from "@/components/workspace/admin-dashboard-summary";
 import { StudentDashboardSummaryPanel } from "@/components/workspace/student-dashboard-summary";
 import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -338,6 +339,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     mobileNavigationItems.find((item) => item.isCurrent)?.label ?? "Dashboard";
   const isTeacherDashboardLanding =
     user.role === "TEACHER" && children === undefined;
+  const isAdminDashboardLanding =
+    user.role === "ADMIN" && children === undefined;
+  const isOperationalDashboardLanding =
+    isTeacherDashboardLanding || isAdminDashboardLanding;
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -630,7 +635,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
         <main
           className={`min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10 ${
-            isTeacherDashboardLanding
+            isOperationalDashboardLanding
               ? "bg-[#f2f6fa] dark:bg-background"
               : ""
           }`}
@@ -638,7 +643,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
           <div
             data-workspace-content
             className={`mx-auto w-full ${
-              isTeacherDashboardLanding ? "max-w-[90rem]" : "max-w-6xl"
+              isOperationalDashboardLanding ? "max-w-[90rem]" : "max-w-6xl"
             }`}
           >
             {children === undefined ? (
@@ -661,6 +666,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               <TeacherDashboardSummaryPanel />
             ) : null}
 
+            {user.role === "ADMIN" ? (
+              <AdminDashboardSummaryPanel />
+            ) : null}
+
             {user.role === "STUDENT" ? (
               <section aria-labelledby="workspace-summary-heading" className="mt-8">
                 <p className="text-xs font-semibold tracking-[0.12em] text-sky-800 uppercase dark:text-sky-300">
@@ -678,7 +687,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               </section>
             ) : null}
 
-            {user.role !== "TEACHER" ? (
+            {user.role !== "TEACHER" && user.role !== "ADMIN" ? (
               <ToolsSection role={user.role} />
             ) : null}
 
