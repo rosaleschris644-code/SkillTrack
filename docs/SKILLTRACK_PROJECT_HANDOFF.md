@@ -4063,13 +4063,31 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 **Roadmap boundary.** Phase 2 Area 6 is complete and production-verified within its approved scope. No next implementation area has been selected. Review the original approved Phase 2 roadmap to determine the remaining bounded work before selecting another implementation milestone; do not broaden scope or reopen completed dashboards without a confirmed defect.
 
+### 12.56 Phase 2 Area 2: Teacher My Classes and Section Roster Completion
+
+**Status:** COMPLETE / DEPLOYED / FUNCTIONAL BROWSER QA PASSED within the approved Area 2 v1 scope.
+
+**Slice 2A — Backend.** Commit `0bd1845 feat: add teacher my classes backend api` added `GET /api/academics/my-classes/` and `GET /api/academics/my-classes/<teaching_class_id>/roster/`. Access is Teacher-only and scoped to the authenticated Teacher's assignments. The class list includes Current and Upcoming assignments; roster access is limited to the authorized current Section. Responses are paginated (default 25, maximum 50), and roster entries contain Student identity fields only. The endpoints do not provide staffing or enrollment mutation operations.
+
+**Slice 2B — Frontend/BFF.** Commit `fa27138 feat: integrate teacher my classes frontend api` added same-origin GET-only BFF routes using the existing server-side authentication and refresh flow, strict response parsing, safe pagination forwarding, authenticated client functions with `AbortSignal` support, roster/class ID mismatch rejection, and identity-only response validation.
+
+**Slice 2C — Teacher UI.** Commit `34ebcaa feat: integrate teacher my classes UI` added `/workspace/my-classes` and `/workspace/my-classes/[teachingClassId]`, Teacher-only responsive desktop/mobile navigation, Current and Upcoming class presentation, and read-only Student rosters. The UI includes a username fallback, pagination, safe error/retry states, request cancellation, stale-record protection, and Light/Dark compatibility.
+
+**Automated verification.** At their respective implementation checkpoints, Slice 2A's focused backend tests passed **30/30 on SQLite**; Django system check and migration-drift check passed. Five adjacent backend tests encountered the existing PostgreSQL advisory-lock SQL incompatibility when run on SQLite, so the adjacent suite is not claimed as passing and these results do not establish PostgreSQL test execution. Slice 2B focused tests were reported passing **183/183**, with Academics/BFF regressions **672/672**; TypeScript, targeted ESLint, and whitespace checks passed. Slice 2C focused/adjacent tests were reported passing **416/416**; TypeScript, targeted ESLint, and whitespace checks passed. Independent source reviews passed for all three slices.
+
+**Production deployment and QA.** The exact Slice 2A backend commit was confirmed LIVE on Render; unauthenticated production requests to both endpoints returned HTTP 401. The Slice 2B Vercel deployment was verified READY with its exact commit. The Slice 2C Vercel deployment was verified READY, and the production alias `skill-track-vert.vercel.app` was confirmed pointing to commit `34ebcaa`. In browser QA, an authenticated Teacher opened My Classes and saw the Current Teaching Class Rizal — Mathematics, Grade 7, School Year 2026–2027, with the Primary Teacher role. View roster opened its corresponding read-only roster, which displayed two Student identity records; Previous and Next were disabled for the observed single-page datasets. Desktop Dark Mode screenshots were reviewed, and the user confirmed Mobile, Light Mode, and Dark Mode operation. Student direct access to `/workspace/my-classes` and `/workspace/my-classes/18` showed “My Classes is unavailable” without roster data.
+
+**Coverage limitations.** Admin and Parent direct-route browser checks were not separately performed. Multiple-page production pagination was not manually exercised because the observed datasets fit on one page. The observed production roster was not independently compared with Admin enrollment records. The full-project regression suite was not independently rerun for this milestone. No exhaustive authorization/security penetration test or PostgreSQL execution of the SQLite-focused backend tests is claimed.
+
+**Roadmap boundary.** Area 2 is complete within the documented School Structure & Class Foundation scope. This milestone does not authorize Area 8 class-based assessment assignment or add attendance, Teacher enrollment/transfer mutation, or class analytics functionality. No next implementation area is selected by this record.
+
 ## 13. Work Currently in Progress
 
-### 13.1 Phase 2 Area 6 dashboard status
+### 13.1 Current Phase 2 status
 
 #### Current state
 
-Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope: Teacher Slice 1A Operational Dashboard, Teacher Slice 1B Analytics Dashboard, Admin Slice 2 Operational Dashboard, Student Slice 3 Operational Dashboard, and Parent Slice 4 Operational Dashboard (Sections 12.51-12.55). No implementation is currently in progress, and no next implementation area has been selected. Review the original approved Phase 2 roadmap to determine the remaining bounded work. Area 6 completion does not complete Phase 2. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their recorded scopes.
+Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope: Teacher Slice 1A Operational Dashboard, Teacher Slice 1B Analytics Dashboard, Admin Slice 2 Operational Dashboard, Student Slice 3 Operational Dashboard, and Parent Slice 4 Operational Dashboard (Sections 12.51-12.55). Phase 2 Area 2 School Structure & Class Foundation is also COMPLETE within its approved scope (Section 12.56). No implementation is currently in progress, and no next implementation area has been selected. Review the original approved Phase 2 roadmap to determine the remaining bounded work. These completions do not complete Phase 2. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their recorded scopes.
 
 #### Historical status through Section 12.39
 
@@ -4095,11 +4113,11 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ## 14. Remaining Tasks
 
-### 14.1 Immediate next task
+### 14.1 Current Phase 2 status and next task
 
 #### A. Phase 2 Area 6 dashboard status
 
-**Superseding roadmap status.** Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope. Sections 12.51-12.55 record Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. The entire Phase 2 roadmap is not complete. No next implementation area has been selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Sections 12.49 and 12.50 retain the completed Area 5 milestones and their limitations; existing access JWTs may remain valid for up to approximately 15 minutes, while immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively.
+**Superseding roadmap status.** Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope. Sections 12.51-12.55 record Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. Phase 2 Area 2 School Structure & Class Foundation is COMPLETE within its approved scope (Section 12.56). The entire Phase 2 roadmap is not complete. No next implementation area has been selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Sections 12.49 and 12.50 retain the completed Area 5 milestones and their limitations; existing access JWTs may remain valid for up to approximately 15 minutes, while immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively.
 
 #### Historical roadmap through Section 12.39
 
@@ -5624,7 +5642,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The current latest milestone is Phase 2 Area 6 Teacher Slice 1B Dashboard Analytics, through frontend compatibility `d7d4350`, backend `a079b7a`, and UI `b749d74` (Section 12.55). Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope, including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. This does not complete all of Phase 2. The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
+The latest implementation milestone is Phase 2 Area 2 Teacher My Classes and Section Roster, committed as `34ebcaa` (Section 12.56). The current source checkpoint is `34ebcaaafe16a1eefceba005f76575c72321e8fc`. Phase 2 Area 2 is COMPLETE within its approved scope. Phase 2 Area 6 remains COMPLETE / PRODUCTION VERIFIED within its approved scope, including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4 (Section 12.55). These completions do not complete all of Phase 2. The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -5774,7 +5792,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-Current answer: no implementation is in progress. Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope through source checkpoint `b749d74522ed0e468ad20a8687198901e94d4468` (Section 12.55), including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. No next implementation area is selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Phase 2 overall is not complete. Older checkpoint statements below are historical.
+Current answer: no implementation is in progress. The latest implementation commit is `34ebcaa feat: integrate teacher my classes UI`, source checkpoint `34ebcaaafe16a1eefceba005f76575c72321e8fc` (Section 12.56), completing Area 2 within its approved scope. Phase 2 Area 6 remains COMPLETE / PRODUCTION VERIFIED within its approved scope (Section 12.55), including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. No next implementation area is selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Phase 2 overall is not complete. Older checkpoint statements below are historical.
 
 No feature implementation is currently in progress. The Parent Dashboard UI is frozen; do not make further cosmetic changes unless a confirmed defect requires correction. Review the remaining approved roadmap before selecting another implementation milestone, and do not reopen completed dashboards without a confirmed defect.
 
@@ -5784,7 +5802,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-No next implementation area has been selected. The next task is to review the original approved Phase 2 roadmap and determine the remaining bounded work. Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope (Sections 12.51-12.55); the entire Phase 2 roadmap is not complete. Do not broaden the roadmap or reopen completed dashboard work without a confirmed defect.
+No next implementation area has been selected. The next task is to review the original approved Phase 2 roadmap and determine the remaining bounded work. Area 2 is COMPLETE within its approved scope (Section 12.56), and Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope (Sections 12.51-12.55); the entire Phase 2 roadmap is not complete. Do not broaden the roadmap or reopen completed dashboard work without a confirmed defect.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -5861,7 +5879,7 @@ The historical guidance below predates Section 12.40 and is retained only as an 
 
 ### 22.8 Historical Git and deployment references
 
-This section preserves Git and deployment facts from their original milestone checkpoints; its older "live" deployment descriptions are historical evidence, not the current production-status record. For the current source checkpoint (`b749d74522ed0e468ad20a8687198901e94d4468`) and current roadmap guidance, use Section 12.55 and Sections 22.1-22.3.
+This section preserves Git and deployment facts from their original milestone checkpoints; its older "live" deployment descriptions are historical evidence, not the current production-status record. For the current source checkpoint (`34ebcaaafe16a1eefceba005f76575c72321e8fc`) and current roadmap guidance, use Section 12.56 and Sections 22.1-22.3.
 
 - Historical branch at the recorded checkpoints: `main`
 - Historical `HEAD` at the Section 12.48 checkpoint: `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0 feat: add teacher batch review queue`
@@ -6249,6 +6267,7 @@ C:\Users\dmin\Projects\SkillTrack
 - Accounts/authentication
 - Admin user management (bounded v1, Section 12.36)
 - Academic setup
+- Teacher My Classes and read-only Section rosters (Phase 2 Area 2, Section 12.56)
 - Assessments (TEACHER-only in the normal frontend as of Section 12.36; ADMIN retains backend support only)
 - Student delivery
 - Deterministic scoring
@@ -6274,7 +6293,7 @@ C:\Users\dmin\Projects\SkillTrack
 
 ### Current status
 
-Current committed source checkpoint: `b749d74522ed0e468ad20a8687198901e94d4468` (Section 12.55). Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope: Teacher Slice 1A Operational Dashboard, Teacher Slice 1B Analytics Dashboard, Admin Slice 2 Operational Dashboard, Student Slice 3 Operational Dashboard, and Parent Slice 4 Operational Dashboard. The entire Phase 2 roadmap is not complete. No next implementation area has been selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this source checkpoint before this documentation update.
+Current committed source checkpoint: `34ebcaaafe16a1eefceba005f76575c72321e8fc` (Section 12.56). Phase 2 Area 2 School Structure & Class Foundation is COMPLETE within its approved scope. Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope: Teacher Slice 1A Operational Dashboard, Teacher Slice 1B Analytics Dashboard, Admin Slice 2 Operational Dashboard, Student Slice 3 Operational Dashboard, and Parent Slice 4 Operational Dashboard. The entire Phase 2 roadmap is not complete. No next implementation area has been selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this source checkpoint before this documentation update.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6362,7 +6381,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope, including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4 (Sections 12.51-12.55). Phase 2 overall is not complete. No next implementation area has been selected. Review the original approved Phase 2 roadmap to determine the remaining bounded work.
+Phase 2 Area 2 is COMPLETE within its approved scope (Section 12.56). Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope, including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4 (Sections 12.51-12.55). Phase 2 overall is not complete. No next implementation area has been selected. Review the original approved Phase 2 roadmap to determine the remaining bounded work.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
