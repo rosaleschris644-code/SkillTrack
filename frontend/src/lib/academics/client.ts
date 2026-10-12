@@ -2,6 +2,10 @@ import {
   parseAcademicYearList,
   parseAcademicYearRecord,
   parseAdminDashboardSummary,
+  parseTeacherMyClassesPage,
+  parseTeacherClassRosterPage,
+  type TeacherMyClassesPage,
+  type TeacherClassRosterPage,
   parseCurriculumDeletionError,
   parseCurriculumDeletionPreview,
   parseCurriculumFrameworkList,
@@ -79,6 +83,74 @@ import {
   type SkillListFilters,
   type SkillConfigListFilters,
 } from "@/lib/academics/query";
+
+export interface TeacherClassPagination {
+  page?: number;
+  page_size?: number;
+}
+
+export type TeacherClassPageResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number };
+
+function teacherPaginationQuery(pagination: TeacherClassPagination): string | null {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(pagination)) {
+    if (key !== "page" && key !== "page_size") return null;
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 1 || (key === "page_size" && value > 50)) return null;
+    query.set(key, String(value));
+  }
+  return query.size ? `?${query}` : "";
+}
+
+function isTeacherLoadCancellation(error: unknown, signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted) || (
+    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
+  );
+}
+
+async function loadTeacherAcademicPage<T>(
+  path: string, parser: SuccessParser<T>, signal?: AbortSignal,
+): Promise<TeacherClassPageResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(path, { method: "GET", credentials: "same-origin", cache: "no-store", signal });
+  } catch (error) {
+    if (isTeacherLoadCancellation(error, signal)) throw error;
+    return { ok: false, status: 503 };
+  }
+  if (!response.ok) return { ok: false, status: response.status };
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch (error) {
+    if (isTeacherLoadCancellation(error, signal)) throw error;
+    return { ok: false, status: 502 };
+  }
+  const data = parser(value);
+  return data ? { ok: true, status: response.status, data } : { ok: false, status: 502 };
+}
+
+export function loadTeacherMyClasses(
+  pagination: TeacherClassPagination = {}, signal?: AbortSignal,
+): Promise<TeacherClassPageResult<TeacherMyClassesPage>> {
+  const query = teacherPaginationQuery(pagination);
+  if (query === null) return Promise.resolve({ ok: false, status: 400 });
+  return loadTeacherAcademicPage(`/api/academics/my-classes${query}`, parseTeacherMyClassesPage, signal);
+}
+
+export function loadTeacherClassRoster(
+  teachingClassId: number, pagination: TeacherClassPagination = {}, signal?: AbortSignal,
+): Promise<TeacherClassPageResult<TeacherClassRosterPage>> {
+  if (!Number.isSafeInteger(teachingClassId) || teachingClassId < 1) return Promise.resolve({ ok: false, status: 404 });
+  const query = teacherPaginationQuery(pagination);
+  if (query === null) return Promise.resolve({ ok: false, status: 400 });
+  return loadTeacherAcademicPage(`/api/academics/my-classes/${teachingClassId}/roster${query}`, (value) => {
+    const data = parseTeacherClassRosterPage(value);
+    return data?.teaching_class.id === teachingClassId ? data : null;
+  }, signal);
+}
 
 export type SkillListResult =
   | { ok: true; status: number; data: SkillRecord[] }

@@ -54,6 +54,136 @@ function isSafeIntegerAtLeast(
   );
 }
 
+export interface TeacherClassNamedMetadata {
+  id: number;
+  name: string;
+}
+
+export interface TeacherMyClass {
+  id: number;
+  academic_year: TeacherClassNamedMetadata & { starts_on: string; ends_on: string };
+  section: TeacherClassNamedMetadata;
+  grade_level: TeacherClassNamedMetadata;
+  subject: TeacherClassNamedMetadata;
+  teacher_assignment: {
+    id: number;
+    role: "PRIMARY" | "CO_TEACHER";
+    start_date: string;
+    effective_end_date: string;
+    status: "CURRENT" | "UPCOMING";
+  };
+  roster_available: boolean;
+}
+
+export interface TeacherAcademicPage<T> {
+  as_of: string;
+  page: number;
+  page_size: number;
+  total: number;
+  results: T[];
+}
+
+export type TeacherMyClassesPage = TeacherAcademicPage<TeacherMyClass>;
+
+export interface TeacherRosterStudent {
+  id: number;
+  username: string;
+  first_name: string;
+  last_name: string;
+}
+
+export interface TeacherClassRosterPage extends TeacherAcademicPage<TeacherRosterStudent> {
+  teaching_class: TeacherMyClass;
+}
+
+function isTeacherClassDate(value: unknown): value is string {
+  return isDateOnlyString(value) && !value.startsWith("0000-");
+}
+
+function parseTeacherClassNamedMetadata(value: unknown): TeacherClassNamedMetadata | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["id", "name"])
+    || !isSafeIntegerAtLeast(value.id, 1) || !isString(value.name)) {
+    return null;
+  }
+  return { id: value.id, name: value.name };
+}
+
+export function parseTeacherMyClass(value: unknown): TeacherMyClass | null {
+  if (!isRecord(value) || !hasExactKeys(value, [
+    "id", "academic_year", "section", "grade_level", "subject", "teacher_assignment", "roster_available",
+  ]) || !isSafeIntegerAtLeast(value.id, 1) || typeof value.roster_available !== "boolean") {
+    return null;
+  }
+  const year = value.academic_year;
+  const assignment = value.teacher_assignment;
+  const section = parseTeacherClassNamedMetadata(value.section);
+  const grade = parseTeacherClassNamedMetadata(value.grade_level);
+  const subject = parseTeacherClassNamedMetadata(value.subject);
+  if (!section || !grade || !subject
+    || !isRecord(year) || !hasExactKeys(year, ["id", "name", "starts_on", "ends_on"])
+    || !isSafeIntegerAtLeast(year.id, 1) || !isString(year.name)
+    || !isTeacherClassDate(year.starts_on) || !isTeacherClassDate(year.ends_on)
+    || !isRecord(assignment) || !hasExactKeys(assignment, ["id", "role", "start_date", "effective_end_date", "status"])
+    || !isSafeIntegerAtLeast(assignment.id, 1)
+    || (assignment.role !== "PRIMARY" && assignment.role !== "CO_TEACHER")
+    || (assignment.status !== "CURRENT" && assignment.status !== "UPCOMING")
+    || !isTeacherClassDate(assignment.start_date) || !isTeacherClassDate(assignment.effective_end_date)) {
+    return null;
+  }
+  return {
+    id: value.id,
+    academic_year: { id: year.id, name: year.name, starts_on: year.starts_on, ends_on: year.ends_on },
+    section, grade_level: grade, subject,
+    teacher_assignment: {
+      id: assignment.id, role: assignment.role, start_date: assignment.start_date,
+      effective_end_date: assignment.effective_end_date, status: assignment.status,
+    },
+    roster_available: value.roster_available,
+  };
+}
+
+function parseTeacherAcademicPage<T extends { id: number }>(
+  value: unknown, parser: SuccessParser<T>, keys: readonly string[],
+): TeacherAcademicPage<T> | null {
+  if (!isRecord(value) || !hasExactKeys(value, keys)
+    || !isTeacherClassDate(value.as_of) || !isSafeIntegerAtLeast(value.page, 1)
+    || !isSafeIntegerAtLeast(value.page_size, 1) || value.page_size > 50
+    || !isSafeIntegerAtLeast(value.total, 0)
+    || !Array.isArray(value.results) || value.results.length > value.page_size) {
+    return null;
+  }
+  const results: T[] = [];
+  const ids = new Set<number>();
+  for (const item of value.results) {
+    const parsed = parser(item);
+    if (!parsed || ids.has(parsed.id)) return null;
+    ids.add(parsed.id);
+    results.push(parsed);
+  }
+  // Count and page reads are not a locked snapshot; do not infer membership
+  // or authorization from total, dates, or roster_available here.
+  return { as_of: value.as_of, page: value.page, page_size: value.page_size, total: value.total, results };
+}
+
+export function parseTeacherMyClassesPage(value: unknown): TeacherMyClassesPage | null {
+  return parseTeacherAcademicPage(value, parseTeacherMyClass, ["as_of", "page", "page_size", "total", "results"]);
+}
+
+function parseTeacherRosterStudent(value: unknown): TeacherRosterStudent | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["id", "username", "first_name", "last_name"])
+    || !isSafeIntegerAtLeast(value.id, 1) || !isString(value.username)
+    || !isString(value.first_name) || !isString(value.last_name)) return null;
+  return { id: value.id, username: value.username, first_name: value.first_name, last_name: value.last_name };
+}
+
+export function parseTeacherClassRosterPage(value: unknown): TeacherClassRosterPage | null {
+  const page = parseTeacherAcademicPage(value, parseTeacherRosterStudent,
+    ["as_of", "page", "page_size", "total", "teaching_class", "results"]);
+  if (!page || !isRecord(value)) return null;
+  const teachingClass = parseTeacherMyClass(value.teaching_class);
+  return teachingClass ? { ...page, teaching_class: teachingClass } : null;
+}
+
 function isAdminDashboardDate(value: unknown): value is string {
   return isDateOnlyString(value) && !value.startsWith("0000-");
 }
