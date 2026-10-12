@@ -1,6 +1,7 @@
 import {
   parseAcademicYearList,
   parseAcademicYearRecord,
+  parseAdminDashboardSummary,
   parseCurriculumDeletionError,
   parseCurriculumDeletionPreview,
   parseCurriculumFrameworkList,
@@ -27,6 +28,7 @@ import {
   type AcademicYearField,
   type AcademicYearPatchInput,
   type AcademicYearRecord,
+  type AdminDashboardSummary,
   type CurriculumDeletionError,
   type CurriculumDeletionPreview,
   type CurriculumFrameworkCreateInput,
@@ -114,6 +116,37 @@ export async function loadSkillList(
 export type CurriculumListResult<T> =
   | { ok: true; status: number; data: T[] }
   | { ok: false; status: number };
+
+export type AdminDashboardSummaryResult =
+  | { ok: true; status: number; data: AdminDashboardSummary }
+  | { ok: false; status: number };
+
+export async function loadAdminDashboardSummary(
+  signal?: AbortSignal,
+): Promise<AdminDashboardSummaryResult> {
+  const response = await fetch("/api/academics/admin-dashboard-summary", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) {
+    return { ok: false, status: response.status };
+  }
+
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    return { ok: false, status: 502 };
+  }
+
+  const data = parseAdminDashboardSummary(value);
+  return data
+    ? { ok: true, status: response.status, data }
+    : { ok: false, status: 502 };
+}
 
 async function loadCurriculumList<T>(
   path: string,

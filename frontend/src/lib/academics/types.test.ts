@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseAdminDashboardSummary,
   parseCurriculumDeletionError,
   parseCurriculumDeletionPreview,
   parseCurriculumFrameworkList,
@@ -12,8 +13,253 @@ import {
   parseMutationErrors,
   parseSubjectList,
   parseSubjectRecord,
+  type AdminDashboardSummary,
   type GradeLevelField,
 } from "@/lib/academics/types";
+
+const ADMIN_DASHBOARD_SUMMARY: AdminDashboardSummary = {
+  active_academic_year: {
+    id: 8,
+    name: "2026-2027",
+    starts_on: "2026-06-01",
+    ends_on: "2027-03-31",
+    state: "CURRENT",
+  },
+  operational_reference_date: "2026-10-12",
+  school_setup: {
+    sections_total: 6,
+    sections_without_active_classes: 1,
+    active_teaching_classes_total: 5,
+    active_teaching_classes_without_primary_teacher: 2,
+    active_students_total: 42,
+    active_students_without_relevant_enrollment: 3,
+  },
+  curriculum: {
+    effective_active_offerings_total: 12,
+    effective_active_offerings_without_active_skills: 2,
+    active_year_grade_levels_without_offerings: 1,
+  },
+  accounts: {
+    managed_accounts_awaiting_setup: 4,
+  },
+};
+
+describe("parseAdminDashboardSummary", () => {
+  it("accepts and normalizes the exact CURRENT contract", () => {
+    expect(parseAdminDashboardSummary(ADMIN_DASHBOARD_SUMMARY)).toEqual(
+      ADMIN_DASHBOARD_SUMMARY,
+    );
+  });
+
+  it("accepts zero counts without treating them as missing", () => {
+    const value = structuredClone(ADMIN_DASHBOARD_SUMMARY);
+    for (const key of Object.keys(value.school_setup) as Array<
+      keyof typeof value.school_setup
+    >) {
+      value.school_setup[key] = 0;
+    }
+    for (const key of Object.keys(value.curriculum) as Array<
+      keyof typeof value.curriculum
+    >) {
+      value.curriculum[key] = 0;
+    }
+    value.accounts.managed_accounts_awaiting_setup = 0;
+
+    expect(parseAdminDashboardSummary(value)).toEqual(value);
+  });
+
+  it("accepts valid UPCOMING, ENDED, and missing-year states", () => {
+    const upcoming = structuredClone(ADMIN_DASHBOARD_SUMMARY);
+    const upcomingYear = upcoming.active_academic_year;
+    if (!upcomingYear) {
+      throw new Error("The valid fixture must include an academic year.");
+    }
+    upcomingYear.state = "UPCOMING";
+    upcoming.operational_reference_date = upcomingYear.starts_on;
+    expect(parseAdminDashboardSummary(upcoming)).toEqual(upcoming);
+
+    for (const year of [
+      { ...structuredClone(ADMIN_DASHBOARD_SUMMARY), operational_reference_date: null },
+      { ...structuredClone(ADMIN_DASHBOARD_SUMMARY), active_academic_year: null, operational_reference_date: null },
+    ]) {
+      if (year.active_academic_year) {
+        year.active_academic_year.state = "ENDED";
+      }
+      year.school_setup.sections_total = null;
+      year.school_setup.sections_without_active_classes = null;
+      year.school_setup.active_teaching_classes_total = null;
+      year.school_setup.active_teaching_classes_without_primary_teacher = null;
+      year.school_setup.active_students_without_relevant_enrollment = null;
+      year.curriculum.active_year_grade_levels_without_offerings = null;
+      expect(parseAdminDashboardSummary(year)).toEqual(year);
+    }
+  });
+
+  it("rejects missing, extra, and array shapes at every contract boundary", () => {
+    const missingTopLevel: Partial<AdminDashboardSummary> = structuredClone(
+      ADMIN_DASHBOARD_SUMMARY,
+    );
+    delete missingTopLevel.accounts;
+    expect(parseAdminDashboardSummary(missingTopLevel)).toBeNull();
+    expect(
+      parseAdminDashboardSummary({ ...ADMIN_DASHBOARD_SUMMARY, extra: true }),
+    ).toBeNull();
+    expect(parseAdminDashboardSummary([])).toBeNull();
+    expect(
+      parseAdminDashboardSummary({
+        ...ADMIN_DASHBOARD_SUMMARY,
+        school_setup: {
+          ...ADMIN_DASHBOARD_SUMMARY.school_setup,
+          internal: 1,
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parseAdminDashboardSummary({
+        ...ADMIN_DASHBOARD_SUMMARY,
+        active_academic_year: {
+          ...ADMIN_DASHBOARD_SUMMARY.active_academic_year,
+          internal: true,
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects unsafe, fractional, negative, and wrong-typed numeric values", () => {
+    for (const id of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "8"]) {
+      expect(
+        parseAdminDashboardSummary({
+          ...ADMIN_DASHBOARD_SUMMARY,
+          active_academic_year: {
+            ...ADMIN_DASHBOARD_SUMMARY.active_academic_year,
+            id,
+          },
+        }),
+      ).toBeNull();
+    }
+
+    const countFields: Array<
+      ["school_setup" | "curriculum" | "accounts", string]
+    > = [
+      ["school_setup", "sections_total"],
+      ["school_setup", "sections_without_active_classes"],
+      ["school_setup", "active_teaching_classes_total"],
+      ["school_setup", "active_teaching_classes_without_primary_teacher"],
+      ["school_setup", "active_students_total"],
+      ["school_setup", "active_students_without_relevant_enrollment"],
+      ["curriculum", "effective_active_offerings_total"],
+      ["curriculum", "effective_active_offerings_without_active_skills"],
+      ["curriculum", "active_year_grade_levels_without_offerings"],
+      ["accounts", "managed_accounts_awaiting_setup"],
+    ];
+    for (const [group, field] of countFields) {
+      const value = structuredClone(ADMIN_DASHBOARD_SUMMARY);
+      const record = value[group] as unknown as Record<string, unknown>;
+      record[field] = Number.MAX_SAFE_INTEGER + 1;
+      expect(parseAdminDashboardSummary(value)).toBeNull();
+    }
+
+    for (const count of [-1, 1.5, "1", null]) {
+      expect(
+        parseAdminDashboardSummary({
+          ...ADMIN_DASHBOARD_SUMMARY,
+          school_setup: {
+            ...ADMIN_DASHBOARD_SUMMARY.school_setup,
+            active_students_total: count,
+          },
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it("rejects impossible dates, invalid ranges, states, and reference dates", () => {
+    for (const active_academic_year of [
+      { ...ADMIN_DASHBOARD_SUMMARY.active_academic_year, starts_on: "2026-02-30" },
+      { ...ADMIN_DASHBOARD_SUMMARY.active_academic_year, starts_on: "0000-01-01" },
+      { ...ADMIN_DASHBOARD_SUMMARY.active_academic_year, ends_on: "2026-06-01" },
+      { ...ADMIN_DASHBOARD_SUMMARY.active_academic_year, state: "ACTIVE" },
+    ]) {
+      expect(
+        parseAdminDashboardSummary({
+          ...ADMIN_DASHBOARD_SUMMARY,
+          active_academic_year,
+        }),
+      ).toBeNull();
+    }
+    expect(
+      parseAdminDashboardSummary({
+        ...ADMIN_DASHBOARD_SUMMARY,
+        operational_reference_date: "2027-04-01",
+      }),
+    ).toBeNull();
+  });
+
+  it("enforces state-specific reference dates and nullable year counts", () => {
+    const upcoming = structuredClone(ADMIN_DASHBOARD_SUMMARY);
+    if (!upcoming.active_academic_year) {
+      throw new Error("The valid fixture must include an academic year.");
+    }
+    upcoming.active_academic_year.state = "UPCOMING";
+    expect(parseAdminDashboardSummary(upcoming)).toBeNull();
+
+    const ended = structuredClone(ADMIN_DASHBOARD_SUMMARY);
+    if (!ended.active_academic_year) {
+      throw new Error("The valid fixture must include an academic year.");
+    }
+    ended.active_academic_year.state = "ENDED";
+    expect(parseAdminDashboardSummary(ended)).toBeNull();
+
+    const missingCount = structuredClone(ADMIN_DASHBOARD_SUMMARY);
+    missingCount.school_setup.sections_total = null;
+    expect(parseAdminDashboardSummary(missingCount)).toBeNull();
+
+    const noYearWithCounts = {
+      ...structuredClone(ADMIN_DASHBOARD_SUMMARY),
+      active_academic_year: null,
+      operational_reference_date: null,
+    };
+    expect(parseAdminDashboardSummary(noYearWithCounts)).toBeNull();
+  });
+
+  it("rejects aggregate counts that exceed their totals", () => {
+    expect(
+      parseAdminDashboardSummary({
+        ...ADMIN_DASHBOARD_SUMMARY,
+        school_setup: {
+          ...ADMIN_DASHBOARD_SUMMARY.school_setup,
+          sections_without_active_classes: 7,
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parseAdminDashboardSummary({
+        ...ADMIN_DASHBOARD_SUMMARY,
+        school_setup: {
+          ...ADMIN_DASHBOARD_SUMMARY.school_setup,
+          active_teaching_classes_without_primary_teacher: 6,
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parseAdminDashboardSummary({
+        ...ADMIN_DASHBOARD_SUMMARY,
+        school_setup: {
+          ...ADMIN_DASHBOARD_SUMMARY.school_setup,
+          active_students_without_relevant_enrollment: 43,
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parseAdminDashboardSummary({
+        ...ADMIN_DASHBOARD_SUMMARY,
+        curriculum: {
+          ...ADMIN_DASHBOARD_SUMMARY.curriculum,
+          effective_active_offerings_without_active_skills: 13,
+        },
+      }),
+    ).toBeNull();
+  });
+});
 
 describe("parseGradeLevelRecord", () => {
   it("accepts a valid committed record", () => {

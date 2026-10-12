@@ -32,6 +32,263 @@ function isDateOnlyString(value: unknown): value is string {
   );
 }
 
+function hasExactKeys(
+  value: Record<string, unknown>,
+  expectedKeys: readonly string[],
+): boolean {
+  const actualKeys = Object.keys(value);
+  return (
+    actualKeys.length === expectedKeys.length &&
+    expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
+  );
+}
+
+function isSafeIntegerAtLeast(
+  value: unknown,
+  minimum: number,
+): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= minimum
+  );
+}
+
+function isAdminDashboardDate(value: unknown): value is string {
+  return isDateOnlyString(value) && !value.startsWith("0000-");
+}
+
+export type AdminDashboardAcademicYearState =
+  | "UPCOMING"
+  | "CURRENT"
+  | "ENDED";
+
+export interface AdminDashboardAcademicYear {
+  id: number;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  state: AdminDashboardAcademicYearState;
+}
+
+export interface AdminDashboardSchoolSetup {
+  sections_total: number | null;
+  sections_without_active_classes: number | null;
+  active_teaching_classes_total: number | null;
+  active_teaching_classes_without_primary_teacher: number | null;
+  active_students_total: number;
+  active_students_without_relevant_enrollment: number | null;
+}
+
+export interface AdminDashboardCurriculum {
+  effective_active_offerings_total: number;
+  effective_active_offerings_without_active_skills: number;
+  active_year_grade_levels_without_offerings: number | null;
+}
+
+export interface AdminDashboardAccounts {
+  managed_accounts_awaiting_setup: number;
+}
+
+export interface AdminDashboardSummary {
+  active_academic_year: AdminDashboardAcademicYear | null;
+  operational_reference_date: string | null;
+  school_setup: AdminDashboardSchoolSetup;
+  curriculum: AdminDashboardCurriculum;
+  accounts: AdminDashboardAccounts;
+}
+
+const ADMIN_DASHBOARD_TOP_LEVEL_KEYS = [
+  "active_academic_year",
+  "operational_reference_date",
+  "school_setup",
+  "curriculum",
+  "accounts",
+] as const;
+
+const ADMIN_DASHBOARD_YEAR_KEYS = [
+  "id",
+  "name",
+  "starts_on",
+  "ends_on",
+  "state",
+] as const;
+
+const ADMIN_DASHBOARD_SCHOOL_SETUP_KEYS = [
+  "sections_total",
+  "sections_without_active_classes",
+  "active_teaching_classes_total",
+  "active_teaching_classes_without_primary_teacher",
+  "active_students_total",
+  "active_students_without_relevant_enrollment",
+] as const;
+
+const ADMIN_DASHBOARD_CURRICULUM_KEYS = [
+  "effective_active_offerings_total",
+  "effective_active_offerings_without_active_skills",
+  "active_year_grade_levels_without_offerings",
+] as const;
+
+const ADMIN_DASHBOARD_ACCOUNTS_KEYS = [
+  "managed_accounts_awaiting_setup",
+] as const;
+
+function parseAdminDashboardYear(
+  value: unknown,
+): AdminDashboardAcademicYear | null {
+  if (!isRecord(value) || !hasExactKeys(value, ADMIN_DASHBOARD_YEAR_KEYS)) {
+    return null;
+  }
+
+  const { id, name, starts_on, ends_on, state } = value;
+  if (
+    !isSafeIntegerAtLeast(id, 1) ||
+    !isString(name) ||
+    !isAdminDashboardDate(starts_on) ||
+    !isAdminDashboardDate(ends_on) ||
+    starts_on >= ends_on ||
+    (state !== "UPCOMING" && state !== "CURRENT" && state !== "ENDED")
+  ) {
+    return null;
+  }
+
+  return { id, name, starts_on, ends_on, state };
+}
+
+function isNullableNonnegativeSafeInteger(
+  value: unknown,
+): value is number | null {
+  return value === null || isSafeIntegerAtLeast(value, 0);
+}
+
+export function parseAdminDashboardSummary(
+  value: unknown,
+): AdminDashboardSummary | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ADMIN_DASHBOARD_TOP_LEVEL_KEYS) ||
+    !isRecord(value.school_setup) ||
+    !hasExactKeys(value.school_setup, ADMIN_DASHBOARD_SCHOOL_SETUP_KEYS) ||
+    !isRecord(value.curriculum) ||
+    !hasExactKeys(value.curriculum, ADMIN_DASHBOARD_CURRICULUM_KEYS) ||
+    !isRecord(value.accounts) ||
+    !hasExactKeys(value.accounts, ADMIN_DASHBOARD_ACCOUNTS_KEYS)
+  ) {
+    return null;
+  }
+
+  const year =
+    value.active_academic_year === null
+      ? null
+      : parseAdminDashboardYear(value.active_academic_year);
+  if (value.active_academic_year !== null && year === null) {
+    return null;
+  }
+
+  const referenceDate = value.operational_reference_date;
+  if (referenceDate !== null && !isAdminDashboardDate(referenceDate)) {
+    return null;
+  }
+
+  const school = value.school_setup;
+  const curriculum = value.curriculum;
+  const accounts = value.accounts;
+  if (
+    !isNullableNonnegativeSafeInteger(school.sections_total) ||
+    !isNullableNonnegativeSafeInteger(school.sections_without_active_classes) ||
+    !isNullableNonnegativeSafeInteger(school.active_teaching_classes_total) ||
+    !isNullableNonnegativeSafeInteger(
+      school.active_teaching_classes_without_primary_teacher,
+    ) ||
+    !isSafeIntegerAtLeast(school.active_students_total, 0) ||
+    !isNullableNonnegativeSafeInteger(
+      school.active_students_without_relevant_enrollment,
+    ) ||
+    !isSafeIntegerAtLeast(curriculum.effective_active_offerings_total, 0) ||
+    !isSafeIntegerAtLeast(
+      curriculum.effective_active_offerings_without_active_skills,
+      0,
+    ) ||
+    !isNullableNonnegativeSafeInteger(
+      curriculum.active_year_grade_levels_without_offerings,
+    ) ||
+    !isSafeIntegerAtLeast(accounts.managed_accounts_awaiting_setup, 0)
+  ) {
+    return null;
+  }
+
+  const requiresYearScopedCounts =
+    year !== null && (year.state === "CURRENT" || year.state === "UPCOMING");
+  const yearScopedCounts = [
+    school.sections_total,
+    school.sections_without_active_classes,
+    school.active_teaching_classes_total,
+    school.active_teaching_classes_without_primary_teacher,
+    school.active_students_without_relevant_enrollment,
+    curriculum.active_year_grade_levels_without_offerings,
+  ];
+  if (
+    yearScopedCounts.some((count) =>
+      requiresYearScopedCounts ? count === null : count !== null,
+    )
+  ) {
+    return null;
+  }
+
+  if (
+    year === null || year.state === "ENDED"
+      ? referenceDate !== null
+      : referenceDate === null ||
+        (year.state === "UPCOMING"
+          ? referenceDate !== year.starts_on
+          : referenceDate < year.starts_on || referenceDate > year.ends_on)
+  ) {
+    return null;
+  }
+
+  if (
+    (school.sections_total !== null &&
+      school.sections_without_active_classes! > school.sections_total) ||
+    (school.active_teaching_classes_total !== null &&
+      school.active_teaching_classes_without_primary_teacher! >
+        school.active_teaching_classes_total) ||
+    (school.active_students_without_relevant_enrollment !== null &&
+      school.active_students_without_relevant_enrollment >
+        school.active_students_total) ||
+    curriculum.effective_active_offerings_without_active_skills >
+      curriculum.effective_active_offerings_total
+  ) {
+    return null;
+  }
+
+  return {
+    active_academic_year: year,
+    operational_reference_date: referenceDate,
+    school_setup: {
+      sections_total: school.sections_total,
+      sections_without_active_classes: school.sections_without_active_classes,
+      active_teaching_classes_total: school.active_teaching_classes_total,
+      active_teaching_classes_without_primary_teacher:
+        school.active_teaching_classes_without_primary_teacher,
+      active_students_total: school.active_students_total,
+      active_students_without_relevant_enrollment:
+        school.active_students_without_relevant_enrollment,
+    },
+    curriculum: {
+      effective_active_offerings_total:
+        curriculum.effective_active_offerings_total,
+      effective_active_offerings_without_active_skills:
+        curriculum.effective_active_offerings_without_active_skills,
+      active_year_grade_levels_without_offerings:
+        curriculum.active_year_grade_levels_without_offerings,
+    },
+    accounts: {
+      managed_accounts_awaiting_setup:
+        accounts.managed_accounts_awaiting_setup,
+    },
+  };
+}
+
 export function parseSkillRecord(value: unknown): SkillRecord | null {
   if (!isRecord(value)) {
     return null;
