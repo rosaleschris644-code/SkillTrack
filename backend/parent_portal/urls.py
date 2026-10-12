@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import ParentLinkedStudentListView
+from .views import ParentDashboardSummaryView
 from .views import ParentReportableResultListView
 from .views import ParentReportRequestDetailView
 from .views import ParentReportRequestListCreateView
@@ -15,6 +16,11 @@ from .views import AdminParentStudentLinkVerificationView
 app_name = "parent_portal"
 
 urlpatterns = [
+    path(
+        "dashboard-summary/",
+        ParentDashboardSummaryView.as_view(),
+        name="dashboard-summary",
+    ),
     path(
         "admin/links/",
         AdminParentStudentLinkListCreateView.as_view(),

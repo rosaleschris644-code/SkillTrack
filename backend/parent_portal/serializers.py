@@ -15,6 +15,41 @@ class UserIdentitySerializer(serializers.Serializer):
     last_name = serializers.CharField(read_only=True)
 
 
+class ParentDashboardPendingRequestSerializer(serializers.Serializer):
+    request_id = serializers.IntegerField(source="id", read_only=True)
+    learner = UserIdentitySerializer(
+        source="submission.assignment.student", read_only=True,
+    )
+    assessment_title = serializers.CharField(
+        source="submission.assignment.assessment.title", read_only=True,
+    )
+    created_at = serializers.DateTimeField(read_only=True)
+
+
+class ParentDashboardApprovedReportSerializer(serializers.Serializer):
+    request_id = serializers.IntegerField(source="id", read_only=True)
+    learner = UserIdentitySerializer(
+        source="submission.assignment.student", read_only=True,
+    )
+    assessment_title = serializers.CharField(
+        source="submission.assignment.assessment.title", read_only=True,
+    )
+    reviewed_at = serializers.DateTimeField(read_only=True)
+
+
+class ParentDashboardSummarySerializer(serializers.Serializer):
+    verified_learners_total = serializers.IntegerField(read_only=True)
+    pending_requests_total = serializers.IntegerField(read_only=True)
+    approved_reports_total = serializers.IntegerField(read_only=True)
+    verified_learners = UserIdentitySerializer(many=True, read_only=True)
+    pending_requests = ParentDashboardPendingRequestSerializer(
+        many=True, read_only=True,
+    )
+    recent_approved_reports = ParentDashboardApprovedReportSerializer(
+        many=True, read_only=True,
+    )
+
+
 class AdminLinkUserIdentitySerializer(UserIdentitySerializer):
     email = serializers.EmailField(read_only=True)
     is_active = serializers.BooleanField(read_only=True)

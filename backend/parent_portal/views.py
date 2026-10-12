@@ -24,6 +24,7 @@ from .serializers import ParentReportRequestCreateSerializer
 from .serializers import ParentReportRequestSerializer
 from .serializers import TeacherParentReportRequestSerializer
 from .serializers import UserIdentitySerializer
+from .serializers import ParentDashboardSummarySerializer
 from .serializers import AdminParentStudentLinkCreateSerializer
 from .serializers import AdminParentStudentLinkSerializer
 from .serializers import AdminParentStudentLinkVerificationSerializer
@@ -41,6 +42,7 @@ from .services import list_parent_report_requests
 from .services import list_parent_reportable_submissions
 from .services import list_teacher_report_requests
 from .services import list_verified_linked_students
+from .services import parent_dashboard_summary
 from .services import reject_report_request
 from .services import ParentStudentLinkError
 from .services import create_parent_student_link
@@ -178,6 +180,13 @@ def _approved_report_payload(report_request):
 
 class ParentAPIView(APIView):
     permission_classes = (IsAuthenticated, IsParentRole)
+
+
+class ParentDashboardSummaryView(ParentAPIView):
+    def get(self, request):
+        return Response(ParentDashboardSummarySerializer(
+            parent_dashboard_summary(request.user),
+        ).data)
 
 
 class ParentLinkedStudentListView(ParentAPIView):

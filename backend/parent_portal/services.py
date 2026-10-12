@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db import transaction
+from django.db.models import Count, Q
 from django.http import Http404
 from django.utils import timezone
 
@@ -151,6 +152,42 @@ def list_parent_report_requests(parent):
         submission__assignment__student__student_parent_links__parent=parent,
         submission__assignment__student__student_parent_links__is_verified=True,
     )
+
+
+def parent_dashboard_summary(parent):
+    """Read-only metadata using the same authorization as Parent report reads."""
+    learners = list_verified_linked_students(parent)
+    requests = list_parent_report_requests(parent)
+    totals = requests.aggregate(
+        pending_requests_total=Count(
+            "id", filter=Q(status=ParentReportRequest.Status.PENDING),
+        ),
+        approved_reports_total=Count(
+            "id", filter=Q(status=ParentReportRequest.Status.APPROVED),
+        ),
+    )
+    # Fetch only preview metadata; never build or compute an academic report.
+    previews = requests.only(
+        "id", "created_at", "reviewed_at",
+        "submission__assignment__assessment__title",
+        "submission__assignment__student__id",
+        "submission__assignment__student__username",
+        "submission__assignment__student__first_name",
+        "submission__assignment__student__last_name",
+    )
+    return {
+        "verified_learners_total": learners.count(),
+        **totals,
+        "verified_learners": learners.only(
+            "id", "username", "first_name", "last_name",
+        )[:5],
+        "pending_requests": previews.filter(
+            status=ParentReportRequest.Status.PENDING,
+        ).order_by("-created_at", "-id")[:5],
+        "recent_approved_reports": previews.filter(
+            status=ParentReportRequest.Status.APPROVED,
+        ).order_by("-reviewed_at", "-id")[:5],
+    }
 
 
 def create_report_request(parent, submission_id) -> ParentReportRequest:
