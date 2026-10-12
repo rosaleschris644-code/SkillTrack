@@ -64,6 +64,26 @@ beforeEach(() => {
 });
 
 describe("teacher dashboard summary BFF route", () => {
+  it("preserves all fourteen fields from a future analytics backend", async () => {
+    const analytics = {
+      ...validSummary, performance_trend: [], skill_performance: [],
+      recent_activity: [], results_sampled: 0,
+    };
+    mocks.requestDjango.mockResolvedValueOnce({ ok: true, status: 200, data: analytics });
+    const response = await GET();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(analytics);
+  });
+
+  it("fails closed on a partial analytics contract", async () => {
+    mocks.requestDjango.mockResolvedValueOnce({
+      ok: true, status: 200, data: { ...validSummary, performance_trend: [] },
+    });
+    const response = await GET();
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({ detail: "SkillTrack returned an invalid response." });
+  });
+
   it("preserves the exact legacy summary during a frontend-first rollout", async () => {
     mocks.requestDjango.mockResolvedValueOnce({
       ok: true,

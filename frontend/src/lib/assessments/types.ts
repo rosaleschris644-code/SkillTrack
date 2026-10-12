@@ -374,7 +374,41 @@ export interface TeacherDashboardExpandedSummary
 
 export type TeacherDashboardSummary =
   | TeacherDashboardLegacySummary
-  | TeacherDashboardExpandedSummary;
+  | TeacherDashboardExpandedSummary
+  | TeacherDashboardAnalyticsSummary;
+
+export interface TeacherDashboardAnalyticsSummary extends TeacherDashboardExpandedSummary {
+  performance_trend: TeacherDashboardPerformanceObservation[];
+  skill_performance: TeacherDashboardSkillPerformance[];
+  recent_activity: TeacherDashboardRecentActivity[];
+  results_sampled: number;
+}
+
+export interface TeacherDashboardPerformanceObservation {
+  submission_id: number;
+  assignment_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  submitted_at: string;
+  percentage: number;
+}
+
+export interface TeacherDashboardSkillPerformance {
+  skill_id: number;
+  skill_name: string;
+  earned: number;
+  possible: number;
+  percentage: number;
+  level: SkillLevel;
+}
+
+export interface TeacherDashboardRecentActivity {
+  submission_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  submitted_at: string;
+  status: "SUBMITTED" | "SCORED" | "RESULT_PUBLISHED";
+}
 
 export interface TeacherDashboardGradingAttention {
   assessment_id: number;
@@ -2854,6 +2888,64 @@ const TEACHER_DASHBOARD_EXPANDED_SUMMARY_KEYS = [
   "active_assessments",
 ] as const;
 
+const TEACHER_DASHBOARD_ANALYTICS_SUMMARY_KEYS = [
+  ...TEACHER_DASHBOARD_EXPANDED_SUMMARY_KEYS,
+  "performance_trend", "skill_performance", "recent_activity", "results_sampled",
+] as const;
+
+function parseTeacherDashboardPerformanceObservation(value: unknown): TeacherDashboardPerformanceObservation | null {
+  if (
+    !isRecord(value) || !hasExactKeys(value, [
+      "submission_id", "assignment_id", "assessment_id", "assessment_title", "submitted_at", "percentage",
+    ]) ||
+    !isSafeIntegerAtLeast(value.submission_id, 1) ||
+    !isSafeIntegerAtLeast(value.assignment_id, 1) ||
+    !isSafeIntegerAtLeast(value.assessment_id, 1) ||
+    !isString(value.assessment_title) || !isValidIsoDateTime(value.submitted_at) ||
+    !isSafeIntegerAtLeast(value.percentage, 0) || value.percentage > 100
+  ) return null;
+  return {
+    submission_id: value.submission_id, assignment_id: value.assignment_id,
+    assessment_id: value.assessment_id, assessment_title: value.assessment_title,
+    submitted_at: value.submitted_at, percentage: value.percentage,
+  };
+}
+
+function parseTeacherDashboardSkillPerformance(value: unknown): TeacherDashboardSkillPerformance | null {
+  if (
+    !isRecord(value) || !hasExactKeys(value, [
+      "skill_id", "skill_name", "earned", "possible", "percentage", "level",
+    ]) ||
+    !isSafeIntegerAtLeast(value.skill_id, 1) || !isString(value.skill_name) ||
+    !isSafeIntegerAtLeast(value.earned, 0) || !isSafeIntegerAtLeast(value.possible, 1) ||
+    value.earned > value.possible ||
+    !isSafeIntegerAtLeast(value.percentage, 0) || value.percentage > 100 ||
+    !isSkillLevel(value.level)
+  ) return null;
+  return {
+    skill_id: value.skill_id, skill_name: value.skill_name,
+    earned: value.earned, possible: value.possible,
+    percentage: value.percentage, level: value.level,
+  };
+}
+
+function parseTeacherDashboardRecentActivity(value: unknown): TeacherDashboardRecentActivity | null {
+  if (
+    !isRecord(value) || !hasExactKeys(value, [
+      "submission_id", "assessment_id", "assessment_title", "submitted_at", "status",
+    ]) ||
+    !isSafeIntegerAtLeast(value.submission_id, 1) ||
+    !isSafeIntegerAtLeast(value.assessment_id, 1) ||
+    !isString(value.assessment_title) || !isValidIsoDateTime(value.submitted_at) ||
+    (value.status !== "SUBMITTED" && value.status !== "SCORED" && value.status !== "RESULT_PUBLISHED")
+  ) return null;
+  return {
+    submission_id: value.submission_id, assessment_id: value.assessment_id,
+    assessment_title: value.assessment_title, submitted_at: value.submitted_at,
+    status: value.status,
+  };
+}
+
 const TEACHER_DASHBOARD_GRADING_ATTENTION_KEYS = [
   "assessment_id",
   "assessment_title",
@@ -2959,7 +3051,8 @@ export function parseTeacherDashboardSummary(
     value,
     TEACHER_DASHBOARD_EXPANDED_SUMMARY_KEYS,
   );
-  if (!isLegacyContract && !isExpandedContract) return null;
+  const isAnalyticsContract = hasExactKeys(value, TEACHER_DASHBOARD_ANALYTICS_SUMMARY_KEYS);
+  if (!isLegacyContract && !isExpandedContract && !isAnalyticsContract) return null;
 
   const {
     assessments_total,
@@ -3013,12 +3106,34 @@ export function parseTeacherDashboardSummary(
     return null;
   }
 
-  return {
+  const expandedSummary: TeacherDashboardExpandedSummary = {
     ...legacySummary,
     responses_needing_review,
     parent_requests_pending,
     grading_attention: parsedGradingAttention,
     active_assessments: parsedActiveAssessments,
+  };
+  if (!isAnalyticsContract) return expandedSummary;
+
+  const trend = parseStudentDashboardItems(
+    value.performance_trend, 20, parseTeacherDashboardPerformanceObservation, (item) => item.submission_id,
+  );
+  const skills = parseStudentDashboardItems(
+    value.skill_performance, 20, parseTeacherDashboardSkillPerformance, (item) => item.skill_id,
+  );
+  const activity = parseStudentDashboardItems(
+    value.recent_activity, 5, parseTeacherDashboardRecentActivity, (item) => item.submission_id,
+  );
+  if (
+    !isSafeIntegerAtLeast(value.results_sampled, 0) || value.results_sampled > 20 ||
+    trend === null || skills === null || activity === null ||
+    trend.length !== (value.results_sampled >= 2 ? value.results_sampled : 0) ||
+    new Set(trend.map((item) => item.assignment_id)).size !== trend.length
+  ) return null;
+
+  return {
+    ...expandedSummary, performance_trend: trend, skill_performance: skills,
+    recent_activity: activity, results_sampled: value.results_sampled,
   };
 }
 
