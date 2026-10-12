@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadParentDashboardSummary } from "@/lib/parent-portal/client";
 import type { ParentDashboardSummary, UserIdentity } from "@/lib/parent-portal/types";
+import { cn } from "@/lib/utils";
 
 const panelClass = "min-w-0 rounded-2xl border border-[#d1deea] bg-card p-4 shadow-[0_2px_4px_rgba(15,23,42,0.03),0_12px_28px_-18px_rgba(15,23,42,0.16)] sm:p-5 dark:border-sky-900/50 dark:shadow-none";
-const linkClass = "inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40";
+const linkClass = "inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 shadow-xs outline-none transition-colors hover:border-sky-300 hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-200 dark:shadow-none dark:hover:bg-sky-950/60";
 
 function learnerName(learner: UserIdentity): string {
   return [learner.first_name.trim(), learner.last_name.trim()].filter(Boolean).join(" ") || learner.username;
@@ -27,15 +28,15 @@ function summaryError(status: number): string {
   return "We could not load your dashboard summary. Please try again.";
 }
 
-function ReportAccess() {
+function ReportAccess({ spanEmptyRows = false }: { spanEmptyRows?: boolean }) {
   return (
-    <section aria-labelledby="parent-access-heading" className={`${panelClass} lg:col-span-5`}>
-      <h2 id="parent-access-heading" className="text-lg font-semibold text-foreground">Report Access</h2>
+    <section aria-labelledby="parent-access-heading" className={cn(panelClass, "self-start border-sky-200 bg-linear-to-br from-sky-50 via-card to-card shadow-[0_3px_8px_rgba(15,23,42,0.04),0_18px_36px_-24px_rgba(12,74,110,0.3)] lg:col-span-5 dark:border-sky-800/70 dark:from-sky-950/60 dark:via-card dark:to-card", spanEmptyRows && "lg:row-span-2")}>
+      <h2 id="parent-access-heading" className="text-xl font-semibold tracking-tight text-sky-950 dark:text-sky-100">Report Access</h2>
       <div data-primary-workflow-layout className="mt-3">
         <div data-workspace-tool data-primary-action="true">
           <p className="max-w-prose text-sm leading-6 text-muted-foreground">Request reports for eligible learner results and review teacher-approved reports.</p>
-          <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">A verified link does not grant access to all academic records. Report access requires teacher approval.</p>
-          <Link href="/workspace/reports" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-sky-800 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-900 focus-visible:ring-3 focus-visible:ring-sky-500/40 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300">
+          <p className="mt-3 max-w-prose border-t border-sky-200/70 pt-3 text-xs leading-5 text-muted-foreground dark:border-sky-800/50">A verified link does not grant access to all academic records. Report access requires teacher approval.</p>
+          <Link href="/workspace/reports" className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-sky-800 px-5 text-sm font-semibold text-white shadow-sm outline-none transition-colors hover:bg-sky-900 focus-visible:ring-3 focus-visible:ring-sky-500/40 dark:bg-sky-400 dark:text-slate-950 dark:shadow-none dark:hover:bg-sky-300">
             View reports
           </Link>
         </div>
@@ -49,6 +50,7 @@ function ParentDashboardData() {
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
+  const hasEmptyPendingPreview = summary !== null && !error && summary.pending_requests.length === 0;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,23 +94,23 @@ function ParentDashboardData() {
       ) : (
         <>
           <section aria-labelledby="parent-overview-heading" className="min-w-0 lg:col-span-12">
-            <h2 id="parent-overview-heading" className="mb-3 text-sm font-semibold text-muted-foreground">Report Overview</h2>
-            <dl className="grid gap-px overflow-hidden rounded-2xl border border-[#d1deea] bg-[#d1deea] sm:grid-cols-3 dark:border-sky-900/50 dark:bg-sky-900/50">
+            <h2 id="parent-overview-heading" className="mb-3 text-sm font-semibold tracking-wide text-sky-900 dark:text-sky-200">Report Overview</h2>
+            <dl className="grid gap-px overflow-hidden rounded-2xl border border-[#c8d9e8] bg-[#d1deea] shadow-[0_2px_4px_rgba(15,23,42,0.03),0_16px_32px_-24px_rgba(15,23,42,0.2)] sm:grid-cols-3 dark:border-sky-900/60 dark:bg-sky-900/50 dark:shadow-none">
               {[
                 ["Verified learners", summary.verified_learners_total],
                 ["Pending requests", summary.pending_requests_total],
                 ["Approved reports", summary.approved_reports_total],
               ].map(([label, count]) => (
-                <div key={label} className="min-w-0 bg-card p-4 sm:p-5">
-                  <dt className="text-sm text-muted-foreground">{label}</dt>
-                  <dd className="mt-2 break-words text-3xl font-semibold tracking-tight tabular-nums text-foreground">{count}</dd>
+                <div key={label} className={cn("min-w-0 bg-card p-4 sm:p-5", label === "Pending requests" && "bg-sky-50/80 dark:bg-sky-950/40")}>
+                  <dt className="text-sm font-medium text-muted-foreground">{label}</dt>
+                  <dd className="mt-2 break-words text-4xl font-semibold tracking-[-0.04em] tabular-nums text-sky-950 dark:text-sky-100">{count}</dd>
                 </div>
               ))}
             </dl>
           </section>
           <section aria-labelledby="parent-pending-heading" className={`${panelClass} lg:col-span-7`}>
             <h2 id="parent-pending-heading" className="text-lg font-semibold text-foreground">Pending Requests</h2>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">Report requests awaiting teacher review. Report contents are not available before approval.</p>
+            {summary.pending_requests.length > 0 ? <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">Report requests awaiting teacher review. Report contents are not available before approval.</p> : null}
             {summary.pending_requests.length > 0 ? (
               <ul className="mt-3 divide-y divide-border">
                 {summary.pending_requests.map((item) => (
@@ -127,15 +129,15 @@ function ParentDashboardData() {
           </section>
         </>
       )}
-      <ReportAccess />
+      <ReportAccess spanEmptyRows={hasEmptyPendingPreview} />
       {summary !== null && !error ? (
         <>
-          <section aria-labelledby="parent-learners-heading" className={`${panelClass} lg:col-span-5`}>
+          <section aria-labelledby="parent-learners-heading" className={cn(panelClass, "bg-slate-50/70 dark:bg-card", hasEmptyPendingPreview ? "lg:col-span-7" : "lg:col-span-5")}>
             <h2 id="parent-learners-heading" className="text-lg font-semibold text-foreground">Verified Learners</h2>
             {summary.verified_learners.length > 0 ? (
               <ul className="mt-3 divide-y divide-border">
                 {summary.verified_learners.map((learner) => (
-                  <li key={learner.id} className="min-w-0 py-3 last:pb-0">
+                  <li key={learner.id} className="min-w-0 py-3 first:pt-0 last:pb-0">
                     <h3 className="break-words text-sm font-semibold text-foreground">{learnerName(learner)}</h3>
                     <p className="mt-1 break-words text-xs text-muted-foreground">@{learner.username}</p>
                   </li>
@@ -144,14 +146,14 @@ function ParentDashboardData() {
             ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No verified linked learner is connected to your account yet. Contact your school administrator to arrange a verified link.</p>}
             {summary.verified_learners_total > summary.verified_learners.length ? <p className="mt-3 text-xs text-muted-foreground">Showing {summary.verified_learners.length} of {summary.verified_learners_total} verified learners.</p> : null}
           </section>
-          <section aria-labelledby="parent-approved-heading" className={`${panelClass} lg:col-span-7`}>
-            <h2 id="parent-approved-heading" className="text-lg font-semibold text-foreground">Recent Approved Reports</h2>
+          <section aria-labelledby="parent-approved-heading" className={cn(panelClass, hasEmptyPendingPreview ? "lg:col-span-12" : "lg:col-span-7")}>
+            <h2 id="parent-approved-heading" className="text-lg font-semibold tracking-tight text-foreground">Recent Approved Reports</h2>
             {summary.recent_approved_reports.length > 0 ? (
-              <ul className="mt-3 divide-y divide-border">
+              <ul className="mt-4 divide-y divide-slate-200 dark:divide-sky-900/60">
                 {summary.recent_approved_reports.map((item) => (
-                  <li key={item.request_id} className="flex min-w-0 flex-col gap-3 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                  <li key={item.request_id} className="flex min-w-0 flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
                     <div className="min-w-0">
-                      <h3 className="break-words text-sm font-semibold text-foreground">{item.assessment_title}</h3>
+                      <h3 className="break-words text-base font-semibold tracking-tight text-foreground">{item.assessment_title}</h3>
                       <p className="mt-1 break-words text-sm text-muted-foreground">{learnerName(item.learner)}</p>
                       <p className="mt-1 text-xs text-muted-foreground">Approved <time dateTime={item.reviewed_at}>{formatDate(item.reviewed_at)}</time></p>
                     </div>

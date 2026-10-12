@@ -41,6 +41,53 @@ beforeEach(() => {
 });
 
 describe("Parent operational dashboard", () => {
+  it("gives overview metrics clear hierarchy and selective pending emphasis", async () => {
+    render(<ParentDashboardSummaryPanel />);
+    await screen.findByRole("heading", { name: "Report Overview" });
+    const overview = screen.getByRole("region", { name: "Report Overview" });
+    expect(overview.querySelector("dl")).toHaveClass("sm:grid-cols-3", "overflow-hidden", "dark:shadow-none");
+    for (const term of within(overview).getAllByRole("term")) {
+      expect(term).toHaveClass("font-medium");
+      expect(term.nextElementSibling).toHaveClass("text-4xl", "tabular-nums", "break-words", "dark:text-sky-100");
+    }
+    expect(screen.getByText("Pending requests").closest("div")).toHaveClass("bg-sky-50/80", "dark:bg-sky-950/40");
+    expect(screen.getByRole("region", { name: "Report Access" })).toHaveClass("self-start", "bg-linear-to-br", "dark:from-sky-950/60");
+    expect(screen.getAllByRole("link", { name: "View reports" })).toHaveLength(1);
+  });
+
+  it("balances an empty pending preview without stretching it or changing reading order", async () => {
+    const data = valid();
+    data.pending_requests = [];
+    data.pending_requests_total = 0;
+    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data });
+    const user = userEvent.setup();
+    render(<ParentDashboardSummaryPanel />);
+    await screen.findByText("No pending report requests.");
+    const pending = screen.getByRole("region", { name: "Pending Requests" });
+    expect(pending).not.toHaveTextContent("Report requests awaiting teacher review.");
+    expect(pending).not.toHaveClass("h-full", "min-h-48");
+    expect(screen.getByRole("region", { name: "Report Access" })).toHaveClass("lg:row-span-2", "self-start");
+    expect(screen.getByRole("region", { name: "Verified Learners" })).toHaveClass("lg:col-span-7");
+    expect(screen.getByRole("region", { name: "Recent Approved Reports" })).toHaveClass("lg:col-span-12");
+    await user.tab();
+    expect(screen.getByRole("link", { name: "View reports" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "View report for Sam Learner: Historical reading" })).toHaveFocus();
+    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps populated report rows readable with restrained separators and focusable links", async () => {
+    render(<ParentDashboardSummaryPanel />);
+    await screen.findByRole("heading", { name: "Report Overview" });
+    expect(screen.getByRole("region", { name: "Report Access" })).not.toHaveClass("lg:row-span-2");
+    const reports = screen.getByRole("region", { name: "Recent Approved Reports" });
+    expect(reports).toHaveClass("lg:col-span-7");
+    expect(reports.querySelector("ul")).toHaveClass("divide-slate-200", "dark:divide-sky-900/60");
+    expect(within(reports).getByRole("heading", { name: "Historical reading" })).toHaveClass("text-base", "break-words");
+    expect(within(reports).getByRole("link")).toHaveClass("min-h-11", "focus-visible:ring-3", "dark:text-sky-200");
+    expect(screen.getByRole("region", { name: "Verified Learners" })).toHaveClass("bg-slate-50/70", "dark:bg-card");
+  });
+
   it("loads once with a signal, skeletons, and one accessible static action", () => {
     mocks.loadParentDashboardSummary.mockReturnValue(new Promise(() => {}));
     const { container, unmount } = render(<ParentDashboardSummaryPanel />);
