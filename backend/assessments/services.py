@@ -11,10 +11,23 @@ from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db import transaction
+from django.db.models import BigIntegerField
+from django.db.models import Case
 from django.db.models import Count
+from django.db.models import Exists
+from django.db.models import ExpressionWrapper
+from django.db.models import F
 from django.db.models import Max
+from django.db.models import OuterRef
+from django.db.models import Prefetch
 from django.db.models import Q
+from django.db.models import Subquery
+from django.db.models import Value
+from django.db.models import When
 from django.db.models.deletion import ProtectedError
+from django.db.models.functions import Cast
+from django.db.models.functions import Coalesce
+from django.db.models.functions import Least
 from django.http import Http404
 from django.utils import timezone
 
@@ -1535,20 +1548,25 @@ def _is_better_official_result(candidate, current):
     return candidate.pk < current.pk
 
 
-def official_submission_for_assignment(assignment, *, for_update=False):
+def official_submission_for_assignment(
+    assignment, *, for_update=False, submissions=None,
+):
     """Return the deterministic, computed official result for an assignment.
 
     Invalid historical scores fail closed. Linked submissions participate only
     after their Attempt is COMPLETED; a nullable legacy link uses the existing
     Attempt 1 compatibility rule.
     """
-    submissions = list(
-        Submission.objects.filter(assignment=assignment)
-        .select_related("attempt")
-        .order_by("id")
-    )
+    if submissions is None:
+        submissions = list(
+            Submission.objects.filter(assignment=assignment)
+            .select_related("attempt")
+            .order_by("id")
+        )
     official = None
     for submission in submissions:
+        if submission.assignment_id != assignment.pk:
+            continue
         if submission.status not in {
             Submission.Status.SCORED,
             Submission.Status.RESULT_PUBLISHED,
@@ -1573,13 +1591,38 @@ def official_submission_for_assignment(assignment, *, for_update=False):
     )
 
 
-def official_result_is_stable(assignment, *, at=None):
+@dataclass(frozen=True)
+class AssignmentResultSnapshot:
+    """Preloaded read-only context; reporting must not create legacy Attempts."""
+
+    attempt: StudentAssessmentAttempt
+    current_submission: Submission | None
+    official_submission: Submission | None
+
+
+def official_result_is_stable(assignment, *, at=None, snapshot=None):
     """Whether no newer actionable attempt can still change the result."""
-    official = official_submission_for_assignment(assignment)
+    official = (
+        snapshot.official_submission if snapshot is not None
+        else official_submission_for_assignment(assignment)
+    )
     if official is None:
         return False
-    current = current_assessment_attempt(assignment)
-    current_submission = _submission_for_attempt(current)
+    current = (
+        snapshot.attempt if snapshot is not None
+        else current_assessment_attempt(assignment)
+    )
+    current_submission = (
+        snapshot.current_submission if snapshot is not None
+        else _submission_for_attempt(current)
+    )
+    if (
+        current.assignment_id != assignment.pk
+        or official.assignment_id != assignment.pk
+        or (current_submission is not None
+            and current_submission.assignment_id != assignment.pk)
+    ):
+        return False
     if (
         current_submission is not None
         and current_submission.status == Submission.Status.SUBMITTED
@@ -1598,11 +1641,11 @@ def official_result_is_stable(assignment, *, at=None):
     return True
 
 
-def official_result_is_visible(assignment, *, at=None):
+def official_result_is_visible(assignment, *, at=None, snapshot=None):
     """Whether Student/new Parent reads may expose the computed result."""
     return (
         assessment_results_are_visible(assignment.assessment)
-        and official_result_is_stable(assignment, at=at)
+        and official_result_is_stable(assignment, at=at, snapshot=snapshot)
     )
 
 
@@ -3018,7 +3061,7 @@ def _level_for(percentage):
     return "Needs Improvement"
 
 
-def compute_skill_breakdown(submission) -> list[SkillBreakdownEntry]:
+def compute_skill_breakdown(submission, *, questions=None) -> list[SkillBreakdownEntry]:
     """Summarise a scored submission per active skill.
 
     Computed on demand from the submission's answers and the assessment's
@@ -3030,12 +3073,15 @@ def compute_skill_breakdown(submission) -> list[SkillBreakdownEntry]:
         answer.question_id: answer.points_awarded
         for answer in submission.answers.all()
     }
-    questions = Question.objects.filter(
-        assessment_id=submission.assignment.assessment_id,
-    ).prefetch_related("skills")
+    if questions is None:
+        questions = Question.objects.filter(
+            assessment_id=submission.assignment.assessment_id,
+        ).prefetch_related("skills")
 
     totals = {}
     for question in questions:
+        if question.assessment_id != submission.assignment.assessment_id:
+            continue
         for skill in question.skills.all():
             # Same "active skill" rule as validate_assessment_structure's
             # question.missing_skill check.
@@ -3389,6 +3435,284 @@ def get_student_recommendation(assignment_id, student) -> ResultRecommendation:
     if recommendation is None:
         raise Http404
     return recommendation
+
+
+STUDENT_DASHBOARD_UPCOMING_LIMIT = 5
+STUDENT_DASHBOARD_RESULT_LIMIT = 20
+STUDENT_DASHBOARD_RECENT_LIMIT = 5
+STUDENT_DASHBOARD_SKILL_LIMIT = 20
+
+
+def _dashboard_valid_submissions():
+    return Submission.objects.filter(
+        status__in=(Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED),
+        total_points__gt=0,
+        earned_points__gte=0,
+        earned_points__lte=F("total_points"),
+    ).filter(
+        Q(attempt__isnull=True)
+        | Q(attempt__status=StudentAssessmentAttempt.Status.COMPLETED)
+    ).annotate(_attempt_number=Coalesce("attempt__attempt_number", Value(1)))
+
+
+def _student_dashboard_assignments(student, at):
+    """SQL candidate selection uses the same exact official-score tie breaks.
+
+    Correlated queries run in the database, never as per-assignment requests.
+    Cast products to bigint before multiplication to avoid integer overflow.
+    """
+    attempts = StudentAssessmentAttempt.objects.filter(
+        assignment_id=OuterRef("pk"),
+    ).order_by("-attempt_number", "-id")
+    better = _dashboard_valid_submissions().filter(
+        assignment_id=OuterRef("assignment_id"),
+    ).annotate(
+        _left=ExpressionWrapper(
+            Cast("earned_points", BigIntegerField()) * OuterRef("total_points"),
+            output_field=BigIntegerField(),
+        ),
+        _right=ExpressionWrapper(
+            Cast("total_points", BigIntegerField()) * OuterRef("earned_points"),
+            output_field=BigIntegerField(),
+        ),
+    ).filter(
+        Q(_left__gt=F("_right"))
+        | Q(_left=F("_right"), earned_points__gt=OuterRef("earned_points"))
+        | Q(_left=F("_right"), earned_points=OuterRef("earned_points"),
+            _attempt_number__lt=OuterRef("_attempt_number"))
+        | Q(_left=F("_right"), earned_points=OuterRef("earned_points"),
+            _attempt_number=OuterRef("_attempt_number"), pk__lt=OuterRef("pk"))
+    )
+    official = _dashboard_valid_submissions().filter(
+        assignment_id=OuterRef("pk"),
+    ).annotate(_better=Exists(better)).filter(_better=False).order_by("id")
+    assignments = StudentAssessmentAssignment.objects.filter(
+        student=student,
+    ).select_related("assessment").annotate(
+        _current_id=Subquery(attempts.values("pk")[:1]),
+        _current_number=Coalesce(Subquery(attempts.values("attempt_number")[:1]), Value(1)),
+        _current_status=Coalesce(
+            Subquery(attempts.values("status")[:1]),
+            Case(
+                When(assessment__status__in=(Assessment.Status.CLOSED, Assessment.Status.ARCHIVED),
+                     then=Value(StudentAssessmentAttempt.Status.CANCELLED)),
+                When(started_at__isnull=False, then=Value(StudentAssessmentAttempt.Status.ACTIVE)),
+                default=Value(StudentAssessmentAttempt.Status.READY),
+            ),
+        ),
+    ).annotate(
+        _started=Case(
+            When(_current_id__isnull=True, then=F("started_at")),
+            default=Subquery(attempts.values("started_at")[:1]),
+        ),
+        _expires=Case(
+            When(_current_id__isnull=True, then=F("expires_at")),
+            default=Subquery(attempts.values("expires_at")[:1]),
+        ),
+        _official_id=Subquery(official.values("pk")[:1]),
+        _official_number=Subquery(official.values("_attempt_number")[:1]),
+        _official_at=Subquery(official.values("submitted_at")[:1]),
+    )
+    current_submission = Submission.objects.filter(
+        assignment_id=OuterRef("pk"),
+    ).filter(
+        Q(attempt_id=OuterRef("_current_id"))
+        | Q(attempt__isnull=True, assignment__attempts__attempt_number=1,
+            assignment__attempts__pk=OuterRef("_current_id"))
+        | Q(attempt__isnull=True, assignment__attempts__isnull=True)
+    )
+    assignments = assignments.annotate(
+        _submitted=Exists(current_submission),
+        _pending=Exists(current_submission.filter(status=Submission.Status.SUBMITTED)),
+        _cutoff=Case(
+            When(due_at__isnull=True, then=F("_expires")),
+            When(_expires__isnull=True, then=F("due_at")),
+            default=Least("due_at", "_expires"),
+        ),
+    ).annotate(
+        _effective_status=Case(
+            When(_current_status__in=(StudentAssessmentAttempt.Status.READY, StudentAssessmentAttempt.Status.ACTIVE),
+                 _cutoff__lte=at, then=Value(StudentAssessmentAttempt.Status.EXPIRED)),
+            default=F("_current_status"),
+        ),
+        _reconcile=Case(
+            When(_submitted=False, assessment__duration_minutes__isnull=False,
+                 _started__isnull=False, _expires__isnull=False, _cutoff__lte=at,
+                 then=Value(True)),
+            default=Value(False),
+        ),
+    ).annotate(
+        _stable=Case(
+            When(_official_id__isnull=True, then=Value(False)),
+            When(_pending=True, then=Value(False)),
+            When(assessment__status=Assessment.Status.PUBLISHED,
+                 _current_number__gt=F("_official_number"),
+                 _effective_status__in=(StudentAssessmentAttempt.Status.READY, StudentAssessmentAttempt.Status.ACTIVE),
+                 then=Value(False)),
+            default=Value(True),
+        ),
+    )
+    return assignments
+
+
+def _student_dashboard_assessment_item(assignment, action):
+    return {
+        "assignment_id": assignment.pk,
+        "assessment_id": assignment.assessment_id,
+        "assessment_title": assignment.assessment.title,
+        "attempt_number": assignment._current_number,
+        "action": action,
+        "duration_minutes": assignment.assessment.duration_minutes,
+        "available_from": assignment.available_from,
+        "due_at": assignment.due_at,
+        "effective_cutoff": assignment._cutoff,
+    }
+
+
+def get_student_dashboard_summary(student) -> dict:
+    """Read-only dashboard: latest 20 visible official results, not Attempt history.
+
+    Recent results use the newest five; trend requires two observations and is
+    chronological. Skill totals use the same 20-result sample, with each active
+    tag receiving full question points, and show the top 20 by possible points.
+    No timer start, timeout finalization, or legacy Attempt creation occurs here.
+    """
+    if getattr(student, "role", None) != get_user_model().Role.STUDENT:
+        raise PermissionDenied
+    at = timezone.now()
+    assignments = _student_dashboard_assignments(student, at)
+    counts = assignments.aggregate(
+        assignments_total=Count("pk"),
+        submitted_total=Count("pk", filter=Q(_submitted=True) | Q(_stable=True)),
+    )
+    counts["not_submitted_total"] = counts["assignments_total"] - counts["submitted_total"]
+    open_window = Q(available_from__isnull=True) | Q(available_from__lte=at)
+    future_cutoff = Q(_cutoff__isnull=True) | Q(_cutoff__gt=at)
+    actionable = assignments.filter(
+        assessment__status=Assessment.Status.PUBLISHED,
+        _submitted=False,
+        _current_status__in=(StudentAssessmentAttempt.Status.READY,
+                            StudentAssessmentAttempt.Status.ACTIVE,
+                            StudentAssessmentAttempt.Status.EXPIRED),
+    ).filter(
+        Q(_reconcile=True)
+        | (open_window & future_cutoff & Q(_effective_status__in=(
+            StudentAssessmentAttempt.Status.READY, StudentAssessmentAttempt.Status.ACTIVE,
+        )))
+    ).annotate(
+        _priority=Case(
+            When(_reconcile=True, then=Value(0)),
+            When(_started__isnull=False, then=Value(1)),
+            default=Value(2),
+        ),
+    ).order_by("_priority", F("_cutoff").asc(nulls_last=True), "assigned_at", "pk")
+    next_assignment = actionable.first()
+    next_item = None
+    if next_assignment is not None:
+        action = (
+            "FINALIZE_EXPIRED" if next_assignment._reconcile
+            else "CONTINUE" if next_assignment._started is not None
+            else "START"
+        )
+        next_item = _student_dashboard_assessment_item(next_assignment, action)
+    upcoming = assignments.filter(
+        assessment__status=Assessment.Status.PUBLISHED,
+        _submitted=False,
+        _current_status=StudentAssessmentAttempt.Status.READY,
+        _started__isnull=True,
+        available_from__gt=at,
+    ).filter(future_cutoff).order_by(
+        "available_from", F("due_at").asc(nulls_last=True), "pk",
+    )[:STUDENT_DASHBOARD_UPCOMING_LIMIT]
+
+    # Visibility filtering precedes the limit. Load only this bounded graph;
+    # preloaded snapshots keep the shared privacy helpers non-mutating.
+    results = assignments.filter(
+        result_visibility_q("assessment__"), _stable=True, _reconcile=False,
+    ).order_by("-_official_at", "-_official_id").prefetch_related(
+        "attempts",
+        Prefetch(
+            "submissions",
+            queryset=Submission.objects.select_related("attempt").prefetch_related(
+                Prefetch("answers", queryset=StudentAnswer.objects.only(
+                    "id", "submission_id", "question_id", "points_awarded",
+                )),
+            ),
+        ),
+        Prefetch(
+            "assessment__questions",
+            queryset=Question.objects.only("id", "assessment_id", "points")
+            .prefetch_related("skills"),
+        ),
+    )[:STUDENT_DASHBOARD_RESULT_LIMIT]
+    recent = []
+    skill_totals = {}
+    for assignment in results:
+        attempts = list(assignment.attempts.all())
+        current = max(attempts, key=lambda item: (item.attempt_number, item.pk)) if attempts else StudentAssessmentAttempt(
+            assignment=assignment, attempt_number=1,
+            status=_initial_attempt_status(assignment),
+            started_at=assignment.started_at, expires_at=assignment.expires_at,
+        )
+        submissions = list(assignment.submissions.all())
+        current_submissions = [item for item in submissions if
+            item.attempt_id == current.pk and current.pk is not None
+            or (item.attempt_id is None and current.attempt_number == 1)]
+        current_submission = max(current_submissions, key=lambda item: (item.submitted_at, item.pk), default=None)
+        cutoff = calculate_effective_assignment_cutoff(
+            due_at=assignment.due_at, expires_at=current.expires_at,
+        )
+        if (
+            current_submission is None
+            and assignment.assessment.duration_minutes is not None
+            and current.started_at is not None
+            and current.expires_at is not None
+            and cutoff is not None
+            and at >= cutoff
+        ):
+            continue
+        official = official_submission_for_assignment(assignment, submissions=submissions)
+        snapshot = AssignmentResultSnapshot(current, current_submission, official)
+        if not official_result_is_visible(assignment, at=at, snapshot=snapshot):
+            continue
+        # The SQL candidate and its loaded graph must agree, even if state
+        # changed between reads. Never substitute a different result silently.
+        if official.pk != assignment._official_id:
+            continue
+        official.assignment = assignment
+        recent.append({
+            "submission_id": official.pk,
+            "assignment_id": assignment.pk,
+            "assessment_id": assignment.assessment_id,
+            "assessment_title": assignment.assessment.title,
+            "submitted_at": official.submitted_at,
+            "earned_points": official.earned_points,
+            "total_points": official.total_points,
+            "percentage": _percentage_for(official.earned_points, official.total_points),
+        })
+        for entry in compute_skill_breakdown(
+            official, questions=assignment.assessment.questions.all(),
+        ):
+            bucket = skill_totals.setdefault(entry.skill_id, {
+                "skill_id": entry.skill_id, "skill_name": entry.skill_name,
+                "earned": 0, "possible": 0,
+            })
+            bucket["earned"] += entry.earned
+            bucket["possible"] += entry.possible
+    skills = sorted(skill_totals.values(), key=lambda item: (-item["possible"], item["skill_name"], item["skill_id"]))
+    for item in skills:
+        item["percentage"] = _percentage_for(item["earned"], item["possible"])
+        item["level"] = _level_for(item["percentage"])
+    return {
+        "server_now": at,
+        **counts,
+        "next_assessment": next_item,
+        "upcoming_assessments": [_student_dashboard_assessment_item(item, "UPCOMING") for item in upcoming],
+        "recent_results": recent[:STUDENT_DASHBOARD_RECENT_LIMIT],
+        "performance_trend": list(reversed(recent)) if len(recent) >= 2 else [],
+        "skill_progress": skills[:STUDENT_DASHBOARD_SKILL_LIMIT],
+        "results_sampled": len(recent),
+    }
 
 
 def get_teacher_dashboard_summary(actor) -> dict:

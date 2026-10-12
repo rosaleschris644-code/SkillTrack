@@ -981,6 +981,53 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
         )
 
 
+class StudentDashboardAssessmentSerializer(serializers.Serializer):
+    assignment_id = serializers.IntegerField(read_only=True)
+    assessment_id = serializers.IntegerField(read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    attempt_number = serializers.IntegerField(read_only=True)
+    action = serializers.ChoiceField(
+        choices=("START", "CONTINUE", "FINALIZE_EXPIRED", "UPCOMING"), read_only=True,
+    )
+    duration_minutes = serializers.IntegerField(allow_null=True, read_only=True)
+    available_from = serializers.DateTimeField(allow_null=True, read_only=True)
+    due_at = serializers.DateTimeField(allow_null=True, read_only=True)
+    effective_cutoff = serializers.DateTimeField(allow_null=True, read_only=True)
+
+
+class StudentDashboardResultSerializer(serializers.Serializer):
+    submission_id = serializers.IntegerField(read_only=True)
+    assignment_id = serializers.IntegerField(read_only=True)
+    assessment_id = serializers.IntegerField(read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    submitted_at = serializers.DateTimeField(read_only=True)
+    earned_points = serializers.IntegerField(read_only=True)
+    total_points = serializers.IntegerField(read_only=True)
+    percentage = serializers.IntegerField(read_only=True)
+
+
+class StudentDashboardSkillSerializer(serializers.Serializer):
+    skill_id = serializers.IntegerField(read_only=True)
+    skill_name = serializers.CharField(read_only=True)
+    earned = serializers.IntegerField(read_only=True)
+    possible = serializers.IntegerField(read_only=True)
+    percentage = serializers.IntegerField(read_only=True)
+    level = serializers.CharField(read_only=True)
+
+
+class StudentDashboardSummarySerializer(serializers.Serializer):
+    server_now = serializers.DateTimeField(read_only=True)
+    assignments_total = serializers.IntegerField(read_only=True)
+    submitted_total = serializers.IntegerField(read_only=True)
+    not_submitted_total = serializers.IntegerField(read_only=True)
+    next_assessment = StudentDashboardAssessmentSerializer(allow_null=True, read_only=True)
+    upcoming_assessments = StudentDashboardAssessmentSerializer(many=True, read_only=True)
+    recent_results = StudentDashboardResultSerializer(many=True, read_only=True)
+    performance_trend = StudentDashboardResultSerializer(many=True, read_only=True)
+    skill_progress = StudentDashboardSkillSerializer(many=True, read_only=True)
+    results_sampled = serializers.IntegerField(read_only=True)
+
+
 class StudentAssessmentTimingSerializer(serializers.Serializer):
     status = serializers.CharField(read_only=True)
     availability_code = serializers.CharField(

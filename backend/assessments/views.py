@@ -77,6 +77,7 @@ from .serializers import RetakeGrantSerializer
 from .serializers import StudentAssessmentDetailSerializer
 from .serializers import StudentAssessmentTimingSerializer
 from .serializers import StudentAssignmentListItemSerializer
+from .serializers import StudentDashboardSummarySerializer
 from .serializers import StudentDraftSnapshotSerializer
 from .serializers import StudentDraftWriteSerializer
 from .serializers import StudentRecommendationSerializer
@@ -188,6 +189,7 @@ from .services import grant_assessment_retake
 from .services import get_recommendation
 from .services import get_student_assessment_timing_status
 from .services import get_student_recommendation
+from .services import get_student_dashboard_summary
 from .services import get_teacher_dashboard_summary
 from .services import skill_is_compatible_with_assessment
 from .services import get_teacher_result
@@ -1575,6 +1577,13 @@ class StudentDeliveryAPIView(APIView):
                 "assessment__questions__choices",
             )
         return get_object_or_404(queryset, pk=assignment_id)
+
+
+class StudentDashboardSummaryView(StudentDeliveryAPIView):
+    def get(self, request):
+        return Response(StudentDashboardSummarySerializer(
+            get_student_dashboard_summary(request.user),
+        ).data)
 
 
 class StudentAssignmentTimingView(StudentDeliveryAPIView):

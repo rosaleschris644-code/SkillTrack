@@ -28,6 +28,7 @@ from .views import SubmissionRecommendationGenerateView
 from .views import StudentAssignedAssessmentListView
 from .views import StudentAssignmentDetailView
 from .views import StudentAssignmentTimingView
+from .views import StudentDashboardSummaryView
 from .views import StudentDraftView
 from .views import StudentRecommendationView
 from .views import StudentResultView
@@ -77,6 +78,11 @@ urlpatterns = [
         "dashboard-summary/",
         TeacherDashboardSummaryView.as_view(),
         name="dashboard-summary",
+    ),
+    path(
+        "student-dashboard-summary/",
+        StudentDashboardSummaryView.as_view(),
+        name="student-dashboard-summary",
     ),
     path(
         "<int:assessment_id>/validate/",
