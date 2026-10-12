@@ -17,7 +17,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { loadTeacherDashboardSummary } from "@/lib/assessments/client";
 import type {
   TeacherDashboardActiveAssessment,
+  TeacherDashboardAnalyticsSummary,
   TeacherDashboardExpandedSummary,
+  TeacherDashboardSkillPerformance,
   TeacherDashboardSummary,
 } from "@/lib/assessments/types";
 
@@ -501,6 +503,151 @@ function OperationalMetrics({ summary }: { summary: TeacherDashboardSummary }) {
   );
 }
 
+const analyticsPanelClass =
+  "min-w-0 self-start rounded-2xl border border-[#bdcddd] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.05)] sm:p-6 dark:border-sky-900/60 dark:bg-card dark:shadow-none";
+const analyticsLinkClass =
+  "inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-sky-800 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-300 dark:hover:bg-sky-950/40";
+const analyticsDateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
+
+function analyticsDate(value: string) {
+  return analyticsDateFormatter.format(new Date(value));
+}
+
+function hasAnalyticsData(summary: TeacherDashboardSummary): summary is TeacherDashboardAnalyticsSummary {
+  return "performance_trend" in summary;
+}
+
+function PerformanceTrends({ summary }: { summary: TeacherDashboardAnalyticsSummary }) {
+  const results = summary.performance_trend;
+  const points = results.map((item, index) => ({
+    x: 16 + (index / Math.max(1, results.length - 1)) * 568,
+    y: 136 - item.percentage * 1.2,
+  }));
+  return (
+    <section aria-labelledby="teacher-performance-trends-heading" className={`${analyticsPanelClass} lg:col-span-7`}>
+      <h3 id="teacher-performance-trends-heading" className="text-xl font-semibold tracking-tight text-foreground">Performance trends</h3>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">Official result percentages, oldest to newest.</p>
+      {results.length >= 2 ? (
+        <>
+          <div className="mt-5 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-2">
+            <div aria-hidden="true" className="flex flex-col justify-between py-2 text-xs text-muted-foreground">
+              <span>100%</span><span>50%</span><span>0%</span>
+            </div>
+          <svg viewBox="0 0 600 160" role="img"
+            aria-label={`Official result percentages in chronological order: ${results.map((item) => `${item.percentage}%`).join(", ")}.`}
+            className="block w-full text-sky-700 dark:text-sky-400">
+            {[0, 50, 100].map((value) => (
+              <g key={value}>
+                <line x1="16" x2="584" y1={136 - value * 1.2} y2={136 - value * 1.2} className="stroke-slate-200 dark:stroke-slate-800" />
+              </g>
+            ))}
+            <polyline points={points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}
+              fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+            {points.map(({ x, y }, index) => <circle key={results[index].submission_id} cx={x} cy={y} r="3" fill="currentColor" />)}
+          </svg>
+          </div>
+          <p className="flex justify-between gap-4 text-xs text-muted-foreground"><span>Oldest result</span><span>Newest result</span></p>
+          <details className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-semibold text-sky-800 outline-none focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-300">View sampled results ({results.length})</summary>
+            <ol aria-label="Sampled results, oldest to newest" className="divide-y divide-slate-200 dark:divide-slate-800">
+              {results.map((item, index) => (
+                <li key={item.submission_id} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium text-foreground">{item.assessment_title}</p>
+                    <time dateTime={item.submitted_at} className="mt-1 block text-xs text-muted-foreground">{analyticsDate(item.submitted_at)}</time>
+                    <p className="mt-1 text-sm font-semibold tabular-nums text-foreground">{item.percentage}%</p>
+                  </div>
+                  <Link href={`/workspace/assessments/assign/${item.assessment_id}/results/${item.assignment_id}?submissionId=${item.submission_id}`}
+                    aria-label={`View sampled result ${index + 1} for ${item.assessment_title}`}
+                    className={`${analyticsLinkClass} w-fit`}>View result</Link>
+                </li>
+              ))}
+            </ol>
+          </details>
+        </>
+      ) : (
+        <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm leading-6 text-muted-foreground dark:bg-sky-950/20">
+          {summary.results_sampled === 0 ? "No scored results are available for this sample yet." : "At least two sampled scored results are needed to show a trend."}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function SkillPerformanceItems({ skills }: { skills: TeacherDashboardSkillPerformance[] }) {
+  return (
+    <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      {skills.map((skill) => (
+        <li key={skill.skill_id} className="min-w-0 py-4">
+          <p className="break-words text-sm font-semibold text-foreground">{skill.skill_name}</p>
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+            <p className="tabular-nums text-muted-foreground">{skill.earned}/{skill.possible} points · {skill.percentage}%</p>
+            <span className="text-xs font-medium text-foreground">{skill.level}</span>
+          </div>
+          <div role="meter" aria-label={`Sampled performance for ${skill.skill_name}`} aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={skill.percentage} aria-valuetext={`${skill.earned} of ${skill.possible} points, ${skill.percentage}%, ${skill.level}`}
+            className="mt-2 h-1.5 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950">
+            <div className="h-full rounded-full bg-sky-700 dark:bg-sky-400" style={{ width: `${skill.percentage}%` }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSummary }) {
+  const activityLabels = { SUBMITTED: "Submitted", SCORED: "Scored", RESULT_PUBLISHED: "Result published" };
+  return (
+    <section aria-labelledby="teacher-analytics-heading" className="min-w-0 border-t border-[#d1deea] pt-6 lg:col-span-12 dark:border-sky-900/60">
+      <h2 id="teacher-analytics-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent assessment insights</h2>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+        {summary.results_sampled} official scored {summary.results_sampled === 1 ? "result" : "results"} sampled across your assessments.
+        {" "}These figures describe this recent sample, not lifetime mastery or individual learner progress.
+      </p>
+      <div className="mt-5 grid min-w-0 items-start gap-5 lg:grid-cols-12">
+        <PerformanceTrends summary={summary} />
+        <section aria-labelledby="teacher-skill-performance-heading" className={`${analyticsPanelClass} lg:col-span-5`}>
+          <h3 id="teacher-skill-performance-heading" className="text-xl font-semibold tracking-tight text-foreground">Skill performance</h3>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">Active skills ranked by possible points in the same result sample.</p>
+          {summary.skill_performance.length > 0 ? (
+            <div className="mt-2">
+              <SkillPerformanceItems skills={summary.skill_performance.slice(0, 5)} />
+              {summary.skill_performance.length > 5 ? (
+                <details className="border-t border-slate-200 dark:border-slate-800">
+                  <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-semibold text-sky-800 outline-none focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-300">Show {summary.skill_performance.length - 5} more skills</summary>
+                  <SkillPerformanceItems skills={summary.skill_performance.slice(5)} />
+                </details>
+              ) : null}
+            </div>
+          ) : <p className="mt-5 text-sm leading-6 text-muted-foreground">{summary.results_sampled === 0 ? "Skill performance will appear when scored results are available for this sample." : "No active tagged skills in this sample."}</p>}
+        </section>
+        <section aria-labelledby="teacher-recent-activity-heading" className={`${analyticsPanelClass} lg:col-span-12`}>
+          <h3 id="teacher-recent-activity-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent activity</h3>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">Latest submissions across your assessments, newest first. Dates show when each submission was made.</p>
+          {summary.recent_activity.length > 0 ? (
+            <ul className="mt-4 divide-y divide-slate-200 dark:divide-slate-800">
+              {summary.recent_activity.map((item) => (
+                <li key={item.submission_id} className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold text-foreground">{item.assessment_title}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-xs font-medium text-sky-800 dark:text-sky-300">{activityLabels[item.status]}</span>
+                      <time dateTime={item.submitted_at} className="text-xs text-muted-foreground">{analyticsDate(item.submitted_at)}</time>
+                    </div>
+                  </div>
+                  <Link href={`/workspace/assessments/assign/${item.assessment_id}/results`}
+                    aria-label={`View assessment results for ${item.assessment_title}, submission ${item.submission_id}`}
+                    className={`${analyticsLinkClass} w-fit`}>View assessment results</Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-5 text-sm leading-6 text-muted-foreground">No submissions yet.</p>}
+        </section>
+      </div>
+    </section>
+  );
+}
+
 export function TeacherDashboardSummaryPanel() {
   const [summary, setSummary] = useState<TeacherDashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -594,6 +741,7 @@ export function TeacherDashboardSummaryPanel() {
       <QuickActions reviewHref={reviewHref} />
       <ActiveAssessments summary={summary} />
       <OperationalMetrics summary={summary} />
+      {hasAnalyticsData(summary) ? <TeacherAnalytics summary={summary} /> : null}
     </section>
   );
 }

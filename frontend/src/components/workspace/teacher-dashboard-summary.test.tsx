@@ -13,6 +13,7 @@ vi.mock("@/lib/assessments/client", () => ({
 
 import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
 import type {
+  TeacherDashboardAnalyticsSummary,
   TeacherDashboardExpandedSummary,
   TeacherDashboardSummary,
 } from "@/lib/assessments/types";
@@ -94,6 +95,185 @@ function resolveSummary(summary: TeacherDashboardSummary = populatedSummary) {
 }
 
 beforeEach(() => mocks.loadTeacherDashboardSummary.mockReset());
+
+function analyticsSummary(): TeacherDashboardAnalyticsSummary {
+  return {
+    ...populatedSummary,
+    results_sampled: 2,
+    performance_trend: [
+      { submission_id: 101, assignment_id: 31, assessment_id: 9, assessment_title: "Algebra check",
+        submitted_at: "2026-10-10T08:00:00Z", percentage: 40 },
+      { submission_id: 102, assignment_id: 32, assessment_id: 10, assessment_title: "Writing response",
+        submitted_at: "2026-10-11T09:00:00Z", percentage: 80 },
+    ],
+    skill_performance: [
+      { skill_id: 1, skill_name: "Algebra", earned: 2, possible: 5, percentage: 40, level: "Needs Improvement" },
+      { skill_id: 2, skill_name: "Writing", earned: 3, possible: 5, percentage: 60, level: "Developing" },
+      { skill_id: 3, skill_name: "Reading", earned: 5, possible: 5, percentage: 100, level: "Proficient" },
+    ],
+    recent_activity: [
+      { submission_id: 103, assessment_id: 11, assessment_title: "Pending response", submitted_at: "2026-10-12T08:00:00Z", status: "SUBMITTED" },
+      { submission_id: 102, assessment_id: 10, assessment_title: "Writing response", submitted_at: "2026-10-11T09:00:00Z", status: "SCORED" },
+      { submission_id: 101, assessment_id: 9, assessment_title: "Algebra check", submitted_at: "2026-10-10T08:00:00Z", status: "RESULT_PUBLISHED" },
+    ],
+  };
+}
+
+describe("Teacher dashboard sampled analytics", () => {
+  it("renders analytics below operational work from one summary request", async () => {
+    resolveSummary(analyticsSummary());
+    render(<TeacherDashboardSummaryPanel />);
+    const insights = await screen.findByRole("region", { name: "Recent assessment insights" });
+    for (const title of ["Performance trends", "Skill performance", "Recent activity"]) {
+      expect(within(insights).getByRole("region", { name: title })).toBeInTheDocument();
+    }
+    expect(insights).toHaveTextContent("2 official scored results sampled across your assessments");
+    expect(insights).toHaveTextContent("not lifetime mastery or individual learner progress");
+    const headings = screen.getAllByRole("heading").map((item) => item.textContent);
+    expect(headings.indexOf("Needs attention")).toBeLessThan(headings.indexOf("Recent assessment insights"));
+    expect(headings.indexOf("Operational metrics")).toBeLessThan(headings.indexOf("Recent assessment insights"));
+    expect(mocks.loadTeacherDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("link", { name: "Create assessment" })).toHaveLength(1);
+  });
+
+  it("provides chronological chart values and keyboard-accessible exact result links", async () => {
+    const user = userEvent.setup();
+    resolveSummary(analyticsSummary());
+    render(<TeacherDashboardSummaryPanel />);
+    const trend = await screen.findByRole("region", { name: "Performance trends" });
+    expect(within(trend).getByRole("img")).toHaveAccessibleName("Official result percentages in chronological order: 40%, 80%.");
+    const disclosure = within(trend).getByText("View sampled results (2)");
+    disclosure.focus();
+    expect(disclosure).toHaveFocus();
+    await user.click(disclosure);
+    const rows = within(trend).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Algebra check");
+    expect(rows[1]).toHaveTextContent("Writing response");
+    expect(rows[0].querySelector("time")).toHaveAttribute("dateTime", "2026-10-10T08:00:00Z");
+    const links = within(trend).getAllByRole("link");
+    expect(links[0]).toHaveAttribute("href", "/workspace/assessments/assign/9/results/31?submissionId=101");
+    expect(links[1]).toHaveAttribute("href", "/workspace/assessments/assign/10/results/32?submissionId=102");
+    links[0].focus();
+    await user.tab();
+    expect(links[1]).toHaveFocus();
+  });
+
+  it("shows server-provided skill points, percentages and all levels accessibly", async () => {
+    resolveSummary(analyticsSummary());
+    render(<TeacherDashboardSummaryPanel />);
+    const skills = await screen.findByRole("region", { name: "Skill performance" });
+    expect(skills).toHaveTextContent("2/5 points · 40%");
+    expect(skills).toHaveTextContent("3/5 points · 60%");
+    expect(skills).toHaveTextContent("5/5 points · 100%");
+    for (const item of analyticsSummary().skill_performance) {
+      const meter = within(skills).getByRole("meter", { name: `Sampled performance for ${item.skill_name}` });
+      expect(meter).toHaveAttribute("aria-valuenow", String(item.percentage));
+      expect(meter).toHaveAttribute("aria-valuetext", `${item.earned} of ${item.possible} points, ${item.percentage}%, ${item.level}`);
+      expect(within(skills).getByText(item.level)).toBeInTheDocument();
+    }
+  });
+
+  it("presents actual activity statuses and truthful assessment-level routes", async () => {
+    resolveSummary(analyticsSummary());
+    render(<TeacherDashboardSummaryPanel />);
+    const activity = await screen.findByRole("region", { name: "Recent activity" });
+    for (const label of ["Submitted", "Scored", "Result published"]) expect(within(activity).getByText(label)).toBeInTheDocument();
+    const rows = within(activity).getAllByRole("listitem");
+    for (const [index, item] of analyticsSummary().recent_activity.entries()) {
+      expect(rows[index]).toHaveTextContent(item.assessment_title);
+      expect(rows[index].querySelector("time")).toHaveAttribute("dateTime", item.submitted_at);
+      expect(within(rows[index]).getByRole("link")).toHaveAttribute("href", `/workspace/assessments/assign/${item.assessment_id}/results`);
+    }
+    expect(activity).toHaveTextContent("Dates show when each submission was made");
+  });
+
+  it("allows recent submissions with zero scored samples without inventing performance", async () => {
+    const data = analyticsSummary();
+    data.results_sampled = 0;
+    data.performance_trend = [];
+    data.skill_performance = [];
+    resolveSummary(data);
+    render(<TeacherDashboardSummaryPanel />);
+    expect(await screen.findByText("No scored results are available for this sample yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.getByText("Pending response")).toBeInTheDocument();
+    expect(screen.getByText("Skill performance will appear when scored results are available for this sample.")).toBeInTheDocument();
+  });
+
+  it("keeps one result's skills visible while withholding the trend chart", async () => {
+    const data = analyticsSummary();
+    data.results_sampled = 1;
+    data.performance_trend = [];
+    resolveSummary(data);
+    render(<TeacherDashboardSummaryPanel />);
+    expect(await screen.findByText("At least two sampled scored results are needed to show a trend.")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("meter")).toHaveLength(3);
+    expect(screen.getByText(/1 official scored result sampled/)).toBeInTheDocument();
+  });
+
+  it("handles untagged results and an empty activity preview", async () => {
+    const data = analyticsSummary();
+    data.skill_performance = [];
+    data.recent_activity = [];
+    resolveSummary(data);
+    render(<TeacherDashboardSummaryPanel />);
+    expect(await screen.findByText("No active tagged skills in this sample.")).toBeInTheDocument();
+    expect(screen.getByText("No submissions yet.")).toBeInTheDocument();
+  });
+
+  it.each([legacySummary, populatedSummary])("omits unavailable analytics for an older contract", async (data) => {
+    resolveSummary(data);
+    render(<TeacherDashboardSummaryPanel />);
+    await screen.findByRole("region", { name: "Needs attention" });
+    expect(screen.queryByRole("region", { name: "Recent assessment insights" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/official scored results sampled/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No submissions yet.")).not.toBeInTheDocument();
+  });
+
+  it("handles twenty observations and skills, five activities and long text with disclosure", async () => {
+    const user = userEvent.setup();
+    const data = analyticsSummary();
+    const longName = "LongAssessmentAndSkillName".repeat(12);
+    data.results_sampled = 20;
+    data.submissions_total = 25;
+    data.assignments_total = 20;
+    data.performance_trend = Array.from({ length: 20 }, (_, i) => ({ ...data.performance_trend[0], assignment_id: i + 1, submission_id: i + 1, assessment_title: longName }));
+    data.skill_performance = Array.from({ length: 20 }, (_, i) => ({ ...data.skill_performance[0], skill_id: i + 1, skill_name: `${longName} ${i}` }));
+    data.recent_activity = Array.from({ length: 5 }, (_, i) => ({ ...data.recent_activity[0], submission_id: i + 1, assessment_title: longName }));
+    resolveSummary(data);
+    render(<TeacherDashboardSummaryPanel />);
+    const trend = await screen.findByRole("region", { name: "Performance trends" });
+    expect(within(trend).getByRole("img")).toHaveClass("w-full");
+    expect(trend.querySelectorAll("circle")).toHaveLength(20);
+    expect(trend).toHaveClass("min-w-0", "lg:col-span-7");
+    const skills = screen.getByRole("region", { name: "Skill performance" });
+    expect(skills).toHaveClass("min-w-0", "lg:col-span-5");
+    expect(within(skills.querySelector("ul")!).getAllByRole("meter")).toHaveLength(5);
+    expect(skills.querySelector("details")).not.toHaveAttribute("open");
+    await user.click(within(skills).getByText("Show 15 more skills"));
+    expect(skills.querySelector("details")).toHaveAttribute("open");
+    expect(within(skills).getAllByRole("meter")).toHaveLength(20);
+    expect(within(skills).getByText(`${longName} 19`)).toHaveClass("break-words");
+    const activity = screen.getByRole("region", { name: "Recent activity" });
+    expect(within(activity).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(activity).getAllByText(longName)[0]).toHaveClass("break-words");
+    expect(mocks.loadTeacherDashboardSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores analytics after an API error and retry", async () => {
+    const user = userEvent.setup();
+    mocks.loadTeacherDashboardSummary.mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: analyticsSummary() });
+    render(<TeacherDashboardSummaryPanel />);
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("region", { name: "Recent assessment insights" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("region", { name: "Recent assessment insights" })).toBeInTheDocument();
+    expect(mocks.loadTeacherDashboardSummary).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("TeacherDashboardSummaryPanel operational dashboard", () => {
   it("renders legacy values truthfully while expanded activity is unavailable", async () => {
