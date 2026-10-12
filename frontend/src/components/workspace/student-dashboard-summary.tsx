@@ -1,17 +1,114 @@
 "use client";
 
-import { ClipboardList, RotateCw } from "lucide-react";
+import { ArrowRight, RotateCw } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadAssignedAssessments } from "@/lib/assessments/client";
-import type { StudentAssignmentListItem } from "@/lib/assessments/types";
+import { loadStudentDashboardSummary } from "@/lib/assessments/client";
+import { cn } from "@/lib/utils";
+import type {
+  StudentDashboardAssessment,
+  StudentDashboardResult,
+  StudentDashboardSummary,
+} from "@/lib/assessments/types";
+
+const panelClass = "min-w-0 rounded-2xl border border-[#d1deea] bg-card p-5 shadow-[0_2px_4px_rgba(15,23,42,0.03),0_12px_28px_-18px_rgba(15,23,42,0.16)] sm:p-6 dark:border-sky-900/50 dark:shadow-none";
+const detailLinkClass = "inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40";
+
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+
+function Schedule({ item }: { item: StudentDashboardAssessment }) {
+  const fields = [
+    ["Opens", item.available_from],
+    ["Deadline", item.due_at],
+    ["Attempt cutoff", item.effective_cutoff !== item.due_at ? item.effective_cutoff : null],
+  ] as const;
+  return (
+    <dl className="mt-4 space-y-2 text-sm">
+      {fields.map(([label, value]) => value ? (
+        <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="min-w-0 break-words text-foreground"><time dateTime={value}>{formatDate(value)}</time></dd>
+        </div>
+      ) : null)}
+    </dl>
+  );
+}
+
+function ScoreMeter({ label, value }: { label: string; value: number }) {
+  return (
+    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={value} aria-valuetext={`${value}%`}
+      className="mt-2 h-2 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950">
+      <div className="h-full rounded-full bg-sky-600 dark:bg-sky-400" style={{ width: `${value}%` }} />
+    </div>
+  );
+}
+
+function NextAssessment({ item, hasAssignments }: { item: StudentDashboardAssessment | null; hasAssignments: boolean }) {
+  const label = item?.action === "CONTINUE" ? "Continue assessment"
+    : item?.action === "FINALIZE_EXPIRED" ? "Finish expired attempt" : "Start assessment";
+  return (
+    <section aria-labelledby="student-next-heading" className={cn(panelClass, "border-sky-200 bg-sky-50/70 lg:col-span-7 dark:border-sky-800/70 dark:bg-sky-950/25")}>
+      <h3 id="student-next-heading" className="text-sm font-semibold tracking-wide text-sky-900 dark:text-sky-200">Next Assessment</h3>
+      {item ? (
+        <>
+          <h4 className="mt-3 break-words text-2xl font-semibold tracking-tight text-foreground">{item.assessment_title}</h4>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Attempt {item.attempt_number}{item.duration_minutes !== null ? ` · ${item.duration_minutes} minute time limit` : ""}
+          </p>
+          {item.action === "FINALIZE_EXPIRED" ? (
+            <p className="mt-3 text-sm leading-6 text-foreground">The time limit has ended. Open this attempt to finish submitting your saved answers.</p>
+          ) : null}
+          <Schedule item={item} />
+          <Link href={`/workspace/assigned/${item.assignment_id}`} aria-label={`${label} for ${item.assessment_title}`}
+            className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-800 px-5 py-2.5 text-sm font-semibold text-white outline-none transition hover:bg-sky-900 focus-visible:ring-3 focus-visible:ring-sky-500/40 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300">
+            {label}<ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+          </Link>
+        </>
+      ) : (
+        <div className="py-5">
+          <p className="text-lg font-semibold text-foreground">{hasAssignments ? "No assessment needs action right now." : "No assessments assigned yet."}</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">When an assessment is available, you can open it here.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PerformanceTrend({ results }: { results: StudentDashboardResult[] }) {
+  return (
+    <section aria-labelledby="student-trend-heading" className={`${panelClass} lg:col-span-7`}>
+      <h3 id="student-trend-heading" className="text-lg font-semibold text-foreground">Performance Trend</h3>
+      {results.length >= 2 ? (
+        <figure className="mt-3">
+          <figcaption className="text-sm text-muted-foreground">Released assessment scores, oldest to newest.</figcaption>
+          <ol className="mt-4 space-y-4" aria-label="Performance scores, oldest to newest">
+            {results.map((result) => (
+              <li key={result.submission_id}>
+                <div className="flex items-start justify-between gap-3">
+                  <p className="min-w-0 break-words text-sm font-medium text-foreground">{result.assessment_title}</p>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{result.percentage}%</span>
+                </div>
+                <ScoreMeter label={`Score for ${result.assessment_title}, ${formatDate(result.submitted_at)}`} value={result.percentage} />
+                <p className="mt-1 text-xs leading-5 text-muted-foreground"><time dateTime={result.submitted_at}>{formatDate(result.submitted_at)}</time></p>
+              </li>
+            ))}
+          </ol>
+        </figure>
+      ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">At least two released assessment results are needed to show a trend.</p>}
+    </section>
+  );
+}
 
 function summaryError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
-    return "Assigned assessments are available only to students.";
+    return "This dashboard is available only to students.";
   }
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
@@ -24,15 +121,14 @@ function StudentDashboardSummarySkeleton() {
     <div
       role="status"
       aria-live="polite"
-      className="grid gap-px overflow-hidden rounded-2xl border border-sky-100 bg-sky-100 sm:grid-cols-3 dark:border-sky-900/40 dark:bg-sky-900/40"
+      className="grid gap-5 lg:grid-cols-12"
     >
       <span className="sr-only">Loading your dashboard summary.</span>
-      {[0, 1, 2].map((item) => (
-        <div key={item} className="bg-card p-5">
-          <Skeleton className="h-4 w-1/2 bg-sky-100 dark:bg-sky-900/30" />
-          <Skeleton className="mt-3 h-8 w-1/3" />
-        </div>
-      ))}
+      <Skeleton className="h-28 rounded-2xl lg:col-span-12" />
+      <Skeleton className="h-64 rounded-2xl lg:col-span-7" />
+      <Skeleton className="h-64 rounded-2xl lg:col-span-5" />
+      <Skeleton className="h-52 rounded-2xl lg:col-span-7" />
+      <Skeleton className="h-52 rounded-2xl lg:col-span-5" />
     </div>
   );
 }
@@ -62,7 +158,7 @@ function SummaryMetric({
 }
 
 export function StudentDashboardSummaryPanel() {
-  const [items, setItems] = useState<StudentAssignmentListItem[] | null>(null);
+  const [summary, setSummary] = useState<StudentDashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
@@ -72,13 +168,13 @@ export function StudentDashboardSummaryPanel() {
     const generation = generationRef.current + 1;
     generationRef.current = generation;
 
-    void loadAssignedAssessments(controller.signal)
+    void loadStudentDashboardSummary(controller.signal)
       .then((result) => {
         if (controller.signal.aborted || generationRef.current !== generation) {
           return;
         }
         if (result.ok) {
-          setItems(result.data);
+          setSummary(result.data);
           setError(null);
         } else {
           setError(summaryError(result.status));
@@ -113,7 +209,7 @@ export function StudentDashboardSummaryPanel() {
           variant="outline"
           size="lg"
           onClick={() => {
-            setItems(null);
+            setSummary(null);
             setError(null);
             setRequestVersion((value) => value + 1);
           }}
@@ -126,42 +222,80 @@ export function StudentDashboardSummaryPanel() {
     );
   }
 
-  if (items === null) return <StudentDashboardSummarySkeleton />;
-
-  if (items.length === 0) {
-    return (
-      <section className="rounded-2xl border border-dashed border-sky-300 bg-card px-6 py-12 text-center dark:border-sky-800/60">
-        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
-          <ClipboardList aria-hidden="true" className="size-6" />
-        </span>
-        <h2 className="mt-5 text-xl font-semibold text-foreground sm:text-2xl">
-          No assessments assigned yet.
-        </h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-          When a teacher assigns you an assessment, it will appear here ready
-          to complete.
-        </p>
-      </section>
-    );
-  }
-
-  const submittedCount = items.filter((item) => item.is_submitted).length;
-  const awaitingCount = items.length - submittedCount;
+  if (summary === null) return <StudentDashboardSummarySkeleton />;
 
   return (
-    <section aria-labelledby="student-dashboard-summary-heading">
-      <h2 id="student-dashboard-summary-heading" className="sr-only">
-        Your dashboard summary
-      </h2>
-      <dl className="grid gap-px overflow-hidden rounded-2xl border border-sky-100 bg-sky-100 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.4)] sm:grid-cols-3 dark:border-sky-900/40 dark:bg-sky-900/40 dark:shadow-none">
-        <SummaryMetric label="Assigned to you" value={items.length} />
-        <SummaryMetric
-          label="Not submitted"
-          value={awaitingCount}
-          emphasis
-        />
-        <SummaryMetric label="Submitted" value={submittedCount} />
-      </dl>
-    </section>
+    <div data-student-operational-dashboard className="grid items-start gap-5 lg:grid-cols-12">
+      <section aria-labelledby="student-overview-heading" className="min-w-0 lg:col-span-12">
+        <h3 id="student-overview-heading" className="mb-3 text-sm font-semibold text-muted-foreground">Assignment Overview</h3>
+        <dl className="grid gap-px overflow-hidden rounded-2xl border border-[#d1deea] bg-[#d1deea] shadow-[0_8px_24px_-20px_rgba(15,23,42,0.25)] sm:grid-cols-3 dark:border-sky-900/50 dark:bg-sky-900/50 dark:shadow-none">
+          <SummaryMetric label="Assigned to you" value={summary.assignments_total} />
+          <SummaryMetric label="Not submitted" value={summary.not_submitted_total} emphasis />
+          <SummaryMetric label="Submitted" value={summary.submitted_total} />
+        </dl>
+      </section>
+      <NextAssessment item={summary.next_assessment} hasAssignments={summary.assignments_total > 0} />
+      <section aria-labelledby="student-upcoming-heading" className={`${panelClass} lg:col-span-5`}>
+        <h3 id="student-upcoming-heading" className="text-lg font-semibold text-foreground">Upcoming Assessments</h3>
+        {summary.upcoming_assessments.length > 0 ? (
+          <>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">Not available yet. These assessments will open at their scheduled time.</p>
+            <ul className="mt-3 divide-y divide-border">
+              {summary.upcoming_assessments.map((item) => (
+                <li key={item.assignment_id} className="py-4 first:pt-0 last:pb-0">
+                  <h4 className="break-words text-sm font-semibold text-foreground">{item.assessment_title}</h4>
+                  <p className="mt-1 text-xs text-muted-foreground">Attempt {item.attempt_number}</p>
+                  <Schedule item={item} />
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No upcoming assessments scheduled.</p>}
+      </section>
+      <PerformanceTrend results={summary.performance_trend} />
+      <section aria-labelledby="student-skills-heading" className={`${panelClass} lg:col-span-5`}>
+        <h3 id="student-skills-heading" className="text-lg font-semibold text-foreground">Skill Progress</h3>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          {summary.results_sampled > 0
+            ? `Based on your ${summary.results_sampled} most recent released assessment${summary.results_sampled === 1 ? "" : "s"} (up to 20), not lifetime mastery.`
+            : "Skill progress uses your most recent released assessments (up to 20), not lifetime mastery."}
+        </p>
+        {summary.skill_progress.length > 0 ? (
+          <ul className="mt-4 space-y-5">
+            {summary.skill_progress.map((skill) => (
+              <li key={skill.skill_id}>
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="min-w-0 break-words text-sm font-medium text-foreground">{skill.skill_name}</h4>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{skill.percentage}%</span>
+                </div>
+                <ScoreMeter label={`Performance for ${skill.skill_name}`} value={skill.percentage} />
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{skill.earned} of {skill.possible} points · {skill.level}</p>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No skill breakdown is available for the released results in this sample.</p>}
+      </section>
+      <section aria-labelledby="student-recent-heading" className={`${panelClass} lg:col-span-12`}>
+        <h3 id="student-recent-heading" className="text-lg font-semibold text-foreground">Recent Results</h3>
+        {summary.recent_results.length > 0 ? (
+          <ul className="mt-3 divide-y divide-border">
+            {summary.recent_results.map((result) => (
+              <li key={result.submission_id} className="flex min-w-0 flex-col gap-3 py-4 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
+                <div className="min-w-0">
+                  <h4 className="break-words text-base font-semibold text-foreground">{result.assessment_title}</h4>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground"><time dateTime={result.submitted_at}>{formatDate(result.submitted_at)}</time></p>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 sm:shrink-0">
+                  <p className="text-sm font-semibold tabular-nums text-foreground">{result.earned_points}/{result.total_points} ({result.percentage}%)</p>
+                  <Link href={`/workspace/assigned/${result.assignment_id}`} aria-label={`View result for ${result.assessment_title}`} className={detailLinkClass}>
+                    View result
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No released results are available yet. Results appear after grading and teacher release requirements are complete.</p>}
+      </section>
+    </div>
   );
 }
