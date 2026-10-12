@@ -28,6 +28,7 @@ import {
   parseStudentTimeoutFinalizationApiError,
   parseStudentAssessmentTiming,
   parseStudentAssignmentList,
+  parseStudentDashboardSummary,
   parseStudentDeliveryApiError,
   parseStudentDraftApiError,
   parseStudentDraftSnapshot,
@@ -86,6 +87,7 @@ import {
   type StudentAssessmentDetail,
   type StudentAssessmentTiming,
   type StudentAssignmentListItem,
+  type StudentDashboardSummary,
   type StudentDeliveryApiError,
   type StudentDraftSnapshot,
   type StudentDraftWriteInput,
@@ -786,6 +788,16 @@ export function loadAssignedAssessments(
   return requestAssessment(
     "/api/assessments/assigned",
     parseStudentAssignmentList,
+    { signal, errorFields: NO_FIELDS },
+  );
+}
+
+export function loadStudentDashboardSummary(
+  signal: AbortSignal,
+): Promise<AuthoringClientResult<StudentDashboardSummary, never>> {
+  return requestAssessment(
+    "/api/assessments/student-dashboard-summary",
+    parseStudentDashboardSummary,
     { signal, errorFields: NO_FIELDS },
   );
 }

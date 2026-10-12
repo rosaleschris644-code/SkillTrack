@@ -304,6 +304,57 @@ export interface StudentAssignmentListItem {
   result_available: boolean;
 }
 
+export const STUDENT_DASHBOARD_ACTIONS = [
+  "START", "CONTINUE", "FINALIZE_EXPIRED", "UPCOMING",
+] as const;
+
+export type StudentDashboardAction = (typeof STUDENT_DASHBOARD_ACTIONS)[number];
+
+export interface StudentDashboardAssessment {
+  assignment_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  attempt_number: number;
+  action: StudentDashboardAction;
+  duration_minutes: number | null;
+  available_from: string | null;
+  due_at: string | null;
+  effective_cutoff: string | null;
+}
+
+export interface StudentDashboardResult {
+  submission_id: number;
+  assignment_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  submitted_at: string;
+  earned_points: number;
+  total_points: number;
+  percentage: number;
+}
+
+export interface StudentDashboardSkillProgress {
+  skill_id: number;
+  skill_name: string;
+  earned: number;
+  possible: number;
+  percentage: number;
+  level: SkillLevel;
+}
+
+export interface StudentDashboardSummary {
+  server_now: string;
+  assignments_total: number;
+  submitted_total: number;
+  not_submitted_total: number;
+  next_assessment: StudentDashboardAssessment | null;
+  upcoming_assessments: StudentDashboardAssessment[];
+  recent_results: StudentDashboardResult[];
+  performance_trend: StudentDashboardResult[];
+  skill_progress: StudentDashboardSkillProgress[];
+  results_sampled: number;
+}
+
 export interface TeacherDashboardLegacySummary {
   assessments_total: number;
   assessments_draft: number;
@@ -2968,6 +3019,163 @@ export function parseTeacherDashboardSummary(
     parent_requests_pending,
     grading_attention: parsedGradingAttention,
     active_assessments: parsedActiveAssessments,
+  };
+}
+
+const STUDENT_DASHBOARD_SUMMARY_KEYS = [
+  "server_now", "assignments_total", "submitted_total", "not_submitted_total",
+  "next_assessment", "upcoming_assessments", "recent_results",
+  "performance_trend", "skill_progress", "results_sampled",
+] as const;
+
+function parseStudentDashboardAssessment(
+  value: unknown,
+): StudentDashboardAssessment | null {
+  if (!isRecord(value) || !hasExactKeys(value, [
+    "assignment_id", "assessment_id", "assessment_title", "attempt_number",
+    "action", "duration_minutes", "available_from", "due_at", "effective_cutoff",
+  ])) return null;
+
+  const availableFrom = parseNullableIsoDateTime(value.available_from);
+  const dueAt = parseNullableIsoDateTime(value.due_at);
+  const cutoff = parseNullableIsoDateTime(value.effective_cutoff);
+  if (
+    !isSafeIntegerAtLeast(value.assignment_id, 1) ||
+    !isSafeIntegerAtLeast(value.assessment_id, 1) ||
+    !isString(value.assessment_title) ||
+    !isSafeIntegerAtLeast(value.attempt_number, 1) || value.attempt_number > 2 ||
+    typeof value.action !== "string" ||
+    !STUDENT_DASHBOARD_ACTIONS.includes(value.action as StudentDashboardAction) ||
+    (value.duration_minutes !== null && (
+      !isSafeIntegerAtLeast(value.duration_minutes, 1) || value.duration_minutes > 600
+    )) ||
+    availableFrom === false || dueAt === false || cutoff === false
+  ) return null;
+
+  return {
+    assignment_id: value.assignment_id,
+    assessment_id: value.assessment_id,
+    assessment_title: value.assessment_title,
+    attempt_number: value.attempt_number,
+    action: value.action as StudentDashboardAction,
+    duration_minutes: value.duration_minutes,
+    available_from: availableFrom,
+    due_at: dueAt,
+    effective_cutoff: cutoff,
+  };
+}
+
+function parseStudentDashboardResult(value: unknown): StudentDashboardResult | null {
+  if (
+    !isRecord(value) || !hasExactKeys(value, [
+      "submission_id", "assignment_id", "assessment_id", "assessment_title",
+      "submitted_at", "earned_points", "total_points", "percentage",
+    ]) ||
+    !isSafeIntegerAtLeast(value.submission_id, 1) ||
+    !isSafeIntegerAtLeast(value.assignment_id, 1) ||
+    !isSafeIntegerAtLeast(value.assessment_id, 1) ||
+    !isString(value.assessment_title) || !isValidIsoDateTime(value.submitted_at) ||
+    !isSafeIntegerAtLeast(value.earned_points, 0) ||
+    !isSafeIntegerAtLeast(value.total_points, 1) ||
+    value.earned_points > value.total_points ||
+    !isSafeIntegerAtLeast(value.percentage, 0) || value.percentage > 100
+  ) return null;
+
+  return {
+    submission_id: value.submission_id,
+    assignment_id: value.assignment_id,
+    assessment_id: value.assessment_id,
+    assessment_title: value.assessment_title,
+    submitted_at: value.submitted_at,
+    earned_points: value.earned_points,
+    total_points: value.total_points,
+    percentage: value.percentage,
+  };
+}
+
+function parseStudentDashboardSkill(value: unknown): StudentDashboardSkillProgress | null {
+  if (
+    !isRecord(value) || !hasExactKeys(value, [
+      "skill_id", "skill_name", "earned", "possible", "percentage", "level",
+    ]) ||
+    !isSafeIntegerAtLeast(value.skill_id, 1) || !isString(value.skill_name) ||
+    !isSafeIntegerAtLeast(value.earned, 0) || !isSafeIntegerAtLeast(value.possible, 0) ||
+    value.earned > value.possible ||
+    !isSafeIntegerAtLeast(value.percentage, 0) || value.percentage > 100 ||
+    (value.possible === 0 && value.percentage !== 0) || !isSkillLevel(value.level)
+  ) return null;
+
+  return {
+    skill_id: value.skill_id, skill_name: value.skill_name,
+    earned: value.earned, possible: value.possible,
+    percentage: value.percentage, level: value.level,
+  };
+}
+
+function parseStudentDashboardItems<T>(
+  value: unknown, limit: number, parseItem: SuccessParser<T>, identity: (item: T) => number,
+): T[] | null {
+  if (!Array.isArray(value) || value.length > limit) return null;
+  const parsed: T[] = [];
+  const ids = new Set<number>();
+  for (const item of value) {
+    const result = parseItem(item);
+    if (result === null || ids.has(identity(result))) return null;
+    ids.add(identity(result));
+    parsed.push(result);
+  }
+  return parsed;
+}
+
+export function parseStudentDashboardSummary(value: unknown): StudentDashboardSummary | null {
+  if (
+    !isRecord(value) || !hasExactKeys(value, STUDENT_DASHBOARD_SUMMARY_KEYS) ||
+    !isValidIsoDateTime(value.server_now) ||
+    !isSafeIntegerAtLeast(value.assignments_total, 0) ||
+    !isSafeIntegerAtLeast(value.submitted_total, 0) ||
+    !isSafeIntegerAtLeast(value.not_submitted_total, 0) ||
+    value.submitted_total > value.assignments_total ||
+    value.not_submitted_total !== value.assignments_total - value.submitted_total ||
+    !isSafeIntegerAtLeast(value.results_sampled, 0) || value.results_sampled > 20
+  ) return null;
+
+  const next = value.next_assessment === null
+    ? null : parseStudentDashboardAssessment(value.next_assessment);
+  const upcoming = parseStudentDashboardItems(
+    value.upcoming_assessments, 5, parseStudentDashboardAssessment, (item) => item.assignment_id,
+  );
+  const recent = parseStudentDashboardItems(
+    value.recent_results, 5, parseStudentDashboardResult, (item) => item.submission_id,
+  );
+  const trend = parseStudentDashboardItems(
+    value.performance_trend, 20, parseStudentDashboardResult, (item) => item.submission_id,
+  );
+  const skills = parseStudentDashboardItems(
+    value.skill_progress, 20, parseStudentDashboardSkill, (item) => item.skill_id,
+  );
+  // These lengths follow directly from the backend's one shared result sample.
+  // Counts describe submissions, not release; no visibility is inferred here.
+  if (
+    (value.next_assessment !== null && next === null) || next?.action === "UPCOMING" ||
+    upcoming === null || upcoming.some((item) => item.action !== "UPCOMING") ||
+    recent === null || recent.length !== Math.min(5, value.results_sampled) ||
+    trend === null || trend.length !== (value.results_sampled >= 2 ? value.results_sampled : 0) ||
+    skills === null || (value.results_sampled === 0 && skills.length !== 0) ||
+    new Set(recent.map((item) => item.assignment_id)).size !== recent.length ||
+    new Set(trend.map((item) => item.assignment_id)).size !== trend.length
+  ) return null;
+
+  return {
+    server_now: value.server_now,
+    assignments_total: value.assignments_total,
+    submitted_total: value.submitted_total,
+    not_submitted_total: value.not_submitted_total,
+    next_assessment: next,
+    upcoming_assessments: upcoming,
+    recent_results: recent,
+    performance_trend: trend,
+    skill_progress: skills,
+    results_sampled: value.results_sampled,
   };
 }
 
