@@ -1,4 +1,6 @@
 import {
+  parseParentDashboardSummary,
+  type ParentDashboardSummary,
   parseLinkedStudentList,
   parseParentPortalApiError,
   parseParentReportRequestDetail,
@@ -30,7 +32,7 @@ async function request<T>(
   options: {
     method?: "GET" | "POST";
     body?: object;
-    signal: AbortSignal;
+    signal?: AbortSignal;
   },
 ): Promise<ParentPortalResult<T>> {
   const method = options.method ?? "GET";
@@ -70,6 +72,12 @@ async function request<T>(
   return data
     ? { ok: true, status: response.status, data }
     : { ok: false, status: 502, error: null };
+}
+
+export function loadParentDashboardSummary(
+  signal?: AbortSignal,
+): Promise<ParentPortalResult<ParentDashboardSummary>> {
+  return request("/api/parent/dashboard-summary", parseParentDashboardSummary, { signal });
 }
 
 export function loadLinkedStudents(

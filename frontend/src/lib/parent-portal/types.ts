@@ -70,6 +70,102 @@ export function parseLinkedStudentList(value: unknown): UserIdentity[] | null {
   return parseArray(value, parseUserIdentity);
 }
 
+export interface ParentDashboardPendingRequest {
+  request_id: number;
+  learner: UserIdentity;
+  assessment_title: string;
+  created_at: string;
+}
+
+export interface ParentDashboardApprovedReport {
+  request_id: number;
+  learner: UserIdentity;
+  assessment_title: string;
+  reviewed_at: string;
+}
+
+export interface ParentDashboardSummary {
+  verified_learners_total: number;
+  pending_requests_total: number;
+  approved_reports_total: number;
+  verified_learners: UserIdentity[];
+  pending_requests: ParentDashboardPendingRequest[];
+  recent_approved_reports: ParentDashboardApprovedReport[];
+}
+
+function hasDashboardKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function isDashboardInteger(value: unknown, minimum: number): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
+}
+
+function isDashboardTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 40) return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hour, minute, second, offsetHour, offsetMinute] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1]
+    && Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59
+    && (offsetHour === undefined || (Number(offsetHour) <= 23 && Number(offsetMinute) <= 59))
+    && Number.isFinite(Date.parse(value));
+}
+
+function parseDashboardLearner(value: unknown): UserIdentity | null {
+  if (!isRecord(value) || !hasDashboardKeys(value, ["id", "username", "first_name", "last_name"])
+    || !isDashboardInteger(value.id, 1)) return null;
+  return parseUserIdentity(value);
+}
+
+function parseDashboardPendingRequest(value: unknown): ParentDashboardPendingRequest | null {
+  if (!isRecord(value) || !hasDashboardKeys(value, ["request_id", "learner", "assessment_title", "created_at"])
+    || !isDashboardInteger(value.request_id, 1) || !isNonEmptyString(value.assessment_title)
+    || !isDashboardTimestamp(value.created_at)) return null;
+  const learner = parseDashboardLearner(value.learner);
+  return learner ? { request_id: value.request_id, learner, assessment_title: value.assessment_title, created_at: value.created_at } : null;
+}
+
+function parseDashboardApprovedReport(value: unknown): ParentDashboardApprovedReport | null {
+  if (!isRecord(value) || !hasDashboardKeys(value, ["request_id", "learner", "assessment_title", "reviewed_at"])
+    || !isDashboardInteger(value.request_id, 1) || !isNonEmptyString(value.assessment_title)
+    || !isDashboardTimestamp(value.reviewed_at)) return null;
+  const learner = parseDashboardLearner(value.learner);
+  return learner ? { request_id: value.request_id, learner, assessment_title: value.assessment_title, reviewed_at: value.reviewed_at } : null;
+}
+
+function parseDashboardPreview<T>(value: unknown, parser: SuccessParser<T>, id: (item: T) => number): T[] | null {
+  if (!Array.isArray(value) || value.length > 5) return null;
+  const items = parseArray(value, parser);
+  return items && new Set(items.map(id)).size === items.length ? items : null;
+}
+
+export function parseParentDashboardSummary(value: unknown): ParentDashboardSummary | null {
+  if (!isRecord(value) || !hasDashboardKeys(value, [
+    "verified_learners_total", "pending_requests_total", "approved_reports_total",
+    "verified_learners", "pending_requests", "recent_approved_reports",
+  ]) || !isDashboardInteger(value.verified_learners_total, 0)
+    || !isDashboardInteger(value.pending_requests_total, 0)
+    || !isDashboardInteger(value.approved_reports_total, 0)) return null;
+  const learners = parseDashboardPreview(value.verified_learners, parseDashboardLearner, (item) => item.id);
+  const pending = parseDashboardPreview(value.pending_requests, parseDashboardPendingRequest, (item) => item.request_id);
+  const approved = parseDashboardPreview(value.recent_approved_reports, parseDashboardApprovedReport, (item) => item.request_id);
+  if (!learners || !pending || !approved) return null;
+  // Preview membership and ordering are server-authoritative. Learner previews
+  // are capped independently, so request learners need not appear in them.
+  return {
+    verified_learners_total: value.verified_learners_total,
+    pending_requests_total: value.pending_requests_total,
+    approved_reports_total: value.approved_reports_total,
+    verified_learners: learners, pending_requests: pending, recent_approved_reports: approved,
+  };
+}
+
 export const PARENT_REPORT_REQUEST_STATUSES = [
   "PENDING",
   "APPROVED",

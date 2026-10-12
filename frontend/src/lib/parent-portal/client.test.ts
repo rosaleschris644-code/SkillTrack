@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  loadParentDashboardSummary,
   approveParentReportRequest,
   createParentReportRequest,
   downloadParentReportPdf,
@@ -36,6 +37,66 @@ const STUDENT = {
   first_name: "Sam",
   last_name: "Student",
 };
+
+describe("loadParentDashboardSummary", () => {
+  const empty = { verified_learners_total: 0, pending_requests_total: 0, approved_reports_total: 0,
+    verified_learners: [], pending_requests: [], recent_approved_reports: [] };
+
+  it("loads the strict same-origin summary with no-store and an optional signal", async () => {
+    mockFetch.mockImplementation(() => Promise.resolve(jsonResponse(200, empty)));
+    const controller = new AbortController();
+    await expect(loadParentDashboardSummary(controller.signal)).resolves.toEqual({ ok: true, status: 200, data: empty });
+    expect(mockFetch).toHaveBeenCalledExactlyOnceWith("/api/parent/dashboard-summary", {
+      method: "GET", credentials: "same-origin", cache: "no-store", signal: controller.signal,
+    });
+    await expect(loadParentDashboardSummary()).resolves.toEqual({ ok: true, status: 200, data: empty });
+    expect(mockFetch.mock.calls[1][1].signal).toBeUndefined();
+  });
+
+  it("does not resolve until the request completes", async () => {
+    let resolve!: (response: Response) => void;
+    mockFetch.mockReturnValue(new Promise<Response>((done) => { resolve = done; }));
+    const settled = vi.fn();
+    const request = loadParentDashboardSummary().then(settled);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+    resolve(jsonResponse(200, empty));
+    await request;
+    expect(settled).toHaveBeenCalledWith({ ok: true, status: 200, data: empty });
+  });
+
+  it.each([401, 403, 503])("preserves safe HTTP %s failures", async (status) => {
+    mockFetch.mockResolvedValue(jsonResponse(status, { detail: "PRIVATE upstream detail" }));
+    await expect(loadParentDashboardSummary()).resolves.toEqual({ ok: false, status, error: null });
+  });
+
+  it.each([{}, { ...empty, scores: [100] }, { ...empty, pending_requests_total: -1 }])("fails closed on malformed success", async (data) => {
+    mockFetch.mockResolvedValue(jsonResponse(200, data));
+    await expect(loadParentDashboardSummary()).resolves.toEqual({ ok: false, status: 502, error: null });
+  });
+
+  it("handles invalid JSON without partial data", async () => {
+    mockFetch.mockResolvedValue(new Response("invalid json", { status: 200 }));
+    await expect(loadParentDashboardSummary()).resolves.toEqual({ ok: false, status: 502, error: null });
+  });
+
+  it("preserves the established network-rejection contract", async () => {
+    mockFetch.mockRejectedValue(new TypeError("Network unavailable"));
+    await expect(loadParentDashboardSummary()).rejects.toThrow("Network unavailable");
+  });
+
+  it("forwards cancellation and rejects without additional requests", async () => {
+    mockFetch.mockImplementation((_url, options: RequestInit) => new Promise((_resolve, reject) => {
+      options.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }));
+    const controller = new AbortController();
+    const request = loadParentDashboardSummary(controller.signal);
+    const rejection = expect(request).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    await rejection;
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("loadLinkedStudents", () => {
   it("requests the linked-students route with the AbortSignal", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseParentDashboardSummary,
   parseApprovedParentReport,
   parseLinkedStudentList,
   parseParentPortalApiError,
@@ -43,6 +44,104 @@ const VALID_SKILL_BREAKDOWN_ENTRY = {
   percentage: 100,
   level: "Proficient",
 };
+
+describe("parseParentDashboardSummary", () => {
+  const empty = {
+    verified_learners_total: 0, pending_requests_total: 0, approved_reports_total: 0,
+    verified_learners: [], pending_requests: [], recent_approved_reports: [],
+  };
+  const pending = { request_id: 17, learner: VALID_STUDENT, assessment_title: "Fractions", created_at: "2026-10-12T10:20:30.123456Z" };
+  const approved = { request_id: 18, learner: VALID_STUDENT, assessment_title: "Addition", reviewed_at: "2026-10-12T18:20:30+08:00" };
+  const valid = { ...empty, verified_learners_total: 12, pending_requests_total: 9, approved_reports_total: 27,
+    verified_learners: [VALID_STUDENT], pending_requests: [pending], recent_approved_reports: [approved] };
+
+  it.each([empty, valid])("accepts empty and complete metadata preserving authoritative counts", (value) => {
+    expect(parseParentDashboardSummary(value)).toEqual(value);
+  });
+
+  it("accepts five entries and request learners outside the capped learner preview", () => {
+    const value = { ...valid,
+      verified_learners: Array.from({ length: 5 }, (_, index) => ({ ...VALID_STUDENT, id: index + 100 })),
+      pending_requests: Array.from({ length: 5 }, (_, index) => ({ ...pending, request_id: index + 1 })),
+      recent_approved_reports: Array.from({ length: 5 }, (_, index) => ({ ...approved, request_id: index + 10 })),
+    };
+    expect(parseParentDashboardSummary(value)).toEqual(value);
+  });
+
+  it.each(Object.keys(empty))("rejects missing root key %s", (key) => {
+    const value: Record<string, unknown> = { ...valid };
+    delete value[key];
+    expect(parseParentDashboardSummary(value)).toBeNull();
+  });
+
+  it.each([null, [], "summary", { ...valid, percentage: 100 }, { ...valid, report: {} }])("rejects nonobjects and unexpected root fields", (value) => {
+    expect(parseParentDashboardSummary(value)).toBeNull();
+  });
+
+  it.each(["verified_learners_total", "pending_requests_total", "approved_reports_total"])("rejects invalid %s", (key) => {
+    for (const number of [-1, 1.5, "1", true, null, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parseParentDashboardSummary({ ...valid, [key]: number })).toBeNull();
+    }
+  });
+
+  it.each(["verified_learners", "pending_requests", "recent_approved_reports"] as const)("rejects oversized, malformed, or duplicate %s", (key) => {
+    for (const value of [null, {}, [null], [valid[key][0], valid[key][0]], Array(6).fill(valid[key][0])]) {
+      expect(parseParentDashboardSummary({ ...valid, [key]: value })).toBeNull();
+    }
+  });
+
+  it.each([0, -1, 1.5, "2", true, null, Number.MAX_SAFE_INTEGER + 1])("rejects unsafe or invalid IDs %s at every level", (id) => {
+    expect(parseParentDashboardSummary({ ...valid, verified_learners: [{ ...VALID_STUDENT, id }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, pending_requests: [{ ...pending, request_id: id }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, recent_approved_reports: [{ ...approved, request_id: id }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, pending_requests: [{ ...pending, learner: { ...VALID_STUDENT, id } }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, recent_approved_reports: [{ ...approved, learner: { ...VALID_STUDENT, id } }] })).toBeNull();
+  });
+
+  it.each([null, [], { ...VALID_STUDENT, username: " " }, { ...VALID_STUDENT, first_name: null },
+    { ...VALID_STUDENT, last_name: 4 }, { id: 2, username: "student" }, { ...VALID_STUDENT, email: "private" }])("rejects malformed or expanded identities everywhere", (learner) => {
+    expect(parseParentDashboardSummary({ ...valid, verified_learners: [learner] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, pending_requests: [{ ...pending, learner }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, recent_approved_reports: [{ ...approved, learner }] })).toBeNull();
+  });
+
+  it.each(["request_id", "learner", "assessment_title", "created_at"])("rejects missing pending key %s", (key) => {
+    const item: Record<string, unknown> = { ...pending };
+    delete item[key];
+    expect(parseParentDashboardSummary({ ...valid, pending_requests: [item] })).toBeNull();
+  });
+
+  it.each(["request_id", "learner", "assessment_title", "reviewed_at"])("rejects missing approved key %s", (key) => {
+    const item: Record<string, unknown> = { ...approved };
+    delete item[key];
+    expect(parseParentDashboardSummary({ ...valid, recent_approved_reports: [item] })).toBeNull();
+  });
+
+  it.each([null, "invalid", "2026-10-12", "2026-10-12T10:20:30", "2026-02-29T10:20:30Z",
+    "2026-04-31T10:20:30Z", "2026-13-01T10:20:30Z", "2026-01-00T10:20:30Z",
+    "2026-10-12T24:00:00Z", "2026-10-12T10:60:00Z", "2026-10-12T10:00:60Z",
+    "2026-10-12T10:20:30+24:00", "2026-10-12T10:20:30+08:60", "0000-01-01T00:00:00Z"])("rejects invalid timestamp %s", (timestamp) => {
+    expect(parseParentDashboardSummary({ ...valid, pending_requests: [{ ...pending, created_at: timestamp }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, recent_approved_reports: [{ ...approved, reviewed_at: timestamp }] })).toBeNull();
+  });
+
+  it("accepts leap days, empty names, and valid zero-offset timestamps", () => {
+    expect(parseParentDashboardSummary({ ...valid,
+      verified_learners: [{ ...VALID_STUDENT, first_name: "", last_name: "" }],
+      pending_requests: [{ ...pending, created_at: "2024-02-29T10:20:30+00:00" }],
+    })).not.toBeNull();
+  });
+
+  it.each(["earned_points", "total_points", "percentage", "skill_breakdown", "recommendation", "answers", "report"])("rejects protected preview field %s", (field) => {
+    expect(parseParentDashboardSummary({ ...valid, pending_requests: [{ ...pending, [field]: "private" }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, recent_approved_reports: [{ ...approved, [field]: "private" }] })).toBeNull();
+  });
+
+  it.each([null, 4, "", " "])("rejects invalid assessment titles", (assessment_title) => {
+    expect(parseParentDashboardSummary({ ...valid, pending_requests: [{ ...pending, assessment_title }] })).toBeNull();
+    expect(parseParentDashboardSummary({ ...valid, recent_approved_reports: [{ ...approved, assessment_title }] })).toBeNull();
+  });
+});
 
 describe("parseUserIdentity", () => {
   it("parses a valid identity", () => {
