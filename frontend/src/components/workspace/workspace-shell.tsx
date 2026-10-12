@@ -193,6 +193,19 @@ function ToolsSection({ role }: { role: SafeUser["role"] }) {
 
   if (!primaryTool) return null;
 
+  if (role === "STUDENT") return (
+    <section aria-labelledby="workspace-tools-heading" data-dashboard-capabilities className="min-w-0 rounded-2xl border border-[#d1deea] bg-card p-5 shadow-sm lg:col-span-5 dark:border-sky-900/50 dark:shadow-none">
+      <h3 id="workspace-tools-heading" className="text-lg font-semibold">Learning tools</h3>
+      <div data-primary-workflow-layout className="mt-3">
+        <article data-workspace-tool data-primary-action="true">
+          <h4 className="text-sm font-semibold">{primaryTool.title}</h4>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{primaryTool.description}</p>
+          <Link href={primaryTool.href} className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-sky-200 px-4 text-sm font-semibold text-sky-900 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40">{primaryTool.ctaLabel}</Link>
+        </article>
+      </div>
+    </section>
+  );
+
   return (
     <section
       data-dashboard-capabilities
@@ -342,7 +355,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const isAdminDashboardLanding =
     user.role === "ADMIN" && children === undefined;
   const isOperationalDashboardLanding =
-    isTeacherDashboardLanding || isAdminDashboardLanding;
+    isTeacherDashboardLanding || isAdminDashboardLanding || (user.role === "STUDENT" && children === undefined);
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -682,12 +695,12 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                   Assessment progress
                 </h2>
                 <div className="mt-5">
-                  <StudentDashboardSummaryPanel />
+                  <StudentDashboardSummaryPanel learningTools={<ToolsSection role="STUDENT" />} />
                 </div>
               </section>
             ) : null}
 
-            {user.role !== "TEACHER" && user.role !== "ADMIN" ? (
+            {user.role === "PARENT" ? (
               <ToolsSection role={user.role} />
             ) : null}
 

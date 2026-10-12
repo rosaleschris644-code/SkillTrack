@@ -3,6 +3,7 @@
 import { ArrowRight, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,7 +15,7 @@ import type {
   StudentDashboardSummary,
 } from "@/lib/assessments/types";
 
-const panelClass = "min-w-0 rounded-2xl border border-[#d1deea] bg-card p-5 shadow-[0_2px_4px_rgba(15,23,42,0.03),0_12px_28px_-18px_rgba(15,23,42,0.16)] sm:p-6 dark:border-sky-900/50 dark:shadow-none";
+const panelClass = "min-w-0 rounded-2xl border border-[#d1deea] bg-card p-4 shadow-[0_2px_4px_rgba(15,23,42,0.03),0_12px_28px_-18px_rgba(15,23,42,0.16)] sm:p-5 dark:border-sky-900/50 dark:shadow-none";
 const detailLinkClass = "inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40";
 
 function formatDate(value: string): string {
@@ -49,7 +50,7 @@ function ScoreMeter({ label, value }: { label: string; value: number }) {
   );
 }
 
-function NextAssessment({ item, hasAssignments }: { item: StudentDashboardAssessment | null; hasAssignments: boolean }) {
+function NextAssessment({ item, hasAssignments, hasUnsubmitted }: { item: StudentDashboardAssessment | null; hasAssignments: boolean; hasUnsubmitted: boolean }) {
   const label = item?.action === "CONTINUE" ? "Continue assessment"
     : item?.action === "FINALIZE_EXPIRED" ? "Finish expired attempt" : "Start assessment";
   return (
@@ -71,9 +72,9 @@ function NextAssessment({ item, hasAssignments }: { item: StudentDashboardAssess
           </Link>
         </>
       ) : (
-        <div className="py-5">
+        <div className="py-3">
           <p className="text-lg font-semibold text-foreground">{hasAssignments ? "No assessment needs action right now." : "No assessments assigned yet."}</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">When an assessment is available, you can open it here.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{hasUnsubmitted ? "Some assessments remain unsubmitted, but nothing currently needs action." : "When an assessment is available, you can open it here."}</p>
         </div>
       )}
     </section>
@@ -81,14 +82,16 @@ function NextAssessment({ item, hasAssignments }: { item: StudentDashboardAssess
 }
 
 function PerformanceTrend({ results }: { results: StudentDashboardResult[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const displayed = expanded ? results : results.slice(-5);
   return (
     <section aria-labelledby="student-trend-heading" className={`${panelClass} lg:col-span-7`}>
       <h3 id="student-trend-heading" className="text-lg font-semibold text-foreground">Performance Trend</h3>
       {results.length >= 2 ? (
         <figure className="mt-3">
           <figcaption className="text-sm text-muted-foreground">Released assessment scores, oldest to newest.</figcaption>
-          <ol className="mt-4 space-y-4" aria-label="Performance scores, oldest to newest">
-            {results.map((result) => (
+          <ol id="student-trend-list" className="mt-4 space-y-3" aria-label="Performance scores, oldest to newest">
+            {displayed.map((result) => (
               <li key={result.submission_id}>
                 <div className="flex items-start justify-between gap-3">
                   <p className="min-w-0 break-words text-sm font-medium text-foreground">{result.assessment_title}</p>
@@ -99,6 +102,7 @@ function PerformanceTrend({ results }: { results: StudentDashboardResult[] }) {
               </li>
             ))}
           </ol>
+          {results.length > 5 ? <Button type="button" variant="outline" className="mt-4 min-h-11" aria-expanded={expanded} aria-controls="student-trend-list" onClick={() => setExpanded((value) => !value)}>{expanded ? "Show less" : "Show more"}</Button> : null}
         </figure>
       ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">At least two released assessment results are needed to show a trend.</p>}
     </section>
@@ -157,11 +161,12 @@ function SummaryMetric({
   );
 }
 
-export function StudentDashboardSummaryPanel() {
+export function StudentDashboardSummaryPanel({ learningTools }: { learningTools?: ReactNode }) {
   const [summary, setSummary] = useState<StudentDashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
+  const [skillsExpanded, setSkillsExpanded] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -196,11 +201,11 @@ export function StudentDashboardSummaryPanel() {
 
   if (error) {
     return (
-      <section
+      <div className="grid items-start gap-5 lg:grid-cols-12"><section
         id="student-dashboard-summary-error"
         role="alert"
         tabIndex={-1}
-        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+        className="min-w-0 rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 lg:col-span-7 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
       >
         <h2 className="text-lg font-semibold">Dashboard summary unavailable</h2>
         <p className="mt-2 text-sm leading-6">{error}</p>
@@ -218,11 +223,11 @@ export function StudentDashboardSummaryPanel() {
           <RotateCw aria-hidden="true" className="size-4" />
           Try again
         </Button>
-      </section>
+      </section>{learningTools}</div>
     );
   }
 
-  if (summary === null) return <StudentDashboardSummarySkeleton />;
+  if (summary === null) return <div className="grid items-start gap-5 lg:grid-cols-12"><div className="min-w-0 lg:col-span-7"><StudentDashboardSummarySkeleton /></div>{learningTools}</div>;
 
   return (
     <div data-student-operational-dashboard className="grid items-start gap-5 lg:grid-cols-12">
@@ -234,8 +239,9 @@ export function StudentDashboardSummaryPanel() {
           <SummaryMetric label="Submitted" value={summary.submitted_total} />
         </dl>
       </section>
-      <NextAssessment item={summary.next_assessment} hasAssignments={summary.assignments_total > 0} />
-      <section aria-labelledby="student-upcoming-heading" className={`${panelClass} lg:col-span-5`}>
+      <NextAssessment item={summary.next_assessment} hasAssignments={summary.assignments_total > 0} hasUnsubmitted={summary.not_submitted_total > 0} />
+      {learningTools}
+      <section aria-labelledby="student-upcoming-heading" className={`${panelClass} lg:col-span-12`}>
         <h3 id="student-upcoming-heading" className="text-lg font-semibold text-foreground">Upcoming Assessments</h3>
         {summary.upcoming_assessments.length > 0 ? (
           <>
@@ -251,29 +257,6 @@ export function StudentDashboardSummaryPanel() {
             </ul>
           </>
         ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No upcoming assessments scheduled.</p>}
-      </section>
-      <PerformanceTrend results={summary.performance_trend} />
-      <section aria-labelledby="student-skills-heading" className={`${panelClass} lg:col-span-5`}>
-        <h3 id="student-skills-heading" className="text-lg font-semibold text-foreground">Skill Progress</h3>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {summary.results_sampled > 0
-            ? `Based on your ${summary.results_sampled} most recent released assessment${summary.results_sampled === 1 ? "" : "s"} (up to 20), not lifetime mastery.`
-            : "Skill progress uses your most recent released assessments (up to 20), not lifetime mastery."}
-        </p>
-        {summary.skill_progress.length > 0 ? (
-          <ul className="mt-4 space-y-5">
-            {summary.skill_progress.map((skill) => (
-              <li key={skill.skill_id}>
-                <div className="flex items-start justify-between gap-3">
-                  <h4 className="min-w-0 break-words text-sm font-medium text-foreground">{skill.skill_name}</h4>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{skill.percentage}%</span>
-                </div>
-                <ScoreMeter label={`Performance for ${skill.skill_name}`} value={skill.percentage} />
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">{skill.earned} of {skill.possible} points · {skill.level}</p>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No skill breakdown is available for the released results in this sample.</p>}
       </section>
       <section aria-labelledby="student-recent-heading" className={`${panelClass} lg:col-span-12`}>
         <h3 id="student-recent-heading" className="text-lg font-semibold text-foreground">Recent Results</h3>
@@ -295,6 +278,30 @@ export function StudentDashboardSummaryPanel() {
             ))}
           </ul>
         ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No released results are available yet. Results appear after grading and teacher release requirements are complete.</p>}
+      </section>
+      <PerformanceTrend results={summary.performance_trend} />
+      <section aria-labelledby="student-skills-heading" className={`${panelClass} lg:col-span-5`}>
+        <h3 id="student-skills-heading" className="text-lg font-semibold text-foreground">Skill Progress</h3>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          {summary.results_sampled > 0
+            ? `Based on your ${summary.results_sampled} most recent released assessment${summary.results_sampled === 1 ? "" : "s"} (up to 20), not lifetime mastery.`
+            : "Skill progress uses your most recent released assessments (up to 20), not lifetime mastery."}
+        </p>
+        {summary.skill_progress.length > 0 ? (
+          <ul id="student-skills-list" className="mt-4 space-y-3">
+            {(skillsExpanded ? summary.skill_progress : summary.skill_progress.slice(0, 5)).map((skill) => (
+              <li key={skill.skill_id}>
+                <div className="flex items-start justify-between gap-3">
+                  <h4 className="min-w-0 break-words text-sm font-medium text-foreground">{skill.skill_name}</h4>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{skill.percentage}%</span>
+                </div>
+                <ScoreMeter label={`Performance for ${skill.skill_name}`} value={skill.percentage} />
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{skill.earned} of {skill.possible} points · {skill.level}</p>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mt-3 text-sm leading-6 text-muted-foreground">No skill breakdown is available for the released results in this sample.</p>}
+        {summary.skill_progress.length > 5 ? <Button type="button" variant="outline" className="mt-4 min-h-11" aria-expanded={skillsExpanded} aria-controls="student-skills-list" onClick={() => setSkillsExpanded((value) => !value)}>{skillsExpanded ? "Show less" : "Show more"}</Button> : null}
       </section>
     </div>
   );

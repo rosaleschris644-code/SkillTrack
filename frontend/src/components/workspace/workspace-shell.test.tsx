@@ -312,7 +312,7 @@ describe("WorkspaceShell student workspace overview", () => {
     expect(
       screen.getByRole("heading", {
         name: /^assigned assessments$/i,
-        level: 3,
+        level: 4,
       }),
     ).toBeInTheDocument();
     expect(
@@ -340,8 +340,7 @@ describe("WorkspaceShell student workspace overview", () => {
 
     expect(summary).not.toBeNull();
     expect(
-      summary!.compareDocumentPosition(workflows) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      summary!.contains(workflows),
     ).toBeTruthy();
   });
 
@@ -406,7 +405,7 @@ describe("WorkspaceShell removed status banners", () => {
     },
   );
 
-  it.each(["ADMIN", "TEACHER"] as const)(
+  it.each(["ADMIN", "TEACHER", "STUDENT"] as const)(
     "uses the expanded centered width and layered canvas for the %s operational dashboard",
     (role) => {
       const { container } = renderWithAuth(<WorkspaceShell />, {
@@ -424,7 +423,7 @@ describe("WorkspaceShell removed status banners", () => {
     },
   );
 
-  it.each(["STUDENT", "PARENT"] as const)(
+  it.each(["PARENT"] as const)(
     "preserves the existing landing-page width for role %s",
     (role) => {
       const { container } = renderWithAuth(<WorkspaceShell />, {
@@ -443,12 +442,12 @@ describe("WorkspaceShell removed status banners", () => {
     },
   );
 
-  it("preserves the normal content width on non-dashboard Teacher pages", () => {
+  it.each(["TEACHER", "STUDENT"] as const)("preserves the normal content width on non-dashboard %s pages", (role) => {
     const { container } = renderWithAuth(
       <WorkspaceShell>
         <div>Teacher page</div>
       </WorkspaceShell>,
-      { user: MOCK_USERS.TEACHER },
+      { user: MOCK_USERS[role] },
     );
 
     expect(container.querySelector("[data-workspace-content]")).toHaveClass(
