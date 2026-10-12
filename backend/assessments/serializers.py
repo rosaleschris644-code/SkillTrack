@@ -1679,6 +1679,33 @@ class TeacherDashboardActiveAssessmentSerializer(serializers.Serializer):
     )
 
 
+class TeacherDashboardPerformanceObservationSerializer(serializers.Serializer):
+    submission_id = serializers.IntegerField(min_value=1, read_only=True)
+    assignment_id = serializers.IntegerField(min_value=1, read_only=True)
+    assessment_id = serializers.IntegerField(min_value=1, read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    submitted_at = serializers.DateTimeField(read_only=True)
+    percentage = serializers.IntegerField(min_value=0, max_value=100, read_only=True)
+
+
+class TeacherDashboardSkillPerformanceSerializer(serializers.Serializer):
+    skill_id = serializers.IntegerField(min_value=1, read_only=True)
+    skill_name = serializers.CharField(read_only=True)
+    earned = serializers.IntegerField(min_value=0, read_only=True)
+    possible = serializers.IntegerField(min_value=1, read_only=True)
+    percentage = serializers.IntegerField(min_value=0, max_value=100, read_only=True)
+    level = serializers.ChoiceField(choices=("Proficient", "Developing", "Needs Improvement"), read_only=True)
+
+
+class TeacherDashboardRecentActivitySerializer(serializers.Serializer):
+    submission_id = serializers.IntegerField(min_value=1, read_only=True)
+    assessment_id = serializers.IntegerField(min_value=1, read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    submitted_at = serializers.DateTimeField(read_only=True)
+    status = serializers.ChoiceField(choices=(Submission.Status.SUBMITTED, Submission.Status.SCORED,
+                                            Submission.Status.RESULT_PUBLISHED), read_only=True)
+
+
 class TeacherDashboardSummarySerializer(serializers.Serializer):
     """Owner-scoped operational summary for the teacher/admin landing.
 
@@ -1697,6 +1724,10 @@ class TeacherDashboardSummarySerializer(serializers.Serializer):
     parent_requests_pending = serializers.IntegerField(min_value=0)
     grading_attention = TeacherDashboardGradingAttentionSerializer(many=True)
     active_assessments = TeacherDashboardActiveAssessmentSerializer(many=True)
+    performance_trend = TeacherDashboardPerformanceObservationSerializer(many=True, read_only=True)
+    skill_performance = TeacherDashboardSkillPerformanceSerializer(many=True, read_only=True)
+    recent_activity = TeacherDashboardRecentActivitySerializer(many=True, read_only=True)
+    results_sampled = serializers.IntegerField(min_value=0, max_value=20, read_only=True)
 
 
 AI_QUESTION_DRAFT_DIFFICULTIES = ("easy", "medium", "hard")

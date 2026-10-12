@@ -3455,7 +3455,7 @@ def _dashboard_valid_submissions():
     ).annotate(_attempt_number=Coalesce("attempt__attempt_number", Value(1)))
 
 
-def _student_dashboard_assignments(student, at):
+def _dashboard_result_assignments(assignments, at):
     """SQL candidate selection uses the same exact official-score tie breaks.
 
     Correlated queries run in the database, never as per-assignment requests.
@@ -3486,9 +3486,7 @@ def _student_dashboard_assignments(student, at):
     official = _dashboard_valid_submissions().filter(
         assignment_id=OuterRef("pk"),
     ).annotate(_better=Exists(better)).filter(_better=False).order_by("id")
-    assignments = StudentAssessmentAssignment.objects.filter(
-        student=student,
-    ).select_related("assessment").annotate(
+    assignments = assignments.select_related("assessment").annotate(
         _current_id=Subquery(attempts.values("pk")[:1]),
         _current_number=Coalesce(Subquery(attempts.values("attempt_number")[:1]), Value(1)),
         _current_status=Coalesce(
@@ -3580,7 +3578,9 @@ def get_student_dashboard_summary(student) -> dict:
     if getattr(student, "role", None) != get_user_model().Role.STUDENT:
         raise PermissionDenied
     at = timezone.now()
-    assignments = _student_dashboard_assignments(student, at)
+    assignments = _dashboard_result_assignments(
+        StudentAssessmentAssignment.objects.filter(student=student), at,
+    )
     counts = assignments.aggregate(
         assignments_total=Count("pk"),
         submitted_total=Count("pk", filter=Q(_submitted=True) | Q(_stable=True)),
@@ -3715,6 +3715,102 @@ def get_student_dashboard_summary(student) -> dict:
     }
 
 
+def _teacher_dashboard_analytics(actor):
+    """Newest stable official sample; Teacher reads do not require release.
+
+    Filter before limiting and preload the bounded graph. Revalidate the
+    official candidate and stability against that graph after the SQL read.
+    Reporting never creates Attempts or finalizes expired submissions.
+    """
+    at = timezone.now()
+    assignments = _dashboard_result_assignments(
+        StudentAssessmentAssignment.objects.filter(assessment__created_by=actor), at,
+    ).annotate(
+        # Reject inconsistent historical answer awards for the computed official
+        # Submission before sampling. Do not substitute a nonofficial Attempt.
+        _invalid_analytics_answer=Exists(StudentAnswer.objects.filter(
+            submission_id=OuterRef("_official_id"),
+            points_awarded__gt=F("question__points"),
+        )),
+    ).filter(_stable=True, _reconcile=False, _invalid_analytics_answer=False).order_by(
+        "-_official_at", "-_official_id",
+    ).prefetch_related(
+        "attempts",
+        Prefetch("submissions", queryset=Submission.objects.select_related("attempt").prefetch_related(
+            Prefetch("answers", queryset=StudentAnswer.objects.only(
+                "id", "submission_id", "question_id", "points_awarded",
+            )),
+        )),
+        Prefetch("assessment__questions", queryset=Question.objects.only(
+            "id", "assessment_id", "points",
+        ).prefetch_related("skills")),
+    )[:20]
+    observations = []
+    skill_totals = {}
+    for assignment in assignments:
+        attempts = list(assignment.attempts.all())
+        current = max(attempts, key=lambda item: (item.attempt_number, item.pk)) if attempts else StudentAssessmentAttempt(
+            assignment=assignment, attempt_number=1,
+            status=_initial_attempt_status(assignment),
+            started_at=assignment.started_at, expires_at=assignment.expires_at,
+        )
+        submissions = list(assignment.submissions.all())
+        current_submission = max((item for item in submissions if
+            (current.pk is not None and item.attempt_id == current.pk)
+            or (item.attempt_id is None and current.attempt_number == 1)),
+            key=lambda item: (item.submitted_at, item.pk), default=None)
+        official = official_submission_for_assignment(assignment, submissions=submissions)
+        snapshot = AssignmentResultSnapshot(current, current_submission, official)
+        if not official_result_is_stable(assignment, at=at, snapshot=snapshot):
+            continue
+        if official.pk != assignment._official_id:
+            continue
+        cutoff = calculate_effective_assignment_cutoff(due_at=assignment.due_at, expires_at=current.expires_at)
+        if (current_submission is None and assignment.assessment.duration_minutes is not None
+            and current.started_at is not None and current.expires_at is not None
+            and cutoff is not None and at >= cutoff):
+            continue
+        official.assignment = assignment
+        breakdown = compute_skill_breakdown(official, questions=assignment.assessment.questions.all())
+        # Answers can change between candidate selection and prefetching.
+        # Fail closed on the loaded graph without repairing historical scores.
+        if any(entry.possible <= 0 or entry.earned < 0 or entry.earned > entry.possible
+               or not 0 <= entry.percentage <= 100 for entry in breakdown):
+            continue
+        observations.append({
+            "submission_id": official.pk, "assignment_id": assignment.pk,
+            "assessment_id": assignment.assessment_id,
+            "assessment_title": assignment.assessment.title,
+            "submitted_at": official.submitted_at,
+            "percentage": _percentage_for(official.earned_points, official.total_points),
+        })
+        for entry in breakdown:
+            bucket = skill_totals.setdefault(entry.skill_id, {
+                "skill_id": entry.skill_id, "skill_name": entry.skill_name, "earned": 0, "possible": 0,
+            })
+            bucket["earned"] += entry.earned
+            bucket["possible"] += entry.possible
+    skills = sorted(skill_totals.values(), key=lambda item: (-item["possible"], item["skill_name"], item["skill_id"]))
+    for item in skills:
+        item["percentage"] = _percentage_for(item["earned"], item["possible"])
+        item["level"] = _level_for(item["percentage"])
+    activity = Submission.objects.filter(
+        assignment__assessment__created_by=actor,
+        status__in=(Submission.Status.SUBMITTED, Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED),
+    ).order_by("-submitted_at", "-id").values(
+        "id", "assignment__assessment_id", "assignment__assessment__title", "submitted_at", "status",
+    )[:5]
+    return {
+        "performance_trend": list(reversed(observations)) if len(observations) >= 2 else [],
+        "skill_performance": skills[:20], "results_sampled": len(observations),
+        "recent_activity": [{
+            "submission_id": item["id"], "assessment_id": item["assignment__assessment_id"],
+            "assessment_title": item["assignment__assessment__title"],
+            "submitted_at": item["submitted_at"], "status": item["status"],
+        } for item in activity],
+    }
+
+
 def get_teacher_dashboard_summary(actor) -> dict:
     """Owner-scoped operational data for the teacher/admin workspace landing.
 
@@ -3723,9 +3819,11 @@ def get_teacher_dashboard_summary(actor) -> dict:
     uses. There is no not-found case: a teacher who owns nothing simply
     gets all-zero counts and empty previews.
 
-    Preview queries are deliberately capped and contain aggregate assessment
-    metadata only. Overall counts always cover the full authorized dataset.
+    Preview queries are deliberately capped. Overall operational counts cover
+    the full authorized dataset; analytics use stable official scored results.
     """
+    if getattr(actor, "role", None) not in {get_user_model().Role.TEACHER, get_user_model().Role.ADMIN}:
+        raise PermissionDenied
     assessments = Assessment.objects.filter(created_by=actor)
     assessment_counts = assessments.aggregate(
         assessments_total=Count("id"),
@@ -3853,6 +3951,7 @@ def get_teacher_dashboard_summary(actor) -> dict:
         ],
         "grading_attention": grading_attention,
         "active_assessments": active_assessments,
+        **_teacher_dashboard_analytics(actor),
     }
 
 

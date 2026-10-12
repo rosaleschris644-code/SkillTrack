@@ -142,6 +142,10 @@ class TeacherDashboardSummaryViewTests(APITestCase):
                 "parent_requests_pending": 0,
                 "grading_attention": [],
                 "active_assessments": [],
+                "performance_trend": [],
+                "skill_performance": [],
+                "recent_activity": [],
+                "results_sampled": 0,
             },
         )
 
@@ -200,6 +204,19 @@ class TeacherDashboardSummaryViewTests(APITestCase):
                         "responses_needing_review": 0,
                     }
                 ],
+                "performance_trend": [],
+                "skill_performance": [{
+                    "skill_id": Skill.objects.get(name="Skill for Scored assessment").pk,
+                    "skill_name": "Skill for Scored assessment", "earned": 1, "possible": 1,
+                    "percentage": 100, "level": "Proficient",
+                }],
+                "recent_activity": [{
+                    "submission_id": submission.pk, "assessment_id": _assessment.pk,
+                    "assessment_title": "Scored assessment",
+                    "submitted_at": response.data["recent_activity"][0]["submitted_at"],
+                    "status": "SCORED",
+                }],
+                "results_sampled": 1,
             },
         )
 
@@ -324,6 +341,19 @@ class TeacherDashboardSummaryViewTests(APITestCase):
                         "responses_needing_review": 0,
                     }
                 ],
+                "performance_trend": [],
+                "skill_performance": [{
+                    "skill_id": Skill.objects.get(name="Skill for Admin's scored assessment").pk,
+                    "skill_name": "Skill for Admin's scored assessment", "earned": 1, "possible": 1,
+                    "percentage": 100, "level": "Proficient",
+                }],
+                "recent_activity": [{
+                    "submission_id": admin_submission.pk, "assessment_id": _assessment.pk,
+                    "assessment_title": "Admin's scored assessment",
+                    "submitted_at": response.data["recent_activity"][0]["submitted_at"],
+                    "status": "SCORED",
+                }],
+                "results_sampled": 1,
             },
         )
 
@@ -626,7 +656,9 @@ class TeacherDashboardSummaryViewTests(APITestCase):
             )
 
         self.client.force_authenticate(user=self.teacher)
-        with self.assertNumQueries(6):
+        # The two new reads select analytics candidates and recent activity;
+        # no scored graph exists here, so no prefetch queries are needed.
+        with self.assertNumQueries(8):
             response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
