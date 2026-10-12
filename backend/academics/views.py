@@ -7,6 +7,7 @@ from django.db.models import Prefetch
 from django.db.models import RestrictedError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -15,6 +16,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsAdminRole
 from accounts.permissions import IsTeacherOrAdmin
+from accounts.permissions import IsTeacherRole
 
 from .models import AcademicYear
 from .models import CurriculumFramework
@@ -48,14 +50,64 @@ from .serializers import TeachingClassSerializer
 from .serializers import TeachingClassWriteSerializer
 from .serializers import TeacherClassAssignmentSerializer
 from .serializers import TeacherClassAssignmentWriteSerializer
+from .serializers import TeacherMyClassesPageSerializer
+from .serializers import TeacherClassRosterPageSerializer
 from .services import activate_academic_year
 from .services import get_admin_dashboard_summary
+from .services import get_teacher_my_classes
+from .services import get_teacher_class_roster
 from .services import inspect_curriculum_deletion
 from .services import create_teacher_class_assignment
 from .services import create_student_enrollment
 from .services import delete_teacher_class_assignment
 from .services import update_teacher_class_assignment
 from .services import update_student_enrollment
+
+
+def _teacher_read_pagination(request):
+    allowed = {"page", "page_size"}
+    if set(request.query_params) - allowed:
+        raise DRFValidationError({"detail": "Invalid pagination parameters."})
+    values = {"page": 1, "page_size": 25}
+    for key in allowed:
+        supplied = request.query_params.getlist(key)
+        if not supplied:
+            continue
+        raw = supplied[0]
+        if (len(supplied) != 1 or not raw or len(raw) > 16
+            or not raw.isascii() or not raw.isdecimal()):
+            raise DRFValidationError({"detail": "Invalid pagination parameters."})
+        value = int(raw)
+        if value < 1 or value > 9_007_199_254_740_991 or (key == "page_size" and value > 50):
+            raise DRFValidationError({"detail": "Invalid pagination parameters."})
+        values[key] = value
+    return values
+
+
+class TeacherAcademicReadAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class TeacherMyClassesView(TeacherAcademicReadAPIView):
+    def get(self, request):
+        pagination = _teacher_read_pagination(request)
+        data = get_teacher_my_classes(request.user, as_of=timezone.localdate(), **pagination)
+        return Response(TeacherMyClassesPageSerializer(data).data)
+
+
+class TeacherClassRosterView(TeacherAcademicReadAPIView):
+    def get(self, request, teaching_class_id):
+        if teaching_class_id < 1 or teaching_class_id > 9_007_199_254_740_991:
+            raise Http404
+        pagination = _teacher_read_pagination(request)
+        data = get_teacher_class_roster(request.user, teaching_class_id,
+                                        as_of=timezone.localdate(), **pagination)
+        return Response(TeacherClassRosterPageSerializer(data).data)
 
 
 def _parse_positive_int(raw_value):

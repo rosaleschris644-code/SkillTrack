@@ -30,6 +30,54 @@ class AcademicYearSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class TeacherClassNamedMetadataSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+
+
+class TeacherClassAcademicYearSerializer(TeacherClassNamedMetadataSerializer):
+    starts_on = serializers.DateField(read_only=True)
+    ends_on = serializers.DateField(read_only=True)
+
+
+class TeacherClassPeriodSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    role = serializers.ChoiceField(choices=TeacherClassAssignment.Role.choices, read_only=True)
+    start_date = serializers.DateField(read_only=True)
+    effective_end_date = serializers.DateField(read_only=True)
+    status = serializers.ChoiceField(choices=("CURRENT", "UPCOMING"), read_only=True)
+
+
+class TeacherMyClassSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    academic_year = TeacherClassAcademicYearSerializer(read_only=True)
+    section = TeacherClassNamedMetadataSerializer(read_only=True)
+    grade_level = TeacherClassNamedMetadataSerializer(read_only=True)
+    subject = TeacherClassNamedMetadataSerializer(read_only=True)
+    teacher_assignment = TeacherClassPeriodSerializer(read_only=True)
+    roster_available = serializers.BooleanField(read_only=True)
+
+
+class TeacherMyClassesPageSerializer(serializers.Serializer):
+    as_of = serializers.DateField(read_only=True)
+    page = serializers.IntegerField(read_only=True)
+    page_size = serializers.IntegerField(read_only=True)
+    total = serializers.IntegerField(read_only=True)
+    results = TeacherMyClassSerializer(many=True, read_only=True)
+
+
+class TeacherRosterStudentSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    username = serializers.CharField(read_only=True)
+    first_name = serializers.CharField(read_only=True)
+    last_name = serializers.CharField(read_only=True)
+
+
+class TeacherClassRosterPageSerializer(TeacherMyClassesPageSerializer):
+    teaching_class = TeacherMyClassSerializer(read_only=True)
+    results = TeacherRosterStudentSerializer(many=True, read_only=True)
+
+
 class AdminDashboardAcademicYearSerializer(serializers.Serializer):
     id = serializers.IntegerField(min_value=1, read_only=True)
     name = serializers.CharField(read_only=True)

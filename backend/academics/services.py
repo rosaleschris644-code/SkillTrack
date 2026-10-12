@@ -2,12 +2,20 @@ from dataclasses import dataclass
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
+from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.db import transaction
 from django.db.models import Count
+from django.db.models import Case
+from django.db.models import F
 from django.db.models import Exists
 from django.db.models import OuterRef
 from django.db.models import Q
+from django.db.models import Subquery
+from django.db.models import Value
+from django.db.models import When
+from django.db.models.functions import Coalesce
+from django.http import Http404
 from django.utils import timezone
 
 from .models import AcademicYear
@@ -23,6 +31,129 @@ from .models import TeachingClass
 
 
 ACADEMIC_YEAR_ACTIVATION_LOCK_KEY = 874_230_011
+
+
+def _require_active_teacher(actor):
+    user_model = get_user_model()
+    if not user_model.objects.filter(
+        pk=getattr(actor, "pk", None), role=user_model.Role.TEACHER, is_active=True,
+    ).exists():
+        raise PermissionDenied
+
+
+def _teacher_my_classes_queryset(actor, as_of, *, current_only=False):
+    """Select one live own staffing period per operational class.
+
+    Current periods precede future periods, then start date and PK break ties.
+    Ownership and account eligibility stay inside this query so it can also
+    authorize the roster's Section subquery, rather than just a prior lookup.
+    """
+    assignments = TeacherClassAssignment.objects.filter(
+        teacher_id=actor.pk, teacher__role=get_user_model().Role.TEACHER,
+        teacher__is_active=True, role__in=TeacherClassAssignment.Role.values,
+        teaching_class_id=OuterRef("pk"),
+    ).annotate(
+        _effective_end=Coalesce("end_date", "teaching_class__section__academic_year__ends_on"),
+    ).filter(
+        Q(_effective_end__gte=as_of),
+        start_date__gte=F("teaching_class__section__academic_year__starts_on"),
+        start_date__lte=F("teaching_class__section__academic_year__ends_on"),
+        _effective_end__gte=F("start_date"),
+        _effective_end__lte=F("teaching_class__section__academic_year__ends_on"),
+    )
+    if current_only:
+        assignments = assignments.filter(start_date__lte=as_of)
+    selected = assignments.annotate(
+        _priority=Case(When(start_date__lte=as_of, then=Value(0)), default=Value(1)),
+    ).order_by("_priority", "start_date", "pk")
+    classes = TeachingClass.objects.filter(
+        is_active=True, subject__is_active=True,
+        section__grade_level__is_active=True, section__academic_year__is_active=True,
+        section__academic_year__ends_on__gte=as_of,
+    )
+    if current_only:
+        classes = classes.filter(section__academic_year__starts_on__lte=as_of)
+    return classes.select_related("section__academic_year", "section__grade_level", "subject").annotate(
+        _assignment_id=Subquery(selected.values("pk")[:1]),
+        _assignment_role=Subquery(selected.values("role")[:1]),
+        _assignment_start=Subquery(selected.values("start_date")[:1]),
+        _assignment_end=Subquery(selected.values("_effective_end")[:1]),
+    ).filter(_assignment_id__isnull=False)
+
+
+def _teacher_class_metadata(teaching_class, as_of):
+    section = teaching_class.section
+    year = section.academic_year
+    current = teaching_class._assignment_start <= as_of
+    return {
+        "id": teaching_class.pk,
+        "academic_year": {"id": year.pk, "name": year.name, "starts_on": year.starts_on, "ends_on": year.ends_on},
+        "section": {"id": section.pk, "name": section.name},
+        "grade_level": {"id": section.grade_level_id, "name": section.grade_level.name},
+        "subject": {"id": teaching_class.subject_id, "name": teaching_class.subject.name},
+        "teacher_assignment": {
+            "id": teaching_class._assignment_id, "role": teaching_class._assignment_role,
+            "start_date": teaching_class._assignment_start, "effective_end_date": teaching_class._assignment_end,
+            "status": "CURRENT" if current else "UPCOMING",
+        },
+        "roster_available": current and year.starts_on <= as_of <= year.ends_on,
+    }
+
+
+def get_teacher_my_classes(actor, *, as_of, page=1, page_size=25):
+    _require_active_teacher(actor)
+    classes = _teacher_my_classes_queryset(actor, as_of)
+    total = classes.count()
+    offset = (page - 1) * page_size
+    return {
+        "as_of": as_of, "page": page, "page_size": page_size, "total": total,
+        "results": [_teacher_class_metadata(item, as_of) for item in classes[offset:offset + page_size]],
+    }
+
+
+def get_teacher_class_roster(actor, teaching_class_id, *, as_of, page=1, page_size=25):
+    """Live Section roster; no enrollment or staffing history is returned.
+
+    Each roster SQL read includes the effective ownership subquery. A final
+    eligibility check catches revocation observed after the initial metadata
+    read. This is not a locked snapshot: changes after the final read may still
+    race the response; subsequent requests always re-evaluate current records.
+    """
+    _require_active_teacher(actor)
+    authorized = _teacher_my_classes_queryset(actor, as_of, current_only=True).filter(pk=teaching_class_id)
+    teaching_class = authorized.first()
+    if teaching_class is None:
+        raise Http404
+    # A concurrent class move must not mix the original metadata with a new
+    # Section's students. A fresh request may authorize the new class context.
+    authorized = authorized.filter(
+        section_id=teaching_class.section_id, subject_id=teaching_class.subject_id,
+        section__academic_year_id=teaching_class.section.academic_year_id,
+        section__grade_level_id=teaching_class.section.grade_level_id,
+    )
+    metadata = _teacher_class_metadata(teaching_class, as_of)
+    enrollments = StudentEnrollment.objects.filter(
+        section_id__in=Subquery(authorized.values("section_id")),
+        student__role=get_user_model().Role.STUDENT, student__is_active=True,
+        start_date__lte=as_of, start_date__gte=F("section__academic_year__starts_on"),
+    ).annotate(_effective_end=Coalesce("end_date", "section__academic_year__ends_on")).filter(
+        Q(_effective_end__gte=as_of), _effective_end__gte=F("start_date"),
+        _effective_end__lte=F("section__academic_year__ends_on"),
+    ).order_by("student__last_name", "student__first_name", "student__username", "student_id").values(
+        "student_id", "student__username", "student__first_name", "student__last_name",
+    ).distinct()
+    total = enrollments.count()
+    offset = (page - 1) * page_size
+    results = [{
+        "id": item["student_id"], "username": item["student__username"],
+        "first_name": item["student__first_name"], "last_name": item["student__last_name"],
+    } for item in enrollments[offset:offset + page_size]]
+    if not authorized.exists():
+        raise Http404
+    return {
+        "as_of": as_of, "page": page, "page_size": page_size, "total": total,
+        "teaching_class": metadata, "results": results,
+    }
 
 
 def _admin_dashboard_year_state(academic_year, reference_date):

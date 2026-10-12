@@ -29,10 +29,14 @@ from .views import TeachingClassDetailView
 from .views import TeachingClassListCreateView
 from .views import TeacherClassAssignmentDetailView
 from .views import TeacherClassAssignmentListCreateView
+from .views import TeacherMyClassesView
+from .views import TeacherClassRosterView
 
 app_name = "academics"
 
 urlpatterns = [
+    path("my-classes/", TeacherMyClassesView.as_view(), name="teacher-my-classes"),
+    path("my-classes/<int:teaching_class_id>/roster/", TeacherClassRosterView.as_view(), name="teacher-class-roster"),
     path(
         "admin-dashboard-summary/",
         AdminDashboardSummaryView.as_view(),
