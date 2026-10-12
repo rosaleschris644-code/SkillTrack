@@ -30,6 +30,86 @@ class AcademicYearSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class AdminDashboardAcademicYearSerializer(serializers.Serializer):
+    id = serializers.IntegerField(min_value=1, read_only=True)
+    name = serializers.CharField(read_only=True)
+    starts_on = serializers.DateField(read_only=True)
+    ends_on = serializers.DateField(read_only=True)
+    state = serializers.ChoiceField(
+        choices=("UPCOMING", "CURRENT", "ENDED"),
+        read_only=True,
+    )
+
+
+class AdminDashboardSchoolSetupSerializer(serializers.Serializer):
+    sections_total = serializers.IntegerField(
+        min_value=0,
+        allow_null=True,
+        read_only=True,
+    )
+    sections_without_active_classes = serializers.IntegerField(
+        min_value=0,
+        allow_null=True,
+        read_only=True,
+    )
+    active_teaching_classes_total = serializers.IntegerField(
+        min_value=0,
+        allow_null=True,
+        read_only=True,
+    )
+    active_teaching_classes_without_primary_teacher = serializers.IntegerField(
+        min_value=0,
+        allow_null=True,
+        read_only=True,
+    )
+    active_students_total = serializers.IntegerField(
+        min_value=0,
+        read_only=True,
+    )
+    active_students_without_relevant_enrollment = serializers.IntegerField(
+        min_value=0,
+        allow_null=True,
+        read_only=True,
+    )
+
+
+class AdminDashboardCurriculumSerializer(serializers.Serializer):
+    effective_active_offerings_total = serializers.IntegerField(
+        min_value=0,
+        read_only=True,
+    )
+    effective_active_offerings_without_active_skills = serializers.IntegerField(
+        min_value=0,
+        read_only=True,
+    )
+    active_year_grade_levels_without_offerings = serializers.IntegerField(
+        min_value=0,
+        allow_null=True,
+        read_only=True,
+    )
+
+
+class AdminDashboardAccountsSerializer(serializers.Serializer):
+    managed_accounts_awaiting_setup = serializers.IntegerField(
+        min_value=0,
+        read_only=True,
+    )
+
+
+class AdminDashboardSummarySerializer(serializers.Serializer):
+    active_academic_year = AdminDashboardAcademicYearSerializer(
+        allow_null=True,
+        read_only=True,
+    )
+    operational_reference_date = serializers.DateField(
+        allow_null=True,
+        read_only=True,
+    )
+    school_setup = AdminDashboardSchoolSetupSerializer(read_only=True)
+    curriculum = AdminDashboardCurriculumSerializer(read_only=True)
+    accounts = AdminDashboardAccountsSerializer(read_only=True)
+
+
 CURRICULUM_CONFIG_CONFLICT_MESSAGE = (
     "The request conflicts with existing curriculum configuration data."
 )

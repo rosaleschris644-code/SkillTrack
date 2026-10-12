@@ -28,6 +28,7 @@ from .models import TeachingClass
 from .models import TeacherClassAssignment
 from .serializers import AcademicYearSerializer
 from .serializers import AcademicYearWriteSerializer
+from .serializers import AdminDashboardSummarySerializer
 from .serializers import CurriculumFrameworkConfigSerializer
 from .serializers import CurriculumFrameworkWriteSerializer
 from .serializers import CurriculumSubjectConfigSerializer
@@ -48,6 +49,7 @@ from .serializers import TeachingClassWriteSerializer
 from .serializers import TeacherClassAssignmentSerializer
 from .serializers import TeacherClassAssignmentWriteSerializer
 from .services import activate_academic_year
+from .services import get_admin_dashboard_summary
 from .services import inspect_curriculum_deletion
 from .services import create_teacher_class_assignment
 from .services import create_student_enrollment
@@ -166,6 +168,16 @@ class CurriculumConfigAPIView(APIView):
     """
 
     permission_classes = (IsAuthenticated, IsAdminRole)
+
+
+class AdminDashboardSummaryView(APIView):
+    """Bounded, read-only operational summary for the Admin dashboard."""
+
+    permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def get(self, request):
+        summary = get_admin_dashboard_summary()
+        return Response(AdminDashboardSummarySerializer(summary).data)
 
 
 class AcademicYearListCreateView(CurriculumConfigAPIView):

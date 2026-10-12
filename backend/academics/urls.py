@@ -3,6 +3,7 @@ from django.urls import path
 from .views import AcademicYearActivateView
 from .views import AcademicYearDetailView
 from .views import AcademicYearListCreateView
+from .views import AdminDashboardSummaryView
 from .views import CurriculumFrameworkConfigDetailView
 from .views import CurriculumFrameworkConfigListView
 from .views import CurriculumFrameworkDeletionPreviewView
@@ -32,6 +33,11 @@ from .views import TeacherClassAssignmentListCreateView
 app_name = "academics"
 
 urlpatterns = [
+    path(
+        "admin-dashboard-summary/",
+        AdminDashboardSummaryView.as_view(),
+        name="admin-dashboard-summary",
+    ),
     path(
         "academic-years/",
         AcademicYearListCreateView.as_view(),

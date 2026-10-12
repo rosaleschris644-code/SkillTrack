@@ -1,12 +1,20 @@
 from dataclasses import dataclass
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.db import connection
 from django.db import transaction
+from django.db.models import Count
+from django.db.models import Exists
+from django.db.models import OuterRef
+from django.db.models import Q
+from django.utils import timezone
 
 from .models import AcademicYear
 from .models import CurriculumFramework
 from .models import CurriculumSubject
 from .models import GradeLevel
+from .models import Section
 from .models import Skill
 from .models import StudentEnrollment
 from .models import Subject
@@ -15,6 +23,194 @@ from .models import TeachingClass
 
 
 ACADEMIC_YEAR_ACTIVATION_LOCK_KEY = 874_230_011
+
+
+def _admin_dashboard_year_state(academic_year, reference_date):
+    if reference_date < academic_year.starts_on:
+        return "UPCOMING"
+    if reference_date > academic_year.ends_on:
+        return "ENDED"
+    return "CURRENT"
+
+
+def get_admin_dashboard_summary() -> dict:
+    """Return bounded, school-wide operational readiness counts for Admins.
+
+    An operational class is active itself and has both an active Subject and
+    active Grade Level. The same definition drives the class total, section
+    completeness, and Primary-Teacher coverage so inactive references cannot
+    make setup appear complete.
+
+    Academic-year-dependent values are deliberately unavailable when there is
+    no active year or the selected active year has already ended. Global
+    curriculum/account metrics are still computed in those states.
+    """
+    local_date = timezone.localdate()
+    academic_year = AcademicYear.objects.filter(is_active=True).first()
+
+    user_model = get_user_model()
+    user_counts = user_model.objects.aggregate(
+        active_students_total=Count(
+            "id",
+            filter=Q(role=user_model.Role.STUDENT, is_active=True),
+        ),
+        managed_accounts_awaiting_setup=Count(
+            "id",
+            filter=Q(
+                role__in=(
+                    user_model.Role.TEACHER,
+                    user_model.Role.STUDENT,
+                    user_model.Role.PARENT,
+                ),
+                password__startswith=UNUSABLE_PASSWORD_PREFIX,
+            ),
+        ),
+    )
+
+    effective_offerings = CurriculumSubject.objects.filter(
+        is_active=True,
+        framework__is_active=True,
+        subject__is_active=True,
+        grade_level__is_active=True,
+    )
+    active_skill = Skill.objects.filter(
+        is_active=True,
+        curriculum_subjects=OuterRef("pk"),
+    )
+    offering_counts = effective_offerings.annotate(
+        has_active_skill=Exists(active_skill),
+    ).aggregate(
+        effective_active_offerings_total=Count("id"),
+        effective_active_offerings_without_active_skills=Count(
+            "id",
+            filter=Q(has_active_skill=False),
+        ),
+    )
+
+    active_year_payload = None
+    operational_reference_date = None
+    school_setup = {
+        "sections_total": None,
+        "sections_without_active_classes": None,
+        "active_teaching_classes_total": None,
+        "active_teaching_classes_without_primary_teacher": None,
+        "active_students_total": user_counts["active_students_total"],
+        "active_students_without_relevant_enrollment": None,
+    }
+    active_year_grade_levels_without_offerings = None
+
+    if academic_year is not None:
+        year_state = _admin_dashboard_year_state(academic_year, local_date)
+        active_year_payload = {
+            "id": academic_year.pk,
+            "name": academic_year.name,
+            "starts_on": academic_year.starts_on,
+            "ends_on": academic_year.ends_on,
+            "state": year_state,
+        }
+        if year_state == "CURRENT":
+            operational_reference_date = local_date
+        elif year_state == "UPCOMING":
+            operational_reference_date = academic_year.starts_on
+
+    if operational_reference_date is not None:
+        operational_classes = TeachingClass.objects.filter(
+            is_active=True,
+            section__academic_year=academic_year,
+            section__grade_level__is_active=True,
+            subject__is_active=True,
+        )
+
+        operational_class_for_section = operational_classes.filter(
+            section_id=OuterRef("pk"),
+        )
+        section_counts = Section.objects.filter(
+            academic_year=academic_year,
+        ).annotate(
+            has_operational_class=Exists(operational_class_for_section),
+        ).aggregate(
+            sections_total=Count("id"),
+            sections_without_active_classes=Count(
+                "id",
+                filter=Q(has_operational_class=False),
+            ),
+        )
+
+        valid_primary_assignment = TeacherClassAssignment.objects.filter(
+            teaching_class_id=OuterRef("pk"),
+            role=TeacherClassAssignment.Role.PRIMARY,
+            teacher__role=user_model.Role.TEACHER,
+            teacher__is_active=True,
+            start_date__lte=operational_reference_date,
+        ).filter(
+            Q(end_date__isnull=True)
+            | Q(end_date__gte=operational_reference_date)
+        )
+        class_counts = operational_classes.annotate(
+            has_valid_primary_teacher=Exists(valid_primary_assignment),
+        ).aggregate(
+            active_teaching_classes_total=Count("id"),
+            active_teaching_classes_without_primary_teacher=Count(
+                "id",
+                filter=Q(has_valid_primary_teacher=False),
+            ),
+        )
+
+        relevant_enrollment = StudentEnrollment.objects.filter(
+            student_id=OuterRef("pk"),
+            section__academic_year=academic_year,
+            start_date__lte=operational_reference_date,
+        ).filter(
+            Q(end_date__isnull=True)
+            | Q(end_date__gte=operational_reference_date)
+        )
+        active_students_without_relevant_enrollment = (
+            user_model.objects.filter(
+                role=user_model.Role.STUDENT,
+                is_active=True,
+            )
+            .annotate(has_relevant_enrollment=Exists(relevant_enrollment))
+            .filter(has_relevant_enrollment=False)
+            .count()
+        )
+
+        effective_offering_for_grade = effective_offerings.filter(
+            grade_level_id=OuterRef("pk"),
+        )
+        active_year_grade_levels_without_offerings = (
+            GradeLevel.objects.filter(sections__academic_year=academic_year)
+            .annotate(
+                has_effective_offering=Exists(effective_offering_for_grade),
+            )
+            .filter(has_effective_offering=False)
+            .distinct()
+            .count()
+        )
+
+        school_setup.update(
+            section_counts,
+            **class_counts,
+            active_students_without_relevant_enrollment=(
+                active_students_without_relevant_enrollment
+            ),
+        )
+
+    return {
+        "active_academic_year": active_year_payload,
+        "operational_reference_date": operational_reference_date,
+        "school_setup": school_setup,
+        "curriculum": {
+            **offering_counts,
+            "active_year_grade_levels_without_offerings": (
+                active_year_grade_levels_without_offerings
+            ),
+        },
+        "accounts": {
+            "managed_accounts_awaiting_setup": user_counts[
+                "managed_accounts_awaiting_setup"
+            ],
+        },
+    }
 
 
 def activate_academic_year(*, year_id: int) -> AcademicYear:
