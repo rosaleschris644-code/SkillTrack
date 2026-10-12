@@ -4019,13 +4019,13 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 **Production deployment and QA.** Backend commit `2f18d4c` was verified LIVE on Render, and frontend commit `cae3fc8` was reported READY on Vercel. The user reviewed a production Dark Mode screenshot and confirmed functional navigation/buttons, Light Mode, and mobile layout. This records the specific observed QA only; it does not claim that every academic-year edge case was manually tested in production.
 
-**Area 6 roadmap boundary.** Admin Slice 2 is complete. Teacher Slice 1A remains complete; Teacher Slice 1B remains deferred; Student Slice 3 and Parent Slice 4 remain pending. This milestone does not complete Area 6 or any other Phase 2 area.
+**Area 6 roadmap boundary at this milestone checkpoint.** Admin Slice 2 was complete. Teacher Slice 1A remained complete; Teacher Slice 1B remained deferred; Student Slice 3 and Parent Slice 4 were pending at that time. This milestone did not complete Area 6 or any other Phase 2 area.
 
 ### 12.53 Phase 2 Area 6, Slice 3: Student Operational Dashboard
 
 **Status:** COMPLETE / PRODUCTION VERIFIED within the approved Slice 3 scope. Area 6 is not yet complete.
 
-**Implementation milestones.** Slice 3A Backend, `96f495e`, added the Student-only dashboard summary endpoint and was verified LIVE on Render. Slice 3B Frontend/BFF, `c004e0f`, added the strict API boundary and types. Slice 3C UI, `898b6a1`, delivered the Student Operational Dashboard. Slice 3D UX refinement, `30e9eb0 refactor: refine student dashboard layout and navigation`, added wider desktop layout, compact Learning Tools beside Next Assessment, reordered sections, and progressive disclosure. The current committed source checkpoint is `30e9eb02e6ebb2529cfe9e02fda644970aca7ede`.
+**Implementation milestones.** Slice 3A Backend, `96f495e`, added the Student-only dashboard summary endpoint and was verified LIVE on Render. Slice 3B Frontend/BFF, `c004e0f`, added the strict API boundary and types. Slice 3C UI, `898b6a1`, delivered the Student Operational Dashboard. Slice 3D UX refinement, `30e9eb0 refactor: refine student dashboard layout and navigation`, added wider desktop layout, compact Learning Tools beside Next Assessment, reordered sections, and progressive disclosure. The source checkpoint when this milestone was completed was `30e9eb02e6ebb2529cfe9e02fda644970aca7ede`.
 
 **Dashboard scope.** Assignment Overview preserves backend-authoritative counts. Next Assessment uses the server-provided Start, Continue, or Finish expired attempt action; Upcoming Assessments show schedule metadata without actionable links before availability. Recent Results show official released results. Performance Trend defaults to the latest five observations in chronological order; Skill Progress defaults to the first five backend-ranked entries. Accessible Show more/Show less controls reveal all sampled data without additional requests. Skill progress describes the sample of up to 20 released assessments, not lifetime mastery. Result-release, pending-grading, official-retake selection, and Student ownership rules remain authoritative; no unavailable scores or answer keys are exposed.
 
@@ -4033,7 +4033,19 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 **Production deployment and QA.** Backend Slice 3A was verified LIVE on Render; frontend commit `30e9eb0` was verified READY on Vercel. The user approved production desktop Dark Mode screenshots and confirmed Light Mode and mobile responsiveness. Show more/Show less and result navigation have automated coverage, but manual production click-through was not separately confirmed.
 
-**Area 6 roadmap boundary.** Teacher Slice 1A, Admin Slice 2, and Student Slice 3 are complete. Teacher Slice 1B remains deferred. Parent Slice 4 is the next approved target; its bounded implementation remains pending. This milestone does not complete Area 6 or any other Phase 2 area.
+**Area 6 roadmap boundary at this milestone checkpoint.** Teacher Slice 1A, Admin Slice 2, and Student Slice 3 were complete. Teacher Slice 1B remained deferred. Parent Slice 4 was the next approved target and its bounded implementation was pending at that time. This milestone did not complete Area 6 or any other Phase 2 area.
+
+### 12.54 Phase 2 Area 6, Slice 4: Parent Operational Dashboard
+
+**Status:** COMPLETE / PRODUCTION VERIFIED within the approved Parent Dashboard scope. Area 6 and Phase 2 overall are not complete.
+
+**Implementation milestones.** Slice 4A Backend, commit `6fe1f74`, added the Parent-only `GET /api/parent/dashboard-summary/` endpoint with six authoritative summary fields, verified-learner ownership and privacy boundaries, pending requests, approved reports, and bounded previews; it was verified LIVE on Render. Slice 4B Frontend/BFF, commit `56f9680`, added strict response parsing and typed contracts, a same-origin BFF route, auth-refresh handling, and safe errors; focused tests, TypeScript, and ESLint were reported passing, and the Vercel deployment was verified READY. Slice 4C UI, commit `7e519d3`, added the Parent Operational Dashboard with Report Overview, Pending Requests, Report Access, Verified Learners, and Recent Approved Reports while preserving Account Details, Parent-only rendering, request cleanup, and responsive layout. The visual refinement in `cfc5238` strengthened typography and metric hierarchy, refined the selective Bento composition and Light/Dark surfaces, and kept the empty-pending layout compact. Final populated-state micro-polish was committed as `5f30b03302edbf823df2401b909408155da16718` (`refactor: polish parent dashboard pending requests`): pending rows now group request metadata clearly, align the secondary action, and wrap long titles and learner names. Empty-state behavior remains compact.
+
+**Verification evidence.** At the final micro-polish checkpoint, focused Parent Dashboard and workspace regression tests passed **180/180** across five files; TypeScript, targeted ESLint, and `git diff --check` passed. Earlier Slice 4A implementation-time automated tests and Slice 4B focused tests, TypeScript, and ESLint were reported passing; no broader backend test count is claimed here.
+
+**Production deployment and QA.** Backend Slice 4A was verified LIVE on Render. The final frontend commit `5f30b03` was verified READY on Vercel at `https://skill-track-vert.vercel.app`. The initial deployment attempt returned `git_info_fail`; redeployment of the same commit succeeded, so no application-code build failure was confirmed. The user reviewed the production dashboard in Light and Dark modes, confirmed mobile responsiveness and button/layout presentation, and approved both empty and populated Pending Requests states. This is the recorded manual production QA; it does not claim exhaustive browser automation, penetration testing, or complete end-to-end report-navigation testing.
+
+**Roadmap boundary and maintenance.** Parent Slice 4 is complete within its approved scope. Teacher Slice 1B remains deferred; Teacher Slice 1A, Admin Slice 2, and Student Slice 3 remain complete. Area 6 overall is not complete. The Parent Dashboard UI is frozen; make no further cosmetic changes unless a confirmed defect requires correction. Review the remaining approved roadmap before selecting another implementation milestone; this section does not authorize or invent one.
 
 ## 13. Work Currently in Progress
 
@@ -4041,7 +4053,7 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 #### Current state
 
-Phase 2 Area 6 Teacher Slice 1A, Admin Slice 2, and Student Slice 3 are complete and production-verified within their approved scopes (Sections 12.51-12.53). No implementation is currently in progress. Teacher Slice 1B remains deferred; Parent Slice 4 is the next approved target and remains pending. Area 6 overall is not yet complete. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their recorded scopes.
+Phase 2 Area 6 Teacher Slice 1A, Admin Slice 2, Student Slice 3, and Parent Slice 4 are complete and production-verified within their approved scopes (Sections 12.51-12.54). No implementation is currently in progress. Teacher Slice 1B remains deferred. Area 6 overall is not yet complete. Review the remaining approved roadmap before selecting another milestone. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their recorded scopes.
 
 #### Historical status through Section 12.39
 
@@ -4071,7 +4083,7 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 #### A. Phase 2 Area 6 dashboard status
 
-**Superseding roadmap status.** Sections 12.51-12.53 record the completed and production-verified Teacher Slice 1A, Admin Slice 2, and Student Slice 3 dashboards within their approved scopes. Teacher Slice 1B remains deferred; Parent Slice 4 is the next approved target and remains pending. Area 6 overall is not yet complete; preserve the approved roadmap and bounded implementation workflow. Sections 12.49 and 12.50 retain the completed Area 5 milestones and their limitations; existing access JWTs may remain valid for up to approximately 15 minutes, while immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively.
+**Superseding roadmap status.** Sections 12.51-12.54 record the completed and production-verified Teacher Slice 1A, Admin Slice 2, Student Slice 3, and Parent Slice 4 dashboards within their approved scopes. Teacher Slice 1B remains deferred. Area 6 overall is not yet complete; preserve the approved roadmap and bounded implementation workflow. Review the remaining approved roadmap before selecting another implementation milestone. Sections 12.49 and 12.50 retain the completed Area 5 milestones and their limitations; existing access JWTs may remain valid for up to approximately 15 minutes, while immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively.
 
 #### Historical roadmap through Section 12.39
 
@@ -5596,7 +5608,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The current latest milestone is Phase 2 Area 6 Slice 3 Student Operational Dashboard, complete and production-verified within its approved scope through backend `96f495e`, frontend/BFF `c004e0f`, UI `898b6a1`, and UX refinement `30e9eb0` (Section 12.53). Teacher Slice 1A and Admin Slice 2 remain complete as recorded in Sections 12.51 and 12.52. The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
+The current latest milestone is Phase 2 Area 6 Slice 4 Parent Operational Dashboard, complete and production-verified within its approved scope through backend `6fe1f74`, frontend/BFF `56f9680`, UI `7e519d3`, visual refinement `cfc5238`, and populated-state micro-polish `5f30b03` (Section 12.54). Teacher Slice 1A, Admin Slice 2, and Student Slice 3 remain complete as recorded in Sections 12.51-12.53. The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -5746,9 +5758,9 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-Current answer: no implementation is in progress. Area 6 Teacher Slice 1A, Admin Slice 2, and Student Slice 3 are complete through the current `30e9eb02e6ebb2529cfe9e02fda644970aca7ede` source checkpoint (Section 12.53). Teacher Slice 1B remains deferred; Parent Slice 4 is the next approved target and remains pending. Area 6 is not yet complete. Older checkpoint statements below are historical.
+Current answer: no implementation is in progress. Area 6 Teacher Slice 1A, Admin Slice 2, Student Slice 3, and Parent Slice 4 are complete through the current `5f30b03302edbf823df2401b909408155da16718` source checkpoint (Section 12.54). Teacher Slice 1B remains deferred, and Area 6 is not yet complete. Review the remaining approved roadmap before selecting another implementation milestone. Older checkpoint statements below are historical.
 
-No feature implementation is currently in progress. Parent Slice 4 should follow the approved roadmap and its bounded scope; do not reopen completed dashboards without a confirmed defect.
+No feature implementation is currently in progress. The Parent Dashboard UI is frozen; do not make further cosmetic changes unless a confirmed defect requires correction. Review the remaining approved roadmap before selecting another implementation milestone, and do not reopen completed dashboards without a confirmed defect.
 
 #### Historical status before Section 12.40
 
@@ -5756,7 +5768,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Area 6 Parent Slice 4 is the next approved target after completed Teacher Slice 1A, Admin Slice 2, and Student Slice 3 (Sections 12.51-12.53). Teacher Slice 1B remains deferred. Verify Parent-specific data, permissions, and bounded implementation requirements before coding; do not broaden the approved roadmap or reopen completed work without a confirmed defect.
+No new implementation milestone is selected. Area 6 Teacher Slice 1A, Admin Slice 2, Student Slice 3, and Parent Slice 4 are complete within their approved scopes (Sections 12.51-12.54); Teacher Slice 1B remains deferred and Area 6 is not complete. Review the remaining approved roadmap before selecting another milestone. Do not broaden the roadmap or reopen completed dashboard work without a confirmed defect.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -5833,7 +5845,7 @@ The historical guidance below predates Section 12.40 and is retained only as an 
 
 ### 22.8 Historical Git and deployment references
 
-This section preserves Git and deployment facts from their original milestone checkpoints; its older "live" deployment descriptions are historical evidence, not the current production-status record. For the current source checkpoint (`30e9eb02e6ebb2529cfe9e02fda644970aca7ede`) and current roadmap guidance, use Section 12.53 and Sections 22.1-22.3.
+This section preserves Git and deployment facts from their original milestone checkpoints; its older "live" deployment descriptions are historical evidence, not the current production-status record. For the current source checkpoint (`5f30b03302edbf823df2401b909408155da16718`) and current roadmap guidance, use Section 12.54 and Sections 22.1-22.3.
 
 - Historical branch at the recorded checkpoints: `main`
 - Historical `HEAD` at the Section 12.48 checkpoint: `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0 feat: add teacher batch review queue`
@@ -6241,10 +6253,11 @@ C:\Users\dmin\Projects\SkillTrack
 - Phase 2 Area 6, Slice 1A: Teacher Operational Dashboard (Section 12.51)
 - Phase 2 Area 6, Slice 2: Admin Operational Dashboard (Section 12.52)
 - Phase 2 Area 6, Slice 3: Student Operational Dashboard (Section 12.53)
+- Phase 2 Area 6, Slice 4: Parent Operational Dashboard (Section 12.54)
 
 ### Current status
 
-Current committed source checkpoint: `30e9eb02e6ebb2529cfe9e02fda644970aca7ede` (Section 12.53). Phase 2 Area 6 Teacher Slice 1A, Admin Slice 2, and Student Slice 3 are complete and production-verified within their approved scopes. Teacher Slice 1B remains deferred; Parent Slice 4 is the next approved target and remains pending. Area 6 overall is not yet complete. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this source checkpoint before this documentation update.
+Current committed source checkpoint: `5f30b03302edbf823df2401b909408155da16718` (Section 12.54). Phase 2 Area 6 Teacher Slice 1A, Admin Slice 2, Student Slice 3, and Parent Slice 4 are complete and production-verified within their approved scopes. Teacher Slice 1B remains deferred; Area 6 overall is not yet complete. Review the remaining approved roadmap before selecting another implementation milestone. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this source checkpoint before this documentation update.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6332,7 +6345,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Phase 2 Area 6 Student Slice 3 is complete and production-verified within its approved scope (Section 12.53), following completed Teacher Slice 1A and Admin Slice 2. Teacher Slice 1B remains deferred. Parent Slice 4 is the next approved target and remains pending; Area 6 overall is not yet complete. Follow the approved roadmap without broadening scope.
+Phase 2 Area 6 Teacher Slice 1A, Admin Slice 2, Student Slice 3, and Parent Slice 4 are complete and production-verified within their approved scopes (Sections 12.51-12.54). Teacher Slice 1B remains deferred; Area 6 overall is not yet complete. No new implementation milestone is selected. Review the remaining approved roadmap before choosing another bounded scope.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
