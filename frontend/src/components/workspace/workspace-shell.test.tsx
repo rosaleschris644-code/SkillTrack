@@ -133,6 +133,29 @@ describe("WorkspaceShell parent report navigation", () => {
   );
 });
 
+describe("WorkspaceShell My Classes navigation", () => {
+  it.each(["/workspace/my-classes", "/workspace/my-classes/18"])("marks list/detail route %s current on desktop and mobile", async (pathname) => {
+    navigationMocks.pathname = pathname;
+    renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, { user: MOCK_USERS.TEACHER });
+    const desktop = screen.getByRole("navigation", { name: "Dashboard navigation" });
+    expect(within(desktop).getByRole("link", { name: "My Classes" })).toHaveAttribute("aria-current", "page");
+    expect(within(desktop).getByRole("link", { name: "My Classes" })).toHaveAttribute("href", "/workspace/my-classes");
+    expect(within(desktop).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/workspace", "/workspace/my-classes", "/workspace/assessments", "/workspace/question-bank", "/workspace/parent-requests",
+    ]);
+    const trigger = screen.getByRole("button", { name: "Open navigation menu. Current page: My Classes" });
+    await userEvent.setup().click(trigger);
+    expect(await screen.findByRole("menuitem", { name: /^My Classes\s*Current$/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it.each(["ADMIN", "STUDENT", "PARENT"] as const)("does not expose My Classes to %s", async (role) => {
+    renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, { user: MOCK_USERS[role] });
+    expect(screen.queryByRole("link", { name: "My Classes" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /Open navigation menu/ }));
+    expect(screen.queryByRole("menuitem", { name: /My Classes/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("WorkspaceShell assessments navigation", () => {
   it("shows the Assessments link for a teacher", () => {
     renderWithAuth(<WorkspaceShell><div>child content</div></WorkspaceShell>, {
@@ -734,7 +757,7 @@ describe("WorkspaceShell mobile navigation", () => {
       "TEACHER",
       "/workspace/parent-requests",
       "Parent requests",
-      ["Dashboard", "Assessments", "Question Bank", "Parent requests"],
+      ["Dashboard", "My Classes", "Assessments", "Question Bank", "Parent requests"],
     ],
     [
       "STUDENT",

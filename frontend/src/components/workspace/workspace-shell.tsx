@@ -264,6 +264,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const initials = getInitials(user);
   const logoutPending = isLoggingOut || isLeaving;
   const canAuthorAssessments = user.role === "TEACHER";
+  const canViewMyClasses = user.role === "TEACHER";
   const canManageQuestionBank = user.role === "TEACHER";
   const canViewAssignedAssessments = user.role === "STUDENT";
   const canManageCurriculum = user.role === "ADMIN";
@@ -272,6 +273,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canViewReports = user.role === "PARENT";
   const canViewParentRequests = user.role === "TEACHER";
   const workspaceIsCurrent = pathname === "/workspace";
+  const myClassesAreCurrent = pathname === "/workspace/my-classes" || pathname.startsWith("/workspace/my-classes/");
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",
   );
@@ -291,6 +293,13 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
       icon: LayoutDashboard,
       isCurrent: workspaceIsCurrent,
       isVisible: true,
+    },
+    {
+      href: "/workspace/my-classes",
+      label: "My Classes",
+      icon: Users,
+      isCurrent: myClassesAreCurrent,
+      isVisible: canViewMyClasses,
     },
     {
       href: "/workspace/assessments",
@@ -524,6 +533,21 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 {config.roleLabel}
               </span>
             </Link>
+            {canViewMyClasses ? (
+              <Link
+                href="/workspace/my-classes"
+                data-my-classes-nav
+                aria-current={myClassesAreCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
+                  myClassesAreCurrent
+                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
+                }`}
+              >
+                <Users aria-hidden="true" className="size-4" />
+                My Classes
+              </Link>
+            ) : null}
             {canAuthorAssessments ? (
               <Link
                 href="/workspace/assessments"
