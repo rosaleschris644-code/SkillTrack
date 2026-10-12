@@ -108,19 +108,21 @@ function ParentDashboardData() {
               ))}
             </dl>
           </section>
-          <section aria-labelledby="parent-pending-heading" className={`${panelClass} lg:col-span-7`}>
+          <section aria-labelledby="parent-pending-heading" className={cn(panelClass, "lg:col-span-7", summary.pending_requests.length > 0 && "border-sky-200/80 dark:border-sky-800/60")}>
             <h2 id="parent-pending-heading" className="text-lg font-semibold text-foreground">Pending Requests</h2>
             {summary.pending_requests.length > 0 ? <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">Report requests awaiting teacher review. Report contents are not available before approval.</p> : null}
             {summary.pending_requests.length > 0 ? (
-              <ul className="mt-3 divide-y divide-border">
+              <ul className="mt-4 divide-y divide-sky-100 rounded-xl bg-sky-50/40 px-3 dark:divide-sky-900/50 dark:bg-sky-950/20">
                 {summary.pending_requests.map((item) => (
-                  <li key={item.request_id} className="flex min-w-0 flex-col gap-3 py-3 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                  <li key={item.request_id} className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
                     <div className="min-w-0">
-                      <h3 className="break-words text-sm font-semibold text-foreground">{item.assessment_title}</h3>
-                      <p className="mt-1 break-words text-sm text-muted-foreground">{learnerName(item.learner)}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Requested <time dateTime={item.created_at}>{formatDate(item.created_at)}</time></p>
+                      <h3 className="break-words text-base font-semibold leading-6 tracking-tight text-foreground">{item.assessment_title}</h3>
+                      <div className="mt-1.5 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <p className="min-w-0 max-w-full break-words text-sm text-muted-foreground">{learnerName(item.learner)}</p>
+                        <p className="max-w-full break-words text-xs leading-5 text-muted-foreground">Requested <time dateTime={item.created_at}>{formatDate(item.created_at)}</time></p>
+                      </div>
                     </div>
-                    <Link href={`/workspace/reports/${item.request_id}`} aria-label={`View request for ${learnerName(item.learner)}: ${item.assessment_title}`} className={`${linkClass} shrink-0`}>View request</Link>
+                    <Link href={`/workspace/reports/${item.request_id}`} aria-label={`View request for ${learnerName(item.learner)}: ${item.assessment_title}`} className={`${linkClass} w-fit self-start`}>View request</Link>
                   </li>
                 ))}
               </ul>
