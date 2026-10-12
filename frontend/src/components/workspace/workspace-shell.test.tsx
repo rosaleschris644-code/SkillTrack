@@ -7,6 +7,10 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
 
 const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
+const parentMocks = vi.hoisted(() => ({ loadParentDashboardSummary: vi.fn() }));
+vi.mock("@/lib/parent-portal/client", () => ({
+  loadParentDashboardSummary: parentMocks.loadParentDashboardSummary,
+}));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => navigationMocks.pathname,
@@ -26,6 +30,7 @@ import type { SafeUser } from "@/lib/auth/types";
 
 beforeEach(() => {
   navigationMocks.pathname = "/workspace";
+  parentMocks.loadParentDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
 });
 
 function renderWithThemeAndAuth(user: SafeUser) {
@@ -357,13 +362,13 @@ describe("WorkspaceShell student workspace overview", () => {
 });
 
 describe("WorkspaceShell parent workspace overview", () => {
-  it("shows exactly one implemented capability card: Reports", () => {
+  it("shows the Parent operational dashboard and exactly one Report Access action", () => {
     const { container } = renderWithAuth(<WorkspaceShell />, {
       user: MOCK_USERS.PARENT,
     });
 
     expect(
-      screen.getByRole("heading", { name: /^reports$/i }),
+      screen.getByRole("heading", { name: /^report access$/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /^view reports$/i }),
@@ -372,6 +377,18 @@ describe("WorkspaceShell parent workspace overview", () => {
     expect(container.querySelectorAll("[data-workspace-tool]")).toHaveLength(
       1,
     );
+    expect(container.querySelector("[data-parent-operational-dashboard]")).toBeInTheDocument();
+    expect(parentMocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("link", { name: /^view reports$/i })).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Family tools" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome back, Pat." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Account details" })).toBeInTheDocument();
+  });
+
+  it.each(["ADMIN", "TEACHER", "STUDENT"] as const)("does not mount or fetch the Parent dashboard for %s", (role) => {
+    const { container } = renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS[role] });
+    expect(container.querySelector("[data-parent-operational-dashboard]")).not.toBeInTheDocument();
+    expect(parentMocks.loadParentDashboardSummary).not.toHaveBeenCalled();
   });
 
   it("does not expose any report contents on the workspace home", () => {
@@ -405,7 +422,7 @@ describe("WorkspaceShell removed status banners", () => {
     },
   );
 
-  it.each(["ADMIN", "TEACHER", "STUDENT"] as const)(
+  it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)(
     "uses the expanded centered width and layered canvas for the %s operational dashboard",
     (role) => {
       const { container } = renderWithAuth(<WorkspaceShell />, {
@@ -423,26 +440,7 @@ describe("WorkspaceShell removed status banners", () => {
     },
   );
 
-  it.each(["PARENT"] as const)(
-    "preserves the existing landing-page width for role %s",
-    (role) => {
-      const { container } = renderWithAuth(<WorkspaceShell />, {
-        user: MOCK_USERS[role],
-      });
-
-      expect(container.querySelector("[data-workspace-content]")).toHaveClass(
-        "max-w-6xl",
-      );
-      expect(
-        container.querySelector("[data-workspace-content]"),
-      ).not.toHaveClass("max-w-[90rem]");
-      expect(container.querySelector("main")).not.toHaveClass(
-        "bg-[#f2f6fa]",
-      );
-    },
-  );
-
-  it.each(["TEACHER", "STUDENT"] as const)("preserves the normal content width on non-dashboard %s pages", (role) => {
+  it.each(["TEACHER", "STUDENT", "PARENT"] as const)("preserves the normal content width on non-dashboard %s pages", (role) => {
     const { container } = renderWithAuth(
       <WorkspaceShell>
         <div>Teacher page</div>
@@ -456,6 +454,7 @@ describe("WorkspaceShell removed status banners", () => {
     expect(
       container.querySelector("[data-workspace-content]"),
     ).not.toHaveClass("max-w-[90rem]");
+    expect(parentMocks.loadParentDashboardSummary).not.toHaveBeenCalled();
   });
 });
 
@@ -595,7 +594,7 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
 
   it.each([
     ["STUDENT", "Learning tools", "Assigned assessments"],
-    ["PARENT", "Family tools", "Reports"],
+    ["PARENT", "Report Access", "View reports"],
   ] as const)(
     "gives %s one clear primary action and no planned-module section",
     (role, toolsHeading, primaryLabel) => {

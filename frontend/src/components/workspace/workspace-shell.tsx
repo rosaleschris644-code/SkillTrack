@@ -25,6 +25,7 @@ import { useAuth } from "@/components/auth/use-auth";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { ROLE_WORKSPACE_CONFIG } from "@/components/workspace/role-workspace-config";
 import { AdminDashboardSummaryPanel } from "@/components/workspace/admin-dashboard-summary";
+import { ParentDashboardSummaryPanel } from "@/components/workspace/parent-dashboard-summary";
 import { StudentDashboardSummaryPanel } from "@/components/workspace/student-dashboard-summary";
 import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -355,7 +356,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const isAdminDashboardLanding =
     user.role === "ADMIN" && children === undefined;
   const isOperationalDashboardLanding =
-    isTeacherDashboardLanding || isAdminDashboardLanding || (user.role === "STUDENT" && children === undefined);
+    isTeacherDashboardLanding || isAdminDashboardLanding || ((user.role === "STUDENT" || user.role === "PARENT") && children === undefined);
 
   async function handleLogout() {
     if (logoutStartedRef.current) {
@@ -701,7 +702,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             ) : null}
 
             {user.role === "PARENT" ? (
-              <ToolsSection role={user.role} />
+              <ParentDashboardSummaryPanel />
             ) : null}
 
             <section
