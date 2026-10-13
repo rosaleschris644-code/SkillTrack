@@ -87,6 +87,7 @@ class StudentAssessmentAssignmentModelTests(TestCase):
                 "id",
                 "assessment",
                 "student",
+                "class_assignment",
                 "available_from",
                 "due_at",
                 "started_at",

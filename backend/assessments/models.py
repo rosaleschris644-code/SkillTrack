@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
@@ -8,6 +10,7 @@ from django.db import models
 from django.db.models import Q
 from django.db.models import Sum
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 
 class Assessment(models.Model):
@@ -526,6 +529,143 @@ class QuestionBankItemSkill(models.Model):
         return f"{self.bank_item} — {self.skill}"
 
 
+class ProvenanceQuerySet(models.QuerySet):
+    """Prevent public bulk write paths from bypassing provenance validation.
+
+    Raw SQL, historical migration models and explicitly constructed QuerySets
+    remain outside this application-level boundary; these are not DB triggers.
+    """
+
+    def update(self, **kwargs):
+        if set(kwargs) & self.model.immutable_fields:
+            raise ValidationError("Historical assignment provenance is immutable.")
+        return super().update(**kwargs)
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        if set(fields) & self.model.immutable_fields:
+            raise ValidationError("Historical assignment provenance is immutable.")
+        return super().bulk_update(objs, fields, batch_size=batch_size)
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Create assignments through validated individual saves.")
+
+
+def _validate_immutable_fields(instance):
+    if instance.pk is None:
+        return
+    # Field attnames normalize relation names without fetching related objects.
+    attnames = {field.attname for field in instance._meta.concrete_fields
+                if field.name in instance.immutable_fields or field.attname in instance.immutable_fields}
+    original = type(instance).objects.using(instance._state.db).filter(pk=instance.pk).values(*attnames).first()
+    if original is not None:
+        errors = {field: "Historical assignment provenance is immutable."
+                  for field, value in original.items() if getattr(instance, field) != value}
+        if errors:
+            raise ValidationError(errors)
+
+
+class AssessmentClassAssignment(models.Model):
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT, related_name="class_assignments")
+    teaching_class = models.ForeignKey("academics.TeachingClass", on_delete=models.PROTECT, related_name="assessment_assignments")
+    assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="assigned_class_assessments")
+    created_at = models.DateTimeField(auto_now_add=True)
+    roster_reference_date = models.DateField()
+    available_from = models.DateTimeField(null=True, blank=True)
+    due_at = models.DateTimeField(null=True, blank=True)
+    academic_year_id_snapshot = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    academic_year_name_snapshot = models.CharField(max_length=200)
+    section_id_snapshot = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    section_name_snapshot = models.CharField(max_length=200)
+    grade_level_id_snapshot = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    grade_level_name_snapshot = models.CharField(max_length=200)
+    subject_id_snapshot = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    subject_name_snapshot = models.CharField(max_length=200)
+
+    immutable_fields = {
+        "assessment", "assessment_id", "teaching_class", "teaching_class_id", "assigned_by", "assigned_by_id",
+        "created_at", "roster_reference_date", "available_from", "due_at",
+        "academic_year_id_snapshot", "academic_year_name_snapshot", "section_id_snapshot", "section_name_snapshot",
+        "grade_level_id_snapshot", "grade_level_name_snapshot", "subject_id_snapshot", "subject_name_snapshot",
+    }
+    objects = ProvenanceQuerySet.as_manager()
+
+    class Meta:
+        ordering = ("-created_at", "id")
+        base_manager_name = "objects"
+        constraints = [
+            models.UniqueConstraint(fields=("assessment", "teaching_class"), name="assess_class_context_uniq"),
+            models.CheckConstraint(condition=Q(available_from__isnull=True) | Q(due_at__isnull=True)
+                                   | Q(available_from__lt=models.F("due_at")), name="assess_class_schedule_order"),
+        ]
+
+    def _prepare_snapshot(self):
+        if self.pk is not None and type(self).objects.using(self._state.db).filter(pk=self.pk).exists():
+            return
+        if not self.teaching_class_id:
+            return
+        from academics.models import TeachingClass
+        item = TeachingClass.objects.using(self._state.db).select_related(
+            "section__academic_year", "section__grade_level", "subject",
+        ).filter(pk=self.teaching_class_id).first()
+        if item is None:
+            return
+        for prefix, record in (("academic_year", item.section.academic_year), ("section", item.section),
+                               ("grade_level", item.section.grade_level), ("subject", item.subject)):
+            for suffix, value in (("id", record.pk), ("name", record.name)):
+                field = f"{prefix}_{suffix}_snapshot"
+                supplied = getattr(self, field)
+                if supplied is not None and supplied != "" and supplied != value:
+                    raise ValidationError({field: "Snapshot must match the authoritative class context."})
+                setattr(self, field, value)
+
+    def full_clean(self, *args, **kwargs):
+        # DateTimeField.to_python() can attach the default timezone to a naive
+        # string. Check the supplied value before that conversion occurs.
+        self._validate_schedule()
+        self._prepare_snapshot()
+        return super().full_clean(*args, **kwargs)
+
+    def _validate_schedule(self):
+        errors = {}
+        dates = {}
+        for field in ("available_from", "due_at"):
+            value = getattr(self, field)
+            if isinstance(value, str):
+                try:
+                    value = parse_datetime(value)
+                except ValueError:
+                    value = None
+                if value is None:
+                    errors[field] = "Use a timezone-aware datetime."
+            if value is not None and (not isinstance(value, datetime) or timezone.is_naive(value)):
+                errors[field] = "Use a timezone-aware datetime."
+            dates[field] = value
+        if dates["available_from"] and dates["due_at"] and not errors and dates["available_from"] >= dates["due_at"]:
+            errors["due_at"] = "The deadline must be after the opening time."
+        if errors:
+            raise ValidationError(errors)
+
+    def clean(self):
+        super().clean()
+        _validate_immutable_fields(self)
+        self._validate_schedule()
+        errors = {}
+        if self.assigned_by_id and not get_user_model().objects.using(self._state.db).filter(
+            pk=self.assigned_by_id, role="TEACHER",
+        ).exists():
+            errors["assigned_by"] = "Select a Teacher."
+        if self.assessment_id and self.assigned_by_id and not Assessment.objects.using(self._state.db).filter(
+            pk=self.assessment_id, created_by_id=self.assigned_by_id,
+        ).exists():
+            errors["assessment"] = "The assigning Teacher must own the assessment."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
 class StudentAssessmentAssignment(models.Model):
     assessment = models.ForeignKey(
         Assessment,
@@ -537,13 +677,20 @@ class StudentAssessmentAssignment(models.Model):
         on_delete=models.PROTECT,
         related_name="assessment_assignments",
     )
+    class_assignment = models.ForeignKey(
+        AssessmentClassAssignment, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="student_assignments",
+    )
     available_from = models.DateTimeField(null=True, blank=True)
     due_at = models.DateTimeField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     assigned_at = models.DateTimeField(auto_now_add=True)
+    immutable_fields = {"assessment", "assessment_id", "student", "student_id", "class_assignment", "class_assignment_id"}
+    objects = ProvenanceQuerySet.as_manager()
 
     class Meta:
+        base_manager_name = "objects"
         ordering = ("-assigned_at", "id")
         constraints = [
             models.UniqueConstraint(
@@ -573,6 +720,7 @@ class StudentAssessmentAssignment(models.Model):
 
     def clean(self):
         super().clean()
+        self._validate_provenance()
         errors = {}
 
         # Each reference is checked only when it is set, so a partially filled
@@ -641,6 +789,19 @@ class StudentAssessmentAssignment(models.Model):
 
         if errors:
             raise ValidationError(errors)
+
+    def _validate_provenance(self):
+        _validate_immutable_fields(self)
+        if self.class_assignment_id and not AssessmentClassAssignment.objects.using(self._state.db).filter(
+            pk=self.class_assignment_id, assessment_id=self.assessment_id,
+        ).exists():
+            raise ValidationError({"class_assignment": "Select a class context for this assessment."})
+
+    def save(self, *args, **kwargs):
+        # Do not full_clean historical recipients: CLOSED assessments and
+        # inactive Students must retain normal timer/retake compatibility saves.
+        self._validate_provenance()
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.student} — {self.assessment}"
