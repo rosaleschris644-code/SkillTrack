@@ -73,6 +73,7 @@ from .serializers import SaveQuestionToBankInputSerializer
 from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
 from .serializers import ClassAssignmentInputSerializer, ClassAssignmentSummarySerializer
+from .serializers import ClassAnalyticsContextPageSerializer, ClassSkillPerformanceSerializer
 from .serializers import RecommendationActionSerializer
 from .serializers import RetakeGrantSerializer
 from .serializers import StudentAssessmentDetailSerializer
@@ -93,6 +94,9 @@ from .serializers import WithheldSubmissionReceiptSerializer
 from .recommendation_content import RecommendationContentError
 from .recommendation_content import validate_recommendation_content
 from .services import AI_DRAFT_CONFLICT_CODE
+from .services import ClassAnalyticsError
+from .services import get_teacher_class_skill_performance
+from .services import list_teacher_class_analytics_contexts
 from .services import AI_DRAFT_CONFLICT_MESSAGE
 from .services import AI_DRAFT_INVALID_SKILL_CODE
 from .services import AI_DRAFT_INVALID_SKILL_MESSAGE
@@ -2334,3 +2338,55 @@ class AiQuestionDraftApproveView(AiQuestionDraftAPIView):
             QuestionReadSerializer(question).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+def _class_analytics_invalid_request():
+    return Response(
+        {
+            "code": "class_analytics.invalid_request",
+            "detail": "Provide a teaching class and valid pagination parameters.",
+        },
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+class TeacherClassAnalyticsAPIView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+    http_method_names = ("get", "options")
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class TeacherClassAnalyticsContextsView(TeacherClassAnalyticsAPIView):
+    def get(self, request):
+        query = request.query_params
+        if set(query) - {"teaching_class_id", "page", "page_size"} or "teaching_class_id" not in query:
+            return _class_analytics_invalid_request()
+        values = {"page": 1, "page_size": 25}
+        for key in ("teaching_class_id", "page", "page_size"):
+            supplied = query.getlist(key)
+            if not supplied:
+                continue
+            raw = supplied[0]
+            if len(supplied) != 1 or not raw or len(raw) > 16 or not raw.isascii() or not raw.isdecimal():
+                return _class_analytics_invalid_request()
+            value = int(raw)
+            if not 1 <= value <= 9007199254740991 or (key == "page_size" and value > 50):
+                return _class_analytics_invalid_request()
+            values[key] = value
+        data = list_teacher_class_analytics_contexts(request.user, **values)
+        return Response(ClassAnalyticsContextPageSerializer(data).data)
+
+
+class TeacherClassSkillPerformanceView(TeacherClassAnalyticsAPIView):
+    def get(self, request, context_id):
+        if request.query_params:
+            return _class_analytics_invalid_request()
+        try:
+            data = get_teacher_class_skill_performance(request.user, context_id)
+        except ClassAnalyticsError as exc:
+            return Response({"code": exc.code, "detail": exc.detail}, status=exc.status)
+        return Response(ClassSkillPerformanceSerializer(data).data)

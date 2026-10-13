@@ -17,11 +17,13 @@ from django.db.models import Count
 from django.db.models import Exists
 from django.db.models import ExpressionWrapper
 from django.db.models import F
+from django.db.models import FilteredRelation
 from django.db.models import Max
 from django.db.models import OuterRef
 from django.db.models import Prefetch
 from django.db.models import Q
 from django.db.models import Subquery
+from django.db.models import Sum
 from django.db.models import Value
 from django.db.models import When
 from django.db.models.deletion import ProtectedError
@@ -36,6 +38,7 @@ from academics.models import Skill
 from academics.models import AcademicYear, GradeLevel, Section, Subject
 from academics.models import StudentEnrollment, TeacherClassAssignment, TeachingClass
 from academics.services import _teacher_my_classes_queryset
+from academics.services import _require_active_teacher
 
 from .models import Assessment
 from .models import AssessmentClassAssignment
@@ -4821,3 +4824,212 @@ def add_question_from_bank(assessment_id, bank_item_id, actor):
         ) from exc
 
     return copied_question
+
+
+CLASS_ANALYTICS_LIMIT = 2000
+
+
+class ClassAnalyticsError(Exception):
+    """Fixed, public reporting errors; never carries database exception text."""
+
+    def __init__(self, code, detail, status):
+        self.code, self.detail, self.status = code, detail, status
+        super().__init__(code)
+
+
+def _class_analytics_limit():
+    raise ClassAnalyticsError(
+        "class_analytics.limit_exceeded",
+        "This context exceeds the reporting limit of 2,000 retained recipients.",
+        413,
+    )
+
+
+def _owned_class_analytics_contexts(actor, as_of):
+    _require_active_teacher(actor)
+    authorized = _teacher_my_classes_queryset(actor, as_of, current_only=True)
+    return AssessmentClassAssignment.objects.filter(
+        assigned_by=actor,
+        assessment__created_by=actor,
+        assessment__status__in=(
+            Assessment.Status.PUBLISHED, Assessment.Status.CLOSED, Assessment.Status.ARCHIVED,
+        ),
+        teaching_class_id__in=authorized.values("pk"),
+    ).select_related("assessment")
+
+
+def _class_analytics_context_metadata(context):
+    return {
+        "id": context.pk,
+        "assessment": {
+            "id": context.assessment_id,
+            "title": context.assessment.title,
+            "status": context.assessment.status,
+        },
+        "teaching_class_id": context.teaching_class_id,
+        **{
+            prefix: {
+                "id": getattr(context, f"{prefix}_id_snapshot"),
+                "name": getattr(context, f"{prefix}_name_snapshot"),
+            }
+            for prefix in ("academic_year", "section", "grade_level", "subject")
+        },
+        "roster_reference_date": context.roster_reference_date,
+        "created_at": context.created_at,
+    }
+
+
+def list_teacher_class_analytics_contexts(actor, teaching_class_id, *, page=1, page_size=25):
+    """Current class access plus context/assessment ownership; no roster reads."""
+    as_of = timezone.localdate()
+    contexts = _owned_class_analytics_contexts(actor, as_of)
+    if type(teaching_class_id) is not int or not 1 <= teaching_class_id <= 9007199254740991:
+        raise Http404
+    if not _teacher_my_classes_queryset(actor, as_of, current_only=True).filter(pk=teaching_class_id).exists():
+        raise Http404
+    contexts = contexts.filter(teaching_class_id=teaching_class_id).order_by("-created_at", "-pk")
+    offset = (page - 1) * page_size
+    return {
+        "as_of": as_of, "page": page, "page_size": page_size, "total": contexts.count(),
+        "results": [
+            _class_analytics_context_metadata(context)
+            for context in contexts[offset:offset + page_size]
+        ],
+    }
+
+
+def get_teacher_class_skill_performance(actor, context_id):
+    """Full retained cohort, not a sample; SELECT-only, with bounded materialization.
+
+    assigned_recipients counts retained provenance-linked assignments, NOT the
+    original roster size or today's enrollment. submitted_recipients counts
+    each such assignment once if it has any SUBMITTED/SCORED/RESULT_PUBLISHED
+    Submission, including pending grading. eligible_scored_recipients counts
+    one stable, valid official result per assignment, excluding pending grading
+    and expired attempts awaiting reconciliation. Teacher reads do not require
+    Student release. Invalid official data excludes that recipient, never
+    promotes a lower, nonofficial retake, repairs data, or initializes Attempts.
+
+    SQL skill sums implement compute_skill_breakdown's active-skill/full-point
+    multi-tag semantics without loading every answer or submission. Each
+    eligible recipient contributes each tagged question's possible points;
+    omitted/blank answers contribute zero earned. The retained recipient cap
+    matches the class-assignment workflow's 2,000-row limit. Question and skill
+    aggregates are complete, without independent caps or silent truncation.
+    """
+    as_of, at = timezone.localdate(), timezone.now()
+    contexts = _owned_class_analytics_contexts(actor, as_of)
+    if type(context_id) is not int or not 1 <= context_id <= 9007199254740991:
+        raise Http404
+    context = contexts.filter(pk=context_id).first()
+    if context is None:
+        raise Http404
+    recipients = StudentAssessmentAssignment.objects.filter(
+        class_assignment_id=context.pk, assessment_id=context.assessment_id,
+    )
+    # Bound the cohort before any correlated official-result/answer queries.
+    recipient_ids_query = recipients.order_by("pk").values_list("pk", flat=True)
+    recipient_ids = list(recipient_ids_query[:CLASS_ANALYTICS_LIMIT + 1])
+    if len(recipient_ids) > CLASS_ANALYTICS_LIMIT:
+        _class_analytics_limit()
+    questions = Question.objects.filter(assessment_id=context.assessment_id)
+    structure = questions.aggregate(
+        total=Sum("points"),
+        invalid=Count("pk", filter=Q(points__lt=1) | Q(points__gt=100)),
+    )
+    candidates = _dashboard_result_assignments(recipients.filter(pk__in=recipient_ids), at)
+    answers = StudentAnswer.objects.filter(submission_id=OuterRef("_official_id"))
+    awards = answers.order_by().values("submission_id").annotate(total=Sum("points_awarded"))
+    official = Submission.objects.filter(pk=OuterRef("_official_id"))
+    candidates = candidates.annotate(
+        # Validate the selected official result, rather than altering ranking
+        # and silently promoting a lower retake. NULL legacy links are valid.
+        _bad_attempt=Exists(official.filter(attempt__isnull=False).exclude(
+            attempt__assignment_id=F("assignment_id"),
+        )),
+        _bad_award=Exists(answers.filter(
+            Q(points_awarded__isnull=True) | Q(points_awarded__lt=0)
+            | Q(points_awarded__gt=F("question__points"))
+            | ~Q(question__assessment_id=context.assessment_id),
+        )),
+        _awarded_total=Coalesce(Subquery(awards.values("total")[:1]), Value(0)),
+        _official_earned=Subquery(official.values("earned_points")[:1]),
+        _official_total=Subquery(official.values("total_points")[:1]),
+        _ever_submitted=Exists(Submission.objects.filter(
+            assignment_id=OuterRef("pk"),
+            status__in=(Submission.Status.SUBMITTED, Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED),
+        )),
+    ).annotate(_eligible_id=Case(
+        When(
+            _stable=True, _reconcile=False, _bad_award=False, _bad_attempt=False,
+            _official_total=structure["total"] or 0, _official_earned=F("_awarded_total"),
+            then=F("_official_id"),
+        ),
+        default=Value(None), output_field=BigIntegerField(),
+    ))
+    if structure["invalid"]:
+        candidates = candidates.annotate(_eligible_id=Value(None, output_field=BigIntegerField()))
+    snapshot_query = candidates.order_by("pk").values_list("pk", "_ever_submitted", "_eligible_id")
+    snapshot = list(snapshot_query[:CLASS_ANALYTICS_LIMIT + 1])
+    official_ids = [official_id for _, _, official_id in snapshot if official_id is not None]
+    skills = []
+    if official_ids:
+        skill_possible = (
+            QuestionSkill.objects.filter(
+                question__assessment_id=context.assessment_id,
+                skill_id=OuterRef("skill_id"),
+            )
+            .order_by().values("skill_id")
+            .annotate(points=Sum("question__points"))
+        )
+        # Group answer contributions together instead of rescanning the cohort
+        # for every skill. Filter in the LEFT JOIN's ON clause so missing
+        # answers retain their skill, and unrelated submissions never join.
+        # The small metadata-only denominator is independent of answer-row
+        # multiplication (SUM DISTINCT would undercount equal-point questions).
+        # Both aggregates share one PostgreSQL statement snapshot.
+        skill_totals = (
+            QuestionSkill.objects.filter(
+                question__assessment_id=context.assessment_id, skill__is_active=True,
+            )
+            .annotate(_eligible_answers=FilteredRelation(
+                "question__student_answers",
+                condition=Q(question__student_answers__submission_id__in=official_ids),
+            ))
+            .values("skill_id", "skill__name")
+            .annotate(
+                earned=Coalesce(Sum("_eligible_answers__points_awarded"), Value(0)),
+            )
+            # Every selected skill has question metadata in this statement.
+            # A direct Subquery groups by its correlated skill key, rather
+            # than a COALESCE wrapper evaluated for every joined answer row.
+            .annotate(points=Subquery(skill_possible.values("points")[:1]))
+            .order_by("skill__name", "skill_id")
+        )
+        for item in skill_totals:
+            awarded = item["earned"]
+            maximum = item["points"] * len(official_ids)
+            if not 0 <= awarded <= maximum:
+                raise ClassAnalyticsError("class_analytics.changed", "Class performance changed while loading. Please try again.", 409)
+            percentage = _percentage_for(awarded, maximum)
+            skills.append({
+                "skill_id": item["skill_id"], "skill_name": item["skill__name"],
+                "earned": awarded, "possible": maximum,
+                "percentage": percentage, "level": _level_for(percentage),
+            })
+    # Recheck membership, official eligibility and authorization after aggregation.
+    # This prevents mixing a changed retained cohort with earlier denominators.
+    if (
+        list(recipient_ids_query[:CLASS_ANALYTICS_LIMIT + 1]) != recipient_ids
+        or list(snapshot_query[:CLASS_ANALYTICS_LIMIT + 1]) != snapshot
+    ):
+        raise ClassAnalyticsError("class_analytics.changed", "Class performance changed while loading. Please try again.", 409)
+    if not _owned_class_analytics_contexts(actor, timezone.localdate()).filter(pk=context.pk).exists():
+        raise Http404
+    return {
+        "as_of": as_of, "context": _class_analytics_context_metadata(context),
+        "assigned_recipients": len(snapshot),
+        "submitted_recipients": sum(submitted for _, submitted, _ in snapshot),
+        "eligible_scored_recipients": len(official_ids),
+        "has_eligible_results": bool(official_ids), "skill_performance": skills,
+    }

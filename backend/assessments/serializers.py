@@ -1956,3 +1956,44 @@ class AiQuestionDraftGenerateResponseSerializer(serializers.Serializer):
     source = serializers.CharField()
     fallback_reason = serializers.CharField(allow_null=True)
     drafts = AiQuestionDraftItemSerializer(many=True)
+
+
+class ClassAnalyticsSnapshotSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+
+
+class ClassAnalyticsAssessmentSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    title = serializers.CharField(read_only=True)
+    status = serializers.CharField(read_only=True)
+
+
+class ClassAnalyticsContextSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    assessment = ClassAnalyticsAssessmentSerializer(read_only=True)
+    teaching_class_id = serializers.IntegerField(read_only=True)
+    academic_year = ClassAnalyticsSnapshotSerializer(read_only=True)
+    section = ClassAnalyticsSnapshotSerializer(read_only=True)
+    grade_level = ClassAnalyticsSnapshotSerializer(read_only=True)
+    subject = ClassAnalyticsSnapshotSerializer(read_only=True)
+    roster_reference_date = serializers.DateField(read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+
+
+class ClassAnalyticsContextPageSerializer(serializers.Serializer):
+    as_of = serializers.DateField(read_only=True)
+    page = serializers.IntegerField(read_only=True)
+    page_size = serializers.IntegerField(read_only=True)
+    total = serializers.IntegerField(read_only=True)
+    results = ClassAnalyticsContextSerializer(many=True, read_only=True)
+
+
+class ClassSkillPerformanceSerializer(serializers.Serializer):
+    as_of = serializers.DateField(read_only=True)
+    context = ClassAnalyticsContextSerializer(read_only=True)
+    assigned_recipients = serializers.IntegerField(read_only=True)
+    submitted_recipients = serializers.IntegerField(read_only=True)
+    eligible_scored_recipients = serializers.IntegerField(read_only=True)
+    has_eligible_results = serializers.BooleanField(read_only=True)
+    skill_performance = SkillBreakdownEntrySerializer(many=True, read_only=True)

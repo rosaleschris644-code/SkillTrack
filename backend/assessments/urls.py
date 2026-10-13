@@ -38,6 +38,7 @@ from .views import StudentFinalizeExpiredAssignmentView
 from .views import TeacherAssignmentDetailView
 from .views import TeacherAssignmentListCreateView
 from .views import TeacherClassAssignmentCreateView
+from .views import TeacherClassAnalyticsContextsView, TeacherClassSkillPerformanceView
 from .views import TeacherAnswerReviewView
 from .views import TeacherEssaySuggestionView
 from .views import TeacherDashboardSummaryView
@@ -49,6 +50,16 @@ from .views import TeacherRetakeGrantView
 app_name = "assessments"
 
 urlpatterns = [
+    path(
+        "class-analytics/contexts/",
+        TeacherClassAnalyticsContextsView.as_view(),
+        name="class-analytics-contexts",
+    ),
+    path(
+        "class-analytics/contexts/<int:context_id>/performance/",
+        TeacherClassSkillPerformanceView.as_view(),
+        name="class-skill-performance",
+    ),
     path("<int:assessment_id>/class-assignments/", TeacherClassAssignmentCreateView.as_view(), name="class-assignment-create"),
     path(
         "question-bank/",
