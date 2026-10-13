@@ -8,11 +8,13 @@ const mocks = vi.hoisted(() => ({
   loadTeacherAssignments: vi.fn(),
   assignStudentToAssessment: vi.fn(),
   grantAssessmentRetake: vi.fn(),
+  loadTeacherMyClasses: vi.fn(),
 }));
 
 vi.mock("@/lib/accounts/client", () => ({
   loadStudentPicker: (...args: unknown[]) => mocks.loadStudentPicker(...args),
 }));
+vi.mock("@/lib/academics/client", () => ({ loadTeacherMyClasses: (...args: unknown[]) => mocks.loadTeacherMyClasses(...args) }));
 vi.mock("@/lib/assessments/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/assessments/client")>();
   return {
@@ -48,6 +50,7 @@ const assignment = {
 
 beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset());
+  mocks.loadTeacherMyClasses.mockResolvedValue({ ok: true, status: 200, data: { as_of: "2026-10-13", page: 1, page_size: 50, total: 0, results: [] } });
   mocks.loadTeacherAssignments.mockResolvedValue({
     ok: true,
     status: 200,

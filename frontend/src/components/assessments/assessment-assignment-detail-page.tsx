@@ -6,12 +6,14 @@ import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { AssignStudentForm } from "@/components/assessments/assign-student-form";
+import { AssignClassesForm } from "@/components/assessments/assign-classes-form";
 import { TeacherAssignmentList } from "@/components/assessments/teacher-assignment-list";
 import { Button } from "@/components/ui/button";
 import { loadStudentPicker } from "@/lib/accounts/client";
 import type { StudentPickerRecord } from "@/lib/accounts/types";
 import {
   assignStudentToAssessment,
+  assignClassesToAssessment,
   grantAssessmentRetake,
   loadAssignableAssessments,
   loadTeacherAssignments,
@@ -22,6 +24,7 @@ import type {
   AssignableAssessmentListItem,
   AssignStudentInput,
   AssignmentApiError,
+  ClassAssignmentInput,
   TeacherAssignmentListItem,
 } from "@/lib/assessments/types";
 
@@ -119,6 +122,12 @@ interface AssessmentAssignmentDetailPageProps {
 }
 
 export function AssessmentAssignmentDetailPage({
+  assessmentId,
+}: AssessmentAssignmentDetailPageProps) {
+  return <AssessmentAssignmentDetail key={assessmentId} assessmentId={assessmentId} />;
+}
+
+function AssessmentAssignmentDetail({
   assessmentId: rawAssessmentId,
 }: AssessmentAssignmentDetailPageProps) {
   const assessmentId = parseAssessmentRouteId(rawAssessmentId);
@@ -133,6 +142,8 @@ export function AssessmentAssignmentDetailPage({
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingAssign, setPendingAssign] = useState(false);
+  const [pendingClasses, setPendingClasses] = useState(false);
+  const [classFormResetVersion, setClassFormResetVersion] = useState(0);
   const [pendingUnassignId, setPendingUnassignId] = useState<number | null>(
     null,
   );
@@ -143,14 +154,25 @@ export function AssessmentAssignmentDetailPage({
   const [assignFormResetVersion, setAssignFormResetVersion] = useState(0);
   const generationRef = useRef(0);
   const mountedRef = useRef(true);
+  const mutationRef = useRef<AbortController | null>(null);
+  const classSuccessFeedback = useRef<HTMLDivElement>(null);
+  const focusClassSuccess = useRef(false);
 
   const mutationPending =
-    pendingAssign || pendingUnassignId !== null || pendingRetakeId !== null;
+    pendingClasses || pendingAssign || pendingUnassignId !== null || pendingRetakeId !== null;
+
+  useEffect(() => {
+    if (mutationPending || !focusClassSuccess.current) return;
+    focusClassSuccess.current = false;
+    const feedback = classSuccessFeedback.current;
+    if (feedback?.isConnected && document.activeElement === document.body) feedback.focus({ preventScroll: true });
+  }, [mutationPending, actionMessage]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      mutationRef.current?.abort();
     };
   }, []);
 
@@ -161,6 +183,7 @@ export function AssessmentAssignmentDetailPage({
    * already starts in these same "loading" states via `useState`.
    */
   function retryLoad() {
+    if (mutationRef.current) return;
     setPhase({ kind: "loading" });
     setMetadataState({ kind: "loading" });
     setStudentsState({ kind: "loading" });
@@ -251,6 +274,7 @@ export function AssessmentAssignmentDetailPage({
    */
   async function refreshAssignments(
     controller: AbortController,
+    preserveOnNotFound = false,
   ): Promise<RefreshOutcome | null> {
     if (!assessmentId) return null;
 
@@ -263,6 +287,7 @@ export function AssessmentAssignmentDetailPage({
         return { kind: "success", assignments: result.data };
       }
       if (result.status === 404) {
+        if (preserveOnNotFound) return { kind: "failed" };
         setPhase({ kind: "not-found" });
         return { kind: "not-found" };
       }
@@ -278,13 +303,57 @@ export function AssessmentAssignmentDetailPage({
     }
   }
 
+  // A synchronous shared lock also prevents dispatches before React rerenders.
+  function beginMutation() {
+    if (!assessmentId || mutationRef.current) return null;
+    const controller = new AbortController();
+    mutationRef.current = controller;
+    return controller;
+  }
+
+  async function handleAssignClasses(input: ClassAssignmentInput) {
+    if (!assessmentId || metadataState.kind !== "available") return;
+    const controller = beginMutation();
+    if (!controller) return;
+    setPendingClasses(true); setActionMessage(null); setActionError(null);
+    try {
+      const result = await assignClassesToAssessment(assessmentId, input, controller.signal);
+      if (!mountedRef.current || controller.signal.aborted) return;
+      if (result.ok) {
+        focusClassSuccess.current = true;
+        setActionMessage(`${result.data.class_assignments_created} ${result.data.class_assignments_created === 1 ? "class" : "classes"} assigned to ${result.data.student_assignments_created} ${result.data.student_assignments_created === 1 ? "student" : "students"}.`);
+        setClassFormResetVersion((value) => value + 1);
+        const refresh = await refreshAssignments(controller, true);
+        if (!mountedRef.current || controller.signal.aborted) return;
+        if (refresh?.kind === "failed") setActionError("Class assignment succeeded, but the visible assignment list could not be refreshed. Reload the page to see the latest list.");
+      } else {
+        const message = result.error?.detail ?? (result.status === 404
+          ? "This assessment or a selected class is no longer available."
+          : actionErrorMessage(result.status, null));
+        setActionError(result.status >= 500
+          ? `${message} We could not confirm class assignment. Reload the assignment list before trying again.`
+          : `${message} No classes were assigned.`);
+        if (result.error?.code === "class_assignment.assessment_not_published") setMetadataState({ kind: "not-assignable" });
+      }
+    } catch (reason: unknown) {
+      if (!controller.signal.aborted && mountedRef.current && !(reason instanceof DOMException && reason.name === "AbortError")) {
+        // A lost response does not prove that the atomic backend operation failed.
+        setActionError("We could not confirm class assignment. Reload the assignment list before trying again.");
+      }
+    } finally {
+      if (mutationRef.current === controller) mutationRef.current = null;
+      if (mountedRef.current && !controller.signal.aborted) setPendingClasses(false);
+    }
+  }
+
   async function handleAssign(input: AssignStudentInput) {
     if (!assessmentId || mutationPending) return;
+    const controller = beginMutation();
+    if (!controller) return;
 
     setPendingAssign(true);
     setActionMessage(null);
     setActionError(null);
-    const controller = new AbortController();
 
     try {
       const result = await assignStudentToAssessment(
@@ -330,6 +399,7 @@ export function AssessmentAssignmentDetailPage({
         setActionError(actionErrorMessage(0, null));
       }
     } finally {
+      if (mutationRef.current === controller) mutationRef.current = null;
       if (mountedRef.current) {
         setPendingAssign(false);
       }
@@ -338,11 +408,12 @@ export function AssessmentAssignmentDetailPage({
 
   async function handleUnassign(assignment: TeacherAssignmentListItem) {
     if (!assessmentId || mutationPending) return;
+    const controller = beginMutation();
+    if (!controller) return;
 
     setPendingUnassignId(assignment.id);
     setActionMessage(null);
     setActionError(null);
-    const controller = new AbortController();
 
     try {
       const result = await unassignStudentFromAssessment(
@@ -377,6 +448,7 @@ export function AssessmentAssignmentDetailPage({
         setActionError(actionErrorMessage(0, null));
       }
     } finally {
+      if (mutationRef.current === controller) mutationRef.current = null;
       if (mountedRef.current) {
         setPendingUnassignId(null);
       }
@@ -385,11 +457,12 @@ export function AssessmentAssignmentDetailPage({
 
   async function handleGrantRetake(assignment: TeacherAssignmentListItem) {
     if (!assessmentId || mutationPending) return;
+    const controller = beginMutation();
+    if (!controller) return;
 
     setPendingRetakeId(assignment.id);
     setActionMessage(null);
     setActionError(null);
-    const controller = new AbortController();
 
     try {
       const result = await grantAssessmentRetake(
@@ -428,6 +501,7 @@ export function AssessmentAssignmentDetailPage({
         setActionError(actionErrorMessage(0, null));
       }
     } finally {
+      if (mutationRef.current === controller) mutationRef.current = null;
       if (mountedRef.current) {
         setPendingRetakeId(null);
       }
@@ -543,6 +617,8 @@ export function AssessmentAssignmentDetailPage({
       <div className="grid gap-6">
         {actionMessage ? (
           <div
+            ref={classSuccessFeedback}
+            tabIndex={-1}
             role="status"
             aria-live="polite"
             className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
@@ -595,6 +671,15 @@ export function AssessmentAssignmentDetailPage({
           </div>
         ) : null}
 
+        <AssignClassesForm
+          key={`classes-${classFormResetVersion}`}
+          assignmentDisabled={!assignmentAllowed}
+          disabledReason={disabledReason}
+          controlsDisabled={mutationPending}
+          isSubmitting={pendingClasses}
+          onAssign={(input) => void handleAssignClasses(input)}
+        />
+
         <TeacherAssignmentList
           assignments={phase.assignments}
           pendingUnassignId={pendingUnassignId}
@@ -611,7 +696,7 @@ export function AssessmentAssignmentDetailPage({
         />
 
         <AssignStudentForm
-          key={assignFormResetVersion}
+          key={`student-${assignFormResetVersion}`}
           availableStudents={availableStudents}
           studentsLoading={studentsLoading}
           studentsError={studentsErrorMessage}
