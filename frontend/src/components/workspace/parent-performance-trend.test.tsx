@@ -51,16 +51,21 @@ describe("Parent performance trend", () => {
     render(<ParentPerformanceTrend />);
     expect(await screen.findByText(/At least two approved results/)).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
-    if (count === 1) expect(screen.getByText("0 / 10 points · 0%")).toBeInTheDocument();
+    if (count === 1) {
+      await userEvent.setup().click(screen.getByRole("button", { name: "View assessment scores (1)" }));
+      expect(screen.getByText("0 / 10 points · 0%")).toBeVisible();
+    }
   });
   it.each([2, 6])("renders exactly %i real points with chronological supporting data", async (count) => {
     mocks.loadParentPerformanceTrend.mockResolvedValue({ ok: true, status: 200, data: trend(count) });
     render(<ParentPerformanceTrend />);
     const chart = await screen.findByRole("img", { name: /Recent approved percentages for Sam Learner/ });
     expect(chart).toHaveAttribute("viewBox", "0 0 600 160");
-    expect(chart).toHaveClass("w-full", "dark:text-sky-400");
+    expect(chart).toHaveClass("w-full", "h-[180px]", "lg:h-[200px]", "dark:text-sky-400");
     expect(chart.querySelectorAll("circle")).toHaveLength(count);
     expect(chart.querySelectorAll("polyline")).toHaveLength(1);
+    expect(screen.queryByRole("list", { name: "Approved assessment results, oldest to newest" })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: `View assessment scores (${count})` }));
     const rows = within(screen.getByRole("list", { name: "Approved assessment results, oldest to newest" })).getAllByRole("listitem");
     expect(rows).toHaveLength(count);
     rows.forEach((row, index) => {
@@ -76,6 +81,36 @@ describe("Parent performance trend", () => {
     render(<ParentPerformanceTrend />);
     const chart = await screen.findByRole("img");
     expect(chart.querySelector("polyline")).toHaveAttribute("points", "16.0,136.0 584.0,16.0");
+  });
+  it("expands exact scores with the keyboard and collapses without losing focus", async () => {
+    const user = userEvent.setup(); render(<ParentPerformanceTrend />);
+    const button = await screen.findByRole("button", { name: "View assessment scores (2)" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveAttribute("aria-controls", "parent-performance-results");
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    await user.tab(); expect(button).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Quiz 1")).toBeVisible();
+    expect(screen.getByText("0 / 10 points · 0%")).toBeVisible();
+    expect(screen.getByRole("list")).toBeVisible();
+    await user.keyboard(" ");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(screen.getByText("Quiz 1")).not.toBeVisible();
+    expect(mocks.loadParentPerformanceTrend).toHaveBeenCalledTimes(1);
+  });
+  it("resets expanded scores when the selected learner changes", async () => {
+    mocks.loadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: learners });
+    const user = userEvent.setup(); render(<ParentPerformanceTrend />);
+    await user.click(await screen.findByRole("button", { name: "View assessment scores (2)" }));
+    expect(screen.getByRole("list")).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Learner" }), "8");
+    const button = await screen.findByRole("button", { name: "View assessment scores (2)" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Lee Learner/ })).toBeInTheDocument();
   });
   it("uses the complete linked list and supports keyboard selection beyond the five-item preview", async () => {
     const all = Array.from({ length: 6 }, (_, index) => ({ ...learners[0], id: index + 7, username: `learner${index}` }));

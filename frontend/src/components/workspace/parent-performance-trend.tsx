@@ -28,6 +28,7 @@ type TrendState = { kind: "loading" } | { kind: "error"; status: number } | { ki
 function LearnerTrend({ learner, refreshLearners }: { learner: UserIdentity; refreshLearners: () => void }) {
   const [state, setState] = useState<TrendState>({ kind: "loading" });
   const [version, setVersion] = useState(0);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void loadParentPerformanceTrend(learner.id, controller.signal).then((result) => {
@@ -59,11 +60,14 @@ function LearnerTrend({ learner, refreshLearners }: { learner: UserIdentity; ref
       {results.length >= 2 ? (
         <figure className="mt-4">
           <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-2">
-            <div aria-hidden="true" className="flex flex-col justify-between py-2 text-xs text-muted-foreground"><span>100%</span><span>50%</span><span>0%</span></div>
+            <div aria-hidden="true" className="relative w-10 text-xs text-muted-foreground">
+              {[100, 50, 0].map((value) => <span key={value} className="absolute left-0 -translate-y-1/2" style={{ top: `${((136 - value * 1.2) / 160) * 100}%` }}>{value}%</span>)}
+            </div>
             <svg viewBox="0 0 600 160" role="img"
               aria-label={`Recent approved percentages for ${learnerName(learner)}, oldest to newest: ${results.map((r) => `${r.percentage}%`).join(", ")}.`}
-              aria-describedby="parent-performance-results"
-              className="block w-full text-sky-700 dark:text-sky-400">
+              aria-describedby="parent-performance-description"
+              preserveAspectRatio="none"
+              className="block h-[180px] w-full text-sky-700 lg:h-[200px] dark:text-sky-400">
               {[0, 50, 100].map((value) => <line key={value} x1="16" x2="584" y1={136 - value * 1.2} y2={136 - value * 1.2} className="stroke-slate-200 dark:stroke-slate-800" />)}
               <polyline points={points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               {points.map(({ x, y }, index) => <circle key={results[index].request_id} cx={x} cy={y} r="3" fill="currentColor" />)}
@@ -73,7 +77,11 @@ function LearnerTrend({ learner, refreshLearners }: { learner: UserIdentity; ref
         </figure>
       ) : <p className="mt-4 text-sm leading-6 text-muted-foreground">{results.length === 0 ? "No approved assessment results are available for this learner. " : ""}At least two approved results are needed to show a trend.</p>}
       {results.length > 0 ? (
-        <ol id="parent-performance-results" aria-label="Approved assessment results, oldest to newest" className="mt-4 divide-y divide-border">
+        <div>
+        <Button type="button" variant="outline" className="mt-3 min-h-11" aria-expanded={expanded} aria-controls="parent-performance-results" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? "Hide assessment scores" : "View assessment scores"} ({results.length})
+        </Button>
+        <ol hidden={!expanded} id="parent-performance-results" aria-label="Approved assessment results, oldest to newest" className="mt-3 divide-y divide-border">
           {results.map((result) => (
             <li key={result.request_id} className="grid min-w-0 gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
               <div className="min-w-0">
@@ -84,6 +92,7 @@ function LearnerTrend({ learner, refreshLearners }: { learner: UserIdentity; ref
             </li>
           ))}
         </ol>
+        </div>
       ) : null}
     </>
   );
@@ -118,9 +127,9 @@ function ParentTrendData() {
   }
   const selected = state.kind === "ready" ? state.learners.find((learner) => learner.id === selectedId) : undefined;
   return (
-    <section aria-labelledby="parent-performance-heading" className="min-w-0 rounded-2xl border border-[#d1deea] bg-card p-4 shadow-[0_2px_4px_rgba(15,23,42,0.03),0_12px_28px_-18px_rgba(15,23,42,0.16)] sm:p-5 lg:col-span-12 dark:border-sky-900/50 dark:shadow-none">
+    <section aria-labelledby="parent-performance-heading" className="min-w-0 rounded-2xl border border-[#d1deea] bg-card p-4 shadow-[0_2px_4px_rgba(15,23,42,0.03),0_12px_28px_-18px_rgba(15,23,42,0.16)] sm:p-5 lg:col-span-7 dark:border-sky-900/50 dark:shadow-none">
       <h2 id="parent-performance-heading" className="text-xl font-semibold tracking-tight text-foreground">Performance Trend</h2>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">Recent approved assessment performance for the selected learner, oldest to newest. This is not lifetime skill mastery.</p>
+      <p id="parent-performance-description" className="mt-1 text-sm leading-6 text-muted-foreground">Recent approved assessment scores, oldest to newest; not lifetime skill mastery.</p>
       {state.kind === "loading" ? <Loading label="Loading verified learners." /> : state.kind === "error" ? (
         <div className="mt-4"><p role="alert" className="text-sm text-red-700 dark:text-red-300">{failureMessage(state.status)}</p><Button variant="outline" className="mt-3 min-h-11" onClick={refreshLearners}>Retry learners</Button></div>
       ) : state.learners.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">No verified learners are linked to your account. Contact your school administrator.</p> : (
