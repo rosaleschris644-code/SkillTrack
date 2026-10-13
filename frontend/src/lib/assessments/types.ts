@@ -4059,3 +4059,137 @@ export function parseAiQuestionDraftApiError(
 
   return { code, detail };
 }
+export interface ClassAssignmentScheduleInput {
+  teaching_class_id: number;
+  available_from?: string | null;
+  due_at?: string | null;
+}
+
+export interface ClassAssignmentInput {
+  classes: ClassAssignmentScheduleInput[];
+}
+
+export interface CreatedClassAssignment {
+  class_assignment_id: number;
+  teaching_class_id: number;
+  recipient_count: number;
+  available_from: string | null;
+  due_at: string | null;
+}
+
+export interface ClassAssignmentSummary {
+  assessment_id: number;
+  roster_reference_date: string;
+  class_assignments_created: number;
+  student_assignments_created: number;
+  classes: CreatedClassAssignment[];
+}
+
+const classAssignmentErrors = [
+  [400, "class_assignment.invalid_request", "Provide valid classes and timezone-aware schedules."],
+  [400, "class_assignment.invalid_request", "Provide a valid assessment identifier."],
+  [400, "class_assignment.too_many_recipients", "Assign no more than 2,000 recipients in one operation."],
+  [409, "class_assignment.conflict", "Assignment conflicts with existing records or changed eligibility. Refresh and try again."],
+  [409, "class_assignment.assessment_not_published", "Select a published assessment."],
+  [409, "class_assignment.curriculum_incompatible", "The assessment curriculum must match every selected class."],
+  [409, "class_assignment.empty_roster", "Every selected class must have an eligible current roster."],
+] as const;
+
+export interface ClassAssignmentApiError {
+  code: (typeof classAssignmentErrors)[number][1];
+  detail: string;
+}
+
+export function parseClassAssignmentApiError(value: unknown, status: number): ClassAssignmentApiError | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["code", "detail"])) return null;
+  const match = classAssignmentErrors.find(([httpStatus, code, detail]) =>
+    status === httpStatus && value.code === code && value.detail === detail);
+  return match ? { code: match[1], detail: match[2] } : null;
+}
+
+function classAssignmentId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+// Normalize only for validation/comparison; retain the original wire timestamp.
+function classScheduleInstant(value: unknown): bigint | null {
+  if (typeof value !== "string" || value.length > 40) return null;
+  const match = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2})(?::(\d{2})(\.\d{1,6})?)?(Z|[+-]\d{2}(?::?\d{2})?)$/.exec(value);
+  if (!match) return null;
+  const zone = match[4].replace(/^([+-]\d{2})$/, "$1:00").replace(/^([+-]\d{2})(\d{2})$/, "$1:$2");
+  const normalized = `${match[1].replace(" ", "T")}:${match[2] ?? "00"}${match[3] ?? ""}${zone}`;
+  if (!isValidIsoDateTime(normalized)) return null;
+  const subMillisecond = (match[3]?.slice(1) ?? "").padEnd(6, "0").slice(3);
+  return BigInt(Date.parse(normalized)) * BigInt(1000) + BigInt(subMillisecond);
+}
+
+function validClassSchedule(opening: unknown, deadline: unknown): boolean {
+  const start = opening == null ? null : classScheduleInstant(opening);
+  const end = deadline == null ? null : classScheduleInstant(deadline);
+  return (opening == null || start !== null) && (deadline == null || end !== null)
+    && (start === null || end === null || start < end);
+}
+
+export function parseClassAssignmentInput(value: unknown): ClassAssignmentInput | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["classes"]) || !Array.isArray(value.classes)
+    || value.classes.length < 1 || value.classes.length > 50) return null;
+  const ids = new Set<number>();
+  const classes: ClassAssignmentScheduleInput[] = [];
+  for (const item of value.classes) {
+    if (!isRecord(item) || !classAssignmentId(item.teaching_class_id)
+      || Object.keys(item).some((key) => !["teaching_class_id", "available_from", "due_at"].includes(key))
+      || ids.has(item.teaching_class_id)
+      || ("available_from" in item && item.available_from === undefined)
+      || ("due_at" in item && item.due_at === undefined)
+      || !validClassSchedule(item.available_from, item.due_at)) return null;
+    ids.add(item.teaching_class_id);
+    classes.push({ teaching_class_id: item.teaching_class_id,
+      ...("available_from" in item ? { available_from: item.available_from as string | null } : {}),
+      ...("due_at" in item ? { due_at: item.due_at as string | null } : {}),
+    });
+  }
+  return { classes };
+}
+
+export function parseClassAssignmentSummary(
+  value: unknown, expectedAssessmentId?: number, input?: ClassAssignmentInput,
+): ClassAssignmentSummary | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["assessment_id", "roster_reference_date",
+    "class_assignments_created", "student_assignments_created", "classes"])
+    || !classAssignmentId(value.assessment_id)
+    || (expectedAssessmentId !== undefined && value.assessment_id !== expectedAssessmentId)
+    || typeof value.roster_reference_date !== "string"
+    || !/^\d{4}-\d{2}-\d{2}$/.test(value.roster_reference_date)
+    || !isValidIsoDateTime(`${value.roster_reference_date}T00:00:00Z`)
+    || !Array.isArray(value.classes) || value.classes.length < 1 || value.classes.length > 50
+    || value.class_assignments_created !== value.classes.length
+    || !classAssignmentId(value.student_assignments_created) || value.student_assignments_created > 2000
+    || (input && input.classes.length !== value.classes.length)) return null;
+  const ids = new Set<number>();
+  const contexts = new Set<number>();
+  const classes: CreatedClassAssignment[] = [];
+  for (const item of value.classes) {
+    if (!isRecord(item) || !hasExactKeys(item, ["class_assignment_id", "teaching_class_id",
+      "recipient_count", "available_from", "due_at"])
+      || !classAssignmentId(item.class_assignment_id) || !classAssignmentId(item.teaching_class_id)
+      || !classAssignmentId(item.recipient_count) || item.recipient_count > 2000
+      || ids.has(item.teaching_class_id) || contexts.has(item.class_assignment_id)
+      || item.available_from === undefined || item.due_at === undefined
+      || !validClassSchedule(item.available_from, item.due_at)) return null;
+    if (input) {
+      const requested = input.classes.find((entry) => entry.teaching_class_id === item.teaching_class_id);
+      if (!requested || ["available_from", "due_at"].some((key) => {
+        const field = key as "available_from" | "due_at";
+        const expected = requested[field] ?? null;
+        return expected === null ? item[field] !== null
+          : classScheduleInstant(expected) !== classScheduleInstant(item[field]);
+      })) return null;
+    }
+    ids.add(item.teaching_class_id);
+    contexts.add(item.class_assignment_id);
+    classes.push(item as unknown as CreatedClassAssignment);
+  }
+  if (classes.reduce((sum, item) => sum + item.recipient_count, 0) !== value.student_assignments_created) return null;
+  return { assessment_id: value.assessment_id, roster_reference_date: value.roster_reference_date,
+    class_assignments_created: classes.length, student_assignments_created: value.student_assignments_created, classes };
+}

@@ -1590,3 +1590,30 @@ export function approveAiQuestionDraft(
     { body: input, signal },
   );
 }
+import {
+  parseClassAssignmentInput,
+  parseClassAssignmentSummary,
+  parseClassAssignmentApiError,
+  type ClassAssignmentInput,
+  type ClassAssignmentSummary,
+  type ClassAssignmentApiError,
+} from "@/lib/assessments/types";
+
+export async function assignClassesToAssessment(
+  assessmentId: number, input: ClassAssignmentInput, signal?: AbortSignal,
+): Promise<{ ok: true; status: 201; data: ClassAssignmentSummary }
+  | { ok: false; status: number; error: ClassAssignmentApiError | null }> {
+  const body = parseClassAssignmentInput(input);
+  if (!Number.isSafeInteger(assessmentId) || assessmentId <= 0) return { ok: false, status: 404, error: null };
+  if (!body) return { ok: false, status: 400, error: null };
+  const response = await fetch(`/api/assessments/${assessmentId}/class-assignments`, {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  let value: unknown;
+  try { value = await response.json(); } catch { value = null; }
+  if (!response.ok) return { ok: false, status: response.status,
+    error: parseClassAssignmentApiError(value, response.status) };
+  const data = response.status === 201 ? parseClassAssignmentSummary(value, assessmentId, body) : null;
+  return data ? { ok: true, status: 201, data } : { ok: false, status: 502, error: null };
+}
