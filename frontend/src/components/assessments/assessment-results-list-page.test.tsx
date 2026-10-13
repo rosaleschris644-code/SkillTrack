@@ -16,7 +16,7 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
   };
 });
 vi.mock("@/components/assessments/teacher-result-list", () => ({
-  TeacherResultList: () => <div>Results rendered</div>,
+  TeacherResultList: () => <section aria-label="Submitted results">Results rendered</section>,
 }));
 vi.mock("@/components/assessments/teacher-review-queue", () => ({
   TeacherReviewQueue: ({ assessmentId, onExit }: { assessmentId: number; onExit: () => void }) => (
@@ -32,6 +32,39 @@ beforeEach(() => {
 });
 
 describe("AssessmentResultsListPage lifecycle metadata", () => {
+  it("renders the score distribution with the existing submitted results", async () => {
+    mocks.loadTeacherResults.mockResolvedValue({ ok: true, status: 200, data: [
+      {
+        assignment_id: 20,
+        submission_id: 30,
+        assessment_id: 9,
+        assessment_title: "Assessment",
+        student_id: 40,
+        student_username: "student-one",
+        student_first_name: "Student",
+        student_last_name: "One",
+        status: "SCORED",
+        submitted_at: "2026-10-01T09:00:00Z",
+        earned_points: 4,
+        total_points: 5,
+        percentage: 80,
+        attempt_number: 1,
+        is_official: true,
+        grading_pending: false,
+      },
+    ] });
+    mocks.loadManagedAssessments.mockResolvedValue({ ok: true, status: 200, data: [] });
+
+    const { container } = render(<AssessmentResultsListPage assessmentId="9" />);
+    expect(await screen.findByRole("heading", { name: "Official score distribution" })).toBeInTheDocument();
+    expect(screen.getByText("1 result")).toBeInTheDocument();
+    expect(screen.getByText("Results rendered")).toBeInTheDocument();
+
+    const distribution = container.querySelector("#teacher-score-distribution-heading")!;
+    const results = screen.getByRole("region", { name: "Submitted results" });
+    expect(Boolean(distribution.compareDocumentPosition(results) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
   it("offers the queue only for pending submissions and refreshes results on return", async () => {
     const user = userEvent.setup();
     mocks.loadTeacherResults.mockResolvedValue({ ok: true, status: 200, data: [

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { TeacherResultList } from "@/components/assessments/teacher-result-list";
 import { TeacherReviewQueue } from "@/components/assessments/teacher-review-queue";
+import { TeacherScoreDistribution } from "@/components/assessments/teacher-score-distribution";
 import { Button } from "@/components/ui/button";
 import {
   loadManagedAssessments,
@@ -191,6 +192,7 @@ export function AssessmentResultsListPage({
         }} />
       ) : (
         <>
+          <TeacherScoreDistribution results={phase.results} />
           {phase.results.some((result) => result.grading_pending) ? (
             <Button className="mb-5" onClick={() => setReviewing(true)}>
               Review queue ({phase.results.filter((result) => result.grading_pending).length})
