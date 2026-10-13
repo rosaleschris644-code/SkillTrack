@@ -25,6 +25,7 @@ from .serializers import ParentReportRequestSerializer
 from .serializers import TeacherParentReportRequestSerializer
 from .serializers import UserIdentitySerializer
 from .serializers import ParentDashboardSummarySerializer
+from .serializers import ParentPerformanceTrendSerializer
 from .serializers import AdminParentStudentLinkCreateSerializer
 from .serializers import AdminParentStudentLinkSerializer
 from .serializers import AdminParentStudentLinkVerificationSerializer
@@ -43,6 +44,7 @@ from .services import list_parent_reportable_submissions
 from .services import list_teacher_report_requests
 from .services import list_verified_linked_students
 from .services import parent_dashboard_summary
+from .services import parent_performance_trend
 from .services import reject_report_request
 from .services import ParentStudentLinkError
 from .services import create_parent_student_link
@@ -187,6 +189,18 @@ class ParentDashboardSummaryView(ParentAPIView):
         return Response(ParentDashboardSummarySerializer(
             parent_dashboard_summary(request.user),
         ).data)
+
+
+class ParentPerformanceTrendView(ParentAPIView):
+    http_method_names = ("get", "head", "options")
+
+    def get(self, request, student_id):
+        return Response(
+            ParentPerformanceTrendSerializer(
+                parent_performance_trend(request.user, student_id),
+            ).data,
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 class ParentLinkedStudentListView(ParentAPIView):

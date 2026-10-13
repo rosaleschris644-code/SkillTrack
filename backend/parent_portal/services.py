@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.http import Http404
 from django.utils import timezone
 
@@ -13,6 +13,10 @@ from assessments.models import Submission
 from assessments.services import official_result_is_visible
 from assessments.services import official_submission_for_assignment
 from assessments.services import result_visibility_q
+from assessments.services import AssignmentResultSnapshot
+from assessments.services import _initial_attempt_status
+from assessments.services import _percentage_for
+from assessments.services import calculate_effective_assignment_cutoff
 
 from .models import ParentReportRequest
 from .models import ParentStudentLink
@@ -188,6 +192,89 @@ def parent_dashboard_summary(parent):
             status=ParentReportRequest.Status.APPROVED,
         ).order_by("-reviewed_at", "-id")[:5],
     }
+
+
+def parent_performance_trend(parent, student_id):
+    """Latest six approved, visible official results for one verified learner.
+
+    Historical approvals remain readable elsewhere; they are not authority to
+    expose a replacement official Submission. Prefetched snapshots avoid legacy
+    Attempt creation. Scan in batches so ineligible records never consume the
+    result limit, without issuing queries for each assignment.
+    """
+    if not list_verified_linked_students(parent).filter(pk=student_id).exists():
+        raise Http404
+    requests = list_parent_report_requests(parent).filter(
+        status=ParentReportRequest.Status.APPROVED,
+        submission__assignment__student_id=student_id,
+        submission__assignment__assessment__status__in=(
+            Assessment.Status.PUBLISHED, Assessment.Status.CLOSED,
+            Assessment.Status.ARCHIVED,
+        ),
+    ).order_by("-submission__submitted_at", "-submission_id", "-id").prefetch_related(
+        "submission__assignment__attempts",
+        Prefetch(
+            "submission__assignment__submissions",
+            queryset=Submission.objects.select_related("attempt").order_by("id"),
+        ),
+    )
+    at = timezone.now()
+    results = []
+    seen_assignments = set()
+    for report_request in requests.iterator(chunk_size=100):
+        assignment = report_request.submission.assignment
+        if assignment.pk in seen_assignments:
+            continue
+        attempts = list(assignment.attempts.all())
+        current = max(
+            attempts, key=lambda item: (item.attempt_number, item.pk),
+        ) if attempts else StudentAssessmentAttempt(
+            assignment=assignment, attempt_number=1,
+            status=_initial_attempt_status(assignment),
+            started_at=assignment.started_at, expires_at=assignment.expires_at,
+        )
+        submissions = list(assignment.submissions.all())
+        current_submission = max(
+            (
+                item for item in submissions
+                if (current.pk is not None and item.attempt_id == current.pk)
+                or (current.attempt_number == 1 and item.attempt_id is None)
+            ),
+            key=lambda item: (item.submitted_at, item.pk), default=None,
+        )
+        cutoff = calculate_effective_assignment_cutoff(
+            due_at=assignment.due_at, expires_at=current.expires_at,
+        )
+        if (
+            current_submission is None
+            and assignment.assessment.duration_minutes is not None
+            and current.started_at is not None
+            and current.expires_at is not None
+            and cutoff is not None and at >= cutoff
+        ):
+            continue
+        official = official_submission_for_assignment(
+            assignment, submissions=submissions,
+        )
+        snapshot = AssignmentResultSnapshot(current, current_submission, official)
+        if (
+            official is None
+            or official.pk != report_request.submission_id
+            or not official_result_is_visible(assignment, at=at, snapshot=snapshot)
+        ):
+            continue
+        seen_assignments.add(assignment.pk)
+        results.append({
+            "request_id": report_request.pk,
+            "assessment_title": assignment.assessment.title,
+            "submitted_at": official.submitted_at,
+            "earned_points": official.earned_points,
+            "total_points": official.total_points,
+            "percentage": _percentage_for(official.earned_points, official.total_points),
+        })
+        if len(results) == 6:
+            break
+    return {"results": list(reversed(results))}
 
 
 def create_report_request(parent, submission_id) -> ParentReportRequest:

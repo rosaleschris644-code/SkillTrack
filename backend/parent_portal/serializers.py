@@ -50,6 +50,19 @@ class ParentDashboardSummarySerializer(serializers.Serializer):
     )
 
 
+class ParentPerformanceResultSerializer(serializers.Serializer):
+    request_id = serializers.IntegerField(read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    submitted_at = serializers.DateTimeField(read_only=True)
+    earned_points = serializers.IntegerField(read_only=True)
+    total_points = serializers.IntegerField(read_only=True)
+    percentage = serializers.IntegerField(read_only=True)
+
+
+class ParentPerformanceTrendSerializer(serializers.Serializer):
+    results = ParentPerformanceResultSerializer(many=True, read_only=True)
+
+
 class AdminLinkUserIdentitySerializer(UserIdentitySerializer):
     email = serializers.EmailField(read_only=True)
     is_active = serializers.BooleanField(read_only=True)
