@@ -1,6 +1,8 @@
 from datetime import timedelta
+import re
 
 from django.db import connection
+from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -11,6 +13,32 @@ from assessments.models import StudentAssessmentAttempt, Submission
 from .models import ParentReportRequest
 from .services import get_parent_report_request
 from .test_api_parent import ParentPortalAPITestsMixin
+
+
+def is_read_only_query(sql):
+    """Recognize SELECTs and Django's PostgreSQL SELECT cursor declarations."""
+    return bool(re.match(
+        r'\s*(?:SELECT\b|DECLARE\s+"_django_curs_[^"]+"\s+NO\s+SCROLL\s+CURSOR'
+        r'(?:\s+(?:WITH|WITHOUT)\s+HOLD)?\s+FOR\s+SELECT\b)',
+        sql, re.IGNORECASE,
+    ))
+
+
+class ReadOnlyQueryClassificationTests(SimpleTestCase):
+    def test_select_and_postgresql_select_cursors_are_accepted(self):
+        for sql in (' SELECT 1', 'DECLARE "_django_curs_123" NO SCROLL CURSOR FOR SELECT 1',
+                    'DECLARE "_django_curs_123" NO SCROLL CURSOR WITH HOLD FOR SELECT 1',
+                    'DECLARE "_django_curs_123" NO SCROLL CURSOR WITHOUT HOLD FOR SELECT 1'):
+            with self.subTest(sql=sql):
+                self.assertTrue(is_read_only_query(sql))
+
+    def test_mutating_and_nonselect_statements_are_rejected(self):
+        for sql in ('INSERT INTO example VALUES (1)', 'UPDATE example SET id = 2',
+                    'DELETE FROM example', 'CREATE TABLE example (id integer)', 'TRUNCATE example',
+                    'ALTER TABLE example ADD COLUMN value integer', 'DROP TABLE example', 'BEGIN',
+                    'DECLARE "_django_curs_123" NO SCROLL CURSOR FOR UPDATE example SET id = 2'):
+            with self.subTest(sql=sql):
+                self.assertFalse(is_read_only_query(sql))
 
 
 class ParentPerformanceTrendTests(ParentPortalAPITestsMixin, APITestCase):
@@ -240,7 +268,7 @@ class ParentPerformanceTrendTests(ParentPortalAPITestsMixin, APITestCase):
         with CaptureQueriesContext(connection) as queries:
             self.assertEqual(len(self.results()), 6)
         self.assertEqual(len(queries), 4)
-        self.assertTrue(all(q["sql"].lstrip().upper().startswith("SELECT") for q in queries))
+        self.assertTrue(all(is_read_only_query(q["sql"]) for q in queries))
         self.assertEqual(StudentAssessmentAttempt.objects.count(), 0)
 
     def test_batched_scan_reaches_eligible_results_after_invalid_first_batch(self):
@@ -257,4 +285,4 @@ class ParentPerformanceTrendTests(ParentPortalAPITestsMixin, APITestCase):
         with CaptureQueriesContext(connection) as queries:
             self.assertEqual(len(self.results()), 1)
         self.assertEqual(len(queries), 4)
-        self.assertTrue(all(q["sql"].lstrip().upper().startswith("SELECT") for q in queries))
+        self.assertTrue(all(is_read_only_query(q["sql"]) for q in queries))

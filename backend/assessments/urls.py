@@ -37,6 +37,7 @@ from .views import StudentSubmitAssignmentView
 from .views import StudentFinalizeExpiredAssignmentView
 from .views import TeacherAssignmentDetailView
 from .views import TeacherAssignmentListCreateView
+from .views import TeacherClassAssignmentCreateView
 from .views import TeacherAnswerReviewView
 from .views import TeacherEssaySuggestionView
 from .views import TeacherDashboardSummaryView
@@ -48,6 +49,7 @@ from .views import TeacherRetakeGrantView
 app_name = "assessments"
 
 urlpatterns = [
+    path("<int:assessment_id>/class-assignments/", TeacherClassAssignmentCreateView.as_view(), name="class-assignment-create"),
     path(
         "question-bank/",
         QuestionBankListCreateView.as_view(),

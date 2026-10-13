@@ -33,8 +33,12 @@ from django.utils import timezone
 
 from academics.models import CurriculumSubject
 from academics.models import Skill
+from academics.models import AcademicYear, GradeLevel, Section, Subject
+from academics.models import StudentEnrollment, TeacherClassAssignment, TeachingClass
+from academics.services import _teacher_my_classes_queryset
 
 from .models import Assessment
+from .models import AssessmentClassAssignment
 from .models import AcceptedAnswerAlternative
 from .models import AcceptedAnswerGroup
 from .models import Choice
@@ -2725,6 +2729,149 @@ def assign_student(
             ) from exc
         ensure_initial_assessment_attempt(assignment)
         return assignment
+
+
+class ClassAssignmentError(Exception):
+    def __init__(self, code, detail, status=409):
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+        self.status = status
+
+
+def _class_assignment_request(classes):
+    """The service also validates direct callers, not only the DRF boundary."""
+    invalid = ClassAssignmentError("class_assignment.invalid_request", "Provide valid classes and timezone-aware schedules.", 400)
+    if not isinstance(classes, list) or not 1 <= len(classes) <= 50:
+        raise invalid
+    seen = set()
+    for item in classes:
+        if not isinstance(item, dict) or set(item) - {"teaching_class_id", "available_from", "due_at"}:
+            raise invalid
+        pk = item.get("teaching_class_id")
+        if type(pk) is not int or not 1 <= pk <= 9007199254740991 or pk in seen:
+            raise invalid
+        seen.add(pk)
+        for key in ("available_from", "due_at"):
+            value = item.get(key)
+            if value is not None and (not isinstance(value, datetime) or timezone.is_naive(value)):
+                raise invalid
+        if item.get("available_from") and item.get("due_at") and item["available_from"] >= item["due_at"]:
+            raise invalid
+    return sorted(seen)
+
+
+def _class_assignment_roster_rows(section_ids, as_of):
+    # Same date/account predicates as the authorized current roster, without
+    # pagination or DISTINCT: duplicate enrollment evidence must fail closed.
+    return list(StudentEnrollment.objects.filter(
+        section_id__in=section_ids, student__role=get_user_model().Role.STUDENT,
+        student__is_active=True, start_date__lte=as_of,
+        start_date__gte=F("section__academic_year__starts_on"),
+    ).annotate(_effective_end=Coalesce("end_date", "section__academic_year__ends_on")).filter(
+        Q(_effective_end__gte=as_of), _effective_end__gte=F("start_date"),
+        _effective_end__lte=F("section__academic_year__ends_on"),
+    ).order_by("student_id", "pk").values_list("pk", "student_id", "section_id"))
+
+
+def assign_assessment_classes(assessment_id, actor, classes):
+    """Atomically capture a complete eligible roster and immutable provenance.
+
+    Assessment -> sorted Classes -> academic parents (NO KEY UPDATE) -> sorted
+    Users -> Staffing -> Enrollment. Class/user locks align with academic write
+    services. NO KEY UPDATE permits FK key-share checks, avoiding a cycle with
+    enrollment writers that lock a User before inserting a Section reference.
+    New eligible roster rows observed during locking cause a conflict, never
+    silent omission. Additions after the final roster read are later changes,
+    not automatic members of this snapshot; no roster synchronization occurs.
+    """
+    ids = _class_assignment_request(classes)
+    if type(assessment_id) is not int or not 1 <= assessment_id <= 9007199254740991:
+        raise ClassAssignmentError("class_assignment.invalid_request", "Provide a valid assessment identifier.", 400)
+    user_model = get_user_model()
+    if not user_model.objects.filter(pk=getattr(actor, "pk", None), role=user_model.Role.TEACHER, is_active=True).exists():
+        raise PermissionDenied
+    as_of = timezone.localdate()
+    conflict = ClassAssignmentError("class_assignment.conflict", "Assignment conflicts with existing records or changed eligibility. Refresh and try again.")
+    try:
+        with transaction.atomic():
+            assessment = _owned_assessment(assessment_id, actor, for_update=True)
+            if assessment is None:
+                raise Http404
+            if assessment.status != Assessment.Status.PUBLISHED:
+                raise ClassAssignmentError("class_assignment.assessment_not_published", "Select a published assessment.")
+            # No joined FOR UPDATE: academic parents are locked explicitly below.
+            locked_classes = list(TeachingClass.objects.select_for_update(no_key=True).filter(pk__in=ids).order_by("pk"))
+            if len(locked_classes) != len(ids):
+                raise Http404
+            metadata = list(TeachingClass.objects.filter(pk__in=ids).select_related("section").order_by("pk"))
+            original = {item.pk: (item.section_id, item.subject_id, item.section.academic_year_id, item.section.grade_level_id) for item in metadata}
+            for model, keys in (
+                (Section, {item.section_id for item in metadata}),
+                (AcademicYear, {item.section.academic_year_id for item in metadata}),
+                (GradeLevel, {item.section.grade_level_id for item in metadata}),
+                (Subject, {item.subject_id for item in metadata}),
+            ):
+                list(model.objects.select_for_update(no_key=True).filter(pk__in=keys).order_by("pk"))
+            authorized = list(_teacher_my_classes_queryset(actor, as_of, current_only=True).filter(pk__in=ids).order_by("pk"))
+            if len(authorized) != len(ids):
+                raise Http404
+            if any(original[item.pk] != (item.section_id, item.subject_id, item.section.academic_year_id, item.section.grade_level_id) for item in authorized):
+                raise conflict
+            offering = CurriculumSubject.objects.select_for_update(no_key=True).filter(pk=assessment.curriculum_subject_id).first()
+            if offering is None or any(offering.subject_id != item.subject_id or offering.grade_level_id != item.section.grade_level_id for item in authorized):
+                raise ClassAssignmentError("class_assignment.curriculum_incompatible", "The assessment curriculum must match every selected class.")
+            if AssessmentClassAssignment.objects.filter(assessment=assessment, teaching_class_id__in=ids).exists():
+                raise conflict
+            section_ids = {item.section_id for item in authorized}
+            initial_rows = _class_assignment_roster_rows(section_ids, as_of)
+            if len(initial_rows) > 2000:
+                raise ClassAssignmentError("class_assignment.too_many_recipients", "Assign no more than 2,000 recipients in one operation.", 400)
+            student_ids = {row[1] for row in initial_rows}
+            users = list(user_model.objects.select_for_update(no_key=True).filter(pk__in=student_ids | {actor.pk}).order_by("pk"))
+            teacher = next((item for item in users if item.pk == actor.pk), None)
+            if teacher is None or teacher.role != user_model.Role.TEACHER or not teacher.is_active:
+                raise PermissionDenied
+            list(TeacherClassAssignment.objects.select_for_update().filter(teaching_class_id__in=ids).order_by("pk"))
+            list(StudentEnrollment.objects.select_for_update().filter(student_id__in=student_ids).order_by("pk"))
+            # Revalidate after waiting for account/enrollment/staffing locks.
+            if _teacher_my_classes_queryset(actor, as_of, current_only=True).filter(pk__in=ids).count() != len(ids):
+                raise Http404
+            final_rows = _class_assignment_roster_rows(section_ids, as_of)
+            if final_rows != initial_rows:
+                raise conflict
+            recipients = {}
+            claimed = set()
+            for item in authorized:
+                members = [row[1] for row in final_rows if row[2] == item.section_id]
+                if not members:
+                    raise ClassAssignmentError("class_assignment.empty_roster", "Every selected class must have an eligible current roster.")
+                if len(set(members)) != len(members) or claimed.intersection(members):
+                    raise conflict
+                claimed.update(members)
+                recipients[item.pk] = members
+            if StudentAssessmentAssignment.objects.filter(assessment=assessment, student_id__in=claimed).exists():
+                raise conflict
+            schedules = {item["teaching_class_id"]: item for item in classes}
+            created = []
+            for item in authorized:
+                schedule = schedules[item.pk]
+                context = AssessmentClassAssignment.objects.create(
+                    assessment=assessment, teaching_class=item, assigned_by=teacher,
+                    roster_reference_date=as_of, available_from=schedule.get("available_from"), due_at=schedule.get("due_at"),
+                )
+                for student_id in recipients[item.pk]:
+                    recipient = StudentAssessmentAssignment.objects.create(
+                        assessment=assessment, student_id=student_id, class_assignment=context,
+                        available_from=context.available_from, due_at=context.due_at,
+                    )
+                    ensure_initial_assessment_attempt(recipient)
+                created.append({"class_assignment_id": context.pk, "teaching_class_id": item.pk,
+                                "recipient_count": len(recipients[item.pk]), "available_from": context.available_from, "due_at": context.due_at})
+            return {"assessment_id": assessment.pk, "roster_reference_date": as_of,
+                    "class_assignments_created": len(created), "student_assignments_created": len(claimed), "classes": created}
+    except (IntegrityError, ValidationError):
+        raise conflict from None
 
 
 def unassign_student(assessment_id, actor, assignment_id) -> None:

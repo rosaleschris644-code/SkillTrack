@@ -1152,6 +1152,43 @@ class AssignStudentInputSerializer(serializers.Serializer):
         return attrs
 
 
+class ClassAssignmentScheduleInputSerializer(ExactFieldsSerializer):
+    teaching_class_id = StrictPositiveIntegerField(max_value=9007199254740991)
+    available_from = ExplicitTimezoneDateTimeField(required=False, allow_null=True)
+    due_at = ExplicitTimezoneDateTimeField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if attrs.get("available_from") and attrs.get("due_at") and attrs["available_from"] >= attrs["due_at"]:
+            raise serializers.ValidationError("The deadline must be after the opening time.")
+        return attrs
+
+
+class ClassAssignmentInputSerializer(ExactFieldsSerializer):
+    classes = ClassAssignmentScheduleInputSerializer(many=True, allow_empty=False, max_length=50)
+
+    def validate_classes(self, classes):
+        ids = [item["teaching_class_id"] for item in classes]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("Select each class only once.")
+        return classes
+
+
+class CreatedClassAssignmentSerializer(serializers.Serializer):
+    class_assignment_id = serializers.IntegerField(read_only=True)
+    teaching_class_id = serializers.IntegerField(read_only=True)
+    recipient_count = serializers.IntegerField(read_only=True)
+    available_from = serializers.DateTimeField(read_only=True, allow_null=True)
+    due_at = serializers.DateTimeField(read_only=True, allow_null=True)
+
+
+class ClassAssignmentSummarySerializer(serializers.Serializer):
+    assessment_id = serializers.IntegerField(read_only=True)
+    roster_reference_date = serializers.DateField(read_only=True)
+    class_assignments_created = serializers.IntegerField(read_only=True)
+    student_assignments_created = serializers.IntegerField(read_only=True)
+    classes = CreatedClassAssignmentSerializer(many=True, read_only=True)
+
+
 class SkillBreakdownEntrySerializer(serializers.Serializer):
     """Serializes services.SkillBreakdownEntry instances."""
 

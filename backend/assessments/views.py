@@ -72,6 +72,7 @@ from .serializers import QuestionBankUpdateInputSerializer
 from .serializers import SaveQuestionToBankInputSerializer
 from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
+from .serializers import ClassAssignmentInputSerializer, ClassAssignmentSummarySerializer
 from .serializers import RecommendationActionSerializer
 from .serializers import RetakeGrantSerializer
 from .serializers import StudentAssessmentDetailSerializer
@@ -195,6 +196,7 @@ from .services import skill_is_compatible_with_assessment
 from .services import get_teacher_result
 from .services import get_teacher_submission_result
 from .services import list_assignable_assessments
+from .services import assign_assessment_classes, ClassAssignmentError
 from .services import list_teacher_assignments
 from .services import list_teacher_results
 from .services import official_result_is_visible
@@ -951,6 +953,24 @@ class TeacherAssignmentListCreateView(APIView):
             TeacherAssignmentListItemSerializer(assignment).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class TeacherClassAssignmentCreateView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+    http_method_names = ["post", "options"]
+
+    def post(self, request, assessment_id):
+        # Role/account eligibility is also rechecked by the transaction service.
+        if not request.user.is_active:
+            return Response({"code": "class_assignment.forbidden", "detail": "Class assignment is unavailable."}, status=403)
+        serializer = ClassAssignmentInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({"code": "class_assignment.invalid_request", "detail": "Provide valid classes and timezone-aware schedules."}, status=400)
+        try:
+            summary = assign_assessment_classes(assessment_id, request.user, serializer.validated_data["classes"])
+        except ClassAssignmentError as exc:
+            return Response({"code": exc.code, "detail": exc.detail}, status=exc.status)
+        return Response(ClassAssignmentSummarySerializer(summary).data, status=status.HTTP_201_CREATED)
 
 
 class TeacherAssignmentDetailView(APIView):
