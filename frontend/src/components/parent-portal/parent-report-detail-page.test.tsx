@@ -135,7 +135,7 @@ describe("ParentReportDetailPage", () => {
     expect(await screen.findByText("Sam Student")).toBeInTheDocument();
     expect(screen.getByText("8")).toBeInTheDocument();
     expect(screen.getByText("10")).toBeInTheDocument();
-    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getAllByText("80%")).toHaveLength(2);
     expect(screen.getByText("Fractions")).toBeInTheDocument();
     expect(
       screen.getByText("Solid performance overall."),
@@ -148,6 +148,64 @@ describe("ParentReportDetailPage", () => {
     expect(backLinks).toHaveLength(2);
     expect(backLinks.every((link) => link.getAttribute("href") === "/workspace/reports"))
       .toBe(true);
+  });
+
+  it("renders valid zero and full skill scores as accessible assessment bars", async () => {
+    const detail = approvedDetail();
+    detail.report.skill_breakdown = [
+      {
+        skill_id: 1,
+        skill_name: "Fractions",
+        earned: 0,
+        possible: 5,
+        percentage: 0,
+        level: "Needs Improvement",
+      },
+      {
+        skill_id: 2,
+        skill_name: "Equivalent values",
+        earned: 5,
+        possible: 5,
+        percentage: 100,
+        level: "Proficient",
+      },
+    ];
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+
+    render(<ParentReportDetailPage requestId="41" />);
+
+    expect(await screen.findByRole("list", { name: "Skill performance in this assessment" })).toBeInTheDocument();
+    const zeroBar = screen.getByRole("progressbar", { name: "Performance for Fractions" });
+    expect(zeroBar).toHaveAttribute("aria-valuenow", "0");
+    expect(zeroBar).toHaveAttribute("aria-valuetext", "0 of 5 points, 0%");
+    expect(screen.getByText("0 of 5 points")).toBeInTheDocument();
+    expect(screen.getByText("Needs Improvement")).toBeInTheDocument();
+
+    const fullBar = screen.getByRole("progressbar", { name: "Performance for Equivalent values" });
+    expect(fullBar).toHaveAttribute("aria-valuenow", "100");
+    expect(fullBar).toHaveAttribute("aria-valuetext", "5 of 5 points, 100%");
+    expect(screen.getByText("5 of 5 points")).toBeInTheDocument();
+    expect(screen.getByText("Proficient")).toBeInTheDocument();
+    expect(screen.getByText(/does not represent lifetime mastery or progress over time/)).toBeInTheDocument();
+  });
+
+  it("omits malformed skill scores rather than rendering impossible bars", async () => {
+    const detail = approvedDetail();
+    detail.report.skill_breakdown = [
+      { skill_id: 1, skill_name: "Over-scored", earned: 11, possible: 10, percentage: 110, level: "Proficient" },
+      { skill_id: 2, skill_name: "Mismatched percentage", earned: 5, possible: 10, percentage: 60, level: "Developing" },
+      { skill_id: 3, skill_name: "Negative score", earned: -1, possible: 10, percentage: 0, level: "Needs Improvement" },
+    ];
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+
+    render(<ParentReportDetailPage requestId="41" />);
+
+    expect(await screen.findByText("Sam Student")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Skill performance in this assessment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("Over-scored")).not.toBeInTheDocument();
+    expect(screen.queryByText("Mismatched percentage")).not.toBeInTheDocument();
+    expect(screen.queryByText("Negative score")).not.toBeInTheDocument();
   });
 
   it("renders no recommendation section when none is approved", async () => {

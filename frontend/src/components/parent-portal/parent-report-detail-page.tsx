@@ -13,12 +13,58 @@ import { useEffect, useRef, useState } from "react";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import type { SkillBreakdownEntry } from "@/lib/assessments/types";
 import {
   downloadParentReportPdf,
   loadParentReportRequestDetail,
 } from "@/lib/parent-portal/client";
 import { parsePositiveResourceId } from "@/lib/resource-id";
 import type { ParentReportRequestDetail } from "@/lib/parent-portal/types";
+
+function isValidSkillChartEntry(entry: unknown): entry is SkillBreakdownEntry {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    return false;
+  }
+  const candidate = entry as Partial<SkillBreakdownEntry>;
+  if (
+    !Number.isSafeInteger(candidate.skill_id) ||
+    (candidate.skill_id as number) <= 0 ||
+    typeof candidate.skill_name !== "string" ||
+    !candidate.skill_name.trim() ||
+    !Number.isSafeInteger(candidate.earned) ||
+    !Number.isSafeInteger(candidate.possible) ||
+    (candidate.earned as number) < 0 ||
+    (candidate.possible as number) < 0 ||
+    (candidate.earned as number) > (candidate.possible as number) ||
+    !Number.isSafeInteger(candidate.percentage) ||
+    (candidate.percentage as number) < 0 ||
+    (candidate.percentage as number) > 100 ||
+    !["Proficient", "Developing", "Needs Improvement"].includes(
+      candidate.level as string,
+    )
+  ) {
+    return false;
+  }
+
+  const earned = candidate.earned as number;
+  const possible = candidate.possible as number;
+  const percentage = candidate.percentage as number;
+  if (possible === 0) return earned === 0 && percentage === 0;
+
+  // Match the backend's round-to-even percentage calculation.
+  const rawPercentage = (earned / possible) * 100;
+  const lower = Math.floor(rawPercentage);
+  const fraction = rawPercentage - lower;
+  const rounded =
+    fraction < 0.5
+      ? lower
+      : fraction > 0.5
+        ? lower + 1
+        : lower % 2 === 0
+          ? lower
+          : lower + 1;
+  return rounded === percentage;
+}
 
 function describeError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -261,6 +307,9 @@ export function ParentReportDetailPage({
     );
   } else {
     const { report } = phase.detail;
+    const validSkillBreakdown = report.skill_breakdown.filter(
+      isValidSkillChartEntry,
+    );
     content = (
       <div>
         <div className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
@@ -341,7 +390,7 @@ export function ParentReportDetailPage({
           </dl>
         </div>
 
-        {report.skill_breakdown.length > 0 ? (
+        {validSkillBreakdown.length > 0 ? (
           <section aria-labelledby="skill-breakdown-heading" className="mt-6">
             <h2
               id="skill-breakdown-heading"
@@ -350,29 +399,49 @@ export function ParentReportDetailPage({
               <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
               Skill breakdown
             </h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {report.skill_breakdown.map((entry) => (
-                <Card
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Performance in this assessment only; this does not represent lifetime mastery or progress over time.
+            </p>
+            <ul aria-label="Skill performance in this assessment" className="mt-4 space-y-3">
+              {validSkillBreakdown.map((entry) => (
+                <li
                   key={entry.skill_id}
-                  className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40"
+                  className="rounded-2xl border border-sky-100 bg-card p-4 dark:border-sky-900/40 sm:p-5"
                 >
-                  <CardContent className="p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <h3 className="font-semibold text-foreground">
-                        {entry.skill_name}
-                      </h3>
-                      <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200">
-                        {entry.level}
-                      </span>
+                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                    <h3 className="min-w-0 break-words font-semibold text-foreground">
+                      {entry.skill_name}
+                    </h3>
+                    <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200">
+                      {entry.level}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex items-center gap-3">
+                    <div
+                      role="progressbar"
+                      aria-label={`Performance for ${entry.skill_name}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={entry.percentage}
+                      aria-valuetext={`${entry.earned} of ${entry.possible} points, ${entry.percentage}%`}
+                      className="h-3 min-w-0 flex-1 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950/70"
+                    >
+                      <div
+                        aria-hidden="true"
+                        className="h-full rounded-full bg-sky-700 transition-[width] dark:bg-sky-400"
+                        style={{ width: `${entry.percentage}%` }}
+                      />
                     </div>
-                    <p className="mt-3 text-sm text-muted-foreground">
-                      {entry.earned} of {entry.possible} points (
-                      {entry.percentage}%)
-                    </p>
-                  </CardContent>
-                </Card>
+                    <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                      {entry.percentage}%
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {entry.earned} of {entry.possible} points
+                  </p>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
         ) : null}
 
