@@ -341,6 +341,31 @@ function Metric({ label, value }: { label: string; value: number | null }) {
   );
 }
 
+function Coverage({ label, total, missing }: { label: string; total: number | null; missing: number | null }) {
+  const valid = total !== null && missing !== null && Number.isSafeInteger(total)
+    && Number.isSafeInteger(missing) && total >= 0 && missing >= 0 && missing <= total;
+  const covered = valid ? total - missing : null;
+  // Floor displayed percentages so incomplete coverage can never round to 100%.
+  const percentage = valid && total > 0 ? Math.floor((covered! / total) * 100) : null;
+  return (
+    <div className="min-w-0 py-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="text-sm font-medium text-foreground">{label}</p>
+        <p className="text-sm tabular-nums text-muted-foreground">
+          {covered === null ? "Unavailable" : `${covered} / ${total}${percentage === null ? " — No items to evaluate" : ` — ${percentage}%`}`}
+        </p>
+      </div>
+      {percentage !== null ? (
+        <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100}
+          aria-valuenow={percentage} aria-valuetext={`${covered} of ${total}; ${percentage}% coverage`}
+          className="mt-2 h-2 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-900/60">
+          <div className="h-full rounded-full bg-sky-700 dark:bg-sky-400" style={{ width: `${(covered! / total!) * 100}%` }} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function AcademicSetup({ summary }: { summary: AdminDashboardSummary }) {
   const year = summary.active_academic_year;
   return (
@@ -372,6 +397,11 @@ function AcademicSetup({ summary }: { summary: AdminDashboardSummary }) {
           Readiness reference date: {summary.operational_reference_date}
         </p>
       ) : null}
+      <div className="mt-3 divide-y divide-sky-100 dark:divide-sky-900/50">
+        <Coverage label="Sections with operational classes" total={summary.school_setup.sections_total} missing={summary.school_setup.sections_without_active_classes} />
+        <Coverage label="Operational classes with Primary Teachers" total={summary.school_setup.active_teaching_classes_total} missing={summary.school_setup.active_teaching_classes_without_primary_teacher} />
+        <Coverage label="Active students with relevant enrollment" total={summary.school_setup.active_students_total} missing={summary.school_setup.active_students_without_relevant_enrollment} />
+      </div>
       <dl className="mt-4 grid gap-x-6 sm:grid-cols-2">
         <Metric label="Sections" value={summary.school_setup.sections_total} />
         <Metric
@@ -421,6 +451,7 @@ function Readiness({ summary }: { summary: AdminDashboardSummary }) {
         Global curriculum and account metrics remain available independently of
         academic-year readiness.
       </p>
+      <Coverage label="Active offerings with Skill coverage" total={summary.curriculum.effective_active_offerings_total} missing={summary.curriculum.effective_active_offerings_without_active_skills} />
       <dl className="mt-4">
         <Metric
           label="Effective active offerings"

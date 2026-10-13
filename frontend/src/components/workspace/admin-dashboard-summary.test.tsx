@@ -104,6 +104,62 @@ beforeEach(() => {
 });
 
 describe("AdminDashboardSummaryPanel", () => {
+  it("shows accessible partial coverage with authoritative numeric values", async () => {
+    resolveSummary();
+    render(<AdminDashboardSummaryPanel />);
+    const sections = await screen.findByRole("progressbar", { name: "Sections with operational classes" });
+    expect(sections).toHaveAttribute("aria-valuenow", "75");
+    expect(sections).toHaveAttribute("aria-valuetext", "6 of 8; 75% coverage");
+    expect(sections).toHaveAttribute("aria-valuemin", "0");
+    expect(sections).toHaveAttribute("aria-valuemax", "100");
+    expect(screen.getByText("6 / 8 — 75%")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Operational classes with Primary Teachers" })).toHaveAttribute("aria-valuetext", "6 of 7; 85% coverage");
+    expect(screen.getByRole("progressbar", { name: "Active students with relevant enrollment" })).toHaveAttribute("aria-valuetext", "87 of 90; 96% coverage");
+    expect(screen.getByRole("progressbar", { name: "Active offerings with Skill coverage" })).toHaveAttribute("aria-valuetext", "16 of 18; 88% coverage");
+  });
+
+  it.each(["CURRENT", "UPCOMING"] as const)("shows full coverage for a populated %s year", async (state) => {
+    const summary = healthySummary();
+    summary.active_academic_year!.state = state;
+    resolveSummary(summary);
+    render(<AdminDashboardSummaryPanel />);
+    await screen.findByRole("progressbar", { name: "Sections with operational classes" });
+    expect(screen.getAllByRole("progressbar")).toHaveLength(4);
+    for (const bar of screen.getAllByRole("progressbar")) expect(bar).toHaveAttribute("aria-valuenow", "100");
+  });
+
+  it("does not equate zero denominators with complete coverage", async () => {
+    const summary = healthySummary();
+    summary.school_setup.sections_total = 0;
+    summary.school_setup.active_teaching_classes_total = 0;
+    summary.school_setup.active_students_total = 0;
+    summary.curriculum.effective_active_offerings_total = 0;
+    resolveSummary(summary);
+    render(<AdminDashboardSummaryPanel />);
+    await screen.findByRole("heading", { name: "Academic setup" });
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getAllByText("0 / 0 — No items to evaluate")).toHaveLength(4);
+  });
+
+  it.each(["ENDED" as const, null])("keeps global curriculum coverage with unavailable %s year data", async (state) => {
+    resolveSummary(unavailableYearSummary(state));
+    render(<AdminDashboardSummaryPanel />);
+    const bar = await screen.findByRole("progressbar", { name: "Active offerings with Skill coverage" });
+    expect(bar).toHaveAttribute("aria-valuetext", "18 of 18; 100% coverage");
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(screen.queryByText(/90 \/ 90/)).not.toBeInTheDocument();
+  });
+
+  it("never rounds incomplete coverage up to 100 percent", async () => {
+    const summary = healthySummary();
+    summary.school_setup.sections_total = 1000;
+    summary.school_setup.sections_without_active_classes = 1;
+    resolveSummary(summary);
+    render(<AdminDashboardSummaryPanel />);
+    expect(await screen.findByRole("progressbar", { name: "Sections with operational classes" })).toHaveAttribute("aria-valuenow", "99");
+    expect(screen.getByText("999 / 1000 — 99%")).toBeInTheDocument();
+  });
+
   it("renders a current-year operational dashboard from one request", async () => {
     resolveSummary();
     render(<AdminDashboardSummaryPanel />);
