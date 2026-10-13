@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   user: { id: 4, role: "PARENT" } as { id: number; role: string } | null,
   loadParentDashboardSummary: vi.fn(), loadParentReportRequestDetail: vi.fn(),
   loadLinkedStudents: vi.fn(), loadReportableResults: vi.fn(), downloadParentReportPdf: vi.fn(),
+  loadParentPerformanceTrend: vi.fn(),
   createParentReportRequest: vi.fn(),
 }));
 vi.mock("@/components/auth/use-auth", () => ({ useAuth: () => ({ user: mocks.user }) }));
@@ -38,6 +39,7 @@ beforeEach(() => {
   mocks.user = { id: 4, role: "PARENT" };
   Object.values(mocks).forEach((mock) => { if (vi.isMockFunction(mock)) mock.mockReset(); });
   mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data: valid() });
+  mocks.loadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [] });
 });
 
 describe("Parent operational dashboard", () => {
@@ -124,8 +126,8 @@ describe("Parent operational dashboard", () => {
   it("loads once with a signal, skeletons, and one accessible static action", () => {
     mocks.loadParentDashboardSummary.mockReturnValue(new Promise(() => {}));
     const { container, unmount } = render(<ParentDashboardSummaryPanel />);
-    expect(screen.getByRole("status")).toHaveTextContent("Loading your Parent dashboard.");
-    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
+    expect(screen.getByText("Loading your Parent dashboard.").closest('[role="status"]')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(5);
     expect(screen.getAllByRole("link", { name: "View reports" })).toHaveLength(1);
     expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
     const signal = mocks.loadParentDashboardSummary.mock.calls[0][0] as AbortSignal;
@@ -161,7 +163,8 @@ describe("Parent operational dashboard", () => {
     expect(screen.getByRole("link", { name: "View reports" })).toHaveAttribute("href", "/workspace/reports");
     expect(screen.getByRole("region", { name: "Verified Learners" })).toHaveTextContent("@learner.one");
     expect(container.querySelectorAll('[data-primary-action="true"]')).toHaveLength(1);
-    for (const mock of [mocks.loadParentReportRequestDetail, mocks.loadLinkedStudents, mocks.loadReportableResults,
+    expect(mocks.loadLinkedStudents).toHaveBeenCalledTimes(1);
+    for (const mock of [mocks.loadParentReportRequestDetail, mocks.loadReportableResults,
       mocks.downloadParentReportPdf, mocks.createParentReportRequest]) expect(mock).not.toHaveBeenCalled();
     expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("meter")).not.toBeInTheDocument();
@@ -218,7 +221,7 @@ describe("Parent operational dashboard", () => {
     const { container } = render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
     expect(Array.from(container.querySelector("[data-parent-operational-dashboard]")!.children).map((child) => child.querySelector("h2")?.textContent)).toEqual([
-      "Report Overview", "Pending Requests", "Report Access", "Verified Learners", "Recent Approved Reports",
+      "Report Overview", "Pending Requests", "Report Access", "Verified Learners", "Recent Approved Reports", "Performance Trend",
     ]);
     await user.tab();
     expect(screen.getByRole("link", { name: "View request for Sam Learner: Fractions" })).toHaveFocus();

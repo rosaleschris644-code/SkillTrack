@@ -7,9 +7,10 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
 
 const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
-const parentMocks = vi.hoisted(() => ({ loadParentDashboardSummary: vi.fn() }));
+const parentMocks = vi.hoisted(() => ({ loadParentDashboardSummary: vi.fn(), loadLinkedStudents: vi.fn() }));
 vi.mock("@/lib/parent-portal/client", () => ({
   loadParentDashboardSummary: parentMocks.loadParentDashboardSummary,
+  loadLinkedStudents: parentMocks.loadLinkedStudents,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -31,6 +32,7 @@ import type { SafeUser } from "@/lib/auth/types";
 beforeEach(() => {
   navigationMocks.pathname = "/workspace";
   parentMocks.loadParentDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
+  parentMocks.loadLinkedStudents.mockReset().mockResolvedValue({ ok: true, status: 200, data: [] });
 });
 
 function renderWithThemeAndAuth(user: SafeUser) {

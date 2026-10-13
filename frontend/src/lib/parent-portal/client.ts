@@ -1,4 +1,6 @@
 import {
+  parseParentPerformanceTrend,
+  type ParentPerformanceTrend,
   parseParentDashboardSummary,
   type ParentDashboardSummary,
   parseLinkedStudentList,
@@ -78,6 +80,16 @@ export function loadParentDashboardSummary(
   signal?: AbortSignal,
 ): Promise<ParentPortalResult<ParentDashboardSummary>> {
   return request("/api/parent/dashboard-summary", parseParentDashboardSummary, { signal });
+}
+
+export function loadParentPerformanceTrend(
+  studentId: number,
+  signal?: AbortSignal,
+): Promise<ParentPortalResult<ParentPerformanceTrend>> {
+  if (!Number.isSafeInteger(studentId) || studentId <= 0) {
+    return Promise.resolve({ ok: false, status: 404, error: null });
+  }
+  return request(`/api/parent/performance-trend/${studentId}`, parseParentPerformanceTrend, { signal });
 }
 
 export function loadLinkedStudents(

@@ -93,6 +93,50 @@ export interface ParentDashboardSummary {
   recent_approved_reports: ParentDashboardApprovedReport[];
 }
 
+export interface ParentPerformanceResult {
+  request_id: number;
+  assessment_title: string;
+  submitted_at: string;
+  earned_points: number;
+  total_points: number;
+  percentage: number;
+}
+
+export interface ParentPerformanceTrend {
+  results: ParentPerformanceResult[];
+}
+
+export function parseParentPerformanceTrend(value: unknown): ParentPerformanceTrend | null {
+  if (!isRecord(value) || !hasDashboardKeys(value, ["results"])
+    || !Array.isArray(value.results) || value.results.length > 6) return null;
+  const results: ParentPerformanceResult[] = [];
+  const seen = new Set<number>();
+  let previousTime = -Infinity;
+  for (const item of value.results) {
+    if (!isRecord(item) || !hasDashboardKeys(item, [
+      "request_id", "assessment_title", "submitted_at", "earned_points", "total_points", "percentage",
+    ]) || !isDashboardInteger(item.request_id, 1) || seen.has(item.request_id)
+      || !isNonEmptyString(item.assessment_title) || !isDashboardTimestamp(item.submitted_at)
+      || !isDashboardInteger(item.earned_points, 0) || !isDashboardInteger(item.total_points, 1)
+      || item.earned_points > item.total_points || !isDashboardInteger(item.percentage, 0)
+      || item.percentage > 100) return null;
+    const raw = (item.earned_points / item.total_points) * 100;
+    const lower = Math.floor(raw);
+    const fraction = raw - lower;
+    const rounded = fraction === 0.5 ? lower + (lower % 2) : Math.round(raw);
+    const time = Date.parse(item.submitted_at);
+    if (item.percentage !== rounded || time < previousTime) return null;
+    previousTime = time;
+    seen.add(item.request_id);
+    results.push({
+      request_id: item.request_id, assessment_title: item.assessment_title,
+      submitted_at: item.submitted_at, earned_points: item.earned_points,
+      total_points: item.total_points, percentage: item.percentage,
+    });
+  }
+  return { results };
+}
+
 function hasDashboardKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }

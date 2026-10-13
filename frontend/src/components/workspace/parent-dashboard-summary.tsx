@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/use-auth";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ParentPerformanceTrend } from "@/components/workspace/parent-performance-trend";
 import { loadParentDashboardSummary } from "@/lib/parent-portal/client";
 import type { ParentDashboardSummary, UserIdentity } from "@/lib/parent-portal/types";
 import { cn } from "@/lib/utils";
@@ -170,6 +171,7 @@ function ParentDashboardData() {
       ) : !error ? (
         <><Skeleton className="h-40 rounded-2xl lg:col-span-5" /><Skeleton className="h-40 rounded-2xl lg:col-span-7" /></>
       ) : null}
+      <ParentPerformanceTrend />
     </section>
   );
 }
