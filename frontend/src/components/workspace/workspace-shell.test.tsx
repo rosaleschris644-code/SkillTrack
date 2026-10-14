@@ -2,12 +2,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
 
 const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
 const parentMocks = vi.hoisted(() => ({ loadParentDashboardSummary: vi.fn(), loadLinkedStudents: vi.fn() }));
+const studentMocks = vi.hoisted(() => ({ loadStudentDashboardSummary: vi.fn() }));
+vi.mock("@/lib/assessments/client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/assessments/client")>(),
+  loadStudentDashboardSummary: studentMocks.loadStudentDashboardSummary,
+}));
 vi.mock("@/lib/parent-portal/client", () => ({
   loadParentDashboardSummary: parentMocks.loadParentDashboardSummary,
   loadLinkedStudents: parentMocks.loadLinkedStudents,
@@ -28,11 +33,121 @@ import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
 import type { SafeUser } from "@/lib/auth/types";
+import type { StudentDashboardSummary } from "@/lib/assessments/types";
+import { validStudentDashboardSummary } from "@/lib/assessments/student-dashboard-summary.test-fixtures";
 
 beforeEach(() => {
   navigationMocks.pathname = "/workspace";
   parentMocks.loadParentDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
   parentMocks.loadLinkedStudents.mockReset().mockResolvedValue({ ok: true, status: 200, data: [] });
+  studentMocks.loadStudentDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
+});
+
+function WorkspaceIdentity({ user }: { user: SafeUser }) {
+  const value: AuthContextValue = {
+    status: "authenticated", user, sessionError: null, isLoggingOut: false,
+    acceptUser: () => {}, reloadSession: async () => {}, logout: async () => true,
+  };
+  return <AuthContext.Provider value={value}><WorkspaceShell /></AuthContext.Provider>;
+}
+
+function studentSummary(label: string): StudentDashboardSummary {
+  const summary = validStudentDashboardSummary();
+  return {
+    ...summary,
+    next_assessment: { ...summary.next_assessment!, assessment_title: `${label} next assessment` },
+    recent_results: summary.recent_results.map((result) => ({ ...result, assessment_title: `${label} result ${result.submission_id}` })),
+    performance_trend: summary.performance_trend.map((result) => ({ ...result, assessment_title: `${label} result ${result.submission_id}` })),
+    skill_progress: summary.skill_progress.map((skill) => ({ ...skill, skill_name: `${label} skill` })),
+  };
+}
+
+function deferredSummary() {
+  let resolve!: (value: { ok: true; status: 200; data: StudentDashboardSummary }) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<{ ok: true; status: 200; data: StudentDashboardSummary }>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+const studentB: SafeUser = { ...MOCK_USERS.STUDENT, id: 13, username: "student.b", first_name: "Student B" };
+
+describe("WorkspaceShell Student identity isolation", () => {
+  it("clears loaded Student A analytics and independently loads Student B without remounting the shell", async () => {
+    const next = deferredSummary();
+    studentMocks.loadStudentDashboardSummary.mockResolvedValueOnce({ ok: true, status: 200, data: studentSummary("A-only") })
+      .mockReturnValueOnce(next.promise);
+    const view = render(<WorkspaceIdentity user={MOCK_USERS.STUDENT} />);
+    const shell = view.container.querySelector("[data-workspace-shell]");
+    await screen.findByRole("link", { name: "Start assessment for A-only next assessment" });
+    const oldSignal = studentMocks.loadStudentDashboardSummary.mock.calls[0][0] as AbortSignal;
+
+    view.rerender(<WorkspaceIdentity user={studentB} />);
+    expect(view.container.querySelector("[data-workspace-shell]")).toBe(shell);
+    expect(screen.queryAllByText(/A-only/)).toHaveLength(0);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading your dashboard summary.");
+    expect(oldSignal.aborted).toBe(true);
+    expect(studentMocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(2);
+    const nextSignal = studentMocks.loadStudentDashboardSummary.mock.calls[1][0] as AbortSignal;
+    expect(nextSignal).not.toBe(oldSignal);
+    expect(nextSignal.aborted).toBe(false);
+
+    await act(async () => next.resolve({ ok: true, status: 200, data: studentSummary("B-only") }));
+    expect(screen.getByRole("link", { name: "Start assessment for B-only next assessment" })).toBeInTheDocument();
+    expect(screen.getByText("B-only skill")).toBeInTheDocument();
+    expect(screen.queryAllByText(/A-only/)).toHaveLength(0);
+    expect(studentMocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["resolve", "reject"] as const)("ignores a late Student A %s after Student B has loaded", async (outcome) => {
+    const old = deferredSummary();
+    studentMocks.loadStudentDashboardSummary.mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ ok: true, status: 200, data: studentSummary("B-only") });
+    const view = render(<WorkspaceIdentity user={MOCK_USERS.STUDENT} />);
+    const shell = view.container.querySelector("[data-workspace-shell]");
+    const oldSignal = studentMocks.loadStudentDashboardSummary.mock.calls[0][0] as AbortSignal;
+    view.rerender(<WorkspaceIdentity user={studentB} />);
+    expect(view.container.querySelector("[data-workspace-shell]")).toBe(shell);
+    expect(oldSignal.aborted).toBe(true);
+    await screen.findByRole("link", { name: "Start assessment for B-only next assessment" });
+    expect(studentMocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      if (outcome === "resolve") old.resolve({ ok: true, status: 200, data: studentSummary("A-only") });
+      else old.reject(new Error("A-only private failure"));
+    });
+    expect(screen.getByRole("link", { name: "Start assessment for B-only next assessment" })).toBeInTheDocument();
+    expect(screen.queryAllByText(/A-only/)).toHaveLength(0);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the same Student request and summary when only display metadata changes", async () => {
+    studentMocks.loadStudentDashboardSummary.mockResolvedValueOnce({ ok: true, status: 200, data: studentSummary("A-only") });
+    const view = render(<WorkspaceIdentity user={MOCK_USERS.STUDENT} />);
+    await screen.findByRole("link", { name: "Start assessment for A-only next assessment" });
+    const signal = studentMocks.loadStudentDashboardSummary.mock.calls[0][0] as AbortSignal;
+    view.rerender(<WorkspaceIdentity user={{ ...MOCK_USERS.STUDENT, username: "renamed.student", first_name: "Renamed" }} />);
+    expect(screen.getByRole("heading", { name: "Welcome back, Renamed." })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start assessment for A-only next assessment" })).toBeInTheDocument();
+    expect(signal.aborted).toBe(false);
+    expect(studentMocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["ADMIN", "TEACHER", "PARENT"] as const)("removes Student analytics and aborts its request on transition to %s", async (role) => {
+    studentMocks.loadStudentDashboardSummary.mockResolvedValueOnce({ ok: true, status: 200, data: studentSummary("A-only") });
+    const view = render(<WorkspaceIdentity user={MOCK_USERS.STUDENT} />);
+    const shell = view.container.querySelector("[data-workspace-shell]");
+    await screen.findByRole("link", { name: "Start assessment for A-only next assessment" });
+    const signal = studentMocks.loadStudentDashboardSummary.mock.calls[0][0] as AbortSignal;
+    view.rerender(<WorkspaceIdentity user={MOCK_USERS[role]} />);
+    expect(view.container.querySelector("[data-workspace-shell]")).toBe(shell);
+    expect(view.container.querySelector("[data-student-operational-dashboard]")).not.toBeInTheDocument();
+    expect(screen.queryAllByText(/A-only/)).toHaveLength(0);
+    expect(signal.aborted).toBe(true);
+    expect(studentMocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(1);
+  });
 });
 
 function renderWithThemeAndAuth(user: SafeUser) {

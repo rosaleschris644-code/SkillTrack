@@ -720,7 +720,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                   Assessment progress
                 </h2>
                 <div className="mt-5">
-                  <StudentDashboardSummaryPanel learningTools={<ToolsSection role="STUDENT" />} />
+                  <StudentDashboardSummaryPanel key={user.id} learningTools={<ToolsSection role="STUDENT" />} />
                 </div>
               </section>
             ) : null}
