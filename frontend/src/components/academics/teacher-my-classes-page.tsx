@@ -36,9 +36,12 @@ export function TeacherMyClassesPage() {
                       <p className="mt-1 text-sm font-medium text-sky-800 dark:text-sky-300">{item.teacher_assignment.status === "CURRENT" ? "Current" : "Upcoming"}</p>
                       <TeacherClassMetadata teachingClass={item} />
                     </div>
-                    <div className="self-start">
+                    <div className="flex flex-col items-start gap-2 self-start">
                       {item.teacher_assignment.status === "CURRENT" && item.roster_available ? (
-                        <Link href={`/workspace/my-classes/${item.id}`} aria-label={`View roster for ${item.section.name}, ${item.subject.name}`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 px-4 text-sm font-semibold text-sky-900 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40">View roster</Link>
+                        <>
+                          <Link href={`/workspace/my-classes/${item.id}`} aria-label={`View roster for ${item.section.name}, ${item.subject.name}`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 px-4 text-sm font-semibold text-sky-900 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40">View roster</Link>
+                          <Link href={`/workspace/my-classes/${item.id}/performance`} aria-label={`Assessment performance for ${item.section.name}, ${item.subject.name}`} className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-sky-800 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-300 dark:hover:bg-sky-950/40">Assessment performance</Link>
+                        </>
                       ) : <p className="max-w-48 text-sm leading-6 text-muted-foreground">Roster not available yet.</p>}
                     </div>
                   </div>

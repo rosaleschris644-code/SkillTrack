@@ -136,7 +136,7 @@ describe("WorkspaceShell parent report navigation", () => {
 });
 
 describe("WorkspaceShell My Classes navigation", () => {
-  it.each(["/workspace/my-classes", "/workspace/my-classes/18"])("marks list/detail route %s current on desktop and mobile", async (pathname) => {
+  it.each(["/workspace/my-classes", "/workspace/my-classes/18", "/workspace/my-classes/18/performance"])("marks list/detail route %s current on desktop and mobile", async (pathname) => {
     navigationMocks.pathname = pathname;
     renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, { user: MOCK_USERS.TEACHER });
     const desktop = screen.getByRole("navigation", { name: "Dashboard navigation" });

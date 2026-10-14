@@ -106,7 +106,8 @@ describe("My Classes list", () => {
     ] }));
     render(<TeacherMyClassesPage />);
     const list = await screen.findByRole("list", { name: "Assigned teaching classes" });
-    expect(within(list).getAllByRole("link")).toHaveLength(1);
+    expect(within(list).getAllByRole("link")).toHaveLength(2);
+    expect(within(list).getByRole("link", { name: "Assessment performance for Rizal, Mathematics" })).toHaveAttribute("href", "/workspace/my-classes/18/performance");
     expect(screen.getByText("Upcoming")).toBeInTheDocument();
     expect(screen.getByText("Co-teacher")).toBeInTheDocument();
     expect(screen.getAllByText("Roster not available yet.")).toHaveLength(2);
