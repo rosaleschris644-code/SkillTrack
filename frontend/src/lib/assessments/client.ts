@@ -1602,9 +1602,11 @@ import {
 import {
   parseTeacherClassAnalyticsContextsPage,
   parseTeacherClassSkillPerformance,
+  parseTeacherClassSkillHistoryPage,
   parseClassAnalyticsApiError,
   type TeacherClassAnalyticsContextsPage,
   type TeacherClassSkillPerformance,
+  type TeacherClassSkillHistoryPage,
   type ClassAnalyticsApiError,
 } from "@/lib/assessments/types";
 
@@ -1667,6 +1669,29 @@ export function loadTeacherClassSkillPerformance(
   if (!Number.isSafeInteger(contextId) || contextId < 1) return Promise.resolve({ ok: false, status: 404, error: null });
   return requestTeacherClassAnalytics(`/api/assessments/class-analytics/contexts/${contextId}/performance`,
     (value) => parseTeacherClassSkillPerformance(value, contextId), signal);
+}
+
+export function loadTeacherClassSkillHistory(
+  teachingClassId: number, skillId: number, pagination: TeacherClassAnalyticsPagination = {}, signal?: AbortSignal,
+): Promise<TeacherClassAnalyticsResult<TeacherClassSkillHistoryPage>> {
+  if (!Number.isSafeInteger(teachingClassId) || teachingClassId < 1
+    || !Number.isSafeInteger(skillId) || skillId < 1
+    || typeof pagination !== "object" || pagination === null || Array.isArray(pagination)
+    || ![Object.prototype, null].includes(Object.getPrototypeOf(pagination))) {
+    return Promise.resolve({ ok: false, status: 400, error: null });
+  }
+  const query = new URLSearchParams({ teaching_class_id: String(teachingClassId), skill_id: String(skillId) });
+  for (const key of Reflect.ownKeys(pagination)) {
+    if (key !== "page" && key !== "page_size") return Promise.resolve({ ok: false, status: 400, error: null });
+    const value = pagination[key];
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 1 || (key === "page_size" && value > 50)) {
+      return Promise.resolve({ ok: false, status: 400, error: null });
+    }
+    query.set(key, String(value));
+  }
+  return requestTeacherClassAnalytics(`/api/assessments/class-analytics/history?${query}`,
+    (value) => parseTeacherClassSkillHistoryPage(value, teachingClassId, skillId), signal);
 }
 
 export async function assignClassesToAssessment(

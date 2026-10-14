@@ -4352,3 +4352,87 @@ export function parseClassAnalyticsApiError(value: unknown, status: number): Cla
     status === httpStatus && value.code === code && value.detail === detail);
   return match ? { code: match[1], detail: match[2] } : null;
 }
+
+export interface TeacherClassSkillHistoryValue {
+  earned: number;
+  possible: number;
+  percentage: number;
+  level: SkillLevel;
+}
+
+export interface TeacherClassSkillHistoryItem {
+  context: TeacherClassAnalyticsContext;
+  assigned_recipients: number;
+  submitted_recipients: number;
+  eligible_scored_recipients: number;
+  skill_state: "NO_ELIGIBLE_RESULTS" | "SKILL_NOT_COVERED" | "PERFORMANCE_UNAVAILABLE" | "AVAILABLE";
+  skill_performance: TeacherClassSkillHistoryValue | null;
+}
+
+export interface TeacherClassSkillHistoryPage {
+  as_of: string;
+  page: number;
+  page_size: number;
+  total: number;
+  skill_id: number;
+  calculation_mode: "RETROSPECTIVE_CURRENT_RESULTS";
+  ordering: "CREATED_AT_ASC_ID_ASC";
+  results: TeacherClassSkillHistoryItem[];
+}
+
+export function parseClassSkillHistoryQuery(search: string): {
+  teachingClassId: number; skillId: number;
+} | null {
+  const teachingClassId = parseClassAnalyticsTeachingClassQuery(search);
+  const supplied = new URLSearchParams(search).getAll("skill_id");
+  if (teachingClassId === null || supplied.length !== 1 || !/^[0-9]{1,16}$/.test(supplied[0])) return null;
+  const skillId = Number(supplied[0]);
+  return isSafeIntegerAtLeast(skillId, 1) ? { teachingClassId, skillId } : null;
+}
+
+export function parseTeacherClassSkillHistoryPage(
+  value: unknown, expectedTeachingClassId?: number, expectedSkillId?: number,
+): TeacherClassSkillHistoryPage | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["as_of", "page", "page_size", "total", "skill_id",
+    "calculation_mode", "ordering", "results"])
+    || !isValidIsoDateTime(value.as_of) || !isSafeIntegerAtLeast(value.page, 1)
+    || !isSafeIntegerAtLeast(value.page_size, 1) || value.page_size > 50
+    || !isSafeIntegerAtLeast(value.total, 0) || !isSafeIntegerAtLeast(value.skill_id, 1)
+    || value.calculation_mode !== "RETROSPECTIVE_CURRENT_RESULTS" || value.ordering !== "CREATED_AT_ASC_ID_ASC"
+    || !Array.isArray(value.results) || value.results.length > value.page_size
+    || (expectedTeachingClassId !== undefined && !isSafeIntegerAtLeast(expectedTeachingClassId, 1))
+    || (expectedSkillId !== undefined && (!isSafeIntegerAtLeast(expectedSkillId, 1) || value.skill_id !== expectedSkillId))) return null;
+  const ids = new Set<number>();
+  const results: TeacherClassSkillHistoryItem[] = [];
+  for (const raw of value.results) {
+    if (!isRecord(raw) || !hasExactKeys(raw, ["context", "assigned_recipients", "submitted_recipients",
+      "eligible_scored_recipients", "skill_state", "skill_performance"])
+      || !isSafeIntegerAtLeast(raw.assigned_recipients, 0) || raw.assigned_recipients > 2000
+      || !isSafeIntegerAtLeast(raw.submitted_recipients, 0) || !isSafeIntegerAtLeast(raw.eligible_scored_recipients, 0)
+      || raw.eligible_scored_recipients > raw.submitted_recipients || raw.submitted_recipients > raw.assigned_recipients) return null;
+    const context = parseTeacherClassAnalyticsContext(raw.context);
+    if (!context || ids.has(context.id)
+      || (expectedTeachingClassId !== undefined && context.teaching_class_id !== expectedTeachingClassId)) return null;
+    let skill_performance: TeacherClassSkillHistoryValue | null = null;
+    if (raw.skill_state === "AVAILABLE") {
+      const score = raw.skill_performance;
+      if (raw.eligible_scored_recipients === 0 || !isRecord(score)
+        || !hasExactKeys(score, ["earned", "possible", "percentage", "level"])
+        || !isSafeIntegerAtLeast(score.earned, 0) || !isSafeIntegerAtLeast(score.possible, 1)
+        || score.earned > score.possible || !isSafeIntegerAtLeast(score.percentage, 0)
+        || score.percentage > 100 || !isSkillLevel(score.level)) return null;
+      // Preserve server rounding and classification; never recompute historical scores.
+      skill_performance = { earned: score.earned, possible: score.possible, percentage: score.percentage, level: score.level };
+    } else if (raw.skill_state === "NO_ELIGIBLE_RESULTS") {
+      if (raw.eligible_scored_recipients !== 0 || raw.skill_performance !== null) return null;
+    } else if (raw.skill_state === "SKILL_NOT_COVERED" || raw.skill_state === "PERFORMANCE_UNAVAILABLE") {
+      if (raw.eligible_scored_recipients === 0 || raw.skill_performance !== null) return null;
+    } else return null;
+    ids.add(context.id);
+    results.push({ context, assigned_recipients: raw.assigned_recipients, submitted_recipients: raw.submitted_recipients,
+      eligible_scored_recipients: raw.eligible_scored_recipients, skill_state: raw.skill_state, skill_performance });
+  }
+  // Count/page reads are separate statements; no fabricated total/chronology invariants.
+  return { as_of: value.as_of, page: value.page, page_size: value.page_size, total: value.total,
+    skill_id: value.skill_id, calculation_mode: value.calculation_mode, ordering: value.ordering, results };
+}
