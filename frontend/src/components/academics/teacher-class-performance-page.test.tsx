@@ -4,12 +4,13 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
-import type { TeacherClassAnalyticsContext, TeacherClassSkillPerformance } from "@/lib/assessments/types";
+import type { TeacherClassAnalyticsContext, TeacherClassSkillPerformance, TeacherClassSkillHistoryPage } from "@/lib/assessments/types";
 import { TeacherClassPerformancePage } from "./teacher-class-performance-page";
 import { TeacherMyClassesGate } from "./teacher-my-classes-gate";
 
-const mocks = vi.hoisted(() => ({ contexts: vi.fn(), performance: vi.fn() }));
-vi.mock("@/lib/assessments/client", () => ({ loadTeacherClassAnalyticsContexts: mocks.contexts, loadTeacherClassSkillPerformance: mocks.performance }));
+const mocks = vi.hoisted(() => ({ contexts: vi.fn(), performance: vi.fn(), history: vi.fn() }));
+vi.mock("@/lib/assessments/client", () => ({ loadTeacherClassAnalyticsContexts: mocks.contexts, loadTeacherClassSkillPerformance: mocks.performance,
+  loadTeacherClassSkillHistory: mocks.history }));
 vi.mock("@/components/workspace/workspace-shell", () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
 import Route from "@/app/(protected)/workspace/my-classes/[teachingClassId]/performance/page";
 
@@ -25,6 +26,12 @@ const performance: TeacherClassSkillPerformance = { as_of: page.as_of, context,
   skill_performance: [{ skill_id: 1, skill_name: "Arithmetic", earned: 1, possible: 8, percentage: 12, level: "Needs Improvement" },
     { skill_id: 2, skill_name: "Reasoning", earned: 5, possible: 5, percentage: 100, level: "Proficient" }],
 };
+const historyPage: TeacherClassSkillHistoryPage = { as_of: "2026-10-15T00:00:00Z", page: 1, page_size: 25, total: 1,
+  skill_id: 1, calculation_mode: "RETROSPECTIVE_CURRENT_RESULTS", ordering: "CREATED_AT_ASC_ID_ASC", results: [{
+    context: { ...context, id: 80, assessment: { ...context.assessment, id: 90, title: "Historical fractions", status: "CLOSED" } },
+    assigned_recipients: 10, submitted_recipients: 9, eligible_scored_recipients: 8, skill_state: "AVAILABLE",
+    skill_performance: { earned: 24, possible: 40, percentage: 60, level: "Developing" },
+  }] };
 const ok = <T,>(data: T) => ({ ok: true as const, status: 200, data });
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -34,13 +41,18 @@ function deferred<T>() {
 async function select(title = "Fractions") {
   await userEvent.setup().click(await screen.findByRole("button", { name: `View skill performance for ${title}` }));
 }
-beforeEach(() => { vi.resetAllMocks(); mocks.contexts.mockResolvedValue(ok(page)); mocks.performance.mockResolvedValue(ok(performance)); });
+async function openHistory(skill = "1") {
+  await userEvent.setup().selectOptions(await screen.findByRole("combobox", { name: "Skill to review across assessments" }), skill);
+  await userEvent.setup().click(screen.getByRole("button", { name: "View skill history" }));
+}
+beforeEach(() => { vi.resetAllMocks(); mocks.contexts.mockResolvedValue(ok(page)); mocks.performance.mockResolvedValue(ok(performance)); mocks.history.mockResolvedValue(ok(historyPage)); });
 
 describe("Teacher class performance", () => {
   it.each(["ADMIN", "STUDENT", "PARENT"] as const)("route does not load analytics for %s", async (role) => {
     renderWithAuth(await Route({ params: Promise.resolve({ teachingClassId: "18" }) }), { user: MOCK_USERS[role] });
     expect(screen.getByText("My Classes is unavailable.")).toBeInTheDocument();
     expect(mocks.contexts).not.toHaveBeenCalled(); expect(mocks.performance).not.toHaveBeenCalled();
+    expect(mocks.history).not.toHaveBeenCalled();
   });
   it("missing identity never loads protected analytics", () => {
     renderWithAuth(<TeacherMyClassesGate><TeacherClassPerformancePage teachingClassId="18" /></TeacherMyClassesGate>, { user: null });
@@ -57,6 +69,7 @@ describe("Teacher class performance", () => {
     expect(mocks.contexts).toHaveBeenCalledExactlyOnceWith(18, { page: 1 }, expect.any(AbortSignal));
     view.rerender(route);
     expect(mocks.performance).not.toHaveBeenCalled();
+    expect(mocks.history).not.toHaveBeenCalled();
     expect(screen.getByText(/Historical assignment snapshot/)).toHaveTextContent("2026–2027 · Rizal · Grade 7 · Mathematics");
     expect(screen.getByText(/Roster reference date/)).toHaveTextContent("2026-10-14");
   });
@@ -70,6 +83,7 @@ describe("Teacher class performance", () => {
     expect(meters[0]).toHaveAttribute("aria-valuetext", "1 of 8 points, 12%, Needs Improvement");
     expect(within(region).getByText("1/8 points · 12%")).toBeInTheDocument();
     expect(mocks.performance).toHaveBeenCalledExactlyOnceWith(8, expect.any(AbortSignal));
+    expect(mocks.history).not.toHaveBeenCalled();
   });
   it("supports zero percentage and long names without changing values", async () => {
     const name = "Long skill ".repeat(40);
@@ -81,12 +95,16 @@ describe("Teacher class performance", () => {
   it("renders all 2,001 skills without an arbitrary chart cap", async () => {
     mocks.performance.mockResolvedValue(ok({ ...performance, skill_performance: Array.from({ length: 2001 }, (_, i) => ({ ...performance.skill_performance[0], skill_id: i + 1, skill_name: `Skill ${i + 1}` })) }));
     render(<TeacherClassPerformancePage teachingClassId="18" />); await select();
-    await screen.findByText("Skill 2001"); expect(screen.getAllByRole("meter")).toHaveLength(2001);
+    await screen.findByText("Skill 2001", { selector: "h4" }); expect(screen.getAllByRole("meter")).toHaveLength(2001);
+    expect(screen.getAllByRole("button", { name: "View skill history" })).toHaveLength(1);
+    expect(screen.getAllByRole("combobox")).toHaveLength(1); expect(mocks.history).not.toHaveBeenCalled();
   });
   it.each([false, true])("distinguishes empty skill rows with eligible results=%s", async (eligible) => {
     mocks.performance.mockResolvedValue(ok({ ...performance, has_eligible_results: eligible, eligible_scored_recipients: eligible ? 1 : 0, skill_performance: [] }));
     render(<TeacherClassPerformancePage teachingClassId="18" />); await select();
     expect(await screen.findByText(eligible ? /no skill rows were provided/ : /No eligible scored results/)).toBeInTheDocument(); expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.getByText(/History selection requires a skill from a scored assessment/)).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument(); expect(mocks.history).not.toHaveBeenCalled();
   });
   it("empty contexts are truthful and do not load performance", async () => {
     mocks.contexts.mockResolvedValue(ok({ ...page, total: 0, results: [] }));
@@ -171,5 +189,101 @@ describe("Teacher class performance", () => {
     button.focus(); await userEvent.setup().keyboard("{Enter}"); await screen.findByRole("meter", { name: /Arithmetic/ });
     expect(button).toHaveAttribute("aria-pressed", "true"); expect(screen.getByRole("region", { name: "Assessment contexts" })).toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("navigation", { name: "Assessment context pages" })).toBeInTheDocument();
+  });
+  it("requires explicit skill selection and action, with one request and keyboard-operable controls", async () => {
+    mocks.history.mockResolvedValue(ok({ ...historyPage, skill_id: 2 }));
+    render(<TeacherClassPerformancePage teachingClassId="18" />); await select();
+    const selector = await screen.findByRole("combobox", { name: "Skill to review across assessments" });
+    const trigger = screen.getByRole("button", { name: "View skill history" });
+    expect(trigger).toBeDisabled(); expect(mocks.history).not.toHaveBeenCalled();
+    await userEvent.setup().selectOptions(selector, "2"); expect(mocks.history).not.toHaveBeenCalled();
+    trigger.focus(); await userEvent.setup().keyboard("{Enter}");
+    await screen.findByRole("heading", { name: "Historical fractions" });
+    expect(mocks.history).toHaveBeenCalledExactlyOnceWith(18, 2, { page: 1 }, expect.any(AbortSignal));
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "Skill history for Reasoning" })).toHaveAttribute("id", trigger.getAttribute("aria-controls"));
+    await userEvent.setup().click(trigger); expect(mocks.history).toHaveBeenCalledTimes(1);
+  });
+  it("changing skills clears and aborts the old report without an automatic request", async () => {
+    render(<TeacherClassPerformancePage teachingClassId="18" />); await select(); await openHistory();
+    await screen.findByRole("heading", { name: "Historical fractions" }); const signal = mocks.history.mock.calls[0][3];
+    await userEvent.setup().selectOptions(screen.getByRole("combobox"), "2");
+    expect(signal.aborted).toBe(true); expect(screen.queryByRole("heading", { name: "Historical fractions" })).not.toBeInTheDocument();
+    expect(mocks.history).toHaveBeenCalledTimes(1);
+    mocks.history.mockResolvedValue(ok({ ...historyPage, skill_id: 2 }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "View skill history" }));
+    expect(mocks.history).toHaveBeenLastCalledWith(18, 2, { page: 1 }, expect.any(AbortSignal));
+  });
+  it("hiding history restores focus, preserves the skill, and reopening resets pagination", async () => {
+    mocks.history.mockResolvedValueOnce(ok({ ...historyPage, total: 26 })).mockResolvedValueOnce(ok({ ...historyPage, page: 2 })).mockResolvedValueOnce(ok(historyPage));
+    render(<TeacherClassPerformancePage teachingClassId="18" />); await select(); await openHistory();
+    await screen.findByRole("heading", { name: "Historical fractions" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Next history page" })); await screen.findByText("Page 2 · 1 contexts reported");
+    const signal = mocks.history.mock.calls[1][3];
+    await userEvent.setup().click(screen.getByRole("button", { name: "Hide skill history" }));
+    expect(signal.aborted).toBe(true); expect(screen.queryByRole("region", { name: "Skill history for Arithmetic" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toHaveValue("1"); expect(screen.getByRole("button", { name: "View skill history" })).toHaveFocus();
+    expect(mocks.history).toHaveBeenCalledTimes(2);
+    await userEvent.setup().keyboard("{Enter}"); await screen.findByRole("heading", { name: "Historical fractions" });
+    expect(mocks.history).toHaveBeenLastCalledWith(18, 1, { page: 1 }, expect.any(AbortSignal));
+  });
+  it("switching contexts aborts history and ignores a late access-loss response", async () => {
+    const old = deferred<{ ok: false; status: number; error: null }>(); mocks.history.mockReturnValueOnce(old.promise);
+    mocks.contexts.mockResolvedValue(ok({ ...page, results: [context, { ...context, id: 10, assessment: { ...context.assessment, title: "Geometry" } }] }));
+    mocks.performance.mockResolvedValueOnce(ok(performance)).mockResolvedValueOnce(ok({ ...performance, context: { ...context, id: 10, assessment: { ...context.assessment, title: "Geometry" } } }));
+    render(<TeacherClassPerformancePage teachingClassId="18" />); await select(); await openHistory();
+    const signal = mocks.history.mock.calls[0][3]; await select("Geometry"); expect(signal.aborted).toBe(true);
+    await screen.findByRole("combobox"); expect(screen.getByRole("combobox")).toHaveValue("");
+    await act(async () => old.resolve({ ok: false, status: 403, error: null }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument(); expect(screen.getByRole("meter", { name: /Assessment performance for Arithmetic/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skill history for Arithmetic" })).not.toBeInTheDocument();
+  });
+  it.each(["Refresh performance", "Refresh contexts"])("%s clears history selection and aborts its request", async (action) => {
+    render(<TeacherClassPerformancePage teachingClassId="18" />); await select(); await openHistory(); await screen.findByRole("heading", { name: "Historical fractions" });
+    const signal = mocks.history.mock.calls[0][3]; await userEvent.setup().click(screen.getByRole("button", { name: action }));
+    expect(signal.aborted).toBe(true); expect(screen.queryByRole("heading", { name: "Historical fractions" })).not.toBeInTheDocument();
+    if (action === "Refresh contexts") await select();
+    const selector = await screen.findByRole("combobox"); expect(selector).toHaveValue("");
+    expect(screen.getByRole("button", { name: "View skill history" })).toBeDisabled(); expect(mocks.history).toHaveBeenCalledTimes(1);
+  });
+  it("changing classes unmounts prior history and does not fetch another history automatically", async () => {
+    const view = render(<TeacherClassPerformancePage teachingClassId="18" />); await select(); await openHistory();
+    await screen.findByRole("heading", { name: "Historical fractions" }); const signal = mocks.history.mock.calls[0][3];
+    view.rerender(<TeacherClassPerformancePage teachingClassId="19" />);
+    expect(signal.aborted).toBe(true); expect(screen.queryByRole("heading", { name: "Historical fractions" })).not.toBeInTheDocument();
+    await screen.findByRole("button", { name: "View skill performance for Fractions" }); expect(mocks.history).toHaveBeenCalledTimes(1);
+  });
+  it.each([401, 403, 404])("history HTTP %s access loss removes all protected class data", async (code) => {
+    mocks.history.mockResolvedValueOnce(ok(historyPage)).mockResolvedValueOnce({ ok: false, status: code, error: { detail: "SECRET" } });
+    render(<TeacherClassPerformancePage teachingClassId="18" />); await select(); await openHistory(); await screen.findByRole("heading", { name: "Historical fractions" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Refresh skill history" })); await screen.findByRole("alert");
+    expect(screen.queryByText("Fractions")).not.toBeInTheDocument(); expect(screen.queryByText("Historical fractions")).not.toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument(); expect(screen.queryByText("SECRET")).not.toBeInTheDocument();
+    if (code === 401) expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+  });
+  it("Teacher identity changes abort history and prevent old authorization failures affecting the new Teacher", async () => {
+    const old = deferred<{ ok: false; status: number; error: null }>(); mocks.history.mockReturnValueOnce(old.promise).mockResolvedValueOnce(ok(historyPage));
+    function Identity({ id }: { id: number }) {
+      const value = { status: "authenticated", user: { ...MOCK_USERS.TEACHER, id }, sessionError: null, isLoggingOut: false, acceptUser: () => {}, reloadSession: async () => {}, logout: async () => true } as AuthContextValue;
+      return <AuthContext.Provider value={value}><TeacherMyClassesGate><TeacherClassPerformancePage teachingClassId="18" /></TeacherMyClassesGate></AuthContext.Provider>;
+    }
+    const view = render(<Identity id={2} />); await select(); await openHistory(); const signal = mocks.history.mock.calls[0][3];
+    view.rerender(<Identity id={12} />); expect(signal.aborted).toBe(true); expect(screen.queryByRole("region", { name: "Skill history for Arithmetic" })).not.toBeInTheDocument();
+    await select(); await openHistory(); await screen.findByRole("heading", { name: "Historical fractions" });
+    await act(async () => old.resolve({ ok: false, status: 403, error: null }));
+    expect(screen.getByRole("heading", { name: "Historical fractions" })).toBeInTheDocument(); expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  it("changing Teacher identity removes already-visible history and requires a fresh explicit selection", async () => {
+    function Identity({ id }: { id: number }) {
+      const value = { status: "authenticated", user: { ...MOCK_USERS.TEACHER, id }, sessionError: null, isLoggingOut: false, acceptUser: () => {}, reloadSession: async () => {}, logout: async () => true } as AuthContextValue;
+      return <AuthContext.Provider value={value}><TeacherMyClassesGate><TeacherClassPerformancePage teachingClassId="18" /></TeacherMyClassesGate></AuthContext.Provider>;
+    }
+    const view = render(<Identity id={2} />); await select(); await openHistory();
+    await screen.findByRole("heading", { name: "Historical fractions" }); const signal = mocks.history.mock.calls[0][3];
+    view.rerender(<Identity id={12} />);
+    expect(signal.aborted).toBe(true); expect(screen.queryByRole("heading", { name: "Historical fractions" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument(); await select();
+    expect(await screen.findByRole("combobox")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "View skill history" })).toBeDisabled(); expect(mocks.history).toHaveBeenCalledTimes(1);
   });
 });

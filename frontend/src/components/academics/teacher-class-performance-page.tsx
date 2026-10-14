@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { loadTeacherClassAnalyticsContexts, loadTeacherClassSkillPerformance } from "@/lib/assessments/client";
 import type { TeacherClassAnalyticsContext } from "@/lib/assessments/types";
 import { useTeacherClassPage } from "@/components/academics/use-teacher-class-page";
+import { TeacherClassSkillHistory } from "@/components/academics/teacher-class-skill-history";
 
 const panel = "min-w-0 rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-border";
 
@@ -35,6 +36,11 @@ function ContextSnapshot({ context }: { context: TeacherClassAnalyticsContext })
 }
 
 function SelectedPerformance({ contextId, teachingClassId, accessLost }: { contextId: number; teachingClassId: number; accessLost: (code: number) => void }) {
+  const [historySkillId, setHistorySkillId] = useState<number | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const selectorId = useId();
+  const historyId = useId();
+  const historyTrigger = useRef<HTMLButtonElement>(null);
   const load = useCallback(async (signal: AbortSignal) => {
     const result = await loadTeacherClassSkillPerformance(contextId, signal);
     if (signal.aborted) return result;
@@ -44,6 +50,8 @@ function SelectedPerformance({ contextId, teachingClassId, accessLost }: { conte
     return result;
   }, [contextId, teachingClassId, accessLost]);
   const { state, reload } = useTeacherClassPage(`performance:${contextId}`, load);
+  const refresh = () => { setHistorySkillId(null); setHistoryOpen(false); reload(); };
+  const selectedSkill = state.status === "loaded" ? state.data.skill_performance.find((skill) => skill.skill_id === historySkillId) : undefined;
   return <section aria-label="Assessment-specific skill performance" aria-busy={state.status === "loading"} className={panel}>
     <h2 className="text-xl font-semibold tracking-tight">Assessment-specific skill performance</h2>
     {state.status === "loading" ? <p role="status" className="mt-4 text-sm text-muted-foreground">Loading selected performance…</p> : null}
@@ -55,6 +63,22 @@ function SelectedPerformance({ contextId, teachingClassId, accessLost }: { conte
       <dl className="my-5 grid grid-cols-1 gap-3 border-y border-border py-4 sm:grid-cols-3">
         {[["Assigned recipients", state.data.assigned_recipients], ["Submitted recipients", state.data.submitted_recipients], ["Eligible scored recipients", state.data.eligible_scored_recipients]].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd></div>)}
       </dl>
+      {state.data.has_eligible_results && state.data.skill_performance.length > 0 ? <>
+        <div className="mb-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label htmlFor={selectorId} className="mb-1 block text-sm font-medium">Skill to review across assessments</label>
+            <select id={selectorId} value={historySkillId ?? ""} className="min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              onChange={(event) => { setHistoryOpen(false); setHistorySkillId(event.target.value ? Number(event.target.value) : null); }}>
+              <option value="">Choose a skill</option>
+              {state.data.skill_performance.map((skill) => <option key={skill.skill_id} value={skill.skill_id}>{skill.skill_name}</option>)}
+            </select>
+          </div>
+          <Button ref={historyTrigger} variant="outline" className="min-h-11" disabled={!selectedSkill} aria-expanded={historyOpen} aria-controls={historyOpen ? historyId : undefined} onClick={() => setHistoryOpen(true)}>View skill history</Button>
+        </div>
+        {historyOpen && selectedSkill ? <TeacherClassSkillHistory id={historyId} teachingClassId={teachingClassId} contextId={contextId}
+          skillId={selectedSkill.skill_id} skillName={selectedSkill.skill_name} accessLost={accessLost}
+          onClose={() => { setHistoryOpen(false); historyTrigger.current?.focus(); }} /> : null}
+      </> : <p className="mb-4 text-sm leading-6 text-muted-foreground">History selection requires a skill from a scored assessment currently available in this context.</p>}
       {!state.data.has_eligible_results ? <p className="text-sm text-muted-foreground">No eligible scored results are available for this assessment context.</p>
         : state.data.skill_performance.length === 0 ? <p className="text-sm text-muted-foreground">Eligible scored results are available, but no skill rows were provided.</p>
           : <ul aria-label="Assessment skill results" className="divide-y divide-border">
@@ -66,7 +90,7 @@ function SelectedPerformance({ contextId, teachingClassId, accessLost }: { conte
               </div>
             </li>)}
           </ul>}
-      <Button variant="outline" className="mt-5 min-h-11" onClick={reload}>Refresh performance</Button>
+      <Button variant="outline" className="mt-5 min-h-11" onClick={refresh}>Refresh performance</Button>
     </> : null}
   </section>;
 }

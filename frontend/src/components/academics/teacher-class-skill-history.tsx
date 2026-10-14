@@ -1,0 +1,107 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { useTeacherClassPage } from "@/components/academics/use-teacher-class-page";
+import { loadTeacherClassSkillHistory } from "@/lib/assessments/client";
+
+interface TeacherClassSkillHistoryProps {
+  id: string;
+  teachingClassId: number;
+  contextId: number;
+  skillId: number;
+  skillName: string;
+  accessLost: (code: number) => void;
+  onClose: () => void;
+}
+
+const unavailable = {
+  NO_ELIGIBLE_RESULTS: "No eligible scored results for this context.",
+  SKILL_NOT_COVERED: "The selected skill was not covered by this assessment.",
+  PERFORMANCE_UNAVAILABLE: "Skill performance cannot be reported for this context.",
+};
+
+const errorMessages: Record<number, string> = {
+  400: "The skill selection or pagination is invalid. Choose a skill again.",
+  401: "Your session has expired. Sign in again to continue.",
+  403: "Skill history is unavailable for your account.",
+  404: "Class or skill history is inaccessible. Return to My Classes to select an available class.",
+  409: "Skill history changed while loading. Please try again.",
+  413: "This context exceeds the reporting limit of 2,000 retained recipients. No partial results are shown.",
+  502: "Skill history returned an unexpected response. Please try again.",
+  503: "Skill history is temporarily unavailable. Please try again.",
+};
+
+function timestamp(value: string) {
+  return new Date(value).toLocaleString(undefined, {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+  });
+}
+
+function SkillHistoryContent({ id, teachingClassId, contextId, skillId, skillName, accessLost, onClose }: TeacherClassSkillHistoryProps) {
+  const [page, setPage] = useState(1);
+  const load = useCallback(async (signal: AbortSignal) => {
+    const result = await loadTeacherClassSkillHistory(teachingClassId, skillId, { page }, signal);
+    if (!signal.aborted && !result.ok && [401, 403, 404].includes(result.status)) accessLost(result.status);
+    return result;
+  }, [teachingClassId, skillId, page, accessLost]);
+  const { state, reload } = useTeacherClassPage(`history:${teachingClassId}:${contextId}:${skillId}:${page}`, load);
+  const data = state.status === "loaded" ? state.data : null;
+  const canNext = data !== null && Number.isSafeInteger(data.page + 1)
+    && (data.results.length === data.page_size || data.page < Math.ceil(data.total / data.page_size));
+
+  return <section id={id} aria-label={`Skill history for ${skillName}`} aria-busy={state.status === "loading"}
+    className="my-5 min-w-0 rounded-xl border border-sky-100 bg-muted/20 p-4 sm:p-5 dark:border-border">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <h3 className="min-w-0 flex-1 break-words text-lg font-semibold [overflow-wrap:anywhere]">Skill history: {skillName}</h3>
+      <Button variant="ghost" className="min-h-11" onClick={onClose}>Hide skill history</Button>
+    </div>
+    <p className="mt-2 text-sm leading-6 text-muted-foreground">These are assessment-specific observations recalculated from current official results. Student cohorts and assessment content may differ. Differences between scores do not necessarily indicate learning growth.</p>
+    {state.status === "loading" ? <p role="status" className="mt-4 text-sm">Loading skill history… Large retained cohorts may take several seconds.</p> : null}
+    {state.status === "error" ? <div role="alert" className="mt-4 space-y-3">
+      <p className="text-sm leading-6">{errorMessages[state.code] ?? errorMessages[503]}</p>
+      {state.code === 401 ? <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 text-sky-800 underline focus-visible:ring-3 dark:text-sky-300">Sign in</Link>
+        : <Button variant="outline" className="min-h-11" onClick={reload}>Retry skill history</Button>}
+    </div> : null}
+    {data ? <>
+      <p className="mt-3 text-xs leading-5 text-muted-foreground">Recalculated as of <time dateTime={data.as_of}>{timestamp(data.as_of)}</time>.</p>
+      {data.results.length === 0 ? <div className="mt-4 space-y-3">
+        <p className="text-sm">{data.page === 1 ? "No historical assessment contexts returned on this page." : "No observations on this page. Available contexts may have changed."}</p>
+        {data.page > 1 ? <Button variant="outline" className="min-h-11" onClick={() => setPage(1)}>Return to first history page</Button> : null}
+      </div> : <ol aria-label="Historical assessment observations" className="mt-4 divide-y divide-border">
+        {data.results.map((item) => <li key={item.context.id} className="min-w-0 space-y-2 py-4">
+          <h4 className="break-words font-semibold [overflow-wrap:anywhere]">{item.context.assessment.title}</h4>
+          <p className="text-xs leading-5 text-muted-foreground">{item.context.assessment.status} · Context created: <time dateTime={item.context.created_at}>{timestamp(item.context.created_at)}</time></p>
+          <p className="break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">Historical assignment snapshot: {item.context.academic_year.name} · {item.context.section.name} · {item.context.grade_level.name} · {item.context.subject.name}</p>
+          <p className="text-xs leading-5 text-muted-foreground">Roster reference date: <time dateTime={item.context.roster_reference_date}>{item.context.roster_reference_date}</time></p>
+          <dl className="grid grid-cols-1 gap-2 py-2 text-sm sm:grid-cols-3">
+            {[["Assigned recipients", item.assigned_recipients], ["Submitted recipients", item.submitted_recipients], ["Eligible scored recipients", item.eligible_scored_recipients]].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}
+          </dl>
+          {item.skill_state === "AVAILABLE" && item.skill_performance !== null ? <>
+            <p className="text-xs text-muted-foreground">Skill performance available.</p>
+            <div className="flex flex-wrap justify-between gap-2 text-sm"><span className="tabular-nums">{item.skill_performance.earned}/{item.skill_performance.possible} points · {item.skill_performance.percentage}%</span><span className="text-muted-foreground">{item.skill_performance.level}</span></div>
+            <div role="meter" aria-label={`${skillName} in ${item.context.assessment.title}, context ${item.context.id}`}
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.skill_performance.percentage}
+              aria-valuetext={`${item.skill_performance.earned} of ${item.skill_performance.possible} points, ${item.skill_performance.percentage}%, ${item.skill_performance.level}`}
+              className="h-2 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950">
+              <div className="h-full rounded-full bg-sky-700 dark:bg-sky-400" style={{ width: `${item.skill_performance.percentage}%` }} />
+            </div>
+          </> : item.skill_state !== "AVAILABLE" ? <p className="text-sm leading-6 text-muted-foreground">{unavailable[item.skill_state]}</p> : null}
+        </li>)}
+      </ol>}
+      <Button variant="outline" className="mt-3 min-h-11" onClick={reload}>Refresh skill history</Button>
+    </> : null}
+    <nav aria-label="Skill history pages" className="mt-4 flex flex-wrap items-center gap-3">
+      <Button variant="outline" className="min-h-11" aria-label="Previous history page" disabled={data === null || data.page <= 1} onClick={() => data && setPage(data.page - 1)}>Previous</Button>
+      <span className="text-sm">Page {data?.page ?? page}{data ? ` · ${data.total} contexts reported` : ""}</span>
+      <Button variant="outline" className="min-h-11" aria-label="Next history page" disabled={!canNext} onClick={() => data && setPage(data.page + 1)}>Next</Button>
+    </nav>
+  </section>;
+}
+
+export function TeacherClassSkillHistory(props: TeacherClassSkillHistoryProps) {
+  // Reset pagination and abort the old report when its selection changes.
+  // The existing TeacherMyClassesGate separately remounts on Teacher identity.
+  return <SkillHistoryContent key={`${props.teachingClassId}:${props.contextId}:${props.skillId}`} {...props} />;
+}
