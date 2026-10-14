@@ -74,6 +74,7 @@ from .serializers import AssignableAssessmentSerializer
 from .serializers import AssignStudentInputSerializer
 from .serializers import ClassAssignmentInputSerializer, ClassAssignmentSummarySerializer
 from .serializers import ClassAnalyticsContextPageSerializer, ClassSkillPerformanceSerializer
+from .serializers import ClassSkillHistorySerializer
 from .serializers import RecommendationActionSerializer
 from .serializers import RetakeGrantSerializer
 from .serializers import StudentAssessmentDetailSerializer
@@ -97,6 +98,7 @@ from .services import AI_DRAFT_CONFLICT_CODE
 from .services import ClassAnalyticsError
 from .services import get_teacher_class_skill_performance
 from .services import list_teacher_class_analytics_contexts
+from .services import get_teacher_class_skill_history
 from .services import AI_DRAFT_CONFLICT_MESSAGE
 from .services import AI_DRAFT_INVALID_SKILL_CODE
 from .services import AI_DRAFT_INVALID_SKILL_MESSAGE
@@ -2390,3 +2392,27 @@ class TeacherClassSkillPerformanceView(TeacherClassAnalyticsAPIView):
         except ClassAnalyticsError as exc:
             return Response({"code": exc.code, "detail": exc.detail}, status=exc.status)
         return Response(ClassSkillPerformanceSerializer(data).data)
+
+
+class TeacherClassSkillHistoryView(TeacherClassAnalyticsAPIView):
+    def get(self, request):
+        query = request.query_params
+        if set(query) - {"teaching_class_id", "skill_id", "page", "page_size"} or not {"teaching_class_id", "skill_id"} <= set(query):
+            return _class_analytics_invalid_request()
+        values = {"page": 1, "page_size": 25}
+        for key in ("teaching_class_id", "skill_id", "page", "page_size"):
+            supplied = query.getlist(key)
+            if not supplied:
+                continue
+            raw = supplied[0]
+            if len(supplied) != 1 or not raw or len(raw) > 16 or not raw.isascii() or not raw.isdecimal():
+                return _class_analytics_invalid_request()
+            value = int(raw)
+            if not 1 <= value <= 9007199254740991 or (key == "page_size" and value > 50):
+                return _class_analytics_invalid_request()
+            values[key] = value
+        try:
+            data = get_teacher_class_skill_history(request.user, **values)
+        except ClassAnalyticsError as exc:
+            return Response({"code": exc.code, "detail": exc.detail}, status=exc.status)
+        return Response(ClassSkillHistorySerializer(data).data)

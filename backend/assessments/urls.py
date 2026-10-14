@@ -39,6 +39,7 @@ from .views import TeacherAssignmentDetailView
 from .views import TeacherAssignmentListCreateView
 from .views import TeacherClassAssignmentCreateView
 from .views import TeacherClassAnalyticsContextsView, TeacherClassSkillPerformanceView
+from .views import TeacherClassSkillHistoryView
 from .views import TeacherAnswerReviewView
 from .views import TeacherEssaySuggestionView
 from .views import TeacherDashboardSummaryView
@@ -50,6 +51,7 @@ from .views import TeacherRetakeGrantView
 app_name = "assessments"
 
 urlpatterns = [
+    path("class-analytics/history/", TeacherClassSkillHistoryView.as_view(), name="class-skill-history"),
     path(
         "class-analytics/contexts/",
         TeacherClassAnalyticsContextsView.as_view(),

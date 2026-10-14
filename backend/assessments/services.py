@@ -4,17 +4,20 @@ from datetime import datetime
 from datetime import timedelta
 from hashlib import sha256
 from itertools import islice
+import json
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
+from django.db import NotSupportedError
 from django.db import transaction
 from django.db.models import BigIntegerField
 from django.db.models import Case
 from django.db.models import Count
 from django.db.models import Exists
+from django.db.models import Expression
 from django.db.models import ExpressionWrapper
 from django.db.models import F
 from django.db.models import FilteredRelation
@@ -4898,6 +4901,39 @@ def list_teacher_class_analytics_contexts(actor, teaching_class_id, *, page=1, p
     }
 
 
+def _class_analytics_result_candidates(recipients, at, total_points, invalid_structure):
+    """Shared official selection/integrity rules for one context or a page."""
+    candidates = _dashboard_result_assignments(recipients, at)
+    answers = StudentAnswer.objects.filter(submission_id=OuterRef("_official_id"))
+    awards = answers.order_by().values("submission_id").annotate(total=Sum("points_awarded"))
+    official = Submission.objects.filter(pk=OuterRef("_official_id"))
+    return candidates.annotate(
+        _structure_total=total_points, _structure_invalid=invalid_structure,
+        _bad_attempt=Exists(official.filter(attempt__isnull=False).exclude(
+            attempt__assignment_id=F("assignment_id"),
+        )),
+        _bad_award=Exists(answers.filter(
+            Q(points_awarded__isnull=True) | Q(points_awarded__lt=0)
+            | Q(points_awarded__gt=F("question__points"))
+            | ~Q(question__assessment_id=OuterRef("assessment_id")),
+        )),
+        _awarded_total=Coalesce(Subquery(awards.values("total")[:1]), Value(0)),
+        _official_earned=Subquery(official.values("earned_points")[:1]),
+        _official_total=Subquery(official.values("total_points")[:1]),
+        _ever_submitted=Exists(Submission.objects.filter(
+            assignment_id=OuterRef("pk"),
+            status__in=(Submission.Status.SUBMITTED, Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED),
+        )),
+    ).annotate(_eligible_id=Case(
+        When(
+            _stable=True, _reconcile=False, _bad_award=False, _bad_attempt=False,
+            _structure_invalid=False, _official_total=F("_structure_total"),
+            _official_earned=F("_awarded_total"), then=F("_official_id"),
+        ),
+        default=Value(None), output_field=BigIntegerField(),
+    ))
+
+
 def get_teacher_class_skill_performance(actor, context_id):
     """Full retained cohort, not a sample; SELECT-only, with bounded materialization.
 
@@ -4937,38 +4973,10 @@ def get_teacher_class_skill_performance(actor, context_id):
         total=Sum("points"),
         invalid=Count("pk", filter=Q(points__lt=1) | Q(points__gt=100)),
     )
-    candidates = _dashboard_result_assignments(recipients.filter(pk__in=recipient_ids), at)
-    answers = StudentAnswer.objects.filter(submission_id=OuterRef("_official_id"))
-    awards = answers.order_by().values("submission_id").annotate(total=Sum("points_awarded"))
-    official = Submission.objects.filter(pk=OuterRef("_official_id"))
-    candidates = candidates.annotate(
-        # Validate the selected official result, rather than altering ranking
-        # and silently promoting a lower retake. NULL legacy links are valid.
-        _bad_attempt=Exists(official.filter(attempt__isnull=False).exclude(
-            attempt__assignment_id=F("assignment_id"),
-        )),
-        _bad_award=Exists(answers.filter(
-            Q(points_awarded__isnull=True) | Q(points_awarded__lt=0)
-            | Q(points_awarded__gt=F("question__points"))
-            | ~Q(question__assessment_id=context.assessment_id),
-        )),
-        _awarded_total=Coalesce(Subquery(awards.values("total")[:1]), Value(0)),
-        _official_earned=Subquery(official.values("earned_points")[:1]),
-        _official_total=Subquery(official.values("total_points")[:1]),
-        _ever_submitted=Exists(Submission.objects.filter(
-            assignment_id=OuterRef("pk"),
-            status__in=(Submission.Status.SUBMITTED, Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED),
-        )),
-    ).annotate(_eligible_id=Case(
-        When(
-            _stable=True, _reconcile=False, _bad_award=False, _bad_attempt=False,
-            _official_total=structure["total"] or 0, _official_earned=F("_awarded_total"),
-            then=F("_official_id"),
-        ),
-        default=Value(None), output_field=BigIntegerField(),
-    ))
-    if structure["invalid"]:
-        candidates = candidates.annotate(_eligible_id=Value(None, output_field=BigIntegerField()))
+    candidates = _class_analytics_result_candidates(
+        recipients.filter(pk__in=recipient_ids), at,
+        Value(structure["total"] or 0), Value(bool(structure["invalid"])),
+    )
     snapshot_query = candidates.order_by("pk").values_list("pk", "_ever_submitted", "_eligible_id")
     snapshot = list(snapshot_query[:CLASS_ANALYTICS_LIMIT + 1])
     official_ids = [official_id for _, _, official_id in snapshot if official_id is not None]
@@ -5033,3 +5041,147 @@ def get_teacher_class_skill_performance(actor, context_id):
         "eligible_scored_recipients": len(official_ids),
         "has_eligible_results": bool(official_ids), "skill_performance": skills,
     }
+
+
+class _ClassAnalyticsSubmissionIds(Expression):
+    """One bound ID-set parameter, never one placeholder per recipient.
+
+    Submission uses BigAutoField. Both supported backends expose the same
+    signed 64-bit ID rows; no vendor-specific scoring or ranking is involved.
+    """
+    def __init__(self, submission_ids):
+        super().__init__(output_field=BigIntegerField())
+        self.submission_ids = tuple(submission_ids)
+        if (len(self.submission_ids) > 50 * CLASS_ANALYTICS_LIMIT
+                or any(type(pk) is not int or not 1 <= pk <= 9223372036854775807
+                       for pk in self.submission_ids)):
+            raise ValueError("Invalid bounded official submission ID set.")
+
+    def as_postgresql(self, compiler, connection):
+        return "SELECT unnest(%s::bigint[])", [list(self.submission_ids)]
+
+    def as_sqlite(self, compiler, connection):
+        return "SELECT CAST(value AS integer) FROM json_each(%s)", [json.dumps(self.submission_ids)]
+
+    def as_sql(self, compiler, connection):
+        raise NotSupportedError("Class analytics supports PostgreSQL and SQLite.")
+
+
+def get_teacher_class_skill_history(actor, teaching_class_id, skill_id, *, page=1, page_size=25):
+    """Retrospective observations, recalculated now, never frozen growth/cohorts.
+
+    Page at most 50 authorized contexts before scoring. Cap each retained
+    cohort before eligibility work; at most 100,000 compact recipient tuples
+    can be materialized. Selected-skill sums reuse these bounded official IDs
+    through one bound ID-set parameter, without embedding live eligibility
+    in every answer join or making per-context service calls.
+    """
+    at, day = timezone.now(), timezone.localdate()
+    contexts = _owned_class_analytics_contexts(actor, day)
+    if (type(teaching_class_id) is not int or not 1 <= teaching_class_id <= 9007199254740991
+            or type(skill_id) is not int or not 1 <= skill_id <= 9007199254740991):
+        raise Http404
+    if not _teacher_my_classes_queryset(actor, day, current_only=True).filter(pk=teaching_class_id).exists():
+        raise Http404
+    contexts = contexts.filter(teaching_class_id=teaching_class_id).order_by("created_at", "pk")
+    total = contexts.count()
+    offset = (page - 1) * page_size
+    selected = list(contexts[offset:offset + page_size])
+    context_ids = [item.pk for item in selected]
+    assessment_ids = [item.assessment_id for item in selected]
+    recipients = StudentAssessmentAssignment.objects.filter(
+        class_assignment_id__in=context_ids,
+        assessment_id=F("class_assignment__assessment_id"),
+    )
+    membership = recipients.order_by("pk").values_list("pk", "class_assignment_id")
+    counts = dict(recipients.order_by().values("class_assignment_id").annotate(n=Count("pk"))
+                  .values_list("class_assignment_id", "n"))
+    if any(count > CLASS_ANALYTICS_LIMIT for count in counts.values()):
+        _class_analytics_limit()
+    before_membership = list(membership[:page_size * CLASS_ANALYTICS_LIMIT + 1])
+    observed_counts = {}
+    for _, context_id in before_membership:
+        observed_counts[context_id] = observed_counts.get(context_id, 0) + 1
+    if observed_counts != counts:
+        raise ClassAnalyticsError("class_analytics.changed", "Class performance changed while loading. Please try again.", 409)
+    questions = Question.objects.filter(assessment_id=OuterRef("assessment_id"))
+    structure_total = questions.order_by().values("assessment_id").annotate(n=Sum("points"))
+    candidates = _class_analytics_result_candidates(
+        recipients, at, Coalesce(Subquery(structure_total.values("n")[:1]), Value(0)),
+        Exists(questions.filter(Q(points__lt=1) | Q(points__gt=100))),
+    )
+    snapshot_query = candidates.order_by("pk").values_list(
+        "pk", "class_assignment_id", "_ever_submitted", "_eligible_id",
+        "_awarded_total", "_official_earned", "_official_total",
+    )
+    snapshot = list(snapshot_query[:page_size * CLASS_ANALYTICS_LIMIT + 1])
+    if (len(snapshot) != len(before_membership)
+            or any((row[0], row[1]) != member for row, member in zip(snapshot, before_membership))):
+        # A cohort that grew after the cap preflight must fail as a reporting
+        # conflict, not overflow the bounded ID transport or be truncated.
+        raise ClassAnalyticsError("class_analytics.changed", "Class performance changed while loading. Please try again.", 409)
+    submitted = {}
+    official_ids_by_context = {context_id: [] for context_id in context_ids}
+    for _, context_id, has_submission, official_id, *_ in snapshot:
+        submitted[context_id] = submitted.get(context_id, 0) + int(has_submission)
+        if official_id is not None:
+            official_ids_by_context[context_id].append(official_id)
+    eligible = {context_id: len(ids) for context_id, ids in official_ids_by_context.items()}
+    official_ids = _ClassAnalyticsSubmissionIds(
+        pk for ids in official_ids_by_context.values() for pk in ids
+    )
+    # A selected skill's numerator, question denominator, and active state
+    # share one statement snapshot. Other skill tags never join or multiply it.
+    skill_possible = QuestionSkill.objects.filter(
+        question__assessment_id=OuterRef("question__assessment_id"), skill_id=skill_id,
+    ).order_by().values("question__assessment_id").annotate(n=Sum("question__points"))
+    skill_query = (QuestionSkill.objects.filter(question__assessment_id__in=assessment_ids, skill_id=skill_id)
+        .annotate(_eligible_answers=FilteredRelation("question__student_answers", condition=Q(
+            question__student_answers__submission_id__in=official_ids,
+        )))
+        .values("question__assessment_id", "skill__is_active")
+        .annotate(earned=Coalesce(Sum("_eligible_answers__points_awarded"), Value(0)))
+        .annotate(points=Subquery(skill_possible.values("n")[:1]))
+        .order_by("question__assessment_id"))
+    skill_snapshot = list(skill_query)
+    skill_rows = {row["question__assessment_id"]: row for row in skill_snapshot}
+    results = []
+    for context in selected:
+        n = eligible.get(context.pk, 0)
+        row = skill_rows.get(context.assessment_id)
+        skill_state, values = "NO_ELIGIBLE_RESULTS", None
+        if n:
+            if row is None:
+                skill_state = "SKILL_NOT_COVERED"
+            elif not row["skill__is_active"] or not row["points"]:
+                skill_state = "PERFORMANCE_UNAVAILABLE"
+            else:
+                maximum, awarded = row["points"] * n, row["earned"]
+                if not 0 <= awarded <= maximum:
+                    raise ClassAnalyticsError("class_analytics.changed", "Class performance changed while loading. Please try again.", 409)
+                percentage = _percentage_for(awarded, maximum)
+                values = {"earned": awarded, "possible": maximum, "percentage": percentage, "level": _level_for(percentage)}
+                skill_state = "AVAILABLE"
+        results.append({"context": _class_analytics_context_metadata(context),
+            "assigned_recipients": counts.get(context.pk, 0),
+            "submitted_recipients": submitted.get(context.pk, 0),
+            "eligible_scored_recipients": n, "skill_state": skill_state, "skill_performance": values})
+    # Bounded final rechecks mirror Area 7A; include awards and selected skill
+    # metadata, not just official IDs, to reject mixed outcomes during grading.
+    # Frozen IDs are intermediate inputs only. Finish skill revalidation
+    # BEFORE the independent final live eligibility read so late retake or
+    # grading changes are not hidden by reuse of the original ID set.
+    if (list(skill_query.all()) != skill_snapshot
+            or list(membership[:page_size * CLASS_ANALYTICS_LIMIT + 1]) != before_membership
+            or list(snapshot_query[:page_size * CLASS_ANALYTICS_LIMIT + 1]) != snapshot):
+        raise ClassAnalyticsError("class_analytics.changed", "Class performance changed while loading. Please try again.", 409)
+    if not _teacher_my_classes_queryset(actor, timezone.localdate(), current_only=True).filter(pk=teaching_class_id).exists():
+        raise Http404
+    refreshed = list(_owned_class_analytics_contexts(actor, timezone.localdate()).filter(pk__in=context_ids).order_by("created_at", "pk"))
+    if len(refreshed) != len(selected):
+        raise Http404
+    if [_class_analytics_context_metadata(item) for item in refreshed] != [_class_analytics_context_metadata(item) for item in selected]:
+        raise ClassAnalyticsError("class_analytics.changed", "Class performance changed while loading. Please try again.", 409)
+    return {"as_of": at, "page": page, "page_size": page_size, "total": total,
+        "skill_id": skill_id, "calculation_mode": "RETROSPECTIVE_CURRENT_RESULTS",
+        "ordering": "CREATED_AT_ASC_ID_ASC", "results": results}

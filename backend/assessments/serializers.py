@@ -1997,3 +1997,30 @@ class ClassSkillPerformanceSerializer(serializers.Serializer):
     eligible_scored_recipients = serializers.IntegerField(read_only=True)
     has_eligible_results = serializers.BooleanField(read_only=True)
     skill_performance = SkillBreakdownEntrySerializer(many=True, read_only=True)
+
+
+class ClassSkillHistoryValueSerializer(serializers.Serializer):
+    earned = serializers.IntegerField(read_only=True)
+    possible = serializers.IntegerField(read_only=True)
+    percentage = serializers.IntegerField(read_only=True)
+    level = serializers.CharField(read_only=True)
+
+
+class ClassSkillHistoryItemSerializer(serializers.Serializer):
+    context = ClassAnalyticsContextSerializer(read_only=True)
+    assigned_recipients = serializers.IntegerField(read_only=True)
+    submitted_recipients = serializers.IntegerField(read_only=True)
+    eligible_scored_recipients = serializers.IntegerField(read_only=True)
+    skill_state = serializers.ChoiceField(choices=("NO_ELIGIBLE_RESULTS", "SKILL_NOT_COVERED", "PERFORMANCE_UNAVAILABLE", "AVAILABLE"), read_only=True)
+    skill_performance = ClassSkillHistoryValueSerializer(read_only=True, allow_null=True)
+
+
+class ClassSkillHistorySerializer(serializers.Serializer):
+    as_of = serializers.DateTimeField(read_only=True)
+    page = serializers.IntegerField(read_only=True)
+    page_size = serializers.IntegerField(read_only=True)
+    total = serializers.IntegerField(read_only=True)
+    skill_id = serializers.IntegerField(read_only=True)
+    calculation_mode = serializers.CharField(read_only=True)
+    ordering = serializers.CharField(read_only=True)
+    results = ClassSkillHistoryItemSerializer(many=True, read_only=True)
