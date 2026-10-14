@@ -4193,3 +4193,162 @@ export function parseClassAssignmentSummary(
   return { assessment_id: value.assessment_id, roster_reference_date: value.roster_reference_date,
     class_assignments_created: classes.length, student_assignments_created: value.student_assignments_created, classes };
 }
+
+export interface TeacherClassAnalyticsSnapshot {
+  id: number;
+  name: string;
+}
+
+export interface TeacherClassAnalyticsContext {
+  id: number;
+  assessment: { id: number; title: string; status: "PUBLISHED" | "CLOSED" | "ARCHIVED" };
+  teaching_class_id: number;
+  academic_year: TeacherClassAnalyticsSnapshot;
+  section: TeacherClassAnalyticsSnapshot;
+  grade_level: TeacherClassAnalyticsSnapshot;
+  subject: TeacherClassAnalyticsSnapshot;
+  roster_reference_date: string;
+  created_at: string;
+}
+
+export interface TeacherClassAnalyticsContextsPage {
+  as_of: string;
+  page: number;
+  page_size: number;
+  total: number;
+  results: TeacherClassAnalyticsContext[];
+}
+
+export interface TeacherClassSkillPerformance {
+  as_of: string;
+  context: TeacherClassAnalyticsContext;
+  assigned_recipients: number;
+  submitted_recipients: number;
+  eligible_scored_recipients: number;
+  has_eligible_results: boolean;
+  skill_performance: SkillBreakdownEntry[];
+}
+
+function isClassAnalyticsDate(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && isValidIsoDateTime(`${value}T00:00:00Z`);
+}
+
+function parseClassAnalyticsSnapshot(value: unknown): TeacherClassAnalyticsSnapshot | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["id", "name"])
+    || !isSafeIntegerAtLeast(value.id, 1) || !isString(value.name)) return null;
+  return { id: value.id, name: value.name };
+}
+
+export function parseTeacherClassAnalyticsContext(value: unknown): TeacherClassAnalyticsContext | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["id", "assessment", "teaching_class_id",
+    "academic_year", "section", "grade_level", "subject", "roster_reference_date", "created_at"])
+    || !isSafeIntegerAtLeast(value.id, 1) || !isSafeIntegerAtLeast(value.teaching_class_id, 1)
+    || !isClassAnalyticsDate(value.roster_reference_date) || !isValidIsoDateTime(value.created_at)) return null;
+  const assessment = value.assessment;
+  if (!isRecord(assessment) || !hasExactKeys(assessment, ["id", "title", "status"])
+    || !isSafeIntegerAtLeast(assessment.id, 1) || !isString(assessment.title)
+    || (assessment.status !== "PUBLISHED" && assessment.status !== "CLOSED" && assessment.status !== "ARCHIVED")) return null;
+  const academic_year = parseClassAnalyticsSnapshot(value.academic_year);
+  const section = parseClassAnalyticsSnapshot(value.section);
+  const grade_level = parseClassAnalyticsSnapshot(value.grade_level);
+  const subject = parseClassAnalyticsSnapshot(value.subject);
+  if (!academic_year || !section || !grade_level || !subject) return null;
+  return { id: value.id, assessment: { id: assessment.id, title: assessment.title, status: assessment.status },
+    teaching_class_id: value.teaching_class_id, academic_year, section, grade_level, subject,
+    roster_reference_date: value.roster_reference_date, created_at: value.created_at };
+}
+
+// Query IDs follow Django's decimal-query grammar, not canonical path-ID
+// grammar. Only inspect the selector; callers forward the entire raw query.
+export function parseClassAnalyticsTeachingClassQuery(search: string): number | null {
+  const supplied = new URLSearchParams(search).getAll("teaching_class_id");
+  if (supplied.length !== 1 || !/^[0-9]{1,16}$/.test(supplied[0])) return null;
+  const id = Number(supplied[0]);
+  return isSafeIntegerAtLeast(id, 1) ? id : null;
+}
+
+export function parseTeacherClassAnalyticsContextsPage(
+  value: unknown, expectedTeachingClassId?: number,
+): TeacherClassAnalyticsContextsPage | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["as_of", "page", "page_size", "total", "results"])
+    || !isClassAnalyticsDate(value.as_of) || !isSafeIntegerAtLeast(value.page, 1)
+    || !isSafeIntegerAtLeast(value.page_size, 1) || value.page_size > 50
+    || !isSafeIntegerAtLeast(value.total, 0) || !Array.isArray(value.results)
+    || value.results.length > value.page_size
+    || (expectedTeachingClassId !== undefined && !isSafeIntegerAtLeast(expectedTeachingClassId, 1))) return null;
+  const ids = new Set<number>();
+  const results: TeacherClassAnalyticsContext[] = [];
+  for (const raw of value.results) {
+    const item = parseTeacherClassAnalyticsContext(raw);
+    if (!item || ids.has(item.id)
+      || (expectedTeachingClassId !== undefined && item.teaching_class_id !== expectedTeachingClassId)) return null;
+    ids.add(item.id);
+    results.push(item);
+  }
+  // Count and page reads are separate statements; concurrent changes can
+  // legitimately make total disagree with this page's length.
+  return { as_of: value.as_of, page: value.page, page_size: value.page_size, total: value.total, results };
+}
+
+function parseClassAnalyticsSkill(value: unknown): SkillBreakdownEntry | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["skill_id", "skill_name", "earned", "possible", "percentage", "level"])
+    || !isSafeIntegerAtLeast(value.skill_id, 1) || !isString(value.skill_name)
+    || !isSafeIntegerAtLeast(value.earned, 0) || !isSafeIntegerAtLeast(value.possible, 1)
+    || value.earned > value.possible || !isSafeIntegerAtLeast(value.percentage, 0)
+    || value.percentage > 100 || !isSkillLevel(value.level)) return null;
+  return { skill_id: value.skill_id, skill_name: value.skill_name, earned: value.earned,
+    possible: value.possible, percentage: value.percentage, level: value.level };
+}
+
+export function parseTeacherClassSkillPerformance(
+  value: unknown, expectedContextId?: number,
+): TeacherClassSkillPerformance | null {
+  if (!isRecord(value) || !hasExactKeys(value, ["as_of", "context", "assigned_recipients", "submitted_recipients",
+    "eligible_scored_recipients", "has_eligible_results", "skill_performance"])
+    || !isClassAnalyticsDate(value.as_of) || !isSafeIntegerAtLeast(value.assigned_recipients, 0)
+    || value.assigned_recipients > 2000 || !isSafeIntegerAtLeast(value.submitted_recipients, 0)
+    || !isSafeIntegerAtLeast(value.eligible_scored_recipients, 0)
+    || value.eligible_scored_recipients > value.submitted_recipients
+    || value.submitted_recipients > value.assigned_recipients
+    || value.has_eligible_results !== (value.eligible_scored_recipients > 0)
+    || !Array.isArray(value.skill_performance)
+    || (value.eligible_scored_recipients === 0 && value.skill_performance.length !== 0)
+    || (expectedContextId !== undefined && !isSafeIntegerAtLeast(expectedContextId, 1))) return null;
+  const context = parseTeacherClassAnalyticsContext(value.context);
+  if (!context || (expectedContextId !== undefined && context.id !== expectedContextId)) return null;
+  const ids = new Set<number>();
+  const skill_performance: SkillBreakdownEntry[] = [];
+  // Complete backend totals: the recipient cap is not a skill-array cap.
+  for (const raw of value.skill_performance) {
+    const skill = parseClassAnalyticsSkill(raw);
+    if (!skill || ids.has(skill.skill_id)) return null;
+    ids.add(skill.skill_id);
+    skill_performance.push(skill);
+  }
+  return { as_of: value.as_of, context, assigned_recipients: value.assigned_recipients,
+    submitted_recipients: value.submitted_recipients, eligible_scored_recipients: value.eligible_scored_recipients,
+    has_eligible_results: value.has_eligible_results, skill_performance };
+}
+
+const classAnalyticsErrors = [
+  [400, "class_analytics.invalid_request", "Provide a teaching class and valid pagination parameters."],
+  [409, "class_analytics.changed", "Class performance changed while loading. Please try again."],
+  [413, "class_analytics.limit_exceeded", "This context exceeds the reporting limit of 2,000 retained recipients."],
+] as const;
+
+export interface ClassAnalyticsApiError {
+  code: (typeof classAnalyticsErrors)[number][1];
+  detail: string;
+}
+
+export function parseClassAnalyticsApiError(value: unknown, status: number): ClassAnalyticsApiError | null {
+  if (!isRecord(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== 2 || !keys.every((key) => key === "code" || key === "detail")
+    || !Object.prototype.hasOwnProperty.call(value, "code")
+    || !Object.prototype.hasOwnProperty.call(value, "detail")) return null;
+  const match = classAnalyticsErrors.find(([httpStatus, code, detail]) =>
+    status === httpStatus && value.code === code && value.detail === detail);
+  return match ? { code: match[1], detail: match[2] } : null;
+}

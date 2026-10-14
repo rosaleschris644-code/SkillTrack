@@ -1599,6 +1599,76 @@ import {
   type ClassAssignmentApiError,
 } from "@/lib/assessments/types";
 
+import {
+  parseTeacherClassAnalyticsContextsPage,
+  parseTeacherClassSkillPerformance,
+  parseClassAnalyticsApiError,
+  type TeacherClassAnalyticsContextsPage,
+  type TeacherClassSkillPerformance,
+  type ClassAnalyticsApiError,
+} from "@/lib/assessments/types";
+
+export interface TeacherClassAnalyticsPagination {
+  page?: number;
+  page_size?: number;
+}
+
+export type TeacherClassAnalyticsResult<T> =
+  | { ok: true; status: 200; data: T }
+  | { ok: false; status: number; error: ClassAnalyticsApiError | null };
+
+async function requestTeacherClassAnalytics<T>(
+  path: string, parser: SuccessParser<T>, signal?: AbortSignal,
+): Promise<TeacherClassAnalyticsResult<T>> {
+  const cancelled = (error: unknown) => Boolean(signal?.aborted)
+    || (typeof error === "object" && error !== null && "name" in error && error.name === "AbortError");
+  let response: Response;
+  try {
+    response = await fetch(path, { method: "GET", credentials: "same-origin", cache: "no-store", signal });
+  } catch (error) {
+    if (cancelled(error)) throw error;
+    return { ok: false, status: 503, error: null };
+  }
+  let value: unknown;
+  try { value = await response.json(); } catch (error) {
+    if (cancelled(error)) throw error;
+    return { ok: false, status: response.ok ? 502 : response.status, error: null };
+  }
+  if (!response.ok) return { ok: false, status: response.status, error: parseClassAnalyticsApiError(value, response.status) };
+  const data = response.status === 200 ? parser(value) : null;
+  return data ? { ok: true, status: 200, data } : { ok: false, status: 502, error: null };
+}
+
+export function loadTeacherClassAnalyticsContexts(
+  teachingClassId: number, pagination: TeacherClassAnalyticsPagination = {}, signal?: AbortSignal,
+): Promise<TeacherClassAnalyticsResult<TeacherClassAnalyticsContextsPage>> {
+  if (!Number.isSafeInteger(teachingClassId) || teachingClassId < 1) {
+    return Promise.resolve({ ok: false, status: 400, error: null });
+  }
+  if (typeof pagination !== "object" || pagination === null || Array.isArray(pagination)) {
+    return Promise.resolve({ ok: false, status: 400, error: null });
+  }
+  const query = new URLSearchParams({ teaching_class_id: String(teachingClassId) });
+  for (const [key, value] of Object.entries(pagination)) {
+    if (key !== "page" && key !== "page_size") return Promise.resolve({ ok: false, status: 400, error: null });
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 1 || (key === "page_size" && value > 50)) {
+      return Promise.resolve({ ok: false, status: 400, error: null });
+    }
+    query.set(key, String(value));
+  }
+  return requestTeacherClassAnalytics(`/api/assessments/class-analytics/contexts?${query}`,
+    (value) => parseTeacherClassAnalyticsContextsPage(value, teachingClassId), signal);
+}
+
+export function loadTeacherClassSkillPerformance(
+  contextId: number, signal?: AbortSignal,
+): Promise<TeacherClassAnalyticsResult<TeacherClassSkillPerformance>> {
+  if (!Number.isSafeInteger(contextId) || contextId < 1) return Promise.resolve({ ok: false, status: 404, error: null });
+  return requestTeacherClassAnalytics(`/api/assessments/class-analytics/contexts/${contextId}/performance`,
+    (value) => parseTeacherClassSkillPerformance(value, contextId), signal);
+}
+
 export async function assignClassesToAssessment(
   assessmentId: number, input: ClassAssignmentInput, signal?: AbortSignal,
 ): Promise<{ ok: true; status: 201; data: ClassAssignmentSummary }
