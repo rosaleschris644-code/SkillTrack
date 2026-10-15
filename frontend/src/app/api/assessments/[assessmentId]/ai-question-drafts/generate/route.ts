@@ -1,5 +1,6 @@
 import { handleAssessmentMutation } from "@/lib/assessments/handlers";
-import { parseAiQuestionDraftGenerateResult } from "@/lib/assessments/types";
+import { parseAiGenerationGuardError, parseAiQuestionDraftGenerateResult } from "@/lib/assessments/types";
+import { withGenerationRetryAfter } from "@/lib/assessments/question-generation";
 import { parsePositiveResourceId } from "@/lib/assessments/validation";
 import { apiError } from "@/lib/auth/responses";
 
@@ -17,10 +18,12 @@ export async function POST(
     return apiError("Not found.", 404);
   }
 
-  return handleAssessmentMutation(
+  return withGenerationRetryAfter(handleAssessmentMutation(
     request,
     `/api/assessments/${parsedId}/ai-question-drafts/generate/`,
     "POST",
     parseAiQuestionDraftGenerateResult,
-  );
+    new Set([409, 429]),
+    parseAiGenerationGuardError,
+  ));
 }

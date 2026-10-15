@@ -18,6 +18,7 @@ from .ai_question_drafts import generate_validated_batch_with_gemini
 from .ai_question_drafts import generate_with_configured_providers
 from .question_generation import GeneratedQuestionBatch
 from .question_generation_providers import Provider
+from .question_generation_safeguards import record as record_generation_usage
 
 
 MAX_DOCUMENT_SOURCE_CONTEXT_CHARACTERS = 24_000
@@ -222,6 +223,7 @@ def generate_document_question_draft_batch(
         )
         source = "GEMINI"
     if drafts is None:
+        record_generation_usage("document_generation_failures")
         raise DocumentQuestionDraftGenerationError(failure_reason or "provider_failed")
     return GeneratedQuestionBatch(source=Provider(source), drafts=drafts)
 

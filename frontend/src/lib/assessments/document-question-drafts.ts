@@ -1,6 +1,7 @@
 import "server-only";
 
 import { requestAssessmentBackend } from "@/lib/assessments/backend";
+import { withGenerationRetryAfter } from "@/lib/assessments/question-generation";
 import {
   AI_QUESTION_DRAFT_DIFFICULTIES,
   parseDocumentQuestionDraftApiError,
@@ -14,7 +15,7 @@ import { authJsonResponse } from "@/lib/auth/responses";
 
 const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
 const DOCUMENT_FIELDS = new Set(["file", "skill_id", "difficulty", "count"]);
-const DOCUMENT_ERROR_STATUSES = new Set([400, 502, 503]);
+const DOCUMENT_ERROR_STATUSES = new Set([400, 409, 429, 502, 503]);
 const DOCUMENT_SUCCESS_STATUSES = new Set([200]);
 
 const DOCUMENT_MIME_TYPES = {
@@ -207,7 +208,7 @@ export async function handleDocumentQuestionDraftGeneration(
   }
 
   const { body, skillId, difficulty, count } = parsed.value;
-  return requestAssessmentBackend({
+  return withGenerationRetryAfter(requestAssessmentBackend({
     path: `/api/assessments/${assessmentId}/ai-question-drafts/generate-from-document/`,
     method: "POST",
     body,
@@ -221,5 +222,5 @@ export async function handleDocumentQuestionDraftGeneration(
     passthroughErrorStatuses: DOCUMENT_ERROR_STATUSES,
     typedPassthroughErrorStatuses: DOCUMENT_ERROR_STATUSES,
     parsePassthroughError: parseDocumentQuestionDraftApiError,
-  });
+  }));
 }

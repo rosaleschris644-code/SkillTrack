@@ -29,6 +29,7 @@ from .models import Assessment, Question
 from .question_generation_providers import FailureReason, Provider, ProviderFailure, QuestionProviderAdapter
 from .question_generation import AttemptFailure, QuestionGenerationUnavailable
 from . import question_generation_runtime as runtime
+from . import question_generation_safeguards as safeguards
 from .serializers import AiQuestionDraftGenerateResponseSerializer
 from .test_ai_question_draft_provider import VALID_BATCH
 from .test_api_document_question_drafts import _upload
@@ -407,6 +408,11 @@ class SynchronousDNSTimeoutTests(SimpleTestCase):
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
 class GenerationAPIIntegrationTests(APITestCase):
+    def setUp(self):
+        patcher = patch.object(safeguards, "_state", safeguards.LocalSafeguards())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     @classmethod
     def setUpTestData(cls):
         users = get_user_model()

@@ -80,6 +80,20 @@ function renderAssistant(
 }
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
+  it.each([
+    [429, { code: "ai_draft.rate_limited", detail: "Too many question generation requests.", retry_after: 42 }, "Try again in 42 seconds."],
+    [409, { code: "ai_draft.generation_in_progress", detail: "Question generation is already in progress for this assessment. Please wait." }, "already in progress"],
+  ])("shows safe topic generation feedback for HTTP %s", async (status, error, message) => {
+    mockGenerate.mockResolvedValue({ ok: false, status, error });
+    renderAssistant();
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(String(message));
+    expect(screen.getByRole("button", { name: "Generate drafts" })).toBeEnabled();
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+
   it.each([["GEMINI", "Gemini"], ["GROQ", "Groq"], ["CEREBRAS", "Cerebras"]])("labels %s drafts honestly and still requires Teacher Add", async (source, label) => {
     mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source, fallback_reason: null, drafts: [generatedDraft] } });
     renderAssistant();

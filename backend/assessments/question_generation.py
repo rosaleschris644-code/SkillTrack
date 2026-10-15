@@ -28,6 +28,7 @@ from .question_generation_providers import ProviderConfig
 from .question_generation_providers import ProviderFailure
 from .question_generation_providers import QuestionProviderAdapter
 from .question_generation_providers import parse_provider_json
+from . import question_generation_safeguards as safeguards
 
 
 logger = logging.getLogger(__name__)
@@ -105,10 +106,14 @@ async def generate_question_batch(request: GenerationRequest) -> GeneratedQuesti
     for config in configs:
         if not config.configured:
             continue
+        if not safeguards.provider_available(config.provider):
+            failures.append(AttemptFailure(config.provider, FailureReason.UNAVAILABLE))
+            continue
         remaining = deadline - loop.time()
         if remaining <= 0:
             raise QuestionGenerationUnavailable(failures, deadline_exhausted=True)
         try:
+            safeguards.record("attempts", config.provider)
             async with asyncio.timeout(min(config.timeout_seconds, remaining)):
                 raw = await QuestionProviderAdapter(config).generate(
                     prompt=request.prompt, limits=limits,
@@ -122,12 +127,14 @@ async def generate_question_batch(request: GenerationRequest) -> GeneratedQuesti
             # Include parsing/validation in the acceptance deadline too.
             if loop.time() >= deadline:
                 raise QuestionGenerationUnavailable(failures, deadline_exhausted=True)
+            safeguards.record("validated_successes", config.provider)
             return GeneratedQuestionBatch(source=config.provider, drafts=drafts)
         except TimeoutError:
             reason = FailureReason.TIMEOUT
         except ProviderFailure as exc:
             reason = exc.reason
         failures.append(AttemptFailure(config.provider, reason))
+        safeguards.provider_failed(config.provider, reason)
         logger.warning(
             "question_generation.provider_failed provider=%s reason=%s",
             config.provider.value, reason.value,

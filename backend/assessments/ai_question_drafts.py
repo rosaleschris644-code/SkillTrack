@@ -23,6 +23,7 @@ from .question_generation import generate_question_batch
 from .question_generation_providers import FailureReason
 from .question_generation_runtime import GenerationCapacityUnavailable
 from .question_generation_runtime import run_generation_sync
+from .question_generation_safeguards import record as record_generation_usage
 
 logger = logging.getLogger(__name__)
 
@@ -402,4 +403,5 @@ def generate_question_drafts(
         # expected to trigger in practice.
         raise AiQuestionDraftGenerationError(str(exc)) from exc
 
+    record_generation_usage("topic_template_fallbacks")
     return fallback_drafts, "RULE_BASED", fallback_reason

@@ -252,10 +252,10 @@ describe("document question draft BFF route", () => {
     const forwarded = mockBackend.mock.calls[0][0];
     expect(forwarded.expectedSuccessStatuses).toEqual(new Set([200]));
     expect(forwarded.passthroughErrorStatuses).toEqual(
-      new Set([400, 502, 503]),
+      new Set([400, 409, 429, 502, 503]),
     );
     expect(forwarded.typedPassthroughErrorStatuses).toEqual(
-      new Set([400, 502, 503]),
+      new Set([400, 409, 429, 502, 503]),
     );
 
     expect(

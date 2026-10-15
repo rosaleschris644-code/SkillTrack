@@ -43,6 +43,8 @@ from .document_extraction import validate_and_extract_document
 from .document_question_drafts import DocumentQuestionDraftGenerationError
 from .document_question_drafts import PROVIDER_INVALID_REASONS
 from .document_question_drafts import generate_document_question_draft_batch
+from .question_generation_safeguards import GenerationRequestRejected
+from .question_generation_safeguards import generation_request_guard
 from .models import Assessment
 from .models import Choice
 from .models import Question
@@ -2113,6 +2115,13 @@ def _ai_draft_error_response(exc):
     return Response(payload, status=status.HTTP_400_BAD_REQUEST)
 
 
+def _generation_admission_error(exc):
+    response = Response(exc.payload, status=exc.status)
+    if exc.retry_after is not None:
+        response["Retry-After"] = str(exc.retry_after)
+    return response
+
+
 class AiQuestionDraftAPIView(AuthoringAPIView):
     """Base for the AI question-draft endpoints.
 
@@ -2162,15 +2171,18 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
         curriculum_context = _assessment_curriculum_context(assessment, skill)
 
         try:
-            drafts, source, fallback_reason = generate_question_drafts(
-                topic=data["topic"],
-                learner_level=data["learner_level"],
-                skill_name=skill.name,
-                skill_code=skill_code,
-                difficulty=data["difficulty"],
-                count=data["count"],
-                curriculum_context=curriculum_context,
-            )
+            with generation_request_guard(request.user.pk, assessment.pk, "topic"):
+                drafts, source, fallback_reason = generate_question_drafts(
+                    topic=data["topic"],
+                    learner_level=data["learner_level"],
+                    skill_name=skill.name,
+                    skill_code=skill_code,
+                    difficulty=data["difficulty"],
+                    count=data["count"],
+                    curriculum_context=curriculum_context,
+                )
+        except GenerationRequestRejected as exc:
+            return _generation_admission_error(exc)
         except AiQuestionDraftGenerationError:
             return Response(
                 {
@@ -2262,16 +2274,19 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
         )
         skill_code = skill_code_for(skill.name)
         try:
-            batch = generate_document_question_draft_batch(
-                document,
-                skill_name=skill.name,
-                skill_code=skill_code,
-                difficulty=data["difficulty"],
-                count=data["count"],
-                subject=subject,
-                grade_level=grade_level,
-                curriculum_context=curriculum_context,
-            )
+            with generation_request_guard(request.user.pk, assessment.pk, "document"):
+                batch = generate_document_question_draft_batch(
+                    document,
+                    skill_name=skill.name,
+                    skill_code=skill_code,
+                    difficulty=data["difficulty"],
+                    count=data["count"],
+                    subject=subject,
+                    grade_level=grade_level,
+                    curriculum_context=curriculum_context,
+                )
+        except GenerationRequestRejected as exc:
+            return _generation_admission_error(exc)
         except DocumentQuestionDraftGenerationError as exc:
             if exc.reason in PROVIDER_INVALID_REASONS:
                 return _document_generation_error(

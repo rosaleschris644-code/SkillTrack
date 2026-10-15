@@ -1502,7 +1502,7 @@ async function requestAiQuestionDraft<T>(
     return {
       ok: false,
       status: response.status,
-      error: parseAiQuestionDraftApiError(value),
+      error: parseAiQuestionDraftApiError(value, response.status),
     };
   }
 

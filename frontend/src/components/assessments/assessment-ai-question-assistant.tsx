@@ -76,6 +76,14 @@ function aiDraftErrorMessage(
   status: number,
   error: AiQuestionDraftApiError | null,
 ): string {
+  if (status === 429) {
+    return error?.retry_after
+      ? `Too many question generation requests. Try again in ${error.retry_after} seconds.`
+      : "Too many question generation requests. Please wait before trying again.";
+  }
+  if (error?.code === "ai_draft.generation_in_progress") {
+    return "Question generation is already in progress for this assessment. Please wait.";
+  }
   if (error && KNOWN_AI_DRAFT_ERROR_CODES.has(error.code)) {
     return error.detail;
   }
@@ -96,6 +104,9 @@ function documentDraftErrorMessage(
   status: number,
   error: AiQuestionDraftApiError | null,
 ): string {
+  if (status === 429 || error?.code === "ai_draft.generation_in_progress") {
+    return aiDraftErrorMessage(status, error);
+  }
   if (error?.code === "document.invalid_file") {
     return "Choose a valid DOCX or PDF file.";
   }
@@ -464,7 +475,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   async function runGenerate() {
-    if (pendingAction) return;
+    if (pendingAction || topicGenerationControllerRef.current) return;
     const trimmedTopic = topic.trim();
     const parsedSkillId = Number(selectedSkillId);
     if (!trimmedTopic || !Number.isInteger(parsedSkillId) || parsedSkillId < 1) {
@@ -473,7 +484,6 @@ export function AssessmentAiQuestionAssistant({
 
     const generation = topicGenerationVersionRef.current + 1;
     topicGenerationVersionRef.current = generation;
-    topicGenerationControllerRef.current?.abort();
     const controller = new AbortController();
     topicGenerationControllerRef.current = controller;
     setPendingAction({ kind: "generate" });

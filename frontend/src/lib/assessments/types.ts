@@ -3698,6 +3698,29 @@ export interface AiQuestionDraftApproveInput {
 export interface AiQuestionDraftApiError {
   code: string;
   detail: string;
+  retry_after?: number;
+}
+
+export function parseAiGenerationGuardError(
+  value: unknown,
+  status: number,
+): AiQuestionDraftApiError | null {
+  if (!isRecord(value)) return null;
+  const keys = status === 429 ? ["code", "detail", "retry_after"] : ["code", "detail"];
+  if (Object.keys(value).length !== keys.length || !keys.every(
+    (key) => Object.prototype.hasOwnProperty.call(value, key),
+  )) return null;
+  if (status === 429 && value.code === "ai_draft.rate_limited" &&
+      value.detail === "Too many question generation requests." &&
+      typeof value.retry_after === "number" && Number.isSafeInteger(value.retry_after) &&
+      value.retry_after >= 1 && value.retry_after <= 3600) {
+    return { code: value.code, detail: value.detail, retry_after: value.retry_after };
+  }
+  if (status === 409 && value.code === "ai_draft.generation_in_progress" &&
+      value.detail === "Question generation is already in progress for this assessment. Please wait.") {
+    return { code: value.code, detail: value.detail };
+  }
+  return null;
 }
 
 const AI_QUESTION_DRAFT_REQUIRED_CHOICE_COUNT = 4;
@@ -4024,6 +4047,7 @@ export function parseDocumentQuestionDraftApiError(
   value: unknown,
   status: number,
 ): AiQuestionDraftApiError | null {
+  if (status === 429 || status === 409) return parseAiGenerationGuardError(value, status);
   if (!isRecord(value)) {
     return null;
   }
@@ -4046,12 +4070,16 @@ export function parseDocumentQuestionDraftApiError(
 
 export function parseAiQuestionDraftApiError(
   value: unknown,
+  status?: number,
 ): AiQuestionDraftApiError | null {
   if (!isRecord(value)) {
     return null;
   }
 
   const { code, detail } = value;
+  if (status === 429 || code === "ai_draft.rate_limited" || code === "ai_draft.generation_in_progress") {
+    return parseAiGenerationGuardError(value, status ?? 0);
+  }
   if (
     !isNonEmptyString(code) ||
     !SAFE_VALIDATION_ERROR_CODE.test(code) ||

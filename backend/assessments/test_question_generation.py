@@ -24,6 +24,8 @@ from .test_ai_question_draft_provider import VALID_BATCH
 
 
 CONFIG = {
+    # Failover contracts test each failure independently of cooldown history.
+    "AI_QUESTION_PROVIDER_COOLDOWN_SECONDS": 0,
     "GEMINI_API_KEY": "secret-gemini", "GEMINI_MODEL": "test-gemini",
     "GROQ_API_KEY": "secret-groq", "GROQ_MODEL": "test-qwen",
     "CEREBRAS_API_KEY": "secret-cerebras", "CEREBRAS_MODEL": "test-oss",

@@ -110,6 +110,19 @@ beforeEach(() => {
 });
 
 describe("AssessmentAiQuestionAssistant document workflow", () => {
+  it.each([
+    [429, { code: "ai_draft.rate_limited", detail: "Too many question generation requests.", retry_after: 42 }, "Try again in 42 seconds."],
+    [409, { code: "ai_draft.generation_in_progress", detail: "Question generation is already in progress for this assessment. Please wait." }, "already in progress"],
+  ])("shows safe document generation feedback for HTTP %s", async (status, error, message) => {
+    mockGenerateDocument.mockResolvedValue({ ok: false, status, error });
+    renderAssistant(); openDocumentMode(); upload(pdf());
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(String(message));
+    expect(screen.getByRole("button", { name: "Generate questions" })).toBeEnabled();
+    expect(mockGenerateDocument).toHaveBeenCalledTimes(1);
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+
   it.each([["GROQ", "Groq"], ["CEREBRAS", "Cerebras"]])("labels %s document drafts and shows confidential-upload guidance", async (source, label) => {
     mockGenerateDocument.mockResolvedValue({
       ...success(draft("draft-backup", "Backup question")),
