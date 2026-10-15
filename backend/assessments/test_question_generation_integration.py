@@ -1,0 +1,514 @@
+"""Area 15B service/API integration, with no live inference or credentials."""
+
+import asyncio
+import json
+import socket
+import ssl
+import threading
+import time
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
+from rest_framework.test import APITestCase
+
+from academics.models import CurriculumFramework, CurriculumSubject, GradeLevel, Skill, Subject
+from .ai_question_drafts import build_generation_prompt, generate_question_drafts
+from .document_question_drafts import (
+    DocumentQuestionDraftGenerationError,
+    build_document_generation_prompt,
+    generate_document_question_draft_batch,
+    generate_document_question_drafts,
+)
+from .models import Assessment, Question
+from .question_generation_providers import FailureReason, Provider, ProviderFailure, QuestionProviderAdapter
+from .question_generation import AttemptFailure, QuestionGenerationUnavailable
+from . import question_generation_runtime as runtime
+from .serializers import AiQuestionDraftGenerateResponseSerializer
+from .test_ai_question_draft_provider import VALID_BATCH
+from .test_api_document_question_drafts import _upload
+from .test_question_generation import CONFIG, envelope, response
+
+
+TOPIC = dict(topic="Cells", learner_level="Grade 7", skill_name="Cells",
+             skill_code="CELLS", difficulty="medium", count=1)
+DOCUMENT = SimpleNamespace(text="Cells contain genetic material.", segments=())
+DOCUMENT_OPTIONS = {key: value for key, value in TOPIC.items() if key not in ("topic", "learner_level")}
+DOCUMENT_OPTIONS.update(subject="Science", grade_level="Grade 7")
+
+
+@contextmanager
+def _failing_dns_worker_start(error=None):
+    """Exercise the real runtime/HTTP transport without starting DNS/network IO."""
+    error = error if error is not None else RuntimeError("can't start new thread")
+    real_start = threading.Thread.start
+    real_transport = httpx.AsyncHTTPTransport
+    real_request = QuestionProviderAdapter._request
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    attempts, starts = [], []
+
+    def start(worker):
+        if worker.name == "question-generation-dns":
+            starts.append(worker)
+            raise error
+        return real_start(worker)
+
+    def request(adapter, *args, **kwargs):
+        attempts.append(adapter.config.provider)
+        return real_request(adapter, *args, **kwargs)
+
+    with patch.object(threading.Thread, "start", start), patch.object(
+        QuestionProviderAdapter, "_request", request,
+    ), patch(
+        "assessments.question_generation_providers.httpx.AsyncHTTPTransport",
+        side_effect=lambda **kwargs: real_transport(verify=tls, retries=0, trust_env=False),
+    ), patch("socket.getaddrinfo", side_effect=AssertionError("Unexpected DNS call.")) as dns:
+        yield SimpleNamespace(attempts=attempts, starts=starts, dns=dns)
+
+
+def _assert_generation_capacity_available(test):
+    for semaphore, limit in (
+        (runtime._generation_slots, runtime.MAX_GENERATIONS),
+        (runtime._resolver_slots, runtime.MAX_DNS_RESOLVERS),
+    ):
+        acquired = 0
+        try:
+            for _ in range(limit):
+                test.assertTrue(semaphore.acquire(blocking=False), "Capacity was not released.")
+                acquired += 1
+            test.assertFalse(semaphore.acquire(blocking=False), "Capacity limit changed.")
+        finally:
+            for _ in range(acquired):
+                semaphore.release()
+
+
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
+class DNSWorkerStartupFailureTests(SimpleTestCase):
+    def test_topic_startup_failure_returns_templates_and_capacity_recovers(self):
+        for _ in range(runtime.MAX_DNS_RESOLVERS + 1):
+            with _failing_dns_worker_start() as failure:
+                drafts, source, reason = generate_question_drafts(**TOPIC)
+            self.assertEqual((source, reason), ("RULE_BASED", "provider_request_failed"))
+            self.assertEqual(len(drafts), 1)
+            self.assertNotIn("can't start new thread", str(drafts))
+            self.assertEqual(failure.attempts, [Provider.GEMINI])
+            self.assertEqual(len(failure.starts), 1)
+            failure.dns.assert_not_called()
+            _assert_generation_capacity_available(self)
+        with patch(
+            "assessments.question_generation_providers.httpx.AsyncHTTPTransport",
+            return_value=httpx.MockTransport(lambda request: response(envelope(Provider.GEMINI))),
+        ):
+            self.assertEqual(generate_question_drafts(**TOPIC), (VALID_BATCH["drafts"], "GEMINI", None))
+
+    def test_document_startup_failure_is_typed_and_capacity_recovers(self):
+        for _ in range(runtime.MAX_DNS_RESOLVERS + 1):
+            with _failing_dns_worker_start() as failure:
+                with self.assertRaises(DocumentQuestionDraftGenerationError) as raised:
+                    generate_document_question_draft_batch(DOCUMENT, **DOCUMENT_OPTIONS)
+            self.assertEqual(raised.exception.reason, "provider_request_failed")
+            self.assertNotIn("can't start new thread", str(raised.exception))
+            self.assertEqual(failure.attempts, [Provider.GEMINI])
+            self.assertEqual(len(failure.starts), 1)
+            failure.dns.assert_not_called()
+            _assert_generation_capacity_available(self)
+        with patch(
+            "assessments.question_generation_providers.httpx.AsyncHTTPTransport",
+            return_value=httpx.MockTransport(lambda request: response(envelope(Provider.GEMINI))),
+        ):
+            batch = generate_document_question_draft_batch(DOCUMENT, **DOCUMENT_OPTIONS)
+            self.assertEqual(batch.source, Provider.GEMINI)
+            self.assertEqual(batch.drafts, VALID_BATCH["drafts"])
+
+    def test_unrelated_startup_errors_propagate_without_failover_or_permit_leaks(self):
+        for error in (ValueError("private programming error"), RuntimeError("threads can only be started once")):
+            with self.subTest(error=type(error).__name__), _failing_dns_worker_start(error) as failure:
+                with self.assertRaises(type(error)) as raised:
+                    generate_question_drafts(**TOPIC)
+                self.assertIs(raised.exception, error)
+                self.assertEqual(failure.attempts, [Provider.GEMINI])
+                self.assertEqual(len(failure.starts), 1)
+                failure.dns.assert_not_called()
+                _assert_generation_capacity_available(self)
+
+
+@override_settings(**CONFIG)
+class GenerationServiceIntegrationTests(SimpleTestCase):
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
+    def test_disabled_preserves_topic_and_document_legacy_paths(self):
+        with patch("assessments.ai_question_drafts.generate_with_gemini", return_value=(VALID_BATCH["drafts"], None)) as topic:
+            with patch("assessments.document_question_drafts.generate_validated_batch_with_gemini", return_value=(VALID_BATCH["drafts"], None)) as document:
+                with patch("assessments.ai_question_drafts.generate_question_batch", new_callable=AsyncMock) as coordinator:
+                    self.assertEqual(generate_question_drafts(**TOPIC)[1], "GEMINI")
+                    self.assertEqual(generate_document_question_drafts(DOCUMENT, **DOCUMENT_OPTIONS), VALID_BATCH["drafts"])
+        topic.assert_called_once()
+        document.assert_called_once()
+        coordinator.assert_not_called()
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
+    def test_disabled_topic_still_returns_truthful_templates(self):
+        with patch("assessments.ai_question_drafts.generate_with_gemini", return_value=(None, "provider_request_failed")):
+            drafts, source, reason = generate_question_drafts(**TOPIC)
+        self.assertEqual(source, "RULE_BASED")
+        self.assertEqual(reason, "provider_request_failed")
+        self.assertEqual(len(drafts), 1)
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    def test_each_provider_can_succeed_using_existing_prompts(self):
+        for index, source in enumerate(("GEMINI", "GROQ", "CEREBRAS")):
+            for mode in ("topic", "document"):
+                attempts = [ProviderFailure(FailureReason.TIMEOUT) for _ in range(index)]
+                attempts.append(json.dumps(VALID_BATCH))
+                call = AsyncMock(side_effect=attempts)
+                with self.subTest(source=source, mode=mode), patch.object(QuestionProviderAdapter, "generate", call):
+                    if mode == "topic":
+                        drafts, actual_source, reason = generate_question_drafts(**TOPIC)
+                        self.assertIsNone(reason)
+                        expected_prompt = build_generation_prompt(**TOPIC)
+                    else:
+                        batch = generate_document_question_draft_batch(DOCUMENT, **DOCUMENT_OPTIONS)
+                        drafts, actual_source = batch.drafts, batch.source.value
+                        expected_prompt = build_document_generation_prompt(source_context=DOCUMENT.text, **DOCUMENT_OPTIONS)
+                    self.assertEqual(actual_source, source)
+                    self.assertEqual(drafts, VALID_BATCH["drafts"])
+                    self.assertEqual(call.await_count, index + 1)
+                    self.assertTrue(all(args.kwargs["prompt"] == expected_prompt for args in call.call_args_list))
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    def test_topic_exhaustion_uses_templates_but_document_never_does(self):
+        for reason, expected in ((FailureReason.NETWORK, "provider_request_failed"), (FailureReason.INVALID_SCHEMA, "provider_invalid_schema")):
+            with self.subTest(reason=reason), patch.object(QuestionProviderAdapter, "generate", AsyncMock(side_effect=ProviderFailure(reason))):
+                self.assertEqual(generate_question_drafts(**TOPIC)[1:], ("RULE_BASED", expected))
+                with patch("assessments.ai_question_drafts.generate_rule_based") as fallback:
+                    with self.assertRaises(DocumentQuestionDraftGenerationError) as raised:
+                        generate_document_question_draft_batch(DOCUMENT, **DOCUMENT_OPTIONS)
+                    fallback.assert_not_called()
+                    self.assertEqual(raised.exception.reason, expected)
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    def test_invalid_json_and_schema_are_rejected_before_backup_success(self):
+        call = AsyncMock(side_effect=["private malformed JSON", '{"drafts":[]}', json.dumps(VALID_BATCH)])
+        with patch.object(QuestionProviderAdapter, "generate", call):
+            self.assertEqual(generate_question_drafts(**TOPIC)[1], "CEREBRAS")
+        self.assertEqual(call.await_count, 3)
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, GEMINI_API_KEY="", GROQ_API_KEY="", CEREBRAS_API_KEY="")
+    def test_unconfigured_exhaustion_has_safe_legacy_category(self):
+        self.assertEqual(generate_question_drafts(**TOPIC)[1:], ("RULE_BASED", "provider_not_configured"))
+        with self.assertRaises(DocumentQuestionDraftGenerationError) as raised:
+            generate_document_question_drafts(DOCUMENT, **DOCUMENT_OPTIONS)
+        self.assertEqual(raised.exception.reason, "provider_not_configured")
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    def test_overall_deadline_maps_to_safe_unavailable_contract(self):
+        failure = QuestionGenerationUnavailable(
+            [AttemptFailure(Provider.GEMINI, FailureReason.INVALID_JSON)],
+            deadline_exhausted=True,
+        )
+        with patch("assessments.ai_question_drafts.generate_question_batch", AsyncMock(side_effect=failure)):
+            self.assertEqual(generate_question_drafts(**TOPIC)[1:], ("RULE_BASED", "provider_request_failed"))
+            with self.assertRaises(DocumentQuestionDraftGenerationError) as raised:
+                generate_document_question_draft_batch(DOCUMENT, **DOCUMENT_OPTIONS)
+            self.assertEqual(raised.exception.reason, "provider_request_failed")
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    def test_application_errors_never_become_template_or_provider_failover(self):
+        for error in (PermissionDenied("private"), ValidationError("private")):
+            call = AsyncMock(side_effect=error)
+            with self.subTest(error=type(error).__name__), patch.object(QuestionProviderAdapter, "generate", call):
+                with self.assertRaises(type(error)):
+                    generate_question_drafts(**TOPIC)
+                call.assert_awaited_once()
+
+    def test_response_serializer_only_accepts_known_sources(self):
+        for source in ("GEMINI", "GROQ", "CEREBRAS", "RULE_BASED"):
+            self.assertTrue(AiQuestionDraftGenerateResponseSerializer(data={"source": source, "fallback_reason": None, "drafts": []}).is_valid())
+        self.assertFalse(AiQuestionDraftGenerateResponseSerializer(data={"source": "UNKNOWN", "fallback_reason": None, "drafts": []}).is_valid())
+
+
+@override_settings(
+    **{**CONFIG, "AI_QUESTION_MULTI_PROVIDER_ENABLED": True,
+       "AI_QUESTION_GENERATION_DEADLINE_SECONDS": 0.05,
+       "AI_QUESTION_GEMINI_TIMEOUT_SECONDS": 0.05},
+)
+class SynchronousDNSTimeoutTests(SimpleTestCase):
+    @contextmanager
+    def blocked_dns(self):
+        """Real HTTP transport, only OS resolution blocked; no live network.
+
+        The old async_to_sync bridge cannot return until release is set:
+        asyncio.run's default-executor shutdown joins its blocked DNS thread.
+        Always release and join both caller and resolver threads, even on failure.
+        """
+        entered, release = threading.Event(), threading.Event()
+        workers, callers, attempts = [], [], []
+        lock = threading.Lock()
+        real_transport = httpx.AsyncHTTPTransport
+        real_request = QuestionProviderAdapter._request
+        # Avoid platform certificate-file loading in this short-budget DNS test.
+        # This is still the real transport, not MockTransport/an adapter mock.
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+        def resolve(*args, **kwargs):
+            with lock:
+                workers.append(threading.current_thread())
+            entered.set()
+            release.wait(5)
+            raise socket.gaierror(socket.EAI_AGAIN, "Offline DNS failure.")
+
+        def request(adapter, *args, **kwargs):
+            attempts.append(adapter.config.provider)
+            return real_request(adapter, *args, **kwargs)
+
+        def call(mode):
+            done = threading.Event()
+            outcome = {}
+
+            def invoke():
+                started = time.monotonic()
+                try:
+                    if mode == "topic":
+                        outcome["result"] = generate_question_drafts(**TOPIC)
+                    else:
+                        outcome["result"] = generate_document_question_draft_batch(
+                            DOCUMENT, **DOCUMENT_OPTIONS,
+                        )
+                except BaseException as exc:
+                    outcome["error"] = exc
+                finally:
+                    outcome["elapsed"] = time.monotonic() - started
+                    done.set()
+
+            caller = threading.Thread(target=invoke)
+            callers.append(caller)
+            caller.start()
+            return done, outcome
+
+        with patch("socket.getaddrinfo", resolve), patch.object(
+            QuestionProviderAdapter, "_request", request,
+        ), patch(
+            "assessments.question_generation_providers.httpx.AsyncHTTPTransport",
+            side_effect=lambda **kwargs: real_transport(
+                verify=tls, retries=0, trust_env=False,
+            ),
+        ):
+            try:
+                yield SimpleNamespace(
+                    entered=entered, release=release, workers=workers,
+                    attempts=attempts, call=call,
+                )
+            finally:
+                release.set()
+                for caller in callers:
+                    caller.join(2)
+                for worker in workers:
+                    worker.join(2)
+                self.assertFalse(any(caller.is_alive() for caller in callers), "Generation caller leaked.")
+                self.assertFalse(any(worker.is_alive() for worker in workers), "DNS worker leaked.")
+
+    def assert_safe_outcome(self, mode, outcome):
+        self.assertLess(outcome["elapsed"], 0.8)
+        if mode == "topic":
+            self.assertNotIn("error", outcome)
+            self.assertEqual(outcome["result"][1:], ("RULE_BASED", "provider_request_failed"))
+        else:
+            self.assertIsInstance(outcome["error"], DocumentQuestionDraftGenerationError)
+            self.assertEqual(outcome["error"].reason, "provider_request_failed")
+
+    def assert_deadline_before_dns_release(self, mode):
+        with self.blocked_dns() as dns:
+            done, outcome = dns.call(mode)
+            self.assertTrue(dns.entered.wait(1), "Real transport never reached DNS.")
+            self.assertTrue(done.wait(0.8), "Caller waited for blocked DNS shutdown.")
+            self.assertFalse(dns.release.is_set())
+            self.assert_safe_outcome(mode, outcome)
+            self.assertEqual(dns.attempts, [Provider.GEMINI])
+        # DNS completion must never revive an abandoned provider/failover task.
+        self.assertEqual(dns.attempts, [Provider.GEMINI])
+
+    def test_topic_returns_truthful_fallback_before_blocked_dns_release(self):
+        self.assert_deadline_before_dns_release("topic")
+
+    def test_document_fails_safely_before_blocked_dns_release(self):
+        self.assert_deadline_before_dns_release("document")
+
+    def test_repeated_blocked_dns_has_bounded_workers_and_no_queue(self):
+        with self.blocked_dns() as dns:
+            for _ in range(runtime.MAX_DNS_RESOLVERS):
+                done, outcome = dns.call("topic")
+                self.assertTrue(done.wait(0.8))
+                self.assert_safe_outcome("topic", outcome)
+            self.assertEqual(len(dns.workers), runtime.MAX_DNS_RESOLVERS)
+            self.assertTrue(all(worker.is_alive() and worker.daemon for worker in dns.workers))
+            for mode in ("topic", "document") * 4:
+                done, outcome = dns.call(mode)
+                self.assertTrue(done.wait(0.8))
+                self.assert_safe_outcome(mode, outcome)
+                self.assertEqual(len(dns.workers), runtime.MAX_DNS_RESOLVERS)
+            attempts_at_return = list(dns.attempts)
+        self.assertEqual(dns.attempts, attempts_at_return)
+        # Actual resolver completion restores capacity, not caller cancellation.
+        with self.blocked_dns() as recovered:
+            done, outcome = recovered.call("topic")
+            self.assertTrue(recovered.entered.wait(1))
+            self.assertTrue(done.wait(0.8))
+            self.assert_safe_outcome("topic", outcome)
+
+    def test_generation_admission_is_immediate_and_preserves_safe_outcomes(self):
+        for _ in range(runtime.MAX_GENERATIONS):
+            self.assertTrue(runtime._generation_slots.acquire(blocking=False))
+        try:
+            with patch.object(QuestionProviderAdapter, "generate", AsyncMock()) as provider:
+                self.assertEqual(generate_question_drafts(**TOPIC)[1:], ("RULE_BASED", "provider_request_failed"))
+                with self.assertRaises(DocumentQuestionDraftGenerationError) as raised:
+                    generate_document_question_draft_batch(DOCUMENT, **DOCUMENT_OPTIONS)
+                self.assertEqual(raised.exception.reason, "provider_request_failed")
+                provider.assert_not_called()
+        finally:
+            for _ in range(runtime.MAX_GENERATIONS):
+                runtime._generation_slots.release()
+
+    def test_private_loop_does_not_modify_unrelated_event_loops(self):
+        loop = runtime._generation_loop()
+        other = asyncio.new_event_loop()
+        try:
+            self.assertIs(loop.getaddrinfo, runtime._getaddrinfo)
+            self.assertIsNot(other.getaddrinfo, runtime._getaddrinfo)
+        finally:
+            loop.close()
+            other.close()
+
+    def test_normal_dns_returns_addresses_without_default_executor(self):
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+        loops = []
+
+        async def resolve(_request):
+            loop = asyncio.get_running_loop()
+            loops.append(loop)
+            with patch.object(loop, "run_in_executor", side_effect=AssertionError("Default executor used.")):
+                return await loop.getaddrinfo(
+                    "offline.invalid", 443, family=socket.AF_INET,
+                    type=socket.SOCK_STREAM, proto=6, flags=socket.AI_ADDRCONFIG,
+                )
+
+        with patch("socket.getaddrinfo", return_value=addresses) as resolver:
+            self.assertEqual(runtime.run_generation_sync(resolve, None), addresses)
+        resolver.assert_called_once_with(
+            "offline.invalid", 443, family=socket.AF_INET,
+            type=socket.SOCK_STREAM, proto=6, flags=socket.AI_ADDRCONFIG,
+        )
+        self.assertTrue(loops[0].is_closed())
+
+
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
+class GenerationAPIIntegrationTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model()
+        cls.teacher = users.objects.create_user(username="integration-teacher", role="TEACHER")
+        cls.other = users.objects.create_user(username="integration-other", role="TEACHER")
+        cls.student = users.objects.create_user(username="integration-student", role="STUDENT")
+        cls.parent = users.objects.create_user(username="integration-parent", role="PARENT")
+        cls.admin = users.objects.create_user(username="integration-admin", role="ADMIN")
+        cls.skill = Skill.objects.create(name="Cells")
+        cls.framework = CurriculumFramework.objects.create(code="INTEGRATION", name="Integration")
+        cls.subject = Subject.objects.create(name="Science")
+        cls.grade = GradeLevel.objects.create(name="Grade 7", position=1)
+        cls.offering = CurriculumSubject.objects.create(framework=cls.framework, subject=cls.subject, grade_level=cls.grade)
+        cls.skill.curriculum_subjects.add(cls.offering)
+        cls.incompatible = Skill.objects.create(name="Incompatible")
+        cls.assessment = Assessment.objects.create(created_by=cls.teacher, title="Draft", subject="Science", curriculum_subject=cls.offering)
+
+    def request(self, mode, *, assessment=None, skill=None, invalid=False):
+        target = assessment or self.assessment
+        kind = "generate" if mode == "topic" else "generate-from-document"
+        url = reverse(f"assessments:ai-question-draft-{kind}", kwargs={"assessment_id": target.pk})
+        if mode == "topic":
+            payload = {"topic": "Cells", "skill_id": (skill or self.skill).pk, "difficulty": "medium", "count": 1}
+            if invalid:
+                payload["count"] = 4
+            return self.client.post(url, payload, format="json")
+        payload = {"file": _upload(), "skill_id": str((skill or self.skill).pk), "difficulty": "medium", "count": "4" if invalid else "1"}
+        return self.client.post(url, payload, format="multipart")
+
+    def test_each_source_reaches_authorized_api_without_persistence(self):
+        self.client.force_authenticate(self.teacher)
+        for index, source in enumerate(("GEMINI", "GROQ", "CEREBRAS")):
+            for mode in ("topic", "document"):
+                call = AsyncMock(side_effect=[ProviderFailure(FailureReason.TIMEOUT)] * index + [json.dumps(VALID_BATCH)])
+                with self.subTest(source=source, mode=mode), patch.object(QuestionProviderAdapter, "generate", call):
+                    result = self.request(mode)
+                    self.assertEqual(result.status_code, 200)
+                    self.assertEqual(result.data["source"], source)
+                    self.assertIsNone(result.data["fallback_reason"])
+                    self.assertEqual(set(result.data), {"source", "fallback_reason", "drafts"})
+                    self.assertEqual(result.data["drafts"][0]["skill"]["id"], self.skill.pk)
+                    self.assertEqual(call.await_count, index + 1)
+                    self.assertEqual(Question.objects.count(), 0)
+
+    @override_settings(DEBUG=False)
+    def test_dns_worker_start_failure_has_safe_json_contracts_and_recovers(self):
+        self.client.force_authenticate(self.teacher)
+        for mode in ("topic", "document"):
+            with self.subTest(mode=mode), _failing_dns_worker_start() as failure:
+                result = self.request(mode)
+                self.assertEqual(result.status_code, 200 if mode == "topic" else 503)
+                self.assertTrue(result["Content-Type"].startswith("application/json"))
+                payload = result.json()
+                if mode == "topic":
+                    self.assertEqual(payload["source"], "RULE_BASED")
+                    self.assertEqual(payload["fallback_reason"], "provider_request_failed")
+                    self.assertEqual(len(payload["drafts"]), 1)
+                else:
+                    self.assertEqual(payload, {
+                        "code": "ai_draft.generation_unavailable",
+                        "detail": "Question generation is temporarily unavailable. Please try again.",
+                    })
+                self.assertNotIn("can't start new thread", result.content.decode())
+                self.assertNotIn("Traceback", result.content.decode())
+                self.assertEqual(failure.attempts, [Provider.GEMINI])
+                self.assertEqual(len(failure.starts), 1)
+                failure.dns.assert_not_called()
+            _assert_generation_capacity_available(self)
+            with patch(
+                "assessments.question_generation_providers.httpx.AsyncHTTPTransport",
+                return_value=httpx.MockTransport(lambda request: response(envelope(Provider.GEMINI))),
+            ):
+                recovered = self.request(mode)
+            self.assertEqual(recovered.status_code, 200)
+            self.assertEqual(recovered.json()["source"], "GEMINI")
+            self.assertEqual(Question.objects.count(), 0)
+
+    def test_all_authorization_input_and_skill_failures_precede_any_provider(self):
+        with patch.object(QuestionProviderAdapter, "generate", AsyncMock()) as provider:
+            for mode in ("topic", "document"):
+                for user, expected in ((None, 401), (self.student, 403), (self.parent, 403), (self.admin, 403), (self.other, 404)):
+                    self.client.force_authenticate(user)
+                    self.assertEqual(self.request(mode).status_code, expected)
+                self.client.force_authenticate(self.teacher)
+                self.assertEqual(self.request(mode, invalid=True).status_code, 400)
+                self.assertEqual(self.request(mode, skill=self.incompatible).status_code, 400)
+                for state in (Assessment.Status.PUBLISHED, Assessment.Status.CLOSED, Assessment.Status.ARCHIVED):
+                    target = Assessment.objects.create(created_by=self.teacher, title="Not a draft", subject="Science", status=state)
+                    self.assertEqual(self.request(mode, assessment=target).status_code, 404)
+            provider.assert_not_called()
+
+    def test_exhaustion_preserves_topic_fallback_and_safe_document_errors(self):
+        self.client.force_authenticate(self.teacher)
+        for raw, status, code in (("private malformed response", 502, "document_generation.invalid_response"), (ProviderFailure(FailureReason.TIMEOUT), 503, "ai_draft.generation_unavailable")):
+            provider = AsyncMock(side_effect=raw) if isinstance(raw, Exception) else AsyncMock(return_value=raw)
+            with self.subTest(status=status), patch.object(QuestionProviderAdapter, "generate", provider):
+                topic = self.request("topic")
+                self.assertEqual(topic.status_code, 200)
+                self.assertEqual(topic.data["source"], "RULE_BASED")
+                document = self.request("document")
+                self.assertEqual(document.status_code, status)
+                self.assertEqual(document.data["code"], code)
+                self.assertEqual(set(document.data), {"code", "detail"})
+                self.assertNotIn("private", str(document.data))
+                self.assertEqual(Question.objects.count(), 0)

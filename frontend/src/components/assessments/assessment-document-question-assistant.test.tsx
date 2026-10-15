@@ -110,6 +110,38 @@ beforeEach(() => {
 });
 
 describe("AssessmentAiQuestionAssistant document workflow", () => {
+  it.each([["GROQ", "Groq"], ["CEREBRAS", "Cerebras"]])("labels %s document drafts and shows confidential-upload guidance", async (source, label) => {
+    mockGenerateDocument.mockResolvedValue({
+      ...success(draft("draft-backup", "Backup question")),
+      data: { source, fallback_reason: null, drafts: [draft("draft-backup", "Backup question")] },
+    });
+    renderAssistant();
+    openDocumentMode();
+    expect(screen.getByText(/unnecessary confidential Student or Parent information/)).toBeInTheDocument();
+    upload(pdf());
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    expect(await screen.findByText(label, { exact: true })).toBeInTheDocument();
+    expect(screen.queryByText("Gemini", { exact: true })).not.toBeInTheDocument();
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+
+  it("retains truthful mixed sources when only one document question is regenerated", async () => {
+    mockGenerateDocument
+      .mockResolvedValueOnce(success(draft("draft-a", "Question A"), draft("draft-b", "Question B")))
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { source: "CEREBRAS", fallback_reason: null, drafts: [draft("draft-c", "Replacement A")] } });
+    renderAssistant();
+    openDocumentMode();
+    upload(pdf());
+    fireEvent.change(screen.getByLabelText("Number of questions"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByText("Question A");
+    fireEvent.click(screen.getAllByRole("button", { name: "Regenerate" })[0]);
+    await screen.findByText("Replacement A");
+    expect(screen.getByText("Question B")).toBeInTheDocument();
+    expect(screen.getByText("Gemini", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("Cerebras", { exact: true })).toBeInTheDocument();
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
   it("offers blank, topic AI, and document creation without changing the default topic flow", () => {
     renderAssistant();
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseDocumentQuestionDraftApiError,
   parseDocumentQuestionDraftGenerateResult,
+  parseAiQuestionDraftGenerateResult,
 } from "@/lib/assessments/types";
 
 const expected = { skillId: 7, difficulty: "medium" as const, count: 1 as const };
@@ -29,6 +30,27 @@ const validResult = {
 };
 
 describe("document question draft contracts", () => {
+  it.each(["GEMINI", "GROQ", "CEREBRAS"])("accepts truthful %s sources for topic and document drafts", (source) => {
+    const value = { ...validResult, source };
+    expect(parseAiQuestionDraftGenerateResult(value)).toEqual(value);
+    expect(parseDocumentQuestionDraftGenerateResult(value, expected)).toEqual(value);
+  });
+
+  it.each(["UNKNOWN", "groq", null, {}, ["GEMINI"]])("rejects malformed or unknown source %j", (source) => {
+    expect(parseAiQuestionDraftGenerateResult({ ...validResult, source })).toBeNull();
+    expect(parseDocumentQuestionDraftGenerateResult({ ...validResult, source }, expected)).toBeNull();
+  });
+
+  it("rejects inherited source fields and false fallback claims", () => {
+    const inherited = Object.assign(Object.create({ source: "GROQ" }), {
+      fallback_reason: null, drafts: [validDraft], extra: true,
+    });
+    expect(parseAiQuestionDraftGenerateResult(inherited)).toBeNull();
+    expect(parseAiQuestionDraftGenerateResult({ ...validResult, source: "CEREBRAS", fallback_reason: "provider_failed" })).toBeNull();
+    const template = { ...validResult, source: "RULE_BASED", fallback_reason: "provider_request_failed" };
+    expect(parseAiQuestionDraftGenerateResult(template)).toEqual(template);
+    expect(parseDocumentQuestionDraftGenerateResult(template, expected)).toBeNull();
+  });
   it("accepts the exact grounded Gemini response", () => {
     expect(parseDocumentQuestionDraftGenerateResult(validResult, expected)).toEqual(
       validResult,

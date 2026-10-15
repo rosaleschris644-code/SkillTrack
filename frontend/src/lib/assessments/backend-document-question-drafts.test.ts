@@ -30,6 +30,7 @@ import { requestAssessmentBackend } from "@/lib/assessments/backend";
 import {
   parseDocumentQuestionDraftApiError,
   parseDocumentQuestionDraftGenerateResult,
+  parseAiQuestionDraftGenerateResult,
 } from "@/lib/assessments/types";
 
 const validResult = {
@@ -119,6 +120,20 @@ beforeEach(() => {
 });
 
 describe("document question draft backend boundary", () => {
+  it.each(["GEMINI", "GROQ", "CEREBRAS"])("preserves truthful %s metadata through topic and document BFF boundaries", async (source) => {
+    const data = { ...validResult, source };
+    mocks.requestDjango.mockResolvedValue({ ok: true, status: 200, data });
+    const document = await documentRequest();
+    expect(document.status).toBe(200);
+    expect(await document.json()).toEqual(data);
+    const topic = await requestAssessmentBackend({
+      path: "/api/assessments/12/ai-question-drafts/generate/", method: "POST",
+      body: { topic: "Cells", skill_id: 7, difficulty: "medium", count: 1 },
+      parseSuccess: parseAiQuestionDraftGenerateResult,
+    });
+    expect(topic.status).toBe(200);
+    expect(await topic.json()).toEqual(data);
+  });
   it("forwards FormData with the server bearer and returns only parsed data", async () => {
     mocks.requestDjango.mockResolvedValueOnce({ ok: true, status: 200, data: validResult });
 

@@ -3631,7 +3631,7 @@ export const AI_QUESTION_DRAFT_DIFFICULTIES = ["easy", "medium", "hard"] as cons
 export type AiQuestionDraftDifficulty =
   (typeof AI_QUESTION_DRAFT_DIFFICULTIES)[number];
 
-export const AI_QUESTION_DRAFT_SOURCES = ["GEMINI", "RULE_BASED"] as const;
+export const AI_QUESTION_DRAFT_SOURCES = ["GEMINI", "GROQ", "CEREBRAS", "RULE_BASED"] as const;
 
 export type AiQuestionDraftSource = (typeof AI_QUESTION_DRAFT_SOURCES)[number];
 
@@ -3850,7 +3850,7 @@ export function parseAiQuestionDraftGenerateResult(
   const keys = Object.keys(value);
   if (
     keys.length !== AI_QUESTION_DRAFT_RESULT_KEYS.length ||
-    !AI_QUESTION_DRAFT_RESULT_KEYS.every((key) => key in value)
+    !AI_QUESTION_DRAFT_RESULT_KEYS.every((key) => Object.prototype.hasOwnProperty.call(value, key))
   ) {
     return null;
   }
@@ -3864,6 +3864,9 @@ export function parseAiQuestionDraftGenerateResult(
     fallback_reason !== null &&
     !(typeof fallback_reason === "string" && SAFE_FALLBACK_REASON.test(fallback_reason))
   ) {
+    return null;
+  }
+  if (source !== "RULE_BASED" && fallback_reason !== null) {
     return null;
   }
 
@@ -3884,7 +3887,7 @@ export function parseDocumentQuestionDraftGenerateResult(
   const parsed = parseAiQuestionDraftGenerateResult(value);
   if (
     !parsed ||
-    parsed.source !== "GEMINI" ||
+    parsed.source === "RULE_BASED" ||
     parsed.fallback_reason !== null ||
     parsed.drafts.length !== expected.count
   ) {

@@ -35,7 +35,7 @@ VALID_GEMINI_BATCH = {
 }
 
 
-@override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
+@override_settings(GEMINI_API_KEY="", GEMINI_MODEL="", AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
 class AiQuestionDraftGenerateViewTests(APITestCase):
     """Milestone 2J: AI question-draft generation is Teacher-only, owned-DRAFT-only.
 

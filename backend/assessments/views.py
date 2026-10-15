@@ -42,7 +42,7 @@ from .document_extraction import DocumentExtractionError
 from .document_extraction import validate_and_extract_document
 from .document_question_drafts import DocumentQuestionDraftGenerationError
 from .document_question_drafts import PROVIDER_INVALID_REASONS
-from .document_question_drafts import generate_document_question_drafts
+from .document_question_drafts import generate_document_question_draft_batch
 from .models import Assessment
 from .models import Choice
 from .models import Question
@@ -2262,7 +2262,7 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
         )
         skill_code = skill_code_for(skill.name)
         try:
-            drafts = generate_document_question_drafts(
+            batch = generate_document_question_draft_batch(
                 document,
                 skill_name=skill.name,
                 skill_code=skill_code,
@@ -2286,7 +2286,7 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
             )
 
         response_payload = {
-            "source": "GEMINI",
+            "source": batch.source.value,
             "fallback_reason": None,
             "drafts": [
                 {
@@ -2302,7 +2302,7 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
                     },
                     "choices": draft["choices"],
                 }
-                for draft in drafts
+                for draft in batch.drafts
             ],
         }
         return Response(

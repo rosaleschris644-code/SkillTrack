@@ -17,6 +17,12 @@ from django.conf import settings
 from .ai_question_draft_content import AiQuestionDraftContentError
 from .ai_question_draft_content import validate_question_draft
 from .ai_question_draft_content import validate_question_draft_batch
+from .question_generation import GenerationRequest
+from .question_generation import QuestionGenerationUnavailable
+from .question_generation import generate_question_batch
+from .question_generation_providers import FailureReason
+from .question_generation_runtime import GenerationCapacityUnavailable
+from .question_generation_runtime import run_generation_sync
 
 logger = logging.getLogger(__name__)
 
@@ -270,6 +276,34 @@ def generate_with_gemini(
     return generate_validated_batch_with_gemini(prompt=prompt, count=count)
 
 
+def generate_with_configured_providers(*, prompt, count):
+    """Bridge the reviewed async coordinator into synchronous authoring services.
+
+    Callers validate authorization/input first. Only provider exhaustion or
+    bounded execution overload maps to safe categories; input, permission and
+    programming errors are not swallowed or used to request another provider.
+    """
+    try:
+        batch = run_generation_sync(generate_question_batch, GenerationRequest(prompt, count))
+    except GenerationCapacityUnavailable:
+        return None, None, FALLBACK_REASON_REQUEST_FAILED
+    except QuestionGenerationUnavailable as exc:
+        if exc.deadline_exhausted:
+            reason = FALLBACK_REASON_REQUEST_FAILED
+        elif not exc.failures:
+            reason = FALLBACK_REASON_NOT_CONFIGURED
+        else:
+            reason = {
+                FailureReason.NOT_CONFIGURED: FALLBACK_REASON_NOT_CONFIGURED,
+                FailureReason.INVALID_JSON: FALLBACK_REASON_INVALID_JSON,
+                FailureReason.INVALID_SCHEMA: FALLBACK_REASON_INVALID_SCHEMA,
+                FailureReason.INVALID_RESPONSE: FALLBACK_REASON_INVALID_SCHEMA,
+                FailureReason.RESPONSE_TOO_LARGE: FALLBACK_REASON_INVALID_SCHEMA,
+            }.get(exc.failures[-1].reason, FALLBACK_REASON_REQUEST_FAILED)
+        return None, None, reason
+    return batch.drafts, batch.source.value, None
+
+
 _RULE_BASED_DISTRACTOR_TEMPLATES = (
     "A common misconception about {topic}.",
     "A partially correct but incomplete answer about {topic}.",
@@ -324,24 +358,35 @@ def generate_question_drafts(
 ):
     """Generate ``count`` question drafts for one teacher-supplied topic/skill.
 
-    Tries Gemini exactly once when configured; falls back to the
-    deterministic rule-based provider on *any* failure, discarding the
-    entire Gemini batch rather than keeping only some drafts. Returns
+    Uses legacy Gemini by default, or the reviewed sequential coordinator
+    when enabled. Provider exhaustion falls back to templates, never a
+    partially accepted provider batch. Returns
     ``(drafts, source, fallback_reason)`` where ``source`` always honestly
     reflects which path produced the returned content and
     ``fallback_reason`` is ``None`` unless ``source`` is ``"RULE_BASED"``.
     """
-    drafts, fallback_reason = generate_with_gemini(
-        topic=topic,
-        learner_level=learner_level,
-        skill_name=skill_name,
-        skill_code=skill_code,
-        difficulty=difficulty,
-        count=count,
-        curriculum_context=curriculum_context,
-    )
+    if getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ENABLED", False):
+        prompt = build_generation_prompt(
+            topic=topic, learner_level=learner_level, skill_name=skill_name,
+            skill_code=skill_code, difficulty=difficulty, count=count,
+            curriculum_context=curriculum_context,
+        )
+        drafts, source, fallback_reason = generate_with_configured_providers(
+            prompt=prompt, count=count,
+        )
+    else:
+        drafts, fallback_reason = generate_with_gemini(
+            topic=topic,
+            learner_level=learner_level,
+            skill_name=skill_name,
+            skill_code=skill_code,
+            difficulty=difficulty,
+            count=count,
+            curriculum_context=curriculum_context,
+        )
+        source = "GEMINI"
     if drafts is not None:
-        return drafts, "GEMINI", None
+        return drafts, source, None
 
     try:
         fallback_drafts = generate_rule_based(

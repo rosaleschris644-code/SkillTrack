@@ -42,6 +42,12 @@ const TEXTAREA_CLASS =
   "mt-2 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
 
 const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
+const GENERATION_SOURCE_LABELS: Record<AiQuestionDraftSource, string> = {
+  GEMINI: "Gemini",
+  GROQ: "Groq",
+  CEREBRAS: "Cerebras",
+  RULE_BASED: "Rule-based template fallback",
+};
 const DOCUMENT_MIME_TYPES = {
   ".docx": new Set([
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -178,6 +184,7 @@ function validateDocumentFile(file: File): string | null {
 }
 
 interface DraftForm {
+  source: AiQuestionDraftSource;
   draftId: string;
   prompt: string;
   points: number;
@@ -189,8 +196,9 @@ interface DraftForm {
   editing: boolean;
 }
 
-function toDraftForm(draft: AiQuestionDraft): DraftForm {
+function toDraftForm(draft: AiQuestionDraft, source: AiQuestionDraftSource): DraftForm {
   return {
+    source,
     draftId: draft.draft_id,
     prompt: draft.prompt,
     points: draft.points,
@@ -289,7 +297,6 @@ export function AssessmentAiQuestionAssistant({
     Record<string, string>
   >({});
 
-  const [source, setSource] = useState<AiQuestionDraftSource | null>(null);
   const [drafts, setDrafts] = useState<DraftForm[]>([]);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [addErrors, setAddErrors] = useState<Record<string, string>>({});
@@ -373,7 +380,6 @@ export function AssessmentAiQuestionAssistant({
 
   function clearDraftReview(message: string | null = null) {
     originalsRef.current.clear();
-    setSource(null);
     setDrafts([]);
     setAddErrors({});
     setRegenerateErrors({});
@@ -494,9 +500,8 @@ export function AssessmentAiQuestionAssistant({
         return;
       }
       if (result.ok) {
-        const forms = result.data.drafts.map(toDraftForm);
+        const forms = result.data.drafts.map((draft) => toDraftForm(draft, result.data.source));
         originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
-        setSource(result.data.source);
         setDrafts(forms);
         setAddErrors({});
       } else {
@@ -574,9 +579,8 @@ export function AssessmentAiQuestionAssistant({
         return;
       }
       if (result.ok) {
-        const forms = result.data.drafts.map(toDraftForm);
+        const forms = result.data.drafts.map((draft) => toDraftForm(draft, result.data.source));
         originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
-        setSource(result.data.source);
         setDrafts(forms);
         setAddErrors({});
         setRegenerateErrors({});
@@ -668,7 +672,7 @@ export function AssessmentAiQuestionAssistant({
         }));
         return;
       }
-      const replacement = toDraftForm(generated);
+      const replacement = toDraftForm(generated, result.data.source);
       setDrafts((current) => {
         if (!current.some((draft) => draft.draftId === draftId)) return current;
         originalsRef.current.delete(draftId);
@@ -1164,7 +1168,9 @@ export function AssessmentAiQuestionAssistant({
             <Label htmlFor="document-draft-file">Learning material</Label>
             <p className="mt-1 text-sm text-muted-foreground">
               Choose one DOCX or text-based PDF up to 4 MB. The document is used
-              only to generate reviewable question drafts.
+              only to generate reviewable question drafts. Do not include
+              unnecessary confidential Student or Parent information; selected
+              text is sent to an external AI provider.
             </p>
             <Input
               id="document-draft-file"
@@ -1364,19 +1370,22 @@ export function AssessmentAiQuestionAssistant({
         </div>
       ) : null}
 
-      {source !== null && drafts.length > 0 ? (
+      {drafts.length > 0 ? (
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Badge
-            variant="outline"
-            className={
-              source === "GEMINI"
-                ? "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200"
-                : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
-            }
-          >
-            {source === "GEMINI" ? "Gemini" : "Rule-based template fallback"}
-          </Badge>
-          {source === "RULE_BASED" ? (
+          {Array.from(new Set(drafts.map((draft) => draft.source))).map((source) => (
+            <Badge
+              key={source}
+              variant="outline"
+              className={
+                source !== "RULE_BASED"
+                  ? "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200"
+                  : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
+              }
+            >
+              {GENERATION_SOURCE_LABELS[source]}
+            </Badge>
+          ))}
+          {drafts.some((draft) => draft.source === "RULE_BASED") ? (
             <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
               Template fallback — review carefully before adding.
             </span>
@@ -1390,7 +1399,7 @@ export function AssessmentAiQuestionAssistant({
             <li key={draft.draftId}>
               <DraftCard
                 draft={draft}
-                source={source}
+                source={draft.source}
                 pending={
                   pendingAction?.kind === "add" && pendingAction.draftId === draft.draftId
                 }
@@ -1531,7 +1540,7 @@ function DraftCard({
 }: DraftCardProps) {
   // A rule-based fallback draft is generic template content the teacher has
   // not yet reviewed; it must not be addable straight from the read-only
-  // preview. Gemini drafts keep the direct Add action, now also gated on
+  // preview. AI drafts keep the direct Add action, now also gated on
   // canSubmit for consistency with the editing-mode Add button.
   const requiresReviewBeforeAdd = source === "RULE_BASED";
   return (

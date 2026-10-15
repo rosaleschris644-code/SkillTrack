@@ -10,9 +10,14 @@ from __future__ import annotations
 import json
 import re
 
+from django.conf import settings
+
 from .ai_question_drafts import FALLBACK_REASON_INVALID_JSON
 from .ai_question_drafts import FALLBACK_REASON_INVALID_SCHEMA
 from .ai_question_drafts import generate_validated_batch_with_gemini
+from .ai_question_drafts import generate_with_configured_providers
+from .question_generation import GeneratedQuestionBatch
+from .question_generation_providers import Provider
 
 
 MAX_DOCUMENT_SOURCE_CONTEXT_CHARACTERS = 24_000
@@ -177,7 +182,7 @@ def build_document_generation_prompt(
     )
 
 
-def generate_document_question_drafts(
+def generate_document_question_draft_batch(
     document,
     *,
     skill_name,
@@ -188,7 +193,7 @@ def generate_document_question_drafts(
     grade_level,
     curriculum_context=None,
 ):
-    """Generate grounded drafts once, with no unrelated-content fallback."""
+    """Generate grounded drafts with truthful source and no template fallback."""
 
     source_context = select_document_source_context(
         document,
@@ -207,10 +212,20 @@ def generate_document_question_drafts(
         grade_level=grade_level,
         curriculum_context=curriculum_context,
     )
-    drafts, failure_reason = generate_validated_batch_with_gemini(
-        prompt=prompt,
-        count=count,
-    )
+    if getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ENABLED", False):
+        drafts, source, failure_reason = generate_with_configured_providers(
+            prompt=prompt, count=count,
+        )
+    else:
+        drafts, failure_reason = generate_validated_batch_with_gemini(
+            prompt=prompt, count=count,
+        )
+        source = "GEMINI"
     if drafts is None:
         raise DocumentQuestionDraftGenerationError(failure_reason or "provider_failed")
-    return drafts
+    return GeneratedQuestionBatch(source=Provider(source), drafts=drafts)
+
+
+def generate_document_question_drafts(document, **kwargs):
+    """Preserve the existing drafts-only service contract for non-API consumers."""
+    return generate_document_question_draft_batch(document, **kwargs).drafts

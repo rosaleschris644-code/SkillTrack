@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { generateAssessmentQuestionDraftsFromDocument } from "@/lib/assessments/client";
+import { generateAiQuestionDrafts, generateAssessmentQuestionDraftsFromDocument } from "@/lib/assessments/client";
 
 const validResult = {
   source: "GEMINI",
@@ -26,6 +26,17 @@ const validResult = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("document question draft browser client", () => {
+  it.each(["GEMINI", "GROQ", "CEREBRAS"])("preserves %s through both browser loaders", async (source) => {
+    const data = { ...validResult, source };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(Response.json(data))));
+    const signal = new AbortController().signal;
+    await expect(generateAiQuestionDrafts(12, { topic: "Cells", skill_id: 7, difficulty: "medium", count: 1 }, signal))
+      .resolves.toEqual({ ok: true, status: 200, data });
+    await expect(generateAssessmentQuestionDraftsFromDocument(12, {
+      file: new File(["document"], "lesson.pdf", { type: "application/pdf" }),
+      skillId: 7, difficulty: "medium", count: 1,
+    }, signal)).resolves.toEqual({ ok: true, status: 200, data });
+  });
   it("posts exact FormData to the same-origin BFF with AbortSignal", async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json(validResult));
     vi.stubGlobal("fetch", fetchMock);

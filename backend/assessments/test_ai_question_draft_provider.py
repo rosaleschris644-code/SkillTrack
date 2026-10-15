@@ -669,6 +669,7 @@ class GenerateWithGeminiTests(SimpleTestCase):
         self.assertEqual(drafts[0]["prompt"], VALID_DRAFT["prompt"])
 
 
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
 class GenerateQuestionDraftsOrchestrationTests(SimpleTestCase):
     @override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
     def test_missing_configuration_falls_back_truthfully(self):

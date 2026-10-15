@@ -80,6 +80,29 @@ function renderAssistant(
 }
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
+  it.each([["GEMINI", "Gemini"], ["GROQ", "Groq"], ["CEREBRAS", "Cerebras"]])("labels %s drafts honestly and still requires Teacher Add", async (source, label) => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source, fallback_reason: null, drafts: [generatedDraft] } });
+    renderAssistant();
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    expect(await screen.findByText(label, { exact: true })).toBeInTheDocument();
+    expect(screen.queryByText("Rule-based template fallback", { exact: true })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();
+    expect(mockApprove).not.toHaveBeenCalled();
+    expect(mockSaveToBank).not.toHaveBeenCalled();
+  });
+
+  it("keeps template fallback behind Review and edit", async () => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "RULE_BASED", fallback_reason: "provider_request_failed", drafts: [generatedDraft] } });
+    renderAssistant();
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    expect(await screen.findByText("Rule-based template fallback", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add to assessment" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Review and edit" }));
+    expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
   it("keeps AI drafting secondary and reviewable before persistence", () => {
     renderAssistant();
 

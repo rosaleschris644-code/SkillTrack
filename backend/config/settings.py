@@ -243,8 +243,11 @@ SKILLTRACK_FRONTEND_BASE_URL = os.getenv(
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "")
 
-# Area 15A foundation only: existing generation endpoints do not use these
-# optional backups or new limits until the Area 15B contract integration.
+# Server-only rollout gate: disabled preserves the legacy Gemini paths.
+# Enable only after the frontend source contracts and integration are deployed.
+AI_QUESTION_MULTI_PROVIDER_ENABLED = (
+    os.getenv("AI_QUESTION_MULTI_PROVIDER_ENABLED", "False").lower() == "true"
+)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "")
 CEREBRAS_API_KEY = os.getenv("CEREBRAS_API_KEY", "")

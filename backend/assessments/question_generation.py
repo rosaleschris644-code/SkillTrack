@@ -1,4 +1,4 @@
-"""Area 15A: inactive-until-integrated, provider-independent MCQ coordinator.
+"""Provider-independent MCQ coordinator, feature-gated by authoring services.
 
 Call only AFTER authoritative Teacher/input/ownership/Skill/lifecycle checks.
 Supply the existing topic or document prompt unchanged: this module never
@@ -6,9 +6,9 @@ fetches identities, grades, documents, or credentials from a request. Uploaded
 material must already be approved for external processing; this is not a PII
 redactor or a semantic grounding verifier. No template fallback or persistence.
 
-Async to allow real request-wide cancellation without background worker calls.
-Future synchronous Django views can use asgiref.sync.async_to_sync at their
-service boundary. Existing production endpoints deliberately do not import it.
+Async to allow request-wide network cancellation. Synchronous authoring
+services use a private loop with bounded DNS execution at their service
+boundary only when AI_QUESTION_MULTI_PROVIDER_ENABLED is enabled server-side.
 """
 
 from __future__ import annotations

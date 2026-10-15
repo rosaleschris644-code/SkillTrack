@@ -5,6 +5,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase
+from django.test import override_settings
 from django.test.client import BOUNDARY
 from django.test.client import MULTIPART_CONTENT
 from django.test.client import encode_multipart
@@ -39,6 +40,8 @@ from .document_question_drafts import MAX_DOCUMENT_SOURCE_CONTEXT_CHARACTERS
 from .document_question_drafts import DocumentQuestionDraftGenerationError
 from .document_question_drafts import build_document_generation_prompt
 from .document_question_drafts import generate_document_question_drafts
+from .question_generation import GeneratedQuestionBatch
+from .question_generation_providers import Provider
 from .document_question_drafts import select_document_source_context
 from .models import Assessment
 from .models import Choice
@@ -87,6 +90,7 @@ def _upload(name="lesson.docx", content=None, content_type=None):
     return SimpleUploadedFile(name, content, content_type=content_type)
 
 
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
 class DocumentQuestionDraftServiceTests(SimpleTestCase):
     def _long_document(self):
         segments = []
@@ -292,7 +296,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
             content_type=MULTIPART_CONTENT,
         )
 
-    @patch("assessments.views.generate_document_question_drafts", return_value=[VALID_DRAFT])
+    @patch("assessments.views.generate_document_question_draft_batch", return_value=GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT]))
     def test_valid_docx_and_pdf_return_ephemeral_drafts(self, generator):
         self.client.force_authenticate(user=self.teacher)
         uploads = (
@@ -314,7 +318,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
                 self.assertNotIn("source_text", response.data)
         self.assertEqual(generator.call_count, 2)
 
-    @patch("assessments.views.generate_document_question_drafts")
+    @patch("assessments.views.generate_document_question_draft_batch")
     @patch("assessments.views.validate_and_extract_document")
     def test_auth_ownership_roles_and_lifecycle_fail_before_work(self, extraction, generator):
         cases = [
@@ -340,7 +344,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
         extraction.assert_not_called()
         generator.assert_not_called()
 
-    @patch("assessments.views.generate_document_question_drafts", return_value=[VALID_DRAFT])
+    @patch("assessments.views.generate_document_question_draft_batch", return_value=GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT]))
     def test_exact_multipart_rejects_missing_duplicates_unknown_and_wrong_format(self, generator):
         self.client.force_authenticate(user=self.teacher)
 
@@ -417,7 +421,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
                 )
         generator.assert_not_called()
 
-    @patch("assessments.views.generate_document_question_drafts", return_value=[VALID_DRAFT])
+    @patch("assessments.views.generate_document_question_draft_batch", return_value=GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT]))
     def test_scalar_validation_is_strict_and_bounded(self, generator):
         self.client.force_authenticate(user=self.teacher)
         invalid_cases = (
@@ -444,13 +448,13 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
                 self.assertEqual(response.data["code"], expected_code)
         generator.assert_not_called()
 
-    @patch("assessments.views.generate_document_question_drafts", return_value=[VALID_DRAFT])
+    @patch("assessments.views.generate_document_question_draft_batch", return_value=GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT]))
     def test_all_valid_difficulties_and_count_bounds_are_accepted(self, generator):
         self.client.force_authenticate(user=self.teacher)
         for difficulty in ("easy", "medium", "hard"):
             for count in (1, 3):
                 with self.subTest(difficulty=difficulty, count=count):
-                    generator.return_value = [VALID_DRAFT] * count
+                    generator.return_value = GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT] * count)
                     response = self.client.post(
                         self._url(),
                         self._payload(difficulty=difficulty, count=str(count)),
@@ -459,7 +463,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
                     self.assertEqual(response.status_code, status.HTTP_200_OK)
                     self.assertEqual(len(response.data["drafts"]), count)
 
-    @patch("assessments.views.generate_document_question_drafts")
+    @patch("assessments.views.generate_document_question_draft_batch")
     @patch("assessments.views.validate_and_extract_document")
     def test_skill_compatibility_precedes_extraction_and_request_cannot_override_context(
         self, extraction, generator
@@ -481,7 +485,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
         extraction.assert_not_called()
         generator.assert_not_called()
 
-    @patch("assessments.views.generate_document_question_drafts", return_value=[VALID_DRAFT])
+    @patch("assessments.views.generate_document_question_draft_batch", return_value=GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT]))
     @patch("assessments.views.validate_and_extract_document")
     def test_canonical_curriculum_context_reaches_generator(self, extraction, generator):
         extraction.return_value = SimpleNamespace(text="Lesson", segments=())
@@ -504,7 +508,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
             },
         )
 
-    @patch("assessments.views.generate_document_question_drafts", return_value=[VALID_DRAFT])
+    @patch("assessments.views.generate_document_question_draft_batch", return_value=GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT]))
     def test_file_metadata_and_container_mismatch_are_rejected(self, generator):
         self.client.force_authenticate(user=self.teacher)
         cases = (
@@ -525,7 +529,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
                 self.assertEqual(response.data["code"], expected_code)
         generator.assert_not_called()
 
-    @patch("assessments.views.generate_document_question_drafts")
+    @patch("assessments.views.generate_document_question_draft_batch")
     @patch("assessments.views.validate_and_extract_document")
     def test_document_failures_use_fixed_safe_error_envelopes(self, extraction, generator):
         self.client.force_authenticate(user=self.teacher)
@@ -552,7 +556,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
                 self.assertNotIn("Traceback", response.data["detail"])
         generator.assert_not_called()
 
-    @patch("assessments.views.generate_document_question_drafts")
+    @patch("assessments.views.generate_document_question_draft_batch")
     def test_provider_failures_are_safe_and_never_return_fallback_drafts(self, generator):
         self.client.force_authenticate(user=self.teacher)
         cases = (
@@ -571,7 +575,7 @@ class DocumentQuestionDraftAPIViewTests(APITestCase):
                 self.assertEqual(set(response.data), {"code", "detail"})
                 self.assertNotIn(reason, response.data["detail"])
 
-    @patch("assessments.views.generate_document_question_drafts", return_value=[VALID_DRAFT])
+    @patch("assessments.views.generate_document_question_draft_batch", return_value=GeneratedQuestionBatch(Provider.GEMINI, [VALID_DRAFT]))
     def test_success_creates_no_assessment_or_question_bank_records(self, generator):
         self.client.force_authenticate(user=self.teacher)
         before = {
