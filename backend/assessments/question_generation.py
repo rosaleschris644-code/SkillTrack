@@ -1,0 +1,135 @@
+"""Area 15A: inactive-until-integrated, provider-independent MCQ coordinator.
+
+Call only AFTER authoritative Teacher/input/ownership/Skill/lifecycle checks.
+Supply the existing topic or document prompt unchanged: this module never
+fetches identities, grades, documents, or credentials from a request. Uploaded
+material must already be approved for external processing; this is not a PII
+redactor or a semantic grounding verifier. No template fallback or persistence.
+
+Async to allow real request-wide cancellation without background worker calls.
+Future synchronous Django views can use asgiref.sync.async_to_sync at their
+service boundary. Existing production endpoints deliberately do not import it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+
+from django.conf import settings
+
+from .ai_question_draft_content import AiQuestionDraftContentError
+from .ai_question_draft_content import validate_question_draft_batch
+from .question_generation_providers import FailureReason
+from .question_generation_providers import GenerationLimits
+from .question_generation_providers import Provider
+from .question_generation_providers import ProviderConfig
+from .question_generation_providers import ProviderFailure
+from .question_generation_providers import QuestionProviderAdapter
+from .question_generation_providers import parse_provider_json
+
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class GenerationRequest:
+    prompt: str = field(repr=False)
+    count: int
+
+    def __post_init__(self):
+        if (
+            not isinstance(self.prompt, str)
+            or not self.prompt.strip()
+            # Existing document prompts contain up to 24k source characters;
+            # allow JSON escaping plus trusted instructions/context overhead.
+            or len(self.prompt) > 64_000
+            or type(self.count) is not int
+            or not 1 <= self.count <= 3
+        ):
+            raise ValueError("Invalid question generation input.")
+
+
+@dataclass(frozen=True)
+class AttemptFailure:
+    provider: Provider
+    reason: FailureReason
+
+
+@dataclass(frozen=True)
+class GeneratedQuestionBatch:
+    source: Provider
+    drafts: list[dict] = field(repr=False)
+
+
+class QuestionGenerationUnavailable(Exception):
+    def __init__(self, failures, *, deadline_exhausted=False):
+        self.failures = tuple(failures)
+        self.deadline_exhausted = deadline_exhausted
+        super().__init__("Question generation is temporarily unavailable.")
+
+
+def _configuration():
+    configs = tuple(
+        ProviderConfig(
+            provider,
+            getattr(settings, f"{provider.value}_API_KEY", ""),
+            getattr(settings, f"{provider.value}_MODEL", ""),
+            getattr(settings, f"AI_QUESTION_{provider.value}_TIMEOUT_SECONDS", 6),
+        )
+        for provider in Provider
+    )
+    limits = GenerationLimits(
+        overall_seconds=getattr(settings, "AI_QUESTION_GENERATION_DEADLINE_SECONDS", 20),
+        max_output_tokens=getattr(settings, "AI_QUESTION_MAX_OUTPUT_TOKENS", 4096),
+        max_response_bytes=getattr(settings, "AI_QUESTION_MAX_RESPONSE_BYTES", 131_072),
+    )
+    return configs, limits
+
+
+async def generate_question_batch(request: GenerationRequest) -> GeneratedQuestionBatch:
+    """Try Gemini, Groq, Cerebras once each, sequentially, within one budget.
+
+    Only ProviderFailure and authoritative output-schema errors trigger failover.
+    Caller validation/permission errors and programming errors propagate: they
+    must never become an excuse to transmit data to another provider.
+    Cancellation propagates and is never treated as a request for more work.
+    """
+    if not isinstance(request, GenerationRequest):
+        raise ValueError("Invalid question generation input.")
+    configs, limits = _configuration()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + limits.overall_seconds
+    failures = []
+    for config in configs:
+        if not config.configured:
+            continue
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            raise QuestionGenerationUnavailable(failures, deadline_exhausted=True)
+        try:
+            async with asyncio.timeout(min(config.timeout_seconds, remaining)):
+                raw = await QuestionProviderAdapter(config).generate(
+                    prompt=request.prompt, limits=limits,
+                    timeout_seconds=min(config.timeout_seconds, remaining),
+                )
+            candidate = parse_provider_json(raw)
+            try:
+                drafts = validate_question_draft_batch(candidate, expected_count=request.count)
+            except AiQuestionDraftContentError:
+                raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
+            # Include parsing/validation in the acceptance deadline too.
+            if loop.time() >= deadline:
+                raise QuestionGenerationUnavailable(failures, deadline_exhausted=True)
+            return GeneratedQuestionBatch(source=config.provider, drafts=drafts)
+        except TimeoutError:
+            reason = FailureReason.TIMEOUT
+        except ProviderFailure as exc:
+            reason = exc.reason
+        failures.append(AttemptFailure(config.provider, reason))
+        logger.warning(
+            "question_generation.provider_failed provider=%s reason=%s",
+            config.provider.value, reason.value,
+        )
+    raise QuestionGenerationUnavailable(failures, deadline_exhausted=loop.time() >= deadline)

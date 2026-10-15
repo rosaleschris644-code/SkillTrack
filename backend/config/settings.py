@@ -242,3 +242,18 @@ SKILLTRACK_FRONTEND_BASE_URL = os.getenv(
 # back to the deterministic RULE_BASED provider (see assessments/recommendations.py).
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "")
+
+# Area 15A foundation only: existing generation endpoints do not use these
+# optional backups or new limits until the Area 15B contract integration.
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "")
+CEREBRAS_API_KEY = os.getenv("CEREBRAS_API_KEY", "")
+CEREBRAS_MODEL = os.getenv("CEREBRAS_MODEL", "")
+AI_QUESTION_GENERATION_DEADLINE_SECONDS = float(
+    os.getenv("AI_QUESTION_GENERATION_DEADLINE_SECONDS", "20")
+)
+AI_QUESTION_GEMINI_TIMEOUT_SECONDS = float(os.getenv("AI_QUESTION_GEMINI_TIMEOUT_SECONDS", "6"))
+AI_QUESTION_GROQ_TIMEOUT_SECONDS = float(os.getenv("AI_QUESTION_GROQ_TIMEOUT_SECONDS", "6"))
+AI_QUESTION_CEREBRAS_TIMEOUT_SECONDS = float(os.getenv("AI_QUESTION_CEREBRAS_TIMEOUT_SECONDS", "6"))
+AI_QUESTION_MAX_OUTPUT_TOKENS = int(os.getenv("AI_QUESTION_MAX_OUTPUT_TOKENS", "4096"))
+AI_QUESTION_MAX_RESPONSE_BYTES = int(os.getenv("AI_QUESTION_MAX_RESPONSE_BYTES", "131072"))
