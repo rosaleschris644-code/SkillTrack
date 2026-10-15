@@ -10,6 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { loadAssignedAssessments } from "@/lib/assessments/client";
 import type { StudentAssignmentListItem } from "@/lib/assessments/types";
 
+const DUE_SOON_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 function listError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
@@ -34,6 +37,7 @@ type ScheduleAvailability =
   | "unscheduled"
   | "upcoming"
   | "available"
+  | "due-soon"
   | "deadline-passed";
 
 function scheduleAvailability(
@@ -50,6 +54,10 @@ function scheduleAvailability(
   }
   if (assignment.due_at && now >= Date.parse(assignment.due_at)) {
     return "deadline-passed";
+  }
+  const dueAt = assignment.due_at ? Date.parse(assignment.due_at) : NaN;
+  if (Number.isFinite(dueAt) && dueAt > now && dueAt - now <= DUE_SOON_WINDOW_MS) {
+    return "due-soon";
   }
   return "available";
 }
@@ -97,6 +105,11 @@ function AssignmentStatusBadge({
     dataStatus = "DEADLINE_PASSED";
     className =
       "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200";
+  } else if (assessmentStatus === "PUBLISHED" && availability === "due-soon") {
+    label = "Due soon";
+    dataStatus = "DUE_SOON";
+    className =
+      "border-amber-200 bg-amber-50 font-semibold text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200";
   } else if (
     assessmentStatus === "PUBLISHED" &&
     availability === "available"
@@ -147,7 +160,7 @@ function StudentAssignmentRecord({
   const canStart =
     !assignment.is_submitted &&
     assignment.assessment_status === "PUBLISHED" &&
-    (availability === "unscheduled" || availability === "available");
+    (availability === "unscheduled" || availability === "available" || availability === "due-soon");
   return (
     <article className="flex flex-col gap-3 py-4 sm:py-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
@@ -210,6 +223,13 @@ function StudentAssignmentRecord({
           Archived historical record
         </p>
       ) : null}
+      {!assignment.is_submitted &&
+      assignment.assessment_status === "PUBLISHED" &&
+      availability === "due-soon" ? (
+        <p className="text-sm leading-6 text-muted-foreground">
+          Due within 24 hours. Complete this assessment before the listed deadline.
+        </p>
+      ) : null}
       {assignment.is_submitted && !assignment.result_available ? (
         <p className="text-sm leading-6 text-muted-foreground">
           Awaiting teacher release
@@ -253,6 +273,7 @@ export function StudentAssignmentList() {
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
+  const clockRef = useRef<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -265,8 +286,10 @@ export function StudentAssignmentList() {
           return;
         }
         if (result.ok) {
+          const now = Date.now();
+          clockRef.current = now;
           setItems(result.data);
-          setReferenceTime(Date.now());
+          setReferenceTime(now);
           setError(null);
         } else {
           setError(listError(result.status));
@@ -284,6 +307,57 @@ export function StudentAssignmentList() {
 
     return () => controller.abort();
   }, [requestVersion]);
+
+  useEffect(() => {
+    if (items === null || error !== null || clockRef.current === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+
+    function schedule(now: number) {
+      let next = Infinity;
+      for (const assignment of items ?? []) {
+        if (assignment.is_submitted || assignment.assessment_status !== "PUBLISHED") continue;
+        const opensAt = assignment.available_from ? Date.parse(assignment.available_from) : NaN;
+        if (Number.isFinite(opensAt) && opensAt > now) {
+          next = Math.min(next, opensAt);
+          continue; // Upcoming wins; no warning transition before opening.
+        }
+        const dueAt = assignment.due_at ? Date.parse(assignment.due_at) : NaN;
+        for (const boundary of [dueAt - DUE_SOON_WINDOW_MS, dueAt]) {
+          if (Number.isFinite(boundary) && boundary > now) next = Math.min(next, boundary);
+        }
+      }
+      if (Number.isFinite(next)) {
+        // Recheck long-future schedules without overflowing the browser timer.
+        // A boundary crossed since loading gets one immediate re-evaluation.
+        timer = setTimeout(refreshTime, Math.max(0, Math.min(MAX_TIMER_DELAY_MS, next - Date.now())));
+      }
+    }
+
+    function refreshTime() {
+      if (disposed) return;
+      clearTimeout(timer);
+      timer = undefined;
+      const now = Date.now();
+      clockRef.current = now;
+      setReferenceTime(now);
+      schedule(now);
+    }
+
+    function onVisible() {
+      if (document.visibilityState === "visible") refreshTime();
+    }
+
+    schedule(clockRef.current);
+    window.addEventListener("focus", refreshTime);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      window.removeEventListener("focus", refreshTime);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [items, error]);
 
   if (error) {
     return (
