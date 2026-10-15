@@ -120,6 +120,7 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [requestVersion, setRequestVersion] = useState(0);
   const [startPending, setStartPending] = useState(false);
+  const [timingCheckFailed, setTimingCheckFailed] = useState(false);
   const generationRef = useRef(0);
   const mountedRef = useRef(true);
   const startControllerRef = useRef<AbortController | null>(null);
@@ -132,6 +133,7 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
     focusTimingGenerationRef.current += 1;
     focusTimingControllerRef.current?.abort();
     focusTimingControllerRef.current = null;
+    setTimingCheckFailed(false);
     setPhase({ kind: "loading" });
     setRequestVersion((value) => value + 1);
   }, []);
@@ -325,9 +327,20 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
           return;
         }
         if (!outcome.ok) {
-          reload();
+          if (
+            outcome.status === 408 ||
+            outcome.status === 429 ||
+            (outcome.status >= 500 && outcome.status < 600)
+          ) {
+            // Preserve the mounted form, its autosave, and the running countdown.
+            setTimingCheckFailed(true);
+          } else {
+            setTimingCheckFailed(false);
+            setPhase({ kind: "error", message: deliveryError(outcome.status) });
+          }
           return;
         }
+        setTimingCheckFailed(false);
         if (outcome.data.status === "SUBMITTED") {
           reload();
           return;
@@ -356,7 +369,7 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
           mountedRef.current &&
           focusTimingGenerationRef.current === generation
         ) {
-          reload();
+          setTimingCheckFailed(true);
         }
       } finally {
         if (focusTimingControllerRef.current === controller) {
@@ -377,7 +390,12 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
         : null;
     if (!onFocus) return;
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      focusTimingGenerationRef.current += 1;
+      focusTimingControllerRef.current?.abort();
+      focusTimingControllerRef.current = null;
+    };
   }, [activeFocusTiming, activeFocusTitle, reload, reloadPreStartOnFocus, revalidateActiveTiming]);
 
   async function handleStart() {
@@ -439,7 +457,16 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
   else if (phase.kind === "result") content = <><StudentAssessmentResult result={phase.result} /><StudentRecommendationPanel assignmentId={assignmentId} /></>;
   else if (phase.kind === "withheld-result") content = <WithheldResultState gradingPending={phase.gradingPending} />;
   else if (phase.kind === "pre-start") content = <section data-assessment-pre-start className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"><h2 className="text-lg font-semibold text-foreground">Ready to start?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">This is a timed assessment. The timer begins after you start.</p><dl className="mt-5 space-y-2 text-sm text-muted-foreground">{phase.timing.available_from ? <div><dt className="inline font-semibold text-foreground">Opens: </dt><dd className="inline"><time dateTime={phase.timing.available_from}>{formatLocalDateTime(phase.timing.available_from)}</time></dd></div> : null}{phase.timing.due_at ? <div><dt className="inline font-semibold text-foreground">Due: </dt><dd className="inline"><time dateTime={phase.timing.due_at}>{formatLocalDateTime(phase.timing.due_at)}</time></dd></div> : null}</dl><Button type="button" size="lg" onClick={() => void handleStart()} disabled={startPending} className="mt-6 min-h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400">{startPending ? <><LoaderCircle aria-hidden="true" className="size-4 animate-spin" />Starting assessment</> : "Start assessment"}</Button></section>;
-  else if (phase.kind === "take") content = <>{phase.timing ? <AssessmentCountdown timing={phase.timing} onExpired={handleCountdownExpired} /> : null}<StudentAssessmentTakeForm assignmentId={assignmentId} assessment={phase.assessment} onSubmitted={(result: StudentSubmissionResponse) => {
+  else if (phase.kind === "take") content = <>
+    {timingCheckFailed ? (
+      <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+        <p>We could not verify the assessment timing. Your timer is still running.</p>
+        <Button type="button" variant="outline" onClick={() => revalidateActiveTiming(phase.assessment.title)}>
+          Check timing again
+        </Button>
+      </div>
+    ) : null}
+    {phase.timing ? <AssessmentCountdown timing={phase.timing} onExpired={handleCountdownExpired} /> : null}<StudentAssessmentTakeForm assignmentId={assignmentId} assessment={phase.assessment} onSubmitted={(result: StudentSubmissionResponse) => {
     if ("assessment_id" in result) setPhase({ kind: "result", result });
     else setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending: result.grading_pending });
   }} onResultWithheld={(gradingPending = false) => setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending })} onTimerGate={handleTimerGate} /></>;
