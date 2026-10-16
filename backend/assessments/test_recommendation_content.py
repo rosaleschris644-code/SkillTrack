@@ -1,6 +1,8 @@
 from django.test import SimpleTestCase
 
 from .recommendation_content import RecommendationContentError
+from .recommendation_content import GeneratedRecommendationSafetyError
+from .recommendation_content import validate_generated_recommendation_content
 from .recommendation_content import validate_recommendation_content
 
 VALID_CONTENT = {
@@ -9,6 +11,80 @@ VALID_CONTENT = {
     "focus_areas": ["Subtraction"],
     "recommended_actions": ["Practice subtraction word problems weekly."],
 }
+
+
+class GeneratedRecommendationSafetyTests(SimpleTestCase):
+    def test_direct_personal_attacks_and_traits_are_rejected(self):
+        statements = (
+            "The student is lazy.", "This learner is stupid.", "You are an idiot.",
+            "Your child is unintelligent.", "They are incapable of learning.",
+            "The learner seems to be unmotivated.", "This student has no potential.",
+            "The student has no potential to learn.",
+            "The learner has low intelligence.", "The student has poor motivation.",
+            "The worthless student needs help.", "You're a failure.",
+            "Overall, the student is clearly lazy.",
+            "Practice fractions. This learner is stupid.",
+        )
+        for statement in statements:
+            with self.subTest(statement=statement), self.assertRaises(GeneratedRecommendationSafetyError):
+                validate_generated_recommendation_content({**VALID_CONTENT, "summary": statement})
+
+    def test_definitive_diagnoses_are_rejected(self):
+        for statement in (
+            "The student has ADHD.", "The learner has a learning disability.",
+            "This child suffers from clinical depression.",
+            "They have been diagnosed with autism.", "The student is dyslexic.",
+            "She’s autistic.", "The learner is diagnosed with an anxiety disorder.",
+            "The student has ADHD based on these scores.",
+        ):
+            with self.subTest(statement=statement), self.assertRaises(GeneratedRecommendationSafetyError):
+                validate_generated_recommendation_content({**VALID_CONTENT, "summary": statement})
+
+    def test_all_text_fields_receive_safety_checks(self):
+        for field in VALID_CONTENT:
+            for statement in ("The student is lazy.", "The learner has ADHD."):
+                value = statement if field == "summary" else [statement]
+                with self.subTest(field=field, statement=statement), self.assertRaises(GeneratedRecommendationSafetyError):
+                    validate_generated_recommendation_content({**VALID_CONTENT, field: value})
+
+    def test_supportive_negated_and_measured_performance_text_is_preserved(self):
+        statements = (
+            "The student is not lazy; additional guided practice may help.",
+            "Do not call the learner stupid.", "Avoid assuming the student has ADHD.",
+            "Do not say: the student is lazy.",
+            'Avoid the label "the student is lazy".',
+            "A disability does not define a learner.",
+            "Use supportive feedback to maintain motivation.",
+            "Discuss behavior respectfully without making assumptions.",
+            "The student has difficulty with subtraction in this assessment.",
+            "The learner answered two of five fraction questions correctly.",
+            "The student has ADHD terminology to review for the vocabulary task.",
+            "The student has no potential barriers identified in these results.",
+            "They have no diagnosed learning disability indicated by this assessment.",
+        )
+        for field in VALID_CONTENT:
+            for statement in statements:
+                value = statement if field == "summary" else [statement]
+                content = {**VALID_CONTENT, field: value}
+                with self.subTest(field=field, statement=statement):
+                    self.assertEqual(validate_generated_recommendation_content(content), content)
+
+    def test_shared_structural_contract_does_not_moderate_teacher_or_historical_text(self):
+        content = {**VALID_CONTENT, "summary": "The student is lazy."}
+        self.assertEqual(validate_recommendation_content(content), content)
+        with self.assertRaises(GeneratedRecommendationSafetyError):
+            validate_generated_recommendation_content(content)
+
+    def test_structural_validation_remains_first_and_input_is_unchanged(self):
+        content = {**VALID_CONTENT, "summary": "The student is lazy.", "private": "not allowed"}
+        with self.assertRaises(RecommendationContentError) as raised:
+            validate_generated_recommendation_content(content)
+        self.assertNotIsInstance(raised.exception, GeneratedRecommendationSafetyError)
+        self.assertEqual(content["summary"], "The student is lazy.")
+
+    def test_valid_generated_content_and_whitespace_contract_are_preserved(self):
+        content = {**VALID_CONTENT, "summary": "  Solid performance.  "}
+        self.assertEqual(validate_generated_recommendation_content(content), validate_recommendation_content(content))
 
 
 class RecommendationContentValidatorTests(SimpleTestCase):

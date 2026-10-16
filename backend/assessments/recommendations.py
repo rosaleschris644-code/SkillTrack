@@ -15,6 +15,8 @@ from django.conf import settings
 
 from .models import ResultRecommendation
 from .recommendation_content import RecommendationContentError
+from .recommendation_content import GeneratedRecommendationSafetyError
+from .recommendation_content import validate_generated_recommendation_content
 from .recommendation_content import validate_recommendation_content
 from .services import _percentage_for
 from .services import compute_skill_breakdown
@@ -205,7 +207,10 @@ def generate_with_gemini(generation_input):
     # A JSON MIME type or a schema hint given to the provider is never
     # trusted on its own; the shared validator is authoritative either way.
     try:
-        return validate_recommendation_content(parsed)
+        return validate_generated_recommendation_content(parsed)
+    except GeneratedRecommendationSafetyError:
+        logger.warning("recommendation.provider_unsafe_content")
+        return None
     except RecommendationContentError:
         logger.warning("recommendation.provider_invalid_schema")
         return None
