@@ -27,15 +27,15 @@ function describeError(status: number): string {
 }
 
 const STATUS_LABEL: Record<ParentReportRequestStatus, string> = {
-  PENDING: "Pending",
-  APPROVED: "Approved",
-  REJECTED: "Rejected",
+  PENDING: "Waiting for Teacher review",
+  APPROVED: "Report ready",
+  REJECTED: "Report not approved",
 };
 
-const STATUS_STYLES: Record<ParentReportRequestStatus, string> = {
-  PENDING: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200",
-  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200",
-  REJECTED: "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200",
+const STATUS_ACTION: Record<ParentReportRequestStatus, string> = {
+  PENDING: "View request",
+  APPROVED: "View report",
+  REJECTED: "View request",
 };
 
 type Phase =
@@ -214,13 +214,18 @@ export function ParentReportsListPage() {
                       : "Request report"}
                   </Button>
                 ) : (
-                  <Link
-                    href={`/workspace/reports/${result.request_id}`}
-                    aria-label={`View ${STATUS_LABEL[result.request_status]} report request for ${result.assessment_title}`}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-xs font-semibold ${STATUS_STYLES[result.request_status]}`}
-                  >
-                    {STATUS_LABEL[result.request_status]}
-                  </Link>
+                  <div className="flex min-w-0 flex-col items-start gap-2 sm:items-end">
+                    <p className="text-sm text-muted-foreground">
+                      {STATUS_LABEL[result.request_status]}
+                    </p>
+                    <Link
+                      href={`/workspace/reports/${result.request_id}`}
+                      aria-label={`${STATUS_ACTION[result.request_status]} for ${result.assessment_title} (${[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username})`}
+                      className="inline-flex min-h-10 items-center justify-center rounded-xl border border-sky-200 bg-card px-3 py-2 text-sm font-semibold text-sky-900 outline-none transition-colors hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40"
+                    >
+                      {STATUS_ACTION[result.request_status]}
+                    </Link>
+                  </div>
                   )}
                 </div>
             </article>

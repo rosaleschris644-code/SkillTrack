@@ -182,7 +182,7 @@ describe("ParentReportsListPage", () => {
     expect(row).not.toHaveTextContent("80%");
   });
 
-  it("renders a Pending link instead of a request action when a request already exists", async () => {
+  it("shows Teacher review status and a View request action for a pending request", async () => {
     mockLoadLinkedStudents.mockResolvedValue({
       ok: true,
       status: 200,
@@ -198,8 +198,11 @@ describe("ParentReportsListPage", () => {
 
     const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
     const link = within(row).getByRole("link", {
-      name: "View Pending report request for Fractions Quiz",
+      name: "View request for Fractions Quiz (Sam Student)",
     });
+    expect(link).toHaveTextContent("View request");
+    expect(within(row).getByText("Waiting for Teacher review")).toBeInTheDocument();
+    expect(within(row).queryByText("Report ready")).not.toBeInTheDocument();
     expect(link).toHaveAttribute("href", "/workspace/reports/41");
     expect(
       screen.queryByRole("button", { name: /request report/i }),
@@ -209,11 +212,11 @@ describe("ParentReportsListPage", () => {
   });
 
   it.each([
-    ["Rejected", RESULT_REJECTED, "/workspace/reports/42"],
-    ["Approved", RESULT_APPROVED, "/workspace/reports/43"],
+    ["Report not approved", "View request", RESULT_REJECTED, "/workspace/reports/42"],
+    ["Report ready", "View report", RESULT_APPROVED, "/workspace/reports/43"],
   ])(
     "renders the %s request link without protected scores",
-    async (label, result, href) => {
+    async (label, action, result, href) => {
       mockLoadLinkedStudents.mockResolvedValue({
         ok: true,
         status: 200,
@@ -228,16 +231,98 @@ describe("ParentReportsListPage", () => {
       render(<ParentReportsListPage />);
 
       const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
-      expect(
-        within(row).getByRole("link", {
-          name: `View ${label} report request for Fractions Quiz`,
-        }),
-      ).toHaveAttribute("href", href);
+      expect(within(row).getByText(label)).toBeInTheDocument();
+      const link = within(row).getByRole("link", {
+        name: `${action} for Fractions Quiz (Sam Student)`,
+      });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveTextContent(action);
+      expect(within(row).queryByRole("button")).not.toBeInTheDocument();
       expect(row).toHaveTextContent("Sam Student");
       expect(row).not.toHaveTextContent("8/10");
       expect(row).not.toHaveTextContent("80%");
     },
   );
+
+  it("keeps report actions keyboard accessible in result order across learners", async () => {
+    const otherStudent = { ...STUDENT, id: 3, username: "other.student", first_name: "Alex", last_name: "Learner" };
+    mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [STUDENT, otherStudent] });
+    mockLoadReportableResults.mockResolvedValue({
+      ok: true, status: 200, data: [
+        RESULT_NO_REQUEST,
+        RESULT_PENDING,
+        { ...RESULT_APPROVED, student: otherStudent },
+        RESULT_REJECTED,
+      ],
+    });
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+
+    const requestButton = await screen.findByRole("button", { name: "Request report for Fractions Quiz" });
+    const actions = [
+      requestButton,
+      screen.getAllByRole("link", { name: "View request for Fractions Quiz (Sam Student)" })[0],
+      screen.getByRole("link", { name: "View report for Fractions Quiz (Alex Learner)" }),
+      screen.getAllByRole("link", { name: "View request for Fractions Quiz (Sam Student)" })[1],
+    ];
+    // Pending and rejected requests intentionally share action text, not IDs.
+    expect(actions[1]).toHaveAttribute("href", "/workspace/reports/41");
+    expect(actions[2]).toHaveAttribute("href", "/workspace/reports/43");
+    expect(actions[3]).toHaveAttribute("href", "/workspace/reports/42");
+    expect(actions[2].closest("li")).toHaveTextContent("Alex Learner");
+    expect(actions[2].closest("li")).not.toHaveTextContent("Sam Student");
+    for (const action of [screen.getByRole("link", { name: "Back to dashboard" }), ...actions]) {
+      await user.tab();
+      expect(action).toHaveFocus();
+    }
+    expect(mockCreateRequest).not.toHaveBeenCalled();
+  });
+
+  it("preserves a long assessment title and username context when names are absent", async () => {
+    const title = "LongAssessmentTitle".repeat(12);
+    const student = { ...STUDENT, first_name: "", last_name: "" };
+    mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [student] });
+    mockLoadReportableResults.mockResolvedValue({
+      ok: true, status: 200,
+      data: [{ ...RESULT_APPROVED, student, assessment_title: title }],
+    });
+    render(<ParentReportsListPage />);
+
+    const heading = await screen.findByText(title);
+    expect(heading).toHaveClass("break-words");
+    const link = screen.getByRole("link", { name: `View report for ${title} (student.user)` });
+    expect(link).toHaveTextContent("View report");
+    expect(link).toHaveAttribute("href", "/workspace/reports/43");
+  });
+
+  it.each([
+    [401, "Your session has expired. Sign in again."],
+    [403, "Reports are available only to parents."],
+  ])("preserves safe HTTP %s errors without report actions", async (status, message) => {
+    mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [STUDENT] });
+    mockLoadReportableResults.mockResolvedValue({ ok: false, status });
+    render(<ParentReportsListPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByRole("link", { name: /view (request|report)/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /request report/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the request action disabled while creation is pending", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [STUDENT] });
+    mockLoadReportableResults.mockResolvedValue({ ok: true, status: 200, data: [RESULT_NO_REQUEST] });
+    mockCreateRequest.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+
+    const button = await screen.findByRole("button", { name: /request report/i });
+    await user.click(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent("Requesting…");
+    await user.click(button);
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(1);
+  });
 
   it("requests a report and reloads the list on success", async () => {
     mockLoadLinkedStudents.mockResolvedValue({
@@ -270,7 +355,11 @@ describe("ParentReportsListPage", () => {
 
     await waitFor(() => expect(mockCreateRequest).toHaveBeenCalledTimes(1));
     expect(mockCreateRequest.mock.calls[0][0]).toBe(17);
-    expect(await screen.findByRole("link", { name: /pending/i })).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for Teacher review")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View request for Fractions Quiz (Sam Student)" }))
+      .toHaveAttribute("href", "/workspace/reports/41");
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(2);
+    expect(mockLoadLinkedStudents).toHaveBeenCalledTimes(2);
   });
 
   it("shows an inline error when the request action fails", async () => {
