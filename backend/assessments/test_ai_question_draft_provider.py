@@ -1,4 +1,5 @@
 import json
+from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -154,6 +155,72 @@ class SkillCodeForTests(SimpleTestCase):
 
 
 class BuildGenerationPromptTests(SimpleTestCase):
+    def test_selected_skill_takes_priority_over_broad_topic_with_or_without_curriculum(self):
+        for curriculum in (None, {"subject": "Mathematics", "grade_level": "Grade 7"}):
+            with self.subTest(curriculum=curriculum):
+                prompt = build_generation_prompt(
+                    topic="Every topic in Mathematics",
+                    learner_level="Grade 7",
+                    skill_name="Compare fractions",
+                    skill_code="COMPARE_FRACTIONS",
+                    difficulty="hard",
+                    count=2,
+                    curriculum_context=curriculum,
+                )
+                instructions, raw_input = prompt.split("\n\nGeneration input:\n")
+                self.assertIn("selected skill_name is the primary learning objective", instructions)
+                self.assertIn("demonstrate that Skill, not merely mention its name", instructions)
+                self.assertIn("a broad topic must not override the selected Skill", instructions)
+                self.assertIn("must not silently substitute another Skill", instructions)
+                self.assertIn("how the question assesses the selected Skill", instructions)
+                expected = {
+                    "topic": "Every topic in Mathematics", "learner_level": "Grade 7",
+                    "skill_name": "Compare fractions", "skill_code": "COMPARE_FRACTIONS",
+                    "difficulty": "hard", "count": 2,
+                }
+                if curriculum:
+                    expected["curriculum_context"] = curriculum
+                # Exact input keys also guard against adding identities or extra data.
+                self.assertEqual(json.loads(raw_input), expected)
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
+    @patch("assessments.ai_question_drafts.generate_with_configured_providers")
+    @patch("assessments.ai_question_drafts._gemini_client")
+    def test_skill_directed_prompt_reaches_legacy_gemini_with_unchanged_batch(self, factory, multi):
+        client = MagicMock()
+        client.models.generate_content.return_value.text = json.dumps(VALID_BATCH)
+        factory.return_value = (client, "test-model")
+        options = dict(
+            topic="Mathematics", learner_level="Grade 7", skill_name="Identify primes",
+            skill_code="IDENTIFY_PRIMES", difficulty="medium", count=1,
+        )
+        drafts, source, reason = generate_question_drafts(**options)
+        self.assertEqual(client.models.generate_content.call_args.kwargs["contents"],
+                         build_generation_prompt(**options))
+        self.assertEqual((drafts, source, reason), ([VALID_DRAFT], "GEMINI", None))
+        multi.assert_not_called()
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    def test_same_skill_directed_prompt_reaches_each_configured_provider(self):
+        from .question_generation_providers import Provider, QuestionProviderAdapter
+        from .question_generation_safeguards import LocalSafeguards
+
+        options = dict(
+            topic="Mathematics", learner_level="Grade 7", skill_name="Identify primes",
+            skill_code="IDENTIFY_PRIMES", difficulty="medium", count=1,
+            curriculum_context={"framework_code": "QA", "subject": "Mathematics"},
+        )
+        for provider in Provider:
+            config = {f"{item.value}_{field}": "" for item in Provider for field in ("API_KEY", "MODEL")}
+            config.update({f"{provider.value}_API_KEY": "test-key", f"{provider.value}_MODEL": "test-model"})
+            with self.subTest(provider=provider), override_settings(**config), patch(
+                "assessments.question_generation_safeguards._state", LocalSafeguards(),
+            ), patch.object(QuestionProviderAdapter, "generate", AsyncMock(return_value=json.dumps(VALID_BATCH))) as call:
+                drafts, source, reason = generate_question_drafts(**options)
+                call.assert_awaited_once()
+                self.assertEqual(call.call_args.kwargs["prompt"], build_generation_prompt(**options))
+                self.assertEqual((drafts, source, reason), ([VALID_DRAFT], provider.value, None))
+
     def test_prompt_contains_no_forbidden_data_or_identifiers(self):
         prompt = build_generation_prompt(
             topic="Fractions",
