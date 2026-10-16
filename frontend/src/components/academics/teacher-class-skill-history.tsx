@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useTeacherClassPage } from "@/components/academics/use-teacher-class-page";
 import { loadTeacherClassSkillHistory } from "@/lib/assessments/client";
+import type { TeacherClassSkillHistoryItem } from "@/lib/assessments/types";
 
 interface TeacherClassSkillHistoryProps {
   id: string;
@@ -39,6 +40,69 @@ function timestamp(value: string) {
   });
 }
 
+function SkillHistoryChart({ results, page, skillName }: {
+  results: TeacherClassSkillHistoryItem[];
+  page: number;
+  skillName: string;
+}) {
+  const headingId = useId();
+  const descriptionId = useId();
+  // Keep every context's position, including unavailable observations. Never
+  // filter before laying out the chart or connect across an unavailable value.
+  const observations = results.map((item, index) => {
+    if (item.skill_state !== "AVAILABLE" || item.skill_performance === null) return null;
+    return {
+      item, score: item.skill_performance,
+      x: results.length === 1 ? 300 : 16 + index * 568 / (results.length - 1),
+      y: 176 - item.skill_performance.percentage * 1.6,
+    };
+  });
+  const points = observations.filter((point) => point !== null);
+  const segments: string[][] = [];
+  let segment: string[] = [];
+  for (const point of observations) {
+    if (point === null) { segment = []; continue; }
+    if (segment.length === 0) segments.push(segment);
+    segment.push(`${point.x},${point.y}`);
+  }
+
+  return <figure aria-labelledby={headingId} className="mt-4 min-w-0 border-y border-border py-4">
+    <h4 id={headingId} className="font-semibold">Historical Skill performance</h4>
+    <p id={descriptionId} className="mt-1 break-words text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+      Current history page {page} only. {skillName} percentages on a fixed 0–100% scale.
+      {" "}Unavailable observations leave gaps. Exact scores, dates and context details remain in the list below.
+    </p>
+    {points.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No available Skill observations on this history page; unavailable values are not zero scores.</p> : <>
+      <div className="mt-4 grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)] gap-1">
+        <div aria-hidden="true" className="relative text-xs tabular-nums text-muted-foreground">
+          {[100, 50, 0].map((value) => <span key={value} className="absolute left-0 -translate-y-1/2" style={{ top: `${(176 - value * 1.6) / 2}%` }}>{value}%</span>)}
+        </div>
+        <div className="relative min-w-0">
+          <svg role="img" aria-label={`Historical Skill performance for ${skillName}`} aria-describedby={descriptionId}
+            viewBox="0 0 600 200" preserveAspectRatio="none" className="block h-52 w-full text-sky-700 sm:h-60 dark:text-sky-400">
+            {[0, 50, 100].map((value) => <line key={value} x1="16" x2="584" y1={176 - value * 1.6} y2={176 - value * 1.6}
+              className="stroke-slate-200 dark:stroke-slate-700" vectorEffect="non-scaling-stroke" />)}
+            {segments.filter((run) => run.length > 1).map((run) => <polyline key={run[0]} points={run.join(" ")}
+              fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />)}
+            {points.map(({ item, score, x, y }) => <circle key={item.context.id} data-context-id={item.context.id} cx={x} cy={y} r="3"
+              fill="currentColor" stroke="currentColor" vectorEffect="non-scaling-stroke">
+              <title>{`${item.context.assessment.title}, context ${item.context.id}, created ${item.context.created_at}: ${score.earned}/${score.possible} points, ${score.percentage}%, ${score.level}`}</title>
+            </circle>)}
+          </svg>
+          {/* HTML labels stay legible on mobile. Dense pages use the full text
+              list below instead of overlapping dozens of point labels. */}
+          {results.length <= 6 ? <div aria-hidden="true">
+            {points.map(({ item, score, x, y }) => <span key={item.context.id} className="absolute whitespace-nowrap text-xs font-semibold tabular-nums text-foreground"
+              style={{ left: `${x / 6}%`, top: `${y / 2}%`, transform: `translate(${x === 16 ? "0" : x === 584 ? "-100%" : "-50%"}, ${score.percentage >= 90 ? "8px" : "calc(-100% - 8px)"})` }}>{score.percentage}%</span>)}
+          </div> : null}
+        </div>
+      </div>
+      {points.length === 1 ? <p className="mt-2 text-sm text-muted-foreground">One available observation; no trend line is shown.</p> : null}
+      <figcaption className="mt-2 text-xs leading-5 text-muted-foreground">Assessment contexts, oldest to newest. Horizontal spacing shows context order, not elapsed time. Lines join adjacent available observations only.</figcaption>
+    </>}
+  </figure>;
+}
+
 function SkillHistoryContent({ id, teachingClassId, contextId, skillId, skillName, accessLost, onClose }: TeacherClassSkillHistoryProps) {
   const [page, setPage] = useState(1);
   const load = useCallback(async (signal: AbortSignal) => {
@@ -66,13 +130,14 @@ function SkillHistoryContent({ id, teachingClassId, contextId, skillId, skillNam
     </div> : null}
     {data ? <>
       <p className="mt-3 text-xs leading-5 text-muted-foreground">Recalculated as of <time dateTime={data.as_of}>{timestamp(data.as_of)}</time>.</p>
+      {data.results.length > 0 ? <SkillHistoryChart results={data.results} page={data.page} skillName={skillName} /> : null}
       {data.results.length === 0 ? <div className="mt-4 space-y-3">
         <p className="text-sm">{data.page === 1 ? "No historical assessment contexts returned on this page." : "No observations on this page. Available contexts may have changed."}</p>
         {data.page > 1 ? <Button variant="outline" className="min-h-11" onClick={() => setPage(1)}>Return to first history page</Button> : null}
       </div> : <ol aria-label="Historical assessment observations" className="mt-4 divide-y divide-border">
         {data.results.map((item) => <li key={item.context.id} className="min-w-0 space-y-2 py-4">
           <h4 className="break-words font-semibold [overflow-wrap:anywhere]">{item.context.assessment.title}</h4>
-          <p className="text-xs leading-5 text-muted-foreground">{item.context.assessment.status} · Context created: <time dateTime={item.context.created_at}>{timestamp(item.context.created_at)}</time></p>
+          <p className="text-xs leading-5 text-muted-foreground">Context {item.context.id} · {item.context.assessment.status} · Context created: <time dateTime={item.context.created_at}>{timestamp(item.context.created_at)}</time></p>
           <p className="break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">Historical assignment snapshot: {item.context.academic_year.name} · {item.context.section.name} · {item.context.grade_level.name} · {item.context.subject.name}</p>
           <p className="text-xs leading-5 text-muted-foreground">Roster reference date: <time dateTime={item.context.roster_reference_date}>{item.context.roster_reference_date}</time></p>
           <dl className="grid grid-cols-1 gap-2 py-2 text-sm sm:grid-cols-3">
