@@ -20,7 +20,7 @@ from .question_generation_providers import Provider
 from .question_generation_providers import ProviderConfig
 from .question_generation_providers import ProviderFailure
 from .question_generation_providers import QuestionProviderAdapter
-from .test_ai_question_draft_provider import VALID_BATCH
+from .test_ai_question_draft_provider import DUPLICATED_OPTIONS_DRAFT, VALID_BATCH
 
 
 CONFIG = {
@@ -98,6 +98,32 @@ class ConfigurationTests(SimpleTestCase):
 
 @override_settings(**CONFIG)
 class CoordinatorTests(SimpleTestCase):
+    async def test_embedded_option_block_fails_over_with_truthful_backup_source(self):
+        for successful in (Provider.GROQ, Provider.CEREBRAS):
+            hosts = []
+
+            def handler(request):
+                hosts.append(request.url.host)
+                provider = {
+                    "generativelanguage.googleapis.com": Provider.GEMINI,
+                    "api.groq.com": Provider.GROQ,
+                    "api.cerebras.ai": Provider.CEREBRAS,
+                }[request.url.host]
+                raw = None if provider is successful else json.dumps({"drafts": [DUPLICATED_OPTIONS_DRAFT]})
+                return response(envelope(provider, text=raw))
+
+            with self.subTest(provider=successful), patch(
+                "assessments.question_generation_providers.httpx.AsyncHTTPTransport",
+                side_effect=lambda **kwargs: httpx.MockTransport(handler),
+            ):
+                result = await generate_question_batch(REQUEST)
+                self.assertIs(result.source, successful)
+                self.assertEqual(result.drafts, VALID_BATCH["drafts"])
+                expected = ["generativelanguage.googleapis.com", "api.groq.com"]
+                if successful is Provider.CEREBRAS:
+                    expected.append("api.cerebras.ai")
+                self.assertEqual(hosts, expected)
+
     async def test_exact_order_and_one_attempt_each(self):
         calls = []
 
@@ -166,7 +192,7 @@ class CoordinatorTests(SimpleTestCase):
 
     async def test_shared_schema_rejection_is_identical_for_all_providers(self):
         invalids = []
-        for edit in ("extra", "count", "duplicate", "correct", "boolean", "length"):
+        for edit in ("extra", "count", "duplicate", "correct", "boolean", "length", "embedded_options"):
             batch = copy.deepcopy(VALID_BATCH)
             draft = batch["drafts"][0]
             if edit == "extra":
@@ -179,6 +205,8 @@ class CoordinatorTests(SimpleTestCase):
                 draft["choices"][0]["is_correct"] = True
             elif edit == "boolean":
                 draft["choices"][0]["is_correct"] = "false"
+            elif edit == "embedded_options":
+                batch["drafts"][0] = copy.deepcopy(DUPLICATED_OPTIONS_DRAFT)
             else:
                 draft["prompt"] = "x" * 501
             invalids.append(batch)

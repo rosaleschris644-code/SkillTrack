@@ -6,6 +6,8 @@ Gemini or from the deterministic fallback — is well-formed. Nothing else may
 accept or return draft content that has not passed through here.
 """
 
+import re
+
 MAX_PROMPT_LENGTH = 500
 MAX_EXPLANATION_LENGTH = 400
 MAX_CHOICE_LENGTH = 200
@@ -14,6 +16,11 @@ REQUIRED_CHOICE_COUNT = 4
 ALLOWED_BATCH_FIELDS = frozenset({"drafts"})
 ALLOWED_DRAFT_FIELDS = frozenset({"prompt", "explanation", "choices"})
 ALLOWED_CHOICE_FIELDS = frozenset({"text", "is_correct"})
+
+_ANSWER_LABEL_RE = re.compile(r"(?<!\S)(?:\(([A-D])\)|([A-D])[.):])(?=\s)", re.IGNORECASE)
+_STIMULUS_REFERENCE_RE = re.compile(
+    r"\b(?:list|quotation|quote|quoted|formula|equation|table|diagram|labels?)\b", re.IGNORECASE,
+)
 
 
 class AiQuestionDraftContentError(Exception):
@@ -82,6 +89,37 @@ def _clean_choices(value):
     return cleaned
 
 
+def _has_duplicated_answer_block(prompt, choices):
+    """Recognize only a terminal A-D block immediately following a question.
+
+    All four labeled texts must exactly repeat the structured choices, allowing
+    case/whitespace differences and reordering. Punctuation is significant.
+    Comparison never rewrites returned text. Length limits apply before this
+    bounded scan. Partial/nonterminal blocks, prose after D, and stems without
+    a question-mark boundary are deliberately left for Teacher review. Explicit
+    references to lists, quotations, formulas, or labeled stimuli are also
+    ambiguous; this is not a semantic classifier for educational content.
+    """
+    labels = list(_ANSWER_LABEL_RE.finditer(prompt))
+    if len(labels) < REQUIRED_CHOICE_COUNT:
+        return False
+    block = labels[-REQUIRED_CHOICE_COUNT:]
+    if [(match.group(1) or match.group(2)).upper() for match in block] != list("ABCD"):
+        return False
+    stem = prompt[:block[0].start()].rstrip()
+    if not stem.endswith("?") or _STIMULUS_REFERENCE_RE.search(stem):
+        return False
+    expected = [" ".join(choice["text"].split()).casefold() for choice in choices]
+    # Whitespace-equivalent choices are ambiguous; do not broaden uniqueness rules.
+    if len(set(expected)) != REQUIRED_CHOICE_COUNT:
+        return False
+    embedded = []
+    for index, match in enumerate(block):
+        end = block[index + 1].start() if index + 1 < len(block) else len(prompt)
+        embedded.append(" ".join(prompt[match.end():end].split()).casefold())
+    return sorted(embedded) == sorted(expected)
+
+
 def validate_question_draft(value):
     """Validate and normalise one question draft.
 
@@ -90,7 +128,8 @@ def validate_question_draft(value):
     ``KeyError``/``TypeError`` — on any violation: unknown top-level fields,
     missing fields, wrong types, blank/oversized text, a choice count other
     than exactly four, zero or multiple correct choices, and duplicate
-    choices (compared trimmed and case-insensitively).
+    choices (compared trimmed and case-insensitively), or an unmistakable
+    repeated answer-option block in the stem.
     """
     if not isinstance(value, dict):
         raise AiQuestionDraftContentError("Each draft must be an object.")
@@ -108,6 +147,8 @@ def validate_question_draft(value):
         value["explanation"], field="explanation", max_length=MAX_EXPLANATION_LENGTH,
     )
     choices = _clean_choices(value["choices"])
+    if _has_duplicated_answer_block(prompt, choices):
+        raise AiQuestionDraftContentError("Answer choices must not be repeated in the question stem.")
 
     return {"prompt": prompt, "explanation": explanation, "choices": choices}
 

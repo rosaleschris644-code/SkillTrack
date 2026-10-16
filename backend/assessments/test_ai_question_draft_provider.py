@@ -35,8 +35,69 @@ VALID_DRAFT = {
 
 VALID_BATCH = {"drafts": [VALID_DRAFT]}
 
+DUPLICATED_OPTIONS_DRAFT = {
+    "prompt": "What is 2 + 3? A. 4 B. 5 C. 6 D. 7",
+    "explanation": "Adding 2 and 3 gives 5.",
+    "choices": [
+        {"text": str(value), "is_correct": value == 5} for value in (4, 5, 6, 7)
+    ],
+}
+
 
 class QuestionDraftContentValidatorTests(SimpleTestCase):
+    def test_repeated_complete_answer_blocks_are_rejected(self):
+        prompts = (
+            "What is 2 + 3? A. 4 B. 5 C. 6 D. 7",
+            "What is 2 + 3?\nA) 4\nB) 5\nC) 6\nD) 7",
+            "What is 2 + 3?\n(A) 4\n(B) 5\n(C) 6\n(D) 7",
+            "What is 2 + 3? a: 4\tb: 5\nc: 6\nd: 7",
+            "What is 2 + 3? A. 7 B. 6 C. 5 D. 4",
+        )
+        for prompt in prompts:
+            with self.subTest(prompt=prompt), self.assertRaises(AiQuestionDraftContentError):
+                validate_question_draft({**DUPLICATED_OPTIONS_DRAFT, "prompt": prompt})
+
+    def test_repeated_option_comparison_allows_case_and_whitespace_differences(self):
+        draft = {
+            **DUPLICATED_OPTIONS_DRAFT,
+            "prompt": "What do plants absorb? A) CARBON\n dioxide B) Oxygen C) Water vapor D) Helium",
+            "choices": [
+                {"text": text, "is_correct": index == 0}
+                for index, text in enumerate(("Carbon dioxide", "Oxygen", "Water vapor", "Helium"))
+            ],
+        }
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft(draft)
+
+    def test_educational_references_and_ambiguous_blocks_are_not_rewritten_or_rejected(self):
+        prompts = (
+            "What is 2 + 3?",
+            "Does 5 exceed 4?",
+            "If A = 4, B = 5, C = 6, and D = 7, what is B?",
+            'Which value appears in the quotation "A. 4 B. 5 C. 6 D. 7"?',
+            "A. 4 B. 5 C. 6 D. 7\nWhich value is largest?",
+            "Which number in this list is largest? A. 4 B. 5 C. 6 D. 7",
+            "Which label has the greatest value? A. 4 B. 5 C. 6 D. 7",
+            "What does this formula imply? A. 4 B. 5 C. 6 D. 7",
+            "Why are answer choices labeled A-D?",
+            "What is 2 + 3? A. 4 B. 5 C. 6",
+            "What is 2 + 3? A. 1 B. 2 C. 3 D. 4",
+            "What is 2 + 3? A. 4 C. 5 B. 6 D. 7",
+            "What is 2 + 3? A. 4 B. 5 C. 6 D. 7. Explain your reasoning.",
+            "Consider these measurements: A. 4 B. 5 C. 6 D. 7",
+        )
+        for prompt in prompts:
+            with self.subTest(prompt=prompt):
+                draft = {**DUPLICATED_OPTIONS_DRAFT, "prompt": prompt}
+                self.assertEqual(validate_question_draft(draft), draft)
+
+    def test_embedded_block_rejects_whole_batch_without_modifying_input(self):
+        batch = {"drafts": [VALID_DRAFT, DUPLICATED_OPTIONS_DRAFT]}
+        original = json.dumps(batch)
+        with self.assertRaises(AiQuestionDraftContentError):
+            validate_question_draft_batch(batch, expected_count=2)
+        self.assertEqual(json.dumps(batch), original)
+
     def test_valid_draft_passes(self):
         cleaned = validate_question_draft(VALID_DRAFT)
         self.assertEqual(cleaned["prompt"], VALID_DRAFT["prompt"])
@@ -155,6 +216,17 @@ class SkillCodeForTests(SimpleTestCase):
 
 
 class BuildGenerationPromptTests(SimpleTestCase):
+    def test_prompt_requires_stem_only_and_separate_choices_and_explanation(self):
+        prompt = build_generation_prompt(
+            topic="Arithmetic", learner_level="Grade 7", skill_name="Addition",
+            skill_code="ADDITION", difficulty="easy", count=1,
+        )
+        instructions = prompt.split("\n\nGeneration input:\n")[0]
+        self.assertIn("prompt field must contain only the question stem", instructions)
+        self.assertIn("never answer choices or labeled A-D options", instructions)
+        self.assertIn("answer options only in the choices array", instructions)
+        self.assertIn("explanations only in the explanation field", instructions)
+
     def test_selected_skill_takes_priority_over_broad_topic_with_or_without_curriculum(self):
         for curriculum in (None, {"subject": "Mathematics", "grade_level": "Grade 7"}):
             with self.subTest(curriculum=curriculum):
@@ -738,6 +810,33 @@ class GenerateWithGeminiTests(SimpleTestCase):
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
 class GenerateQuestionDraftsOrchestrationTests(SimpleTestCase):
+    def test_embedded_options_use_validated_topic_fallback_for_both_flags(self):
+        from .question_generation_providers import Provider, QuestionProviderAdapter
+        from .question_generation_safeguards import LocalSafeguards
+
+        bad_batch = json.dumps({"drafts": [VALID_DRAFT, DUPLICATED_OPTIONS_DRAFT]})
+        for enabled in (False, True):
+            config = {
+                f"{provider.value}_{field}": "test-key" if field == "API_KEY" else "test-model"
+                for provider in Provider for field in ("API_KEY", "MODEL")
+            }
+            client = MagicMock()
+            client.models.generate_content.return_value.text = bad_batch
+            with self.subTest(enabled=enabled), override_settings(
+                AI_QUESTION_MULTI_PROVIDER_ENABLED=enabled, **config,
+            ), patch("assessments.question_generation_safeguards._state", LocalSafeguards()), patch(
+                "assessments.ai_question_drafts._gemini_client", return_value=(client, "test-model"),
+            ), patch.object(QuestionProviderAdapter, "generate", AsyncMock(return_value=bad_batch)):
+                drafts, source, reason = generate_question_drafts(
+                    topic="Arithmetic", learner_level="Grade 7", skill_name="Addition",
+                    skill_code="ADDITION", difficulty="easy", count=2,
+                )
+                self.assertEqual(source, "RULE_BASED")
+                self.assertEqual(reason, FALLBACK_REASON_INVALID_SCHEMA)
+                self.assertEqual(validate_question_draft_batch({"drafts": drafts}, expected_count=2), drafts)
+                self.assertNotIn(VALID_DRAFT, drafts)
+                self.assertNotIn(DUPLICATED_OPTIONS_DRAFT, drafts)
+
     @override_settings(GEMINI_API_KEY="", GEMINI_MODEL="")
     def test_missing_configuration_falls_back_truthfully(self):
         drafts, source, fallback_reason = generate_question_drafts(
