@@ -2,9 +2,10 @@
 
 import { CircleAlert, FileText, LoaderCircle, RotateCw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { useAuth } from "@/components/auth/use-auth";
 import { Button } from "@/components/ui/button";
 import {
   createParentReportRequest,
@@ -48,12 +49,22 @@ type Phase =
     };
 
 export function ParentReportsListPage() {
+  const { user } = useAuth();
+  return <ParentReportsListContent key={`${user?.id}:${user?.role}`} />;
+}
+
+function ParentReportsListContent() {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
   const [pendingSubmissionId, setPendingSubmissionId] = useState<
     number | null
   >(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const [isReconciling, setIsReconciling] = useState(false);
+  const uncertainRef = useRef(false);
+  const mutationRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => mutationRef.current?.abort(), []);
 
   // Render-time reset (React's documented pattern for adjusting state from a
   // changed prop/key) rather than an unconditional setState in the effect
@@ -92,6 +103,11 @@ export function ParentReportsListPage() {
           students: studentsOutcome.data,
           results: resultsOutcome.data,
         });
+        if (uncertainRef.current) {
+          uncertainRef.current = false;
+          setIsReconciling(false);
+          setRequestError("The list has been refreshed. Check the current request status below.");
+        }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -102,22 +118,36 @@ export function ParentReportsListPage() {
   }, [reloadKey]);
 
   async function handleRequest(submissionId: number) {
+    if (mutationRef.current || uncertainRef.current) return;
+    const controller = new AbortController();
+    mutationRef.current = controller;
     setPendingSubmissionId(submissionId);
     setRequestError(null);
-    const controller = new AbortController();
-    const result = await createParentReportRequest(
-      submissionId,
-      controller.signal,
-    );
-    setPendingSubmissionId(null);
-    if (!result.ok) {
+    try {
+      const result = await createParentReportRequest(submissionId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!result.ok) {
+        setRequestError(
+          result.error?.detail ??
+            "We could not submit this request. Please try again.",
+        );
+        return;
+      }
+      setReloadKey((value) => value + 1);
+    } catch {
+      if (controller.signal.aborted) return;
+      // A lost response is not proof the POST failed. Permit only a GET until
+      // a fresh authorized list confirms which actions are still available.
+      uncertainRef.current = true;
+      setIsReconciling(true);
       setRequestError(
-        result.error?.detail ??
-          "We could not submit this request. Please try again.",
+        "We could not confirm whether your request was processed. Refresh status before trying again.",
       );
-      return;
+      setReloadKey((value) => value + 1);
+    } finally {
+      if (mutationRef.current === controller) mutationRef.current = null;
+      if (!controller.signal.aborted) setPendingSubmissionId(null);
     }
-    setReloadKey((value) => value + 1);
   }
 
   let content: React.ReactNode;
@@ -132,7 +162,7 @@ export function ParentReportsListPage() {
           aria-hidden="true"
           className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
-        Loading your reports.
+        {isReconciling ? "Checking report request status." : "Loading your reports."}
       </div>
     );
   } else if (phase.kind === "error") {
@@ -157,7 +187,7 @@ export function ParentReportsListPage() {
           className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
-          Try again
+          {isReconciling ? "Refresh status" : "Try again"}
         </Button>
       </section>
     );
@@ -203,7 +233,7 @@ export function ParentReportsListPage() {
                   <Button
                     type="button"
                     size="sm"
-                    disabled={pendingSubmissionId === result.id}
+                    disabled={pendingSubmissionId !== null || isReconciling}
                     onClick={() => void handleRequest(result.id)}
                     aria-label={`Request report for ${result.assessment_title}`}
                     className="min-h-10 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"

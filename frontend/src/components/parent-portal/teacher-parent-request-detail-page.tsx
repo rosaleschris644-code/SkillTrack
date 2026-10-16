@@ -1,9 +1,10 @@
 "use client";
 
 import { Check, CircleAlert, LoaderCircle, RotateCw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { useAuth } from "@/components/auth/use-auth";
 import { Button } from "@/components/ui/button";
 import {
   approveParentReportRequest,
@@ -61,6 +62,13 @@ interface TeacherParentRequestDetailPageProps {
 }
 
 export function TeacherParentRequestDetailPage({
+  requestId,
+}: TeacherParentRequestDetailPageProps) {
+  const { user } = useAuth();
+  return <TeacherParentRequestContent key={`${user?.id}:${user?.role}:${requestId}`} requestId={requestId} />;
+}
+
+function TeacherParentRequestContent({
   requestId: rawRequestId,
 }: TeacherParentRequestDetailPageProps) {
   const requestId = parsePositiveResourceId(rawRequestId);
@@ -68,7 +76,12 @@ export function TeacherParentRequestDetailPage({
   const [reloadKey, setReloadKey] = useState(0);
   const [isReviewing, setIsReviewing] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [isReconciling, setIsReconciling] = useState(false);
+  const uncertainRef = useRef(false);
+  const mutationRef = useRef<AbortController | null>(null);
   const effectiveKey = `${requestId}::${reloadKey}`;
+
+  useEffect(() => () => mutationRef.current?.abort(), []);
 
   // Render-time reset (React's documented pattern for adjusting state from a
   // changed prop/key) rather than an unconditional setState in the effect
@@ -93,6 +106,11 @@ export function TeacherParentRequestDetailPage({
             ? { kind: "loaded", request: result.data }
             : { kind: "error", message: describeError(result.status) },
         );
+        if (result.ok && uncertainRef.current) {
+          uncertainRef.current = false;
+          setIsReconciling(false);
+          setReviewError("The request status has been refreshed.");
+        }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -103,22 +121,36 @@ export function TeacherParentRequestDetailPage({
   }, [requestId, reloadKey]);
 
   async function handleReview(action: "approve" | "reject") {
-    if (!requestId) return;
+    if (!requestId || mutationRef.current || uncertainRef.current) return;
+    const controller = new AbortController();
+    mutationRef.current = controller;
     setIsReviewing(true);
     setReviewError(null);
-    const controller = new AbortController();
-    const result = await (action === "approve"
-      ? approveParentReportRequest(requestId, controller.signal)
-      : rejectParentReportRequest(requestId, controller.signal));
-    setIsReviewing(false);
-    if (!result.ok) {
+    try {
+      const result = await (action === "approve"
+        ? approveParentReportRequest(requestId, controller.signal)
+        : rejectParentReportRequest(requestId, controller.signal));
+      if (controller.signal.aborted) return;
+      if (!result.ok) {
+        setReviewError(
+          result.error?.detail ??
+            "We could not update this request. Please try again.",
+        );
+        return;
+      }
+      setPhase({ kind: "loaded", request: result.data });
+    } catch {
+      if (controller.signal.aborted) return;
+      uncertainRef.current = true;
+      setIsReconciling(true);
       setReviewError(
-        result.error?.detail ??
-          "We could not update this request. Please try again.",
+        "We could not confirm whether your decision was processed. Refresh status before trying again.",
       );
-      return;
+      setReloadKey((value) => value + 1);
+    } finally {
+      if (mutationRef.current === controller) mutationRef.current = null;
+      if (!controller.signal.aborted) setIsReviewing(false);
     }
-    setPhase({ kind: "loaded", request: result.data });
   }
 
   let content: React.ReactNode;
@@ -152,7 +184,7 @@ export function TeacherParentRequestDetailPage({
           aria-hidden="true"
           className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
         />
-        Loading request.
+        {isReconciling ? "Checking request status." : "Loading request."}
       </div>
     );
   } else if (phase.kind === "error") {
@@ -167,6 +199,7 @@ export function TeacherParentRequestDetailPage({
           <div>
             <h2 className="font-semibold">Request unavailable</h2>
             <p className="mt-1 text-sm leading-6">{phase.message}</p>
+            {isReconciling ? <p className="mt-2 text-sm leading-6">{reviewError}</p> : null}
           </div>
         </div>
         <Button
@@ -177,7 +210,7 @@ export function TeacherParentRequestDetailPage({
           className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
-          Try again
+          {isReconciling ? "Refresh status" : "Try again"}
         </Button>
       </section>
     );
@@ -235,7 +268,7 @@ export function TeacherParentRequestDetailPage({
           <div className="mt-6 flex flex-wrap gap-3 border-t border-border pt-6">
             <Button
               type="button"
-              disabled={isReviewing}
+              disabled={isReviewing || isReconciling}
               onClick={() => void handleReview("approve")}
               className="h-11 rounded-xl bg-emerald-700 px-5 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
             >
@@ -245,7 +278,7 @@ export function TeacherParentRequestDetailPage({
             <Button
               type="button"
               variant="outline"
-              disabled={isReviewing}
+              disabled={isReviewing || isReconciling}
               onClick={() => void handleReview("reject")}
               className="h-11 rounded-xl border-red-300 bg-white px-5 text-red-900 hover:bg-red-50 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
             >

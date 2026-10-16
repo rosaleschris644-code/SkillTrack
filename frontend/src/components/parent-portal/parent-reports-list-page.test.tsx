@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockLoadLinkedStudents = vi.fn();
 const mockLoadReportableResults = vi.fn();
 const mockCreateRequest = vi.fn();
+const mockAuth = vi.hoisted(() => ({ user: { id: 4, role: "PARENT" } }));
+
+vi.mock("@/components/auth/use-auth", () => ({ useAuth: () => mockAuth }));
 
 vi.mock("@/lib/parent-portal/client", () => ({
   loadLinkedStudents: (...args: unknown[]) =>
@@ -60,12 +63,148 @@ const RESULT_APPROVED = {
 };
 
 beforeEach(() => {
+  mockAuth.user = { id: 4, role: "PARENT" };
   mockLoadLinkedStudents.mockReset();
   mockLoadReportableResults.mockReset();
   mockCreateRequest.mockReset();
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 describe("ParentReportsListPage", () => {
+  function loadInitialResult() {
+    mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [STUDENT] });
+    mockLoadReportableResults.mockResolvedValueOnce({ ok: true, status: 200, data: [RESULT_NO_REQUEST] });
+  }
+
+  it("reconciles a rejected POST to an absent request without retrying it", async () => {
+    loadInitialResult();
+    mockLoadReportableResults.mockResolvedValueOnce({ ok: true, status: 200, data: [RESULT_NO_REQUEST] });
+    mockCreateRequest.mockRejectedValue(new TypeError("Private network diagnostics"));
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: /request report/i }));
+    expect(await screen.findByText("The list has been refreshed. Check the current request status below."))
+      .toHaveAttribute("role", "alert");
+    expect(screen.getByRole("button", { name: /request report/i })).toBeEnabled();
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+    expect(mockCreateRequest.mock.calls[0][0]).toBe(17);
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Private network diagnostics/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["PENDING", "Waiting for Teacher review", "View request"],
+    ["APPROVED", "Report ready", "View report"],
+    ["REJECTED", "Report not approved", "View request"],
+  ])("uses the reconciled %s state after a lost creation response", async (status, label, action) => {
+    loadInitialResult();
+    mockLoadReportableResults.mockResolvedValueOnce({
+      ok: true, status: 200, data: [{ ...RESULT_NO_REQUEST, request_id: 41, request_status: status }],
+    });
+    mockCreateRequest.mockRejectedValue(new TypeError("Lost response"));
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: /request report/i }));
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: `${action} for Fractions Quiz (Sam Student)` }))
+      .toHaveAttribute("href", "/workspace/reports/41");
+    expect(screen.queryByRole("button", { name: /request report/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/80%|8\/10/)).not.toBeInTheDocument();
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["rejection", 401, 403, 404, 502, 503])("offers GET-only status refresh if reconciliation fails with %s", async (failure) => {
+    loadInitialResult();
+    if (failure === "rejection") mockLoadReportableResults.mockRejectedValueOnce(new TypeError("Offline"));
+    else mockLoadReportableResults.mockResolvedValueOnce({ ok: false, status: failure });
+    mockCreateRequest.mockRejectedValue(new TypeError("Lost response"));
+    const refresh = deferred<unknown>();
+    mockLoadReportableResults.mockReturnValueOnce(refresh.promise);
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: /request report/i }));
+    const refreshButton = await screen.findByRole("button", { name: "Refresh status" });
+    expect(screen.getByText(/could not confirm whether your request was processed/)).toHaveAttribute("role", "alert");
+    expect(screen.queryByRole("button", { name: /request report/i })).not.toBeInTheDocument();
+    refreshButton.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking report request status.");
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+    await act(async () => refresh.resolve({ ok: true, status: 200, data: [{ ...RESULT_PENDING, id: 17 }] }));
+    expect(await screen.findByText("Waiting for Teacher review")).toBeInTheDocument();
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(3);
+  });
+
+  it("locks all creation actions synchronously until the in-flight POST settles", async () => {
+    mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [STUDENT] });
+    mockLoadReportableResults.mockResolvedValue({ ok: true, status: 200, data: [RESULT_NO_REQUEST, { ...RESULT_NO_REQUEST, id: 18, assessment_title: "Other Quiz" }] });
+    const post = deferred<unknown>();
+    mockCreateRequest.mockReturnValue(post.promise);
+    render(<ParentReportsListPage />);
+    const first = await screen.findByRole("button", { name: "Request report for Fractions Quiz" });
+    const second = screen.getByRole("button", { name: "Request report for Other Quiz" });
+    act(() => { first.click(); second.click(); first.click(); });
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+    expect(first).toBeDisabled();
+    expect(second).toBeDisabled();
+    await act(async () => post.resolve({ ok: false, status: 503, error: null }));
+    expect(first).toBeEnabled();
+    expect(second).toBeEnabled();
+  });
+
+  it("aborts an unmounted POST and ignores its later rejection", async () => {
+    loadInitialResult();
+    const post = deferred<unknown>();
+    mockCreateRequest.mockReturnValue(post.promise);
+    const user = userEvent.setup();
+    const view = render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: /request report/i }));
+    const signal = mockCreateRequest.mock.calls[0][1] as AbortSignal;
+    view.unmount();
+    expect(signal.aborted).toBe(true);
+    await act(async () => post.reject(new TypeError("Late rejection")));
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards an old Parent's reconciliation when the authenticated identity changes", async () => {
+    loadInitialResult();
+    const oldRefresh = deferred<unknown>();
+    mockLoadReportableResults.mockReturnValueOnce(oldRefresh.promise);
+    mockCreateRequest.mockRejectedValue(new TypeError("Lost response"));
+    const user = userEvent.setup();
+    const view = render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: /request report/i }));
+    await screen.findByText("Checking report request status.");
+    const signal = mockLoadReportableResults.mock.calls[1][0] as AbortSignal;
+    mockAuth.user = { id: 9, role: "PARENT" };
+    mockLoadReportableResults.mockResolvedValueOnce({ ok: true, status: 200, data: [] });
+    view.rerender(<ParentReportsListPage />);
+    expect(signal.aborted).toBe(true);
+    expect(await screen.findByText(/No submitted results/)).toBeInTheDocument();
+    await act(async () => oldRefresh.resolve({ ok: true, status: 200, data: [RESULT_APPROVED] }));
+    expect(screen.queryByText("Report ready")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fractions Quiz")).not.toBeInTheDocument();
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 403, 404, 409, 502, 503])("preserves known POST HTTP %s errors and releases the action", async (status) => {
+    loadInitialResult();
+    mockCreateRequest.mockResolvedValue({ ok: false, status, error: { code: "safe", detail: "Safe response error." } });
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: /request report/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Safe response error.");
+    expect(screen.getByRole("button", { name: /request report/i })).toBeEnabled();
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(1);
+  });
+
   it("uses a compact page introduction and links back to the dashboard", () => {
     mockLoadLinkedStudents.mockReturnValue(new Promise(() => {}));
     mockLoadReportableResults.mockReturnValue(new Promise(() => {}));
