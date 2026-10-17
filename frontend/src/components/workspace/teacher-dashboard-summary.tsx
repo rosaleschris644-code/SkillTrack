@@ -18,6 +18,7 @@ import { loadTeacherDashboardSummary } from "@/lib/assessments/client";
 import type {
   TeacherDashboardActiveAssessment,
   TeacherDashboardAnalyticsSummary,
+  TeacherDashboardActivitySummary,
   TeacherDashboardExpandedSummary,
   TeacherDashboardSkillPerformance,
   TeacherDashboardSummary,
@@ -597,6 +598,25 @@ function SkillPerformanceItems({ skills }: { skills: TeacherDashboardSkillPerfor
 
 function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSummary }) {
   const activityLabels = { SUBMITTED: "Submitted", SCORED: "Scored", RESULT_PUBLISHED: "Result published" };
+  const hasEvents = (value: TeacherDashboardAnalyticsSummary): value is TeacherDashboardActivitySummary => "activity_events" in value;
+  const events = hasEvents(summary) ? summary.activity_events : null;
+  const eventLabels = { SUBMISSION_RECEIVED: "Submission received", PARENT_REPORT_APPROVED: "Parent report approved", PARENT_REPORT_REJECTED: "Parent report rejected" };
+  const activityRows = events !== null ? events.map((item) => {
+    const receipt = item.event_type === "SUBMISSION_RECEIVED";
+    return {
+      key: `${item.event_type}:${item.source_id}`, title: item.assessment_title,
+      label: eventLabels[item.event_type], at: item.occurred_at,
+      status: receipt ? `Current status: ${activityLabels[item.submission_status]}` : null,
+      href: receipt ? `/workspace/assessments/assign/${item.assessment_id}/results` : `/workspace/parent-requests/${item.source_id}`,
+      action: receipt ? "View assessment results" : "View request",
+      accessibleAction: receipt ? `View assessment results for ${item.assessment_title}, submission ${item.source_id}` : `View Parent request ${item.source_id} for ${item.assessment_title}`,
+    };
+  }) : summary.recent_activity.map((item) => ({
+    key: `SUBMISSION_RECEIVED:${item.submission_id}`, title: item.assessment_title,
+    label: activityLabels[item.status], at: item.submitted_at, status: null,
+    href: `/workspace/assessments/assign/${item.assessment_id}/results`, action: "View assessment results",
+    accessibleAction: `View assessment results for ${item.assessment_title}, submission ${item.submission_id}`,
+  }));
   return (
     <section aria-labelledby="teacher-analytics-heading" className="min-w-0 border-t border-[#d1deea] pt-6 lg:col-span-12 dark:border-sky-900/60">
       <h2 id="teacher-analytics-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent assessment insights</h2>
@@ -623,25 +643,27 @@ function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSumma
         </section>
         <section aria-labelledby="teacher-recent-activity-heading" className={`${analyticsPanelClass} lg:col-span-12`}>
           <h3 id="teacher-recent-activity-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent activity</h3>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">Latest submissions across your assessments, newest first. Dates show when each submission was made.</p>
-          {summary.recent_activity.length > 0 ? (
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{events !== null
+            ? "Recent submission receipts and Parent report decisions, newest first. Dates show when each event occurred."
+            : "Latest submissions across your assessments, newest first. Dates show when each submission was made."}</p>
+          {activityRows.length > 0 ? (
             <ul className="mt-4 divide-y divide-slate-200 dark:divide-slate-800">
-              {summary.recent_activity.map((item) => (
-                <li key={item.submission_id} className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              {activityRows.map((item) => (
+                <li key={item.key} className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                   <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-foreground">{item.assessment_title}</p>
+                    <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground">{item.title}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-xs font-medium text-sky-800 dark:text-sky-300">{activityLabels[item.status]}</span>
-                      <time dateTime={item.submitted_at} className="text-xs text-muted-foreground">{analyticsDate(item.submitted_at)}</time>
+                      <span className="text-xs font-medium text-sky-800 dark:text-sky-300">{item.label}</span>
+                      <time dateTime={item.at} className="text-xs text-muted-foreground">{analyticsDate(item.at)}</time>
                     </div>
+                    {item.status ? <p className="mt-1 text-xs text-muted-foreground">{item.status}</p> : null}
                   </div>
-                  <Link href={`/workspace/assessments/assign/${item.assessment_id}/results`}
-                    aria-label={`View assessment results for ${item.assessment_title}, submission ${item.submission_id}`}
-                    className={`${analyticsLinkClass} w-fit`}>View assessment results</Link>
+                  <Link href={item.href} aria-label={item.accessibleAction}
+                    className={`${analyticsLinkClass} w-fit`}>{item.action}</Link>
                 </li>
               ))}
             </ul>
-          ) : <p className="mt-5 text-sm leading-6 text-muted-foreground">No submissions yet.</p>}
+          ) : <p className="mt-5 text-sm leading-6 text-muted-foreground">{events !== null ? "No recent submissions or report decisions." : "No submissions yet."}</p>}
         </section>
       </div>
     </section>

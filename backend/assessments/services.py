@@ -42,6 +42,7 @@ from academics.models import AcademicYear, GradeLevel, Section, Subject
 from academics.models import StudentEnrollment, TeacherClassAssignment, TeachingClass
 from academics.services import _teacher_my_classes_queryset
 from academics.services import _require_active_teacher
+from parent_portal.models import ParentReportRequest
 
 from .models import Assessment
 from .models import AssessmentClassAssignment
@@ -3964,7 +3965,41 @@ def _teacher_dashboard_analytics(actor):
     }
 
 
-def get_teacher_dashboard_summary(actor) -> dict:
+def _teacher_dashboard_activity_events(actor, submissions):
+    """Merge at most ten metadata rows; status is not a transition timestamp.
+
+    Source IDs descend before the event-type rank so each source's top-five
+    query preserves the combined ordering. Ties never imply causal order.
+    """
+    events = [{
+        "event_type": "SUBMISSION_RECEIVED", "source_id": item["submission_id"],
+        "occurred_at": item["submitted_at"], "assessment_id": item["assessment_id"],
+        "assessment_title": item["assessment_title"], "submission_status": item["status"],
+    } for item in submissions]
+    decisions = ParentReportRequest.objects.filter(
+        submission__assignment__assessment__created_by=actor,
+        status__in=(ParentReportRequest.Status.APPROVED, ParentReportRequest.Status.REJECTED),
+        reviewed_at__isnull=False,
+        reviewed_by__isnull=False,
+    ).order_by("-reviewed_at", "-id").values(
+        "id", "status", "reviewed_at", "submission__assignment__assessment_id",
+        "submission__assignment__assessment__title",
+    )[:5]
+    events.extend({
+        "event_type": f"PARENT_REPORT_{item['status']}", "source_id": item["id"],
+        "occurred_at": item["reviewed_at"],
+        "assessment_id": item["submission__assignment__assessment_id"],
+        "assessment_title": item["submission__assignment__assessment__title"],
+        "submission_status": None,
+    } for item in decisions)
+    # Final tie-breaker is descending rank: rejected, approved, received.
+    ranks = {"SUBMISSION_RECEIVED": 0, "PARENT_REPORT_APPROVED": 1, "PARENT_REPORT_REJECTED": 2}
+    return sorted(events, key=lambda item: (
+        item["occurred_at"], item["source_id"], ranks[item["event_type"]],
+    ), reverse=True)[:5]
+
+
+def get_teacher_dashboard_summary(actor, *, include_activity_events=False) -> dict:
     """Owner-scoped operational data for the teacher/admin workspace landing.
 
     Every value is filtered to the actor's own assessments, the same
@@ -4086,7 +4121,7 @@ def get_teacher_dashboard_summary(actor) -> dict:
     for item in active_assessments:
         item["assessment_id"] = item.pop("id")
 
-    return {
+    summary = {
         **assessment_counts,
         "assignments_total": StudentAssessmentAssignment.objects.filter(
             assessment__created_by=actor,
@@ -4106,6 +4141,9 @@ def get_teacher_dashboard_summary(actor) -> dict:
         "active_assessments": active_assessments,
         **_teacher_dashboard_analytics(actor),
     }
+    if include_activity_events:
+        summary["activity_events"] = _teacher_dashboard_activity_events(actor, summary["recent_activity"])
+    return summary
 
 
 # Fixed, safe AI-draft-approval error codes and messages, following the same

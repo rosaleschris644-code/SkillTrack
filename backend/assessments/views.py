@@ -1877,8 +1877,14 @@ class TeacherDashboardSummaryView(APIView):
     permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
 
     def get(self, request):
-        summary = get_teacher_dashboard_summary(request.user)
-        return Response(TeacherDashboardSummarySerializer(summary).data)
+        # Unknown parameters retain the established default behavior. Only one
+        # explicit opt-in enables the new shape; never coerce falsey strings.
+        supplied = request.query_params.getlist("include_activity_events")
+        if supplied and supplied != ["1"]:
+            return Response({"detail": "Use include_activity_events=1 once."}, status=400,
+                            headers={"Cache-Control": "no-store"})
+        summary = get_teacher_dashboard_summary(request.user, include_activity_events=bool(supplied))
+        return Response(TeacherDashboardSummarySerializer(summary).data, headers={"Cache-Control": "no-store"})
 
 
 AI_DRAFT_INVALID_REQUEST_CODE = "ai_draft.invalid_request"

@@ -3,7 +3,103 @@ import { describe, expect, it } from "vitest";
 import {
   parseTeacherDashboardSummary,
   type TeacherDashboardAnalyticsSummary,
+  type TeacherDashboardActivitySummary,
 } from "@/lib/assessments/types";
+
+function withEvents(): TeacherDashboardActivitySummary {
+  return { ...valid(), activity_events: [
+    { event_type: "PARENT_REPORT_APPROVED", source_id: 9, occurred_at: "2026-10-14T00:00:00Z",
+      assessment_id: 7, assessment_title: "Reading", submission_status: null },
+    { event_type: "PARENT_REPORT_REJECTED", source_id: 8, occurred_at: "2026-10-13T00:00:00Z",
+      assessment_id: 7, assessment_title: "Reading", submission_status: null },
+    { event_type: "SUBMISSION_RECEIVED", source_id: 7, occurred_at: "2026-10-12T00:00:00Z",
+      assessment_id: 7, assessment_title: "Reading", submission_status: "SCORED" },
+  ] };
+}
+
+describe("Teacher dashboard activity opt-in contract", () => {
+  it("accepts exactly fifteen fields, including an empty event list, without changing legacy data", () => {
+    const data = withEvents();
+    expect(parseTeacherDashboardSummary(data)).toEqual(data);
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [] })).toEqual({ ...data, activity_events: [] });
+    expect(parseTeacherDashboardSummary(valid())).toEqual(valid());
+    expect(parseTeacherDashboardSummary({ ...data, unexpected: true })).toBeNull();
+    for (const key of Object.keys(data)) {
+      const partial = Object.fromEntries(Object.entries(data).filter(([name]) => name !== key));
+      expect(parseTeacherDashboardSummary(partial)).toEqual(key === "activity_events" ? valid() : null);
+    }
+  });
+
+  it("rejects every missing or extra event field and inherited properties", () => {
+    const data = withEvents();
+    const item = data.activity_events[0];
+    for (const key of Object.keys(item)) {
+      const partial = Object.fromEntries(Object.entries(item).filter(([name]) => name !== key));
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [partial] })).toBeNull();
+    }
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...item, private: "secret" }] })).toBeNull();
+    const { event_type, ...rest } = item;
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [Object.assign(Object.create({ event_type }), rest, { extra: true })] })).toBeNull();
+    expect(parseTeacherDashboardSummary(Object.assign(Object.create({ activity_events: [] }), valid(), { extra: true }))).toBeNull();
+  });
+
+  it.each([-1, 0, 1.2, "1", true, null, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("rejects invalid event IDs: %s", (value) => {
+    const data = withEvents();
+    for (const key of ["source_id", "assessment_id"]) {
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...data.activity_events[0], [key]: value }] })).toBeNull();
+    }
+  });
+
+  it.each([null, "", "not a date", "2026-02-30T00:00:00Z", "2026-10-13T00:00:00", "2026-10-13T00:00:00+99:00"])("rejects invalid event timestamps: %s", (occurred_at) => {
+    const data = withEvents();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...data.activity_events[0], occurred_at }] })).toBeNull();
+  });
+
+  it("enforces event types, status combinations, title types, array bounds and composite identity", () => {
+    const data = withEvents();
+    for (const event_type of ["SCORED", "ASSESSMENT_PUBLISHED", null, [], {}]) {
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...data.activity_events[0], event_type }] })).toBeNull();
+    }
+    for (const status of ["APPROVED", "IN_PROGRESS", null, 1]) {
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...data.activity_events[2], submission_status: status }] })).toBeNull();
+    }
+    for (const submission_status of [undefined, "SCORED", false]) {
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...data.activity_events[0], submission_status }] })).toBeNull();
+    }
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...data.activity_events[0], assessment_title: 12 }] })).toBeNull();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: null })).toBeNull();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [...data.activity_events, data.activity_events[0]] })).toBeNull();
+    const five = Array.from({ length: 5 }, (_, index) => ({ ...data.activity_events[0], source_id: 10 - index }));
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: five })).not.toBeNull();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [...five, { ...five[0], source_id: 1 }] })).toBeNull();
+    for (const status of ["SUBMITTED", "SCORED", "RESULT_PUBLISHED"]) {
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [{ ...data.activity_events[2], submission_status: status }] })).not.toBeNull();
+    }
+  });
+
+  it("checks instant order across offsets and microseconds, including deterministic ID and type ties", () => {
+    const data = withEvents();
+    const approval = { ...data.activity_events[0], source_id: 7, occurred_at: "2026-10-12T08:00:00.000001+08:00" };
+    const receipt = { ...data.activity_events[2], occurred_at: "2026-10-12T00:00:00.000002Z" };
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [receipt, approval] })).not.toBeNull();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [approval, receipt] })).toBeNull();
+    const tiedReceipt = { ...receipt, occurred_at: "2026-10-12T00:00:00.000001Z" };
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [approval, tiedReceipt] })).not.toBeNull();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [tiedReceipt, approval] })).toBeNull();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [approval, { ...approval, source_id: 8 }] })).toBeNull();
+    expect(parseTeacherDashboardSummary({ ...data, activity_events: [...data.activity_events].reverse() })).toBeNull();
+  });
+
+  it("preserves microsecond ordering before the epoch and near the supported year limit", () => {
+    const data = withEvents();
+    for (const date of ["1969-12-31T23:59:59", "9999-12-31T23:59:59"]) {
+      const newer = { ...data.activity_events[2], occurred_at: `${date}.999999Z` };
+      const older = { ...data.activity_events[0], occurred_at: `${date}.999998Z` };
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [newer, older] })).not.toBeNull();
+      expect(parseTeacherDashboardSummary({ ...data, activity_events: [older, newer] })).toBeNull();
+    }
+  });
+});
 
 function valid(): TeacherDashboardAnalyticsSummary {
   return {

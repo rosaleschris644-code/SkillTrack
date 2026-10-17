@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db import connection
+from django.db import connection, IntegrityError, transaction
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -11,6 +11,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework.test import APITestCase
 
 from academics.models import Skill
+from parent_portal.models import ParentReportRequest
 
 from .models import Assessment, Question, QuestionSkill, StudentAnswer
 from .models import StudentAssessmentAssignment, StudentAssessmentAttempt, Submission
@@ -50,11 +51,144 @@ class TeacherDashboardAnalyticsTests(APITestCase):
         submission.submitted_at = at or self.now
         return submission
 
-    def summary(self):
+    def summary(self, *, events=False):
         with patch("assessments.services.timezone.now", return_value=self.now):
-            response = self.client.get(self.url)
+            response = self.client.get(self.url, {"include_activity_events": "1"} if events else {})
         self.assertEqual(response.status_code, 200)
         return response.data
+
+    def decision(self, submission, *, status="APPROVED", at=None, reviewer=None, **kwargs):
+        return ParentReportRequest.objects.create(
+            parent=self.users["PARENT"], submission=submission, status=status,
+            reviewed_at=(at or self.now) if status != "PENDING" else None,
+            reviewed_by=(reviewer or self.teacher) if status != "PENDING" else None,
+            **kwargs,
+        )
+
+    def test_activity_opt_in_preserves_default_contract_and_empty_shape(self):
+        default = self.summary()
+        expanded = self.summary(events=True)
+        self.assertEqual(len(default), 14)
+        self.assertNotIn("activity_events", default)
+        self.assertEqual(set(expanded), set(default) | {"activity_events"})
+        self.assertEqual(expanded["activity_events"], [])
+        self.assertEqual({key: value for key, value in expanded.items() if key != "activity_events"}, default)
+
+    def test_activity_opt_in_is_explicit_and_unambiguous(self):
+        for query in ("include_activity_events=0", "include_activity_events=true", "include_activity_events=",
+                      "include_activity_events=1&include_activity_events=1"):
+            with self.subTest(query=query):
+                self.assertEqual(self.client.get(f"{self.url}?{query}").status_code, 400)
+        self.assertEqual(len(self.client.get(f"{self.url}?unrelated=1").data), 14)
+        self.assertEqual(len(self.client.get(f"{self.url}?include_activity_events=1&unrelated=1").data), 15)
+
+    def test_activity_uses_actual_event_times_and_minimal_metadata(self):
+        assignment, attempt = self.assignment(status="ARCHIVED", title="Private result title")
+        submission = self.result(assignment, attempt, status="RESULT_PUBLISHED", at=self.now - timedelta(days=3))
+        reviewed = self.now - timedelta(days=1)
+        report = self.decision(submission, at=reviewed, reviewer=self.users["ADMIN"])
+        events = self.summary(events=True)["activity_events"]
+        self.assertEqual([event["event_type"] for event in events], ["PARENT_REPORT_APPROVED", "SUBMISSION_RECEIVED"])
+        self.assertEqual([parse_datetime(event["occurred_at"]) for event in events], [reviewed, submission.submitted_at])
+        self.assertEqual(events[0], {
+            "event_type": "PARENT_REPORT_APPROVED", "source_id": report.pk,
+            "occurred_at": events[0]["occurred_at"], "assessment_id": assignment.assessment_id,
+            "assessment_title": "Private result title", "submission_status": None,
+        })
+        self.assertEqual(events[1]["submission_status"], "RESULT_PUBLISHED")
+        for event in events:
+            self.assertEqual(set(event), {"event_type", "source_id", "occurred_at", "assessment_id", "assessment_title", "submission_status"})
+
+    def test_activity_keeps_retake_receipts_and_legacy_preview_unchanged(self):
+        assignment, first = self.assignment()
+        original = self.result(assignment, first, earned=5, at=self.now - timedelta(days=1))
+        second = StudentAssessmentAttempt.objects.create(assignment=assignment, attempt_number=2)
+        retake = self.result(assignment, second, earned=1)
+        self.assertEqual(official_submission_for_assignment(assignment).pk, original.pk)
+        default = self.summary()
+        data = self.summary(events=True)
+        self.assertEqual(data["recent_activity"], default["recent_activity"])
+        self.assertEqual([event["source_id"] for event in data["activity_events"]], [retake.pk, original.pk])
+        self.assertTrue(all(event["event_type"] == "SUBMISSION_RECEIVED" for event in data["activity_events"]))
+
+    def test_activity_decisions_exclude_pending_and_bound_both_sources_before_merge(self):
+        decisions = []
+        for index in range(8):
+            assignment, attempt = self.assignment()
+            submission = self.result(assignment, attempt, at=self.now - timedelta(days=2))
+            report = self.decision(submission, status="REJECTED" if index % 2 else "APPROVED",
+                                   at=self.now + timedelta(minutes=index))
+            decisions.append(report)
+        assignment, attempt = self.assignment()
+        self.decision(self.result(assignment, attempt, at=self.now - timedelta(days=2)), status="PENDING")
+        events = self.summary(events=True)["activity_events"]
+        self.assertEqual(len(events), 5)
+        self.assertEqual([event["source_id"] for event in events], [report.pk for report in reversed(decisions[-5:])])
+        self.assertEqual({event["event_type"] for event in events}, {"PARENT_REPORT_APPROVED", "PARENT_REPORT_REJECTED"})
+
+    def test_activity_timestamp_ties_use_composite_identity_and_documented_rank(self):
+        submissions = []
+        for state in ("APPROVED", "REJECTED"):
+            assignment, attempt = self.assignment()
+            submission = self.result(assignment, attempt)
+            submissions.append(submission)
+            self.decision(submission, pk=submission.pk, status=state)
+        first, second = submissions
+        events = self.summary(events=True)["activity_events"]
+        self.assertEqual([(event["event_type"], event["source_id"]) for event in events], [
+            ("PARENT_REPORT_REJECTED", second.pk), ("SUBMISSION_RECEIVED", second.pk),
+            ("PARENT_REPORT_APPROVED", first.pk), ("SUBMISSION_RECEIVED", first.pk),
+        ])
+
+    def test_activity_ownership_is_applied_before_limit_and_admin_is_not_global(self):
+        for owner in (self.teacher, self.users["ADMIN"], self.other_teacher):
+            for index in range(6):
+                assignment, attempt = self.assignment(owner=owner, title=owner.username)
+                self.decision(self.result(assignment, attempt), reviewer=owner, at=self.now + timedelta(minutes=index))
+        for owner in (self.teacher, self.users["ADMIN"]):
+            self.client.force_authenticate(owner)
+            events = self.summary(events=True)["activity_events"]
+            self.assertEqual(len(events), 5)
+            self.assertTrue(all(event["assessment_title"] == owner.username for event in events))
+        for role in ("STUDENT", "PARENT"):
+            self.client.force_authenticate(self.users[role])
+            self.assertEqual(self.client.get(self.url, {"include_activity_events": "1"}).status_code, 403)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url, {"include_activity_events": "1"}).status_code, 401)
+
+    def test_activity_rejects_missing_review_metadata_without_weakening_constraints(self):
+        assignment, attempt = self.assignment()
+        submission = self.result(assignment, attempt)
+        for missing in ("reviewed_at", "reviewed_by"):
+            values = {"reviewed_at": self.now, "reviewed_by": self.teacher, missing: None}
+            with self.subTest(missing=missing), self.assertRaises(IntegrityError), transaction.atomic():
+                ParentReportRequest.objects.create(parent=self.users["PARENT"], submission=submission,
+                                                   status="APPROVED", **values)
+        self.assertTrue(all(event["event_type"] == "SUBMISSION_RECEIVED" for event in self.summary(events=True)["activity_events"]))
+
+    def test_activity_adds_one_projected_read_query_independent_of_record_count(self):
+        assignment, attempt = self.assignment()
+        self.decision(self.result(assignment, attempt, status="SUBMITTED"))
+        with CaptureQueriesContext(connection) as default:
+            self.summary()
+        with CaptureQueriesContext(connection) as small:
+            self.summary(events=True)
+        self.assertEqual(len(small), len(default) + 1)
+        for _ in range(8):
+            assignment, attempt = self.assignment()
+            self.decision(self.result(assignment, attempt, status="SUBMITTED"))
+        with CaptureQueriesContext(connection) as large:
+            data = self.summary(events=True)
+        self.assertEqual(len(large), len(small))
+        self.assertEqual(len(data["activity_events"]), 5)
+        self.assertTrue(all(query["sql"].lstrip().upper().startswith("SELECT") for query in large))
+        decision_sql = large.captured_queries[-1]["sql"]
+        self.assertIn("LIMIT 5", decision_sql.upper())
+        self.assertIn('"reviewed_at" IS NOT NULL', decision_sql)
+        self.assertIn('"reviewed_by_id" IS NOT NULL', decision_sql)
+        projection = decision_sql.split(" FROM ", 1)[0]
+        for private in ("username", "first_name", "generated_content", "earned_points", "teacher_feedback"):
+            self.assertNotIn(private, projection)
 
     def test_empty_exact_fourteen_field_contract(self):
         data = self.summary()

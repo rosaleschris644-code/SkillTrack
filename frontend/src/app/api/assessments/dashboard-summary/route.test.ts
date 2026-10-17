@@ -64,6 +64,42 @@ beforeEach(() => {
 });
 
 describe("teacher dashboard summary BFF route", () => {
+  it("requests the opt-in contract and preserves its bounded metadata with no-store", async () => {
+    const data = { ...validSummary, performance_trend: [], skill_performance: [], recent_activity: [], results_sampled: 0,
+      activity_events: [
+        { event_type: "PARENT_REPORT_APPROVED", source_id: 9, assessment_id: 7, assessment_title: "Reading", occurred_at: "2026-10-15T00:00:00Z", submission_status: null },
+        { event_type: "PARENT_REPORT_REJECTED", source_id: 8, assessment_id: 7, assessment_title: "Reading", occurred_at: "2026-10-14T00:00:00Z", submission_status: null },
+        { event_type: "SUBMISSION_RECEIVED", source_id: 7, assessment_id: 7, assessment_title: "Reading", occurred_at: "2026-10-13T00:00:00Z", submission_status: "SCORED" },
+      ] };
+    mocks.requestDjango.mockResolvedValueOnce({ ok: true, status: 200, data });
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    await expect(response.json()).resolves.toEqual(data);
+    expect(mocks.requestDjango).toHaveBeenCalledExactlyOnceWith("/api/assessments/dashboard-summary/?include_activity_events=1", {
+      method: "GET", body: undefined, accessToken: "teacher-access",
+    });
+  });
+
+  it.each(["UNKNOWN", null, {}])("fails closed without leaking malformed event metadata: %s", async (event_type) => {
+    mocks.requestDjango.mockResolvedValueOnce({ ok: true, status: 200, data: {
+      ...validSummary, performance_trend: [], skill_performance: [], recent_activity: [], results_sampled: 0,
+      activity_events: [{ event_type, source_id: 1, assessment_id: 7, assessment_title: "PRIVATE DETAILS",
+        occurred_at: "2026-10-15T00:00:00Z", submission_status: null }],
+    } });
+    const response = await GET();
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({ detail: "SkillTrack returned an invalid response." });
+  });
+
+  it.each([401, 403, 503])("preserves safe HTTP %s failure handling for opt-in requests", async (status) => {
+    mocks.requestDjango.mockResolvedValueOnce({ ok: false, status, data: { detail: "PRIVATE UPSTREAM DIAGNOSTIC" } });
+    const response = await GET();
+    expect(response.status).toBe(status);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.text()).not.toContain("PRIVATE UPSTREAM DIAGNOSTIC");
+  });
+
   it("preserves all fourteen fields from a future analytics backend", async () => {
     const analytics = {
       ...validSummary, performance_trend: [], skill_performance: [],
@@ -109,7 +145,7 @@ describe("teacher dashboard summary BFF route", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(validSummary);
     expect(mocks.requestDjango).toHaveBeenCalledWith(
-      "/api/assessments/dashboard-summary/",
+      "/api/assessments/dashboard-summary/?include_activity_events=1",
       {
         method: "GET",
         body: undefined,

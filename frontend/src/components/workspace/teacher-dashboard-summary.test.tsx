@@ -14,6 +14,7 @@ vi.mock("@/lib/assessments/client", () => ({
 import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
 import type {
   TeacherDashboardAnalyticsSummary,
+  TeacherDashboardActivitySummary,
   TeacherDashboardExpandedSummary,
   TeacherDashboardSummary,
 } from "@/lib/assessments/types";
@@ -118,6 +119,89 @@ function analyticsSummary(): TeacherDashboardAnalyticsSummary {
     ],
   };
 }
+
+function activitySummary(): TeacherDashboardActivitySummary {
+  return { ...analyticsSummary(), activity_events: [
+    { event_type: "PARENT_REPORT_APPROVED", source_id: 103, assessment_id: 11, assessment_title: "Report assessment",
+      occurred_at: "2026-10-15T09:00:00.123456+08:00", submission_status: null },
+    { event_type: "PARENT_REPORT_REJECTED", source_id: 102, assessment_id: 10, assessment_title: "Other report assessment",
+      occurred_at: "2026-10-14T09:00:00Z", submission_status: null },
+    { event_type: "SUBMISSION_RECEIVED", source_id: 103, assessment_id: 11, assessment_title: "Received assessment",
+      occurred_at: "2026-10-13T09:00:00Z", submission_status: "SCORED" },
+  ] };
+}
+
+describe("Teacher dashboard expanded activity", () => {
+  it("renders actual receipt and decision times with neutral labels and no private results", async () => {
+    const data = activitySummary();
+    resolveSummary(data);
+    render(<TeacherDashboardSummaryPanel />);
+    const activity = await screen.findByRole("region", { name: "Recent activity" });
+    const rows = within(activity).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row.querySelector("time")?.getAttribute("dateTime")))
+      .toEqual(data.activity_events.map((event) => event.occurred_at));
+    expect(rows[0]).toHaveTextContent("Parent report approved");
+    expect(rows[1]).toHaveTextContent("Parent report rejected");
+    expect(rows[2]).toHaveTextContent("Submission received");
+    expect(rows[2]).toHaveTextContent("Current status: Scored");
+    expect(rows[0]).not.toHaveTextContent("Current status");
+    expect(activity).toHaveTextContent("Dates show when each event occurred");
+    expect(activity).not.toHaveTextContent(/You approved|You rejected|80%|2\/5|Sam Student|parent\.user/i);
+    expect(within(rows[0]).getByRole("link", { name: "View Parent request 103 for Report assessment" })).toHaveAttribute("href", "/workspace/parent-requests/103");
+    expect(within(rows[1]).getByRole("link")).toHaveAttribute("href", "/workspace/parent-requests/102");
+    expect(within(rows[2]).getByRole("link", { name: "View assessment results for Received assessment, submission 103" })).toHaveAttribute("href", "/workspace/assessments/assign/11/results");
+    expect(mocks.loadTeacherDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("link", { name: "Create assessment" })).toHaveLength(1);
+  });
+
+  it("keeps activity links keyboard accessible in server event order", async () => {
+    resolveSummary(activitySummary());
+    const user = userEvent.setup();
+    render(<TeacherDashboardSummaryPanel />);
+    const activity = await screen.findByRole("region", { name: "Recent activity" });
+    const links = within(activity).getAllByRole("link");
+    links[0].focus();
+    expect(links[0]).toHaveFocus();
+    await user.tab(); expect(links[1]).toHaveFocus();
+    await user.tab(); expect(links[2]).toHaveFocus();
+  });
+
+  it("uses the opt-in empty state rather than substituting the legacy submission preview", async () => {
+    resolveSummary({ ...activitySummary(), activity_events: [] });
+    render(<TeacherDashboardSummaryPanel />);
+    const activity = await screen.findByRole("region", { name: "Recent activity" });
+    expect(activity).toHaveTextContent("No recent submissions or report decisions.");
+    expect(within(activity).queryByRole("list")).not.toBeInTheDocument();
+    expect(activity).not.toHaveTextContent("No submissions yet.");
+    expect(activity).not.toHaveTextContent("Pending response");
+  });
+
+  it("preserves five server events and wraps long titles within the existing themed panel", async () => {
+    const title = "LongAssessmentTitle".repeat(25);
+    const data = activitySummary();
+    data.activity_events = Array.from({ length: 5 }, (_, index) => ({ ...data.activity_events[0], source_id: 20 - index, assessment_title: title }));
+    resolveSummary(data);
+    render(<TeacherDashboardSummaryPanel />);
+    const activity = await screen.findByRole("region", { name: "Recent activity" });
+    expect(within(activity).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(activity).getAllByText(title)[0]).toHaveClass("break-words", "[overflow-wrap:anywhere]");
+    expect(activity).toHaveClass("min-w-0", "dark:bg-card");
+    expect(mocks.loadTeacherDashboardSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the opt-in feed through existing error and retry behavior", async () => {
+    mocks.loadTeacherDashboardSummary.mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: activitySummary() });
+    const user = userEvent.setup();
+    render(<TeacherDashboardSummaryPanel />);
+    expect(screen.queryByRole("region", { name: "Recent activity" })).not.toBeInTheDocument();
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Parent report approved")).toBeInTheDocument();
+    expect(mocks.loadTeacherDashboardSummary).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("Teacher dashboard sampled analytics", () => {
   it("renders analytics below operational work from one summary request", async () => {

@@ -375,7 +375,8 @@ export interface TeacherDashboardExpandedSummary
 export type TeacherDashboardSummary =
   | TeacherDashboardLegacySummary
   | TeacherDashboardExpandedSummary
-  | TeacherDashboardAnalyticsSummary;
+  | TeacherDashboardAnalyticsSummary
+  | TeacherDashboardActivitySummary;
 
 export interface TeacherDashboardAnalyticsSummary extends TeacherDashboardExpandedSummary {
   performance_trend: TeacherDashboardPerformanceObservation[];
@@ -383,6 +384,20 @@ export interface TeacherDashboardAnalyticsSummary extends TeacherDashboardExpand
   recent_activity: TeacherDashboardRecentActivity[];
   results_sampled: number;
 }
+
+export interface TeacherDashboardActivitySummary extends TeacherDashboardAnalyticsSummary {
+  activity_events: TeacherDashboardActivityEvent[];
+}
+
+export type TeacherDashboardActivityEvent = {
+  source_id: number;
+  occurred_at: string;
+  assessment_id: number;
+  assessment_title: string;
+} & (
+  | { event_type: "SUBMISSION_RECEIVED"; submission_status: TeacherDashboardRecentActivity["status"] }
+  | { event_type: "PARENT_REPORT_APPROVED" | "PARENT_REPORT_REJECTED"; submission_status: null }
+);
 
 export interface TeacherDashboardPerformanceObservation {
   submission_id: number;
@@ -2893,6 +2908,51 @@ const TEACHER_DASHBOARD_ANALYTICS_SUMMARY_KEYS = [
   "performance_trend", "skill_performance", "recent_activity", "results_sampled",
 ] as const;
 
+const TEACHER_DASHBOARD_ACTIVITY_SUMMARY_KEYS = [
+  ...TEACHER_DASHBOARD_ANALYTICS_SUMMARY_KEYS, "activity_events",
+] as const;
+
+function parseTeacherDashboardActivityEvents(value: unknown): TeacherDashboardActivityEvent[] | null {
+  if (!Array.isArray(value) || value.length > 5) return null;
+  const keys = ["event_type", "source_id", "occurred_at", "assessment_id", "assessment_title", "submission_status"];
+  const events: TeacherDashboardActivityEvent[] = [];
+  const identities = new Set<string>();
+  for (const item of value) {
+    if (!isRecord(item) || Object.keys(item).length !== keys.length
+      || !keys.every((key) => Object.prototype.hasOwnProperty.call(item, key))
+      || !isSafeIntegerAtLeast(item.source_id, 1) || !isSafeIntegerAtLeast(item.assessment_id, 1)
+      || !isString(item.assessment_title) || !isValidIsoDateTime(item.occurred_at)) return null;
+    const base = { source_id: item.source_id, occurred_at: item.occurred_at,
+      assessment_id: item.assessment_id, assessment_title: item.assessment_title };
+    if (item.event_type === "SUBMISSION_RECEIVED") {
+      if (item.submission_status !== "SUBMITTED" && item.submission_status !== "SCORED"
+        && item.submission_status !== "RESULT_PUBLISHED") return null;
+      events.push({ ...base, event_type: item.event_type, submission_status: item.submission_status });
+    } else if (item.event_type === "PARENT_REPORT_APPROVED" || item.event_type === "PARENT_REPORT_REJECTED") {
+      if (item.submission_status !== null) return null;
+      events.push({ ...base, event_type: item.event_type, submission_status: null });
+    } else return null;
+    const identity = `${item.event_type}:${item.source_id}`;
+    if (identities.has(identity)) return null;
+    identities.add(identity);
+  }
+  // Compare actual instants while preserving Django's six-digit precision.
+  // Date.parse alone loses microseconds; multiplying epoch milliseconds can
+  // exceed safe integers for otherwise supported four-digit years.
+  const instant = (date: string) => [Math.floor(Date.parse(date) / 1000), Number(/\.(\d{1,6})/.exec(date)?.[1].padEnd(6, "0") ?? 0)];
+  const ranks = { SUBMISSION_RECEIVED: 0, PARENT_REPORT_APPROVED: 1, PARENT_REPORT_REJECTED: 2 };
+  for (let index = 1; index < events.length; index++) {
+    const previous = events[index - 1];
+    const next = events[index];
+    const [previousSeconds, previousMicros] = instant(previous.occurred_at);
+    const [nextSeconds, nextMicros] = instant(next.occurred_at);
+    const order = previousSeconds - nextSeconds || previousMicros - nextMicros
+      || previous.source_id - next.source_id || ranks[previous.event_type] - ranks[next.event_type];
+    if (order < 0) return null;
+  }
+  return events;
+}
+
 function parseTeacherDashboardPerformanceObservation(value: unknown): TeacherDashboardPerformanceObservation | null {
   if (
     !isRecord(value) || !hasExactKeys(value, [
@@ -3052,7 +3112,9 @@ export function parseTeacherDashboardSummary(
     TEACHER_DASHBOARD_EXPANDED_SUMMARY_KEYS,
   );
   const isAnalyticsContract = hasExactKeys(value, TEACHER_DASHBOARD_ANALYTICS_SUMMARY_KEYS);
-  if (!isLegacyContract && !isExpandedContract && !isAnalyticsContract) return null;
+  const isActivityContract = hasExactKeys(value, TEACHER_DASHBOARD_ACTIVITY_SUMMARY_KEYS)
+    && TEACHER_DASHBOARD_ACTIVITY_SUMMARY_KEYS.every((key) => Object.prototype.hasOwnProperty.call(value, key));
+  if (!isLegacyContract && !isExpandedContract && !isAnalyticsContract && !isActivityContract) return null;
 
   const {
     assessments_total,
@@ -3113,7 +3175,7 @@ export function parseTeacherDashboardSummary(
     grading_attention: parsedGradingAttention,
     active_assessments: parsedActiveAssessments,
   };
-  if (!isAnalyticsContract) return expandedSummary;
+  if (!isAnalyticsContract && !isActivityContract) return expandedSummary;
 
   const trend = parseStudentDashboardItems(
     value.performance_trend, 20, parseTeacherDashboardPerformanceObservation, (item) => item.submission_id,
@@ -3131,10 +3193,13 @@ export function parseTeacherDashboardSummary(
     new Set(trend.map((item) => item.assignment_id)).size !== trend.length
   ) return null;
 
-  return {
+  const analyticsSummary: TeacherDashboardAnalyticsSummary = {
     ...expandedSummary, performance_trend: trend, skill_performance: skills,
     recent_activity: activity, results_sampled: value.results_sampled,
   };
+  if (!isActivityContract) return analyticsSummary;
+  const events = parseTeacherDashboardActivityEvents(value.activity_events);
+  return events === null ? null : { ...analyticsSummary, activity_events: events };
 }
 
 const STUDENT_DASHBOARD_SUMMARY_KEYS = [

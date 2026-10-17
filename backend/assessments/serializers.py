@@ -1743,6 +1743,19 @@ class TeacherDashboardRecentActivitySerializer(serializers.Serializer):
                                             Submission.Status.RESULT_PUBLISHED), read_only=True)
 
 
+class TeacherDashboardActivityEventSerializer(serializers.Serializer):
+    event_type = serializers.ChoiceField(choices=(
+        "SUBMISSION_RECEIVED", "PARENT_REPORT_APPROVED", "PARENT_REPORT_REJECTED",
+    ), read_only=True)
+    source_id = serializers.IntegerField(min_value=1, read_only=True)
+    occurred_at = serializers.DateTimeField(read_only=True)
+    assessment_id = serializers.IntegerField(min_value=1, read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    submission_status = serializers.ChoiceField(choices=(
+        Submission.Status.SUBMITTED, Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED,
+    ), allow_null=True, read_only=True)
+
+
 class TeacherDashboardSummarySerializer(serializers.Serializer):
     """Owner-scoped operational summary for the teacher/admin landing.
 
@@ -1765,6 +1778,7 @@ class TeacherDashboardSummarySerializer(serializers.Serializer):
     skill_performance = TeacherDashboardSkillPerformanceSerializer(many=True, read_only=True)
     recent_activity = TeacherDashboardRecentActivitySerializer(many=True, read_only=True)
     results_sampled = serializers.IntegerField(min_value=0, max_value=20, read_only=True)
+    activity_events = TeacherDashboardActivityEventSerializer(many=True, read_only=True, required=False)
 
 
 AI_QUESTION_DRAFT_DIFFICULTIES = ("easy", "medium", "hard")
