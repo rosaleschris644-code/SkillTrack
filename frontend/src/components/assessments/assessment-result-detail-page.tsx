@@ -3,6 +3,7 @@
 import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { TeacherIntegrityPanel } from "@/components/assessments/assessment-integrity";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { TeacherRecommendationPanel } from "@/components/assessments/teacher-recommendation-panel";
@@ -206,6 +207,10 @@ export function AssessmentResultDetailPage({
     content = (
       <>
         <TeacherResultDetailView result={phase.result} />
+        {phase.result.assessment_id === assessmentId && phase.result.assignment_id === assignmentId
+          && (!submissionId || phase.result.id === submissionId) ? (
+            <TeacherIntegrityPanel assessmentId={assessmentId} submissionId={phase.result.id} />
+          ) : null}
         {phase.result.grading_pending ? (
           <TeacherPendingGradingPanel
             assessmentId={assessmentId as number}

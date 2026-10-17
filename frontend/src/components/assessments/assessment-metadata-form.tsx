@@ -2,6 +2,7 @@
 
 import { LoaderCircle, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { TeacherIntegritySetting } from "@/components/assessments/assessment-integrity";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -568,6 +569,9 @@ export function AssessmentMetadataForm({
             </label>
           </fieldset>
         ) : null}
+
+        <TeacherIntegritySetting assessmentId={assessmentId} ownerId={initialAssessment?.created_by}
+          status={mode === "create" ? "DRAFT" : initialAssessment?.status} disabled={isPending} />
 
         <div className="grid gap-6 sm:grid-cols-2">
           <div hidden={mode === "create" || Boolean(values.curriculum_subject)}>

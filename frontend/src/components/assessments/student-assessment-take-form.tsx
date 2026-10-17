@@ -2,6 +2,7 @@
 
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { StudentIntegrityDisclosure } from "@/components/assessments/assessment-integrity";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -169,6 +170,8 @@ export function StudentAssessmentTakeForm({
   const onSubmittedRef = useRef(onSubmitted);
   const onResultWithheldRef = useRef(onResultWithheld);
   const onTimerGateRef = useRef(onTimerGate);
+  const canRecordIntegrity = useCallback(() => !pendingRef.current && !submissionResolvedRef.current
+    && !draftStoppedRef.current && !autosavePausedRef.current, []);
 
   useEffect(() => {
     onSubmittedRef.current = onSubmitted;
@@ -838,6 +841,7 @@ export function StudentAssessmentTakeForm({
       );
       if (result.ok) {
         keepAutosavePaused = true;
+        markSubmissionResolved();
         onSubmitted(result.data);
         return;
       }
@@ -909,6 +913,9 @@ export function StudentAssessmentTakeForm({
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+      <StudentIntegrityDisclosure assignmentId={assignmentId} canRecord={canRecordIntegrity}
+        active={draftReady && !isSubmitting && !submissionResolved && schedulingDenial === null
+          && resultRecoveryStatus === "idle" && assessment.status === "PUBLISHED"} />
       <dl className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
         <div>
           <dt className="sr-only">Questions</dt>

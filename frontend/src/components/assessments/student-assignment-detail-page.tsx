@@ -466,7 +466,7 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
         </Button>
       </div>
     ) : null}
-    {phase.timing ? <AssessmentCountdown timing={phase.timing} onExpired={handleCountdownExpired} /> : null}<StudentAssessmentTakeForm assignmentId={assignmentId} assessment={phase.assessment} onSubmitted={(result: StudentSubmissionResponse) => {
+    {phase.timing ? <AssessmentCountdown timing={phase.timing} onExpired={handleCountdownExpired} /> : null}<StudentAssessmentTakeForm key={assignmentId} assignmentId={assignmentId} assessment={phase.assessment} onSubmitted={(result: StudentSubmissionResponse) => {
     if ("assessment_id" in result) setPhase({ kind: "result", result });
     else setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending: result.grading_pending });
   }} onResultWithheld={(gradingPending = false) => setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending })} onTimerGate={handleTimerGate} /></>;
