@@ -24,6 +24,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useAuth } from "@/components/auth/use-auth";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { NotificationCenter } from "@/components/notifications/notification-center";
 import { ROLE_WORKSPACE_CONFIG } from "@/components/workspace/role-workspace-config";
 import { AdminDashboardSummaryPanel } from "@/components/workspace/admin-dashboard-summary";
 import { ParentDashboardSummaryPanel } from "@/components/workspace/parent-dashboard-summary";
@@ -426,7 +427,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             </div>
             <Avatar
               aria-label={`Initials for ${displayName}`}
-              className="bg-sky-100 text-sky-900 after:border-sky-200 sm:size-10 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
+              className="hidden bg-sky-100 text-sky-900 after:border-sky-200 min-[400px]:flex sm:size-10 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
             >
               <AvatarFallback
                 data-user-initials={initials}
@@ -436,6 +437,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 {initials}
               </AvatarFallback>
             </Avatar>
+            <NotificationCenter />
             <ThemeToggle className="h-11 w-11" />
             <Button
               data-sign-out

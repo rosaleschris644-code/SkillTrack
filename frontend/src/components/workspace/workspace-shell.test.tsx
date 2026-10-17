@@ -43,6 +43,16 @@ beforeEach(() => {
   studentMocks.loadStudentDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
 });
 
+describe("Workspace notification entry", () => {
+  it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)("provides one top-bar notification trigger for %s", (role) => {
+    renderWithAuth(<WorkspaceShell><p>Workspace content</p></WorkspaceShell>, { user: MOCK_USERS[role] });
+    expect(screen.getAllByRole("button", { name: "Open notifications" })).toHaveLength(1);
+    // Keep all three 44px controls usable on narrow phones without crowding branding.
+    expect(document.querySelector('[data-slot="avatar"]')).toHaveClass("hidden", "min-[400px]:flex");
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).not.toBeInTheDocument();
+  });
+});
+
 function WorkspaceIdentity({ user }: { user: SafeUser }) {
   const value: AuthContextValue = {
     status: "authenticated", user, sessionError: null, isLoggingOut: false,

@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     "academics",
     "assessments",
     "parent_portal",
+    "notifications",
 ]
 
 MIDDLEWARE = [
