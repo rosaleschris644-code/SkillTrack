@@ -388,6 +388,19 @@ describe("WorkspaceShell administrator workspace overview", () => {
 });
 
 describe("WorkspaceShell teacher workspace overview", () => {
+  it("provides Admin-only System Health navigation and current-page state", () => {
+    navigationMocks.pathname = "/workspace/system-health";
+    const view = renderWithAuth(<WorkspaceShell><div>health content</div></WorkspaceShell>, { user: MOCK_USERS.ADMIN });
+    expect(screen.getByRole("link", { name: "System Health" })).toHaveAttribute("href", "/workspace/system-health");
+    expect(screen.getByRole("link", { name: "System Health" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: /Current page: System Health/ })).toBeInTheDocument();
+    view.unmount();
+    for (const role of ["TEACHER", "STUDENT", "PARENT"] as const) {
+      const other = renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, { user: MOCK_USERS[role] });
+      expect(screen.queryByRole("link", { name: "System Health" })).not.toBeInTheDocument();
+      other.unmount();
+    }
+  });
   it("renders one consolidated operational dashboard without legacy Teacher tools", () => {
     const { container } = renderWithAuth(<WorkspaceShell />, {
       user: MOCK_USERS.TEACHER,
@@ -868,7 +881,7 @@ describe("WorkspaceShell mobile navigation", () => {
       "ADMIN",
       "/workspace/school-setup",
       "School Setup",
-      ["Dashboard", "Users", "School Setup", "Curriculum"],
+      ["Dashboard", "Users", "School Setup", "Curriculum", "System Health"],
     ],
     [
       "TEACHER",

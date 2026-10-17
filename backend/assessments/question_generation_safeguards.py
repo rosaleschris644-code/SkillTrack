@@ -5,7 +5,7 @@ Teacher budget timestamps are pruned on admission (default 6 / 60s),
 with at most 1,024 pseudonymous Teacher keys; live entries are never evicted to
 admit another Teacher. In-flight operations have no queue and are released by
 finally, not a TTL that could admit a duplicate while work is still running.
-Only fixed, saturating operational counters survive for the process lifetime.
+Only fixed counters and three transient provider observations are retained.
 No prompts, documents, drafts, credentials, or learner identities are stored.
 """
 
@@ -30,6 +30,7 @@ DUPLICATE_DETAIL = "Question generation is already in progress for this assessme
 MAX_TEACHERS = 1024
 MAX_IN_FLIGHT = 128
 MAX_COUNTER = (1 << 63) - 1
+OBSERVATION_MAX_AGE_SECONDS = 300
 COOLDOWN_FAILURES = frozenset({
     FailureReason.RATE_LIMITED, FailureReason.UNAVAILABLE,
     FailureReason.TIMEOUT, FailureReason.NETWORK,
@@ -65,6 +66,7 @@ class LocalSafeguards:
         self._cooldowns = {}
         self._teachers = {}
         self._in_flight = set()
+        self._observations = dict.fromkeys(Provider)
         self._counters = dict.fromkeys(REQUEST_COUNTERS, 0)
         for provider in Provider:
             for event in ("attempts", "validated_successes", "cooldown_skips"):
@@ -79,11 +81,35 @@ class LocalSafeguards:
     def record(self, event, provider=None):
         with self._lock:
             self._increment(f"{provider.value}.{event}" if provider else event)
+            if provider in self._observations and event == "validated_successes":
+                self._observations[provider] = (self._clock(), "RECENT_SUCCESS")
 
     def snapshot(self):
         """Internal operational inspection only; no public endpoint/identities."""
         with self._lock:
             return dict(self._counters)
+
+    def diagnostic_snapshot(self):
+        """Passive worker-local evidence; never prune or change runtime state.
+
+        Three fixed slots contain only monotonic times and outcome enums.
+        Recent success is evidence about a past request, not a health probe.
+        Cooldown remains authoritative even if another request succeeded.
+        """
+        with self._lock:
+            now = self._clock()
+            result = {}
+            for provider, observation in self._observations.items():
+                remaining = max(0, math.ceil(self._cooldowns.get(provider, 0) - now))
+                age = None if observation is None else max(0, math.floor(now - observation[0]))
+                recent = age is not None and now - observation[0] <= OBSERVATION_MAX_AGE_SECONDS
+                status = ("TEMPORARILY_PAUSED" if remaining else
+                          observation[1] if recent else
+                          "UNKNOWN" if observation is not None else "CONFIGURED_UNKNOWN")
+                result[provider] = {"status": status,
+                                    "observation_age_seconds": age if recent else None,
+                                    "cooldown_remaining_seconds": remaining}
+            return result
 
     def provider_available(self, provider):
         with self._lock:
@@ -96,6 +122,7 @@ class LocalSafeguards:
     def provider_failed(self, provider, reason, cooldown_seconds):
         with self._lock:
             self._increment(f"{provider.value}.failure.{reason.value}")
+            self._observations[provider] = (self._clock(), "RECENT_FAILURE")
             if reason in COOLDOWN_FAILURES and cooldown_seconds > 0:
                 self._cooldowns[provider] = max(
                     self._cooldowns.get(provider, 0), self._clock() + cooldown_seconds,
@@ -150,6 +177,10 @@ def record(event, provider=None):
 
 def provider_available(provider):
     return not enabled() or _state.provider_available(provider)
+
+
+def diagnostic_snapshot():
+    return _state.diagnostic_snapshot()
 
 
 def provider_failed(provider, reason):

@@ -80,6 +80,36 @@ function renderAssistant(
 }
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
+  it("starts with neutral question-generation availability and keeps manual authoring available", () => {
+    renderAssistant();
+    expect(screen.getByText("AI Assistant — Not checked")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Blank question" })).toHaveAttribute("href", "#assessment-add-question");
+    expect(mockGenerate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, null], [403, null], [400, { code: "ai_draft.invalid_topic", detail: "Invalid topic" }],
+    [429, { code: "ai_draft.rate_limited", detail: "Too many requests" }],
+    [409, { code: "ai_draft.generation_in_progress", detail: "Already in progress" }], [503, null],
+  ])("does not confuse HTTP %s with a provider outage", async (status, error) => {
+    mockGenerate.mockResolvedValue({ ok: false, status, error });
+    renderAssistant(); fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByRole("alert");
+    expect(screen.getByText("AI Assistant — Not checked")).toBeInTheDocument();
+  });
+
+  it("resets previous success to unknown on network failure", async () => {
+    mockGenerate.mockResolvedValueOnce({ ok: true, status: 200, data: { source: "GEMINI", drafts: [generatedDraft] } })
+      .mockRejectedValueOnce(new TypeError("network"));
+    renderAssistant(); fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByText("AI Assistant — Available");
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByRole("alert");
+    expect(screen.getByText("AI Assistant — Not checked")).toBeInTheDocument();
+    expect(screen.queryByText("AI Assistant — Unavailable")).not.toBeInTheDocument();
+  });
   it.each([
     [429, { code: "ai_draft.rate_limited", detail: "Too many question generation requests.", retry_after: 42 }, "Try again in 42 seconds."],
     [409, { code: "ai_draft.generation_in_progress", detail: "Question generation is already in progress for this assessment. Please wait." }, "already in progress"],
@@ -100,6 +130,7 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
     expect(await screen.findByText(label, { exact: true })).toBeInTheDocument();
+    expect(screen.getByText(`AI Assistant — ${source === "GEMINI" ? "Available" : "Limited"}`)).toBeInTheDocument();
     expect(screen.queryByText("Rule-based template fallback", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();
     expect(mockApprove).not.toHaveBeenCalled();
@@ -112,6 +143,8 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
     expect(await screen.findByText("Rule-based template fallback", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("AI Assistant — Unavailable")).toBeInTheDocument();
+    expect(screen.getByText(/Rule-based templates are not generative AI/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add to assessment" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Review and edit" }));
     expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();

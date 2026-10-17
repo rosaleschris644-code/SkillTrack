@@ -1,0 +1,98 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useAuth } from "@/components/auth/use-auth";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { loadSystemHealth } from "@/lib/system-health/client";
+import type { ProviderDiagnostic, SystemHealth } from "@/lib/system-health/types";
+
+const labels = { GEMINI: "Gemini", GROQ: "Groq", CEREBRAS: "Cerebras" };
+const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
+
+function providerText(row: ProviderDiagnostic, legacy: boolean): [string, string] {
+  if (legacy && row.provider !== "GEMINI") return [row.status === "NOT_CONFIGURED" ? "Not configured" : "Unknown",
+    "Backup providers are not used by the current question-generation path."];
+  switch (row.status) {
+    case "NOT_CONFIGURED": return ["Not configured", "Required provider configuration is incomplete."];
+    case "CONFIGURED_UNKNOWN": return ["Configured · not checked", "Configuration exists; current reachability is unverified."];
+    case "RECENT_SUCCESS": return ["Recent success", "A validated question-generation request succeeded. This does not guarantee current availability."];
+    case "RECENT_FAILURE": return ["Recent failure", "A question-generation request failed on this worker. Other providers may still work."];
+    case "TEMPORARILY_PAUSED": return ["Temporarily paused", `Local cooldown: ${row.cooldown_remaining_seconds} seconds remaining at snapshot time.`];
+    default: return ["Unknown", "No fresh, trustworthy provider observation is available."];
+  }
+}
+
+function failure(status: number): string {
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "System Health is available only to administrators.";
+  if (status === 404) return "The diagnostic endpoint is not deployed yet.";
+  if (status === 502) return "The diagnostic response could not be validated.";
+  return "The service could not be reached. Try again.";
+}
+
+function HealthPanel() {
+  const [data, setData] = useState<SystemHealth | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [version, setVersion] = useState(0);
+  const pending = useRef(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadSystemHealth(controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.ok) setData(result.data);
+      else { setData(null); setError(failure(result.status)); }
+    }).catch(() => {
+      if (!controller.signal.aborted) { setData(null); setError(failure(0)); }
+    }).finally(() => {
+      if (!controller.signal.aborted) { pending.current = false; setLoading(false); }
+    });
+    return () => controller.abort();
+  }, [version]);
+
+  const rows: { name: string; status: string; detail: string; age?: number | null }[] = data ? [
+    { name: "Application/API", status: "Responding", detail: "This authenticated diagnostic request was handled. Other endpoints have not been checked." },
+    { name: "Database", status: data.database === "AVAILABLE" ? "Available" : "Unavailable",
+      detail: data.database === "AVAILABLE" ? "A read-only connectivity check succeeded." : "The connectivity check failed; no connection details are disclosed." },
+    ...data.question_generation.providers.map((row) => {
+      const [status, detail] = providerText(row, data.question_generation.mode === "GEMINI_ONLY");
+      return { name: labels[row.provider], status, detail, age: row.observation_age_seconds };
+    }),
+  ] : [];
+  return <section aria-labelledby="system-health-heading" className="min-w-0">
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div><h1 id="system-health-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">System Health</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">A diagnostic snapshot, not an uptime guarantee. AI observations cover question generation only.</p></div>
+      <Button type="button" disabled={loading} onClick={() => {
+        if (pending.current) return;
+        pending.current = true;
+        setData(null); setError(null); setLoading(true); setVersion((current) => current + 1);
+      }} className="min-h-11 focus-visible:ring-3 focus-visible:ring-sky-500/30">Refresh</Button>
+    </div>
+    {loading ? <div role="status" className="mt-6 space-y-3"><span className="sr-only">Loading health information.</span>
+      {[0, 1, 2, 3, 4].map((key) => <Skeleton key={key} className="h-20 rounded-xl" />)}</div> : null}
+    {error ? <div role="alert" className="mt-6 rounded-xl border border-border bg-card p-5 text-sm leading-6">
+      <h2 className="font-semibold">Health information unavailable.</h2><p>{error}</p>
+      <p className="mt-2 text-muted-foreground">No previous snapshot is presented as freshly verified.</p></div> : null}
+    {data ? <>
+      <p className="mt-5 text-sm text-muted-foreground">Last checked: <time dateTime={data.checked_at}>{date.format(new Date(data.checked_at))}</time>. Values describe that snapshot; refresh for a new observation.</p>
+      <dl className="mt-4 divide-y divide-border rounded-2xl border border-[#bdcddd] bg-white px-5 shadow-sm dark:border-sky-900/60 dark:bg-card">
+        {rows.map((row) => <div key={row.name} className="grid min-w-0 gap-2 py-5 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)]">
+          <dt className="font-semibold">{row.name}</dt><dd className="min-w-0 break-words">
+            <p className="text-sm font-semibold text-sky-900 dark:text-sky-200">{row.status}</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{row.detail}</p>
+            {row.age !== null && row.age !== undefined ? <p className="mt-1 text-xs text-muted-foreground">Observed {row.age} seconds before this snapshot.</p> : null}
+          </dd></div>)}
+      </dl>
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">Provider observations are local to this application worker and may reset after restart. Recent observations are at most five minutes old at snapshot time. Different workers may report different observations. No live AI probes are performed. Configured backups do not guarantee availability.</p>
+    </> : null}
+  </section>;
+}
+
+export function SystemHealthPage() {
+  const { user } = useAuth();
+  if (user?.role !== "ADMIN") return <section role="alert"><h1 className="text-2xl font-semibold">System Health is unavailable.</h1>
+    <p className="mt-2 text-sm text-muted-foreground">This page is available only to administrators.</p></section>;
+  return <HealthPanel key={user.id} />;
+}

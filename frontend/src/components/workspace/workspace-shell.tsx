@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Activity,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -270,6 +271,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canManageCurriculum = user.role === "ADMIN";
   const canManageSchoolSetup = user.role === "ADMIN";
   const canManageUsers = user.role === "ADMIN";
+  const canViewSystemHealth = user.role === "ADMIN";
+  const systemHealthIsCurrent = pathname.startsWith("/workspace/system-health");
   const canViewReports = user.role === "PARENT";
   const canViewParentRequests = user.role === "TEACHER";
   const workspaceIsCurrent = pathname === "/workspace";
@@ -356,6 +359,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
       icon: GraduationCap,
       isCurrent: curriculumIsCurrent,
       isVisible: canManageCurriculum,
+    },
+    {
+      href: "/workspace/system-health", label: "System Health", icon: Activity,
+      isCurrent: systemHealthIsCurrent, isVisible: canViewSystemHealth,
     },
   ].filter((item) => item.isVisible);
   const currentMobileNavigationLabel =
@@ -666,6 +673,15 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               >
                 <GraduationCap aria-hidden="true" className="size-4" />
                 Curriculum
+              </Link>
+            ) : null}
+            {canViewSystemHealth ? (
+              <Link href="/workspace/system-health" data-system-health-nav
+                aria-current={systemHealthIsCurrent ? "page" : undefined}
+                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${systemHealthIsCurrent
+                  ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                  : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"}`}>
+                <Activity aria-hidden="true" className="size-4" />System Health
               </Link>
             ) : null}
           </nav>

@@ -57,6 +57,20 @@ const DOCUMENT_MIME_TYPES = {
 } as const;
 
 type QuestionDraftMode = "topic" | "document";
+type AssistantAvailability = "Not checked" | "Available" | "Limited" | "Unavailable";
+const AVAILABILITY_DETAIL: Record<AssistantAvailability, string> = {
+  "Not checked": "Question-generation availability is unknown until a request has a reliable outcome.",
+  Available: "Your last AI generation request succeeded. Future availability is not guaranteed.",
+  Limited: "A backup AI service completed your last request. Future availability is not guaranteed.",
+  Unavailable: "AI generation is unavailable for this request. You can continue creating assessments manually. Rule-based templates are not generative AI.",
+};
+function generationAvailability(source: AiQuestionDraftSource): AssistantAvailability {
+  return source === "GEMINI" ? "Available" : source === "RULE_BASED" ? "Unavailable" : "Limited";
+}
+function failedGenerationAvailability(code?: string): AssistantAvailability {
+  return code === "ai_draft.generation_unavailable" || code === "document_generation.invalid_response"
+    ? "Unavailable" : "Not checked";
+}
 type DocumentExtension = keyof typeof DOCUMENT_MIME_TYPES;
 
 const KNOWN_AI_DRAFT_ERROR_CODES = new Set([
@@ -290,6 +304,7 @@ export function AssessmentAiQuestionAssistant({
   onQuestionAdded,
 }: AssessmentAiQuestionAssistantProps) {
   const [mode, setMode] = useState<QuestionDraftMode>("topic");
+  const [availability, setAvailability] = useState<AssistantAvailability>("Not checked");
   const [topic, setTopic] = useState("");
   const [learnerLevel, setLearnerLevel] = useState("");
   const [skillId, setSkillId] = useState("");
@@ -379,6 +394,7 @@ export function AssessmentAiQuestionAssistant({
     !skillLoadBlocked;
 
   function abortDocumentRequests() {
+    setAvailability("Not checked");
     documentContextVersionRef.current += 1;
     documentGenerationControllerRef.current?.abort();
     documentGenerationControllerRef.current = null;
@@ -486,6 +502,7 @@ export function AssessmentAiQuestionAssistant({
     topicGenerationVersionRef.current = generation;
     const controller = new AbortController();
     topicGenerationControllerRef.current = controller;
+    setAvailability("Not checked");
     setPendingAction({ kind: "generate" });
     setGenerateError(null);
     try {
@@ -510,11 +527,13 @@ export function AssessmentAiQuestionAssistant({
         return;
       }
       if (result.ok) {
+        setAvailability(generationAvailability(result.data.source));
         const forms = result.data.drafts.map((draft) => toDraftForm(draft, result.data.source));
         originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
         setDrafts(forms);
         setAddErrors({});
       } else {
+        setAvailability(failedGenerationAvailability(result.error?.code));
         setGenerateError(aiDraftErrorMessage(result.status, result.error));
       }
     } catch (reason: unknown) {
@@ -565,6 +584,7 @@ export function AssessmentAiQuestionAssistant({
     const controller = new AbortController();
     const contextVersion = documentContextVersionRef.current;
     documentGenerationControllerRef.current = controller;
+    setAvailability("Not checked");
     setPendingAction({ kind: "generate-document" });
     setGenerateError(null);
     setDocumentResetMessage(null);
@@ -589,6 +609,7 @@ export function AssessmentAiQuestionAssistant({
         return;
       }
       if (result.ok) {
+        setAvailability(generationAvailability(result.data.source));
         const forms = result.data.drafts.map((draft) => toDraftForm(draft, result.data.source));
         originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
         setDrafts(forms);
@@ -596,6 +617,7 @@ export function AssessmentAiQuestionAssistant({
         setRegenerateErrors({});
         setDocumentReviewStarted(true);
       } else {
+        setAvailability(failedGenerationAvailability(result.error?.code));
         setGenerateError(documentDraftErrorMessage(result.status, result.error));
       }
     } catch (reason: unknown) {
@@ -639,6 +661,7 @@ export function AssessmentAiQuestionAssistant({
     const contextVersion = documentContextVersionRef.current;
     const controller = new AbortController();
     regenerationControllersRef.current.set(draftId, controller);
+    setAvailability("Not checked");
     setRegeneratingDraftIds((current) => new Set(current).add(draftId));
     setRegenerateErrors((current) => {
       const next = { ...current };
@@ -667,6 +690,7 @@ export function AssessmentAiQuestionAssistant({
         return;
       }
       if (!result.ok) {
+        setAvailability(failedGenerationAvailability(result.error?.code));
         setRegenerateErrors((current) => ({
           ...current,
           [draftId]: documentDraftErrorMessage(result.status, result.error),
@@ -683,6 +707,7 @@ export function AssessmentAiQuestionAssistant({
         return;
       }
       const replacement = toDraftForm(generated, result.data.source);
+      setAvailability(generationAvailability(result.data.source));
       setDrafts((current) => {
         if (!current.some((draft) => draft.draftId === draftId)) return current;
         originalsRef.current.delete(draftId);
@@ -705,11 +730,16 @@ export function AssessmentAiQuestionAssistant({
       if (
         controller.signal.aborted ||
         (reason instanceof DOMException && reason.name === "AbortError") ||
-        contextVersion !== documentContextVersionRef.current
+        contextVersion !== documentContextVersionRef.current ||
+        regenerationControllersRef.current.get(draftId) !== controller ||
+        modeRef.current !== "document"
       ) {
         return;
       }
       if (mountedRef.current) {
+        // Availability follows eligible completions, including uncertain
+        // failures after another concurrent regeneration has succeeded.
+        setAvailability("Not checked");
         setRegenerateErrors((current) => ({
           ...current,
           [draftId]: documentDraftErrorMessage(0, null),
@@ -980,6 +1010,12 @@ export function AssessmentAiQuestionAssistant({
         Generate reviewable question drafts for this assessment. Nothing is
         added until you review a draft and choose to add it.
       </p>
+
+      <div role="status" aria-live="polite" aria-label="AI question-generation availability"
+        className="mt-3 text-sm leading-6">
+        <p className="font-semibold text-sky-900 dark:text-sky-200">AI Assistant — {availability}</p>
+        <p className="text-xs text-muted-foreground">{AVAILABILITY_DETAIL[availability]}</p>
+      </div>
 
       <div
         aria-label="Question creation method"

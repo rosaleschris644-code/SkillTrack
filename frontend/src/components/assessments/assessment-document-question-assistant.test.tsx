@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -96,10 +96,12 @@ function pdf(name = "lesson.pdf", contents = "lesson content") {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolver) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolver, rejecter) => {
     resolve = resolver;
+    reject = rejecter;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -110,6 +112,86 @@ beforeEach(() => {
 });
 
 describe("AssessmentAiQuestionAssistant document workflow", () => {
+  it.each([true, false])("uses the latest eligible completion for concurrent document regeneration (success first: %s)", async (successFirst) => {
+    const first = deferred<ReturnType<typeof success>>();
+    const second = deferred<ReturnType<typeof success>>();
+    mockGenerateDocument.mockResolvedValueOnce(success(draft("a", "Question A"), draft("b", "Question B")))
+      .mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderAssistant(); openDocumentMode(); upload(pdf());
+    fireEvent.change(screen.getByLabelText("Number of questions"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByText("Question A");
+    const buttons = screen.getAllByRole("button", { name: "Regenerate" });
+    fireEvent.click(buttons[0]); fireEvent.click(buttons[1]);
+    expect(mockGenerateDocument).toHaveBeenCalledTimes(3);
+
+    const succeed = () => act(async () => first.resolve(success(draft("replacement-a", "Replacement A"))));
+    const fail = () => act(async () => second.reject(new TypeError("synthetic network failure")));
+    if (successFirst) {
+      await succeed();
+      expect(screen.getByText("Replacement A")).toBeInTheDocument();
+      expect(screen.getByText("AI Assistant — Available")).toBeInTheDocument();
+      await fail();
+    } else {
+      await fail();
+      expect(screen.getByText("AI Assistant — Not checked")).toBeInTheDocument();
+      await succeed();
+    }
+    expect(screen.getByRole("alert")).toHaveTextContent("We could not generate questions from this document. Try again.");
+    expect(screen.getByText(`AI Assistant — ${successFirst ? "Not checked" : "Available"}`)).toBeInTheDocument();
+    expect(screen.getByText("Replacement A")).toBeInTheDocument();
+    expect(screen.getByText("Question B")).toBeInTheDocument();
+    expect(screen.queryByText("AI Assistant — Unavailable")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Blank question" })).toHaveAttribute("href", "#assessment-add-question");
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+
+  it.each(["switch mode", "replace document", "discard draft"])("ignores a cancelled stale rejection after %s", async (action) => {
+    const old = deferred<ReturnType<typeof success>>();
+    mockGenerateDocument.mockResolvedValueOnce(success(draft("a", "Old question")))
+      .mockReturnValueOnce(old.promise).mockResolvedValueOnce(success(draft("new", "Current question")));
+    renderAssistant(); openDocumentMode(); upload(pdf());
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByText("Old question");
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    const oldSignal = mockGenerateDocument.mock.calls[1][2] as AbortSignal;
+    if (action === "switch mode") {
+      fireEvent.click(screen.getByRole("button", { name: "Generate with AI" }));
+      mockGenerateTopic.mockResolvedValue(success(draft("topic", "Current question")));
+      fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+      fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    } else {
+      if (action === "replace document") upload(pdf("new.pdf"));
+      else fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    }
+    expect(oldSignal.aborted).toBe(true);
+    await screen.findByText("Current question");
+    expect(screen.getByText("AI Assistant — Available")).toBeInTheDocument();
+    await act(async () => old.reject(new TypeError("stale synthetic network failure")));
+    expect(screen.getByText("AI Assistant — Available")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Current question")).toBeInTheDocument();
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+
+  it.each(["ai_draft.generation_unavailable", "document_generation.invalid_response"])("shows a real document-provider failure as unavailable: %s", async (code) => {
+    mockGenerateDocument.mockResolvedValue({ ok: false, status: code.startsWith("document") ? 502 : 503,
+      error: { code, detail: "Question generation is temporarily unavailable." } });
+    renderAssistant(); openDocumentMode(); upload(pdf());
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByRole("alert");
+    expect(screen.getByText("AI Assistant — Unavailable")).toBeInTheDocument();
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+
+  it("uses unknown for uncertain document network failure, not a global AI outage", async () => {
+    mockGenerateDocument.mockRejectedValue(new TypeError("network"));
+    renderAssistant(); openDocumentMode(); upload(pdf());
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByRole("alert");
+    expect(screen.getByText("AI Assistant — Not checked")).toBeInTheDocument();
+  });
   it.each([
     [429, { code: "ai_draft.rate_limited", detail: "Too many question generation requests.", retry_after: 42 }, "Try again in 42 seconds."],
     [409, { code: "ai_draft.generation_in_progress", detail: "Question generation is already in progress for this assessment. Please wait." }, "already in progress"],
@@ -134,6 +216,7 @@ describe("AssessmentAiQuestionAssistant document workflow", () => {
     upload(pdf());
     fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
     expect(await screen.findByText(label, { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("AI Assistant — Limited")).toBeInTheDocument();
     expect(screen.queryByText("Gemini", { exact: true })).not.toBeInTheDocument();
     expect(mockApprove).not.toHaveBeenCalled();
   });
@@ -333,9 +416,7 @@ describe("AssessmentAiQuestionAssistant document workflow", () => {
       target: { value: "hard" },
     });
     expect(screen.queryByText("Old question")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "cleared because the difficulty changed",
-    );
+    expect(screen.getByText(/cleared because the difficulty changed/)).toHaveAttribute("role", "status");
   });
 
   it("clears existing document drafts when a replacement file is selected", async () => {
@@ -349,9 +430,7 @@ describe("AssessmentAiQuestionAssistant document workflow", () => {
     upload(pdf("replacement.pdf", "replacement"));
     expect(screen.queryByText("Old file question")).not.toBeInTheDocument();
     expect(screen.getByText("Selected: replacement.pdf")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "cleared for the new file",
-    );
+    expect(screen.getByText(/cleared for the new file/)).toHaveAttribute("role", "status");
   });
 
   it.each([
