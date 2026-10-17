@@ -4,6 +4,7 @@ from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from rest_framework import generics
 from rest_framework import serializers
 from rest_framework import status
@@ -15,6 +16,8 @@ from rest_framework.views import APIView
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.views import TokenRefreshView
+
+from notifications.admin_events import record_admin_failure
 
 from .imports import BulkImportConflict
 from .imports import BulkImportCreationError
@@ -189,6 +192,7 @@ class AdminBulkImportPreviewView(APIView):
         return Response(preview)
 
 
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
 class AdminBulkImportConfirmView(APIView):
     permission_classes = [IsAuthenticated, IsAdminRole]
     parser_classes = [MultiPartParser]
@@ -209,7 +213,9 @@ class AdminBulkImportConfirmView(APIView):
                 },
                 status=status.HTTP_409_CONFLICT,
             )
-        except BulkImportCreationError:
+        except BulkImportCreationError as exc:
+            record_admin_failure(actor=request.user, operation="import_confirm",
+                                 error=exc, import_data=request.data)
             return Response(
                 {
                     "detail": (
@@ -305,6 +311,7 @@ class AdminAccountSetupTokenIssueView(APIView):
         return Response(response.data, status=status.HTTP_201_CREATED)
 
 
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
 class AdminAccountSetupInvitationView(APIView):
     permission_classes = [IsAuthenticated, IsAdminRole]
 
@@ -331,7 +338,9 @@ class AdminAccountSetupInvitationView(APIView):
                     ],
                 },
             ) from exc
-        except AccountSetupInvitationDeliveryError:
+        except AccountSetupInvitationDeliveryError as exc:
+            record_admin_failure(actor=request.user, operation="setup_invitation",
+                                 target_id=user.pk, error=exc)
             return Response(
                 {"detail": "We could not send the setup invitation. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -343,6 +352,7 @@ class AdminAccountSetupInvitationView(APIView):
         return Response(response.data, status=status.HTTP_201_CREATED)
 
 
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
 class AdminPasswordResetView(APIView):
     permission_classes = [IsAuthenticated, IsAdminRole]
 
@@ -358,7 +368,9 @@ class AdminPasswordResetView(APIView):
             raise serializers.ValidationError({
                 "email": ["Add a valid email address before sending a password reset."],
             }) from exc
-        except AccountSetupInvitationDeliveryError:
+        except AccountSetupInvitationDeliveryError as exc:
+            record_admin_failure(actor=request.user, operation="password_reset",
+                                 target_id=user.pk, error=exc)
             return Response(
                 {"detail": "We could not send the password reset. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,

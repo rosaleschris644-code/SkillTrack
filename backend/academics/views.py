@@ -1,6 +1,7 @@
 from django.core.exceptions import NON_FIELD_ERRORS
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
+from django.db import OperationalError
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.db.models import Prefetch
@@ -8,6 +9,7 @@ from django.db.models import RestrictedError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.decorators import method_decorator
 from rest_framework import status
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -17,6 +19,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdminRole
 from accounts.permissions import IsTeacherOrAdmin
 from accounts.permissions import IsTeacherRole
+from notifications.admin_events import record_admin_failure
 
 from .models import AcademicYear
 from .models import CurriculumFramework
@@ -260,10 +263,19 @@ class AcademicYearDetailView(CurriculumConfigAPIView):
         return Response(AcademicYearSerializer(academic_year).data)
 
 
+@method_decorator(transaction.non_atomic_requests, name="dispatch")
 class AcademicYearActivateView(CurriculumConfigAPIView):
     def post(self, request, pk):
         get_object_or_404(AcademicYear, pk=pk)
-        academic_year = activate_academic_year(year_id=pk)
+        try:
+            academic_year = activate_academic_year(year_id=pk)
+        except OperationalError as exc:
+            record_admin_failure(actor=request.user, operation="year_activation",
+                                 target_id=pk, error=exc)
+            return Response(
+                {"detail": "The School Year could not be activated. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response(AcademicYearSerializer(academic_year).data)
 
 
