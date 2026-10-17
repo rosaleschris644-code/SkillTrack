@@ -54,6 +54,9 @@ class Assessment(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(600)],
     )
     randomize_delivery_order = models.BooleanField(default=False)
+    # Only the owner-scoped, locked policy API may edit this; exclude generic
+    # ModelForms (including Django admin) from silently bypassing that boundary.
+    track_focus_changes = models.BooleanField(default=False, editable=False)
     result_release_mode = models.CharField(
         max_length=16,
         choices=ResultReleaseMode.choices,
@@ -105,6 +108,17 @@ class Assessment(models.Model):
                 name="assessment_result_release_state",
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        # Existing metadata/admin saves must not overwrite this separately
+        # managed policy from a stale model instance. Only an explicit policy
+        # update_fields write (under its service lock) changes an existing flag.
+        if self.pk is not None and not self._state.adding and kwargs.get("update_fields") is None and not args:
+            deferred = self.get_deferred_fields()
+            kwargs["update_fields"] = [field.name for field in self._meta.concrete_fields
+                                       if not field.primary_key and field.attname not in deferred
+                                       and field.name != "track_focus_changes"]
+        return super().save(*args, **kwargs)
 
     def clean(self):
         super().clean()
@@ -908,6 +922,24 @@ class StudentAssessmentAttempt(models.Model):
 
     def __str__(self):
         return f"{self.assignment} - attempt {self.attempt_number}"
+
+
+class AssessmentIntegritySignal(models.Model):
+    """Imperfect, nonpunitive PAGE_HIDDEN reports; no academic payload."""
+
+    attempt = models.ForeignKey(StudentAssessmentAttempt, on_delete=models.CASCADE,
+                                related_name="integrity_signals")
+    event_id = models.UUIDField()
+    event_type = models.CharField(max_length=16, default="PAGE_HIDDEN", choices=[("PAGE_HIDDEN", "Page hidden")])
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("recorded_at", "id")
+        indexes = [models.Index(fields=("attempt", "recorded_at", "id"), name="integrity_attempt_time_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=("attempt", "event_id"), name="integrity_attempt_event_uniq"),
+            models.CheckConstraint(condition=Q(event_type="PAGE_HIDDEN"), name="integrity_event_type_valid"),
+        ]
 
 
 class StudentAssessmentDraft(models.Model):

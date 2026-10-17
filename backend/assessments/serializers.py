@@ -225,6 +225,81 @@ class AssessmentDuplicateInputSerializer(ExactFieldsSerializer):
     pass
 
 
+class IntegrityExactFieldsSerializer(ExactFieldsSerializer):
+    def to_internal_value(self, data):
+        # DRF Serializer.errors expects a mapping, not a bare list error.
+        if not isinstance(data, dict) or set(data) - set(self.fields):
+            raise serializers.ValidationError({"detail": "Expected exactly the allowed fields."})
+        return super().to_internal_value(data)
+
+
+class IntegrityPolicyWriteSerializer(IntegrityExactFieldsSerializer):
+    tracking_enabled = serializers.JSONField()
+
+    def validate_tracking_enabled(self, value):
+        if type(value) is not bool:
+            raise serializers.ValidationError("Provide a boolean.")
+        return value
+
+
+class IntegritySignalWriteSerializer(IntegrityExactFieldsSerializer):
+    attempt_id = serializers.JSONField()
+    event_id = serializers.JSONField()
+    event_type = serializers.ChoiceField(choices=("PAGE_HIDDEN",))
+
+    def validate_attempt_id(self, value):
+        if type(value) is not int or not 1 <= value <= 9_007_199_254_740_991:
+            raise serializers.ValidationError("Provide a positive safe integer.")
+        return value
+
+    def validate_event_id(self, value):
+        from uuid import UUID
+        if not isinstance(value, str) or len(value) != 36:
+            raise serializers.ValidationError("Provide a UUID string.")
+        try:
+            parsed = UUID(value)
+        except ValueError as exc:
+            raise serializers.ValidationError("Provide a UUID string.") from exc
+        if str(parsed) != value.lower():
+            raise serializers.ValidationError("Provide a canonical UUID string.")
+        return parsed
+
+
+class IntegrityTeacherPolicySerializer(serializers.Serializer):
+    tracking_enabled = serializers.BooleanField(read_only=True)
+
+
+class IntegrityStudentPolicySerializer(IntegrityTeacherPolicySerializer):
+    attempt_id = serializers.IntegerField(allow_null=True, read_only=True)
+    event_type = serializers.ChoiceField(choices=("PAGE_HIDDEN",), allow_null=True, read_only=True)
+    max_events = serializers.IntegerField(allow_null=True, read_only=True)
+    recorded_count = serializers.IntegerField(read_only=True)
+    limit_reached = serializers.BooleanField(read_only=True)
+    recording_allowed = serializers.BooleanField(read_only=True)
+    unavailable_reason = serializers.CharField(allow_null=True, read_only=True)
+
+
+class IntegritySignalReceiptSerializer(serializers.Serializer):
+    created = serializers.BooleanField(read_only=True)
+    event_id = serializers.UUIDField(read_only=True)
+    event_type = serializers.ChoiceField(choices=("PAGE_HIDDEN",), read_only=True)
+    recorded_at = serializers.DateTimeField(read_only=True)
+    recorded_count = serializers.IntegerField(read_only=True)
+    max_events = serializers.IntegerField(read_only=True)
+    limit_reached = serializers.BooleanField(read_only=True)
+
+
+class IntegrityRecordedTimeSerializer(serializers.Serializer):
+    recorded_at = serializers.DateTimeField(read_only=True)
+
+
+class IntegrityTeacherSummarySerializer(IntegrityTeacherPolicySerializer):
+    recorded_count = serializers.IntegerField(read_only=True)
+    limit_reached = serializers.BooleanField(read_only=True)
+    max_events = serializers.IntegerField(allow_null=True, read_only=True)
+    events = IntegrityRecordedTimeSerializer(many=True, read_only=True)
+
+
 class StrictPositiveIntegerField(serializers.IntegerField):
     def to_internal_value(self, data):
         if isinstance(data, bool) or not isinstance(data, int) or data < 1:

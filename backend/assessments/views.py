@@ -1,8 +1,11 @@
 import uuid
+import logging
+from io import BytesIO
 from pathlib import Path
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
+from django.db import DatabaseError
 from django.db import transaction
 from django.db.models import Count
 from django.db.models import IntegerField
@@ -15,6 +18,8 @@ from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import ParseError
 from rest_framework.parsers import MultiPartParser
+from rest_framework.parsers import JSONParser
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -25,6 +30,13 @@ from academics.models import Skill
 from accounts.permissions import IsStudentRole
 from accounts.permissions import IsTeacherOrAdmin
 from accounts.permissions import IsTeacherRole
+
+from .integrity import IntegritySignalError, record_signal, student_policy, teacher_policy, teacher_summary
+from .serializers import (
+    IntegrityPolicyWriteSerializer, IntegritySignalWriteSerializer,
+    IntegrityTeacherPolicySerializer, IntegrityStudentPolicySerializer,
+    IntegritySignalReceiptSerializer, IntegrityTeacherSummarySerializer,
+)
 
 from .ai_question_drafts import AiQuestionDraftGenerationError
 from .ai_question_drafts import generate_question_drafts
@@ -312,10 +324,12 @@ def _save_safely(serializer, **trusted_values):
 class AuthoringAPIView(APIView):
     permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
 
-    def get_assessment(self, assessment_id, *, nested=False):
+    def get_assessment(self, assessment_id, *, nested=False, for_update=False):
         queryset = _owned_drafts(self.request.user).select_related(
             "created_by"
         )
+        if for_update:
+            queryset = queryset.select_for_update(of=("self",))
         if nested:
             queryset = queryset.prefetch_related(
                 "questions__choices",
@@ -793,15 +807,18 @@ class AssessmentDetailView(AuthoringAPIView):
         return self._update(request, assessment_id, partial=True)
 
     def _update(self, request, assessment_id, *, partial):
-        assessment = self.get_assessment(assessment_id)
-        serializer = AssessmentWriteSerializer(
-            assessment,
-            data=request.data,
-            partial=partial,
-        )
-        serializer.is_valid(raise_exception=True)
-        assessment = _save_safely(serializer)
-        assessment = self.get_assessment(assessment.pk, nested=True)
+        # Serialize metadata with publication and the separately managed policy;
+        # an old DRAFT instance must not restore stale status/policy values.
+        with transaction.atomic():
+            assessment = self.get_assessment(assessment_id, for_update=True)
+            serializer = AssessmentWriteSerializer(
+                assessment,
+                data=request.data,
+                partial=partial,
+            )
+            serializer.is_valid(raise_exception=True)
+            assessment = _save_safely(serializer)
+            assessment = self.get_assessment(assessment.pk, nested=True)
         return Response(AssessmentDetailSerializer(assessment).data)
 
     def delete(self, request, assessment_id):
@@ -1591,6 +1608,88 @@ def _timing_error_response(exc):
         {"code": code, "detail": detail},
         status=response_status,
     )
+
+
+class IntegrityJSONParser(JSONParser):
+    """Read at most 1 KiB plus one sentinel byte; never buffer uploaded files."""
+    def parse(self, stream, media_type=None, parser_context=None):
+        raw = stream.read(1025)
+        if len(raw) > 1024:
+            raise IntegritySignalError("integrity.payload_too_large")
+        return super().parse(BytesIO(raw), media_type=media_type, parser_context=parser_context)
+
+
+class IntegrityAPIView(APIView):
+    parser_classes = (IntegrityJSONParser,)
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if request.query_params:
+            raise IntegritySignalError("integrity.invalid_request")
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def handle_exception(self, exc):
+        if isinstance(exc, (serializers.ValidationError, ParseError)):
+            exc = IntegritySignalError("integrity.invalid_request")
+        elif isinstance(exc, DatabaseError):
+            # Never expose SQL, bound values, exception messages or trace locals.
+            logging.getLogger(__name__).error("Integrity storage failure: exception_class=%s", type(exc).__name__)
+            exc = IntegritySignalError("integrity.unavailable")
+        if isinstance(exc, IntegritySignalError):
+            return Response({"code": exc.code, "detail": exc.detail}, status=exc.status)
+        return super().handle_exception(exc)
+
+
+class TeacherIntegrityPolicyView(IntegrityAPIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+    http_method_names = ("get", "patch", "options")
+
+    def get(self, request, assessment_id):
+        return Response(IntegrityTeacherPolicySerializer(teacher_policy(assessment_id, request.user)).data)
+
+    def patch(self, request, assessment_id):
+        serializer = IntegrityPolicyWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = teacher_policy(assessment_id, request.user, **serializer.validated_data)
+        return Response(IntegrityTeacherPolicySerializer(data).data)
+
+
+class IntegritySignalThrottle(SimpleRateThrottle):
+    scope = "integrity_signal"
+    rate = "60/min"
+
+    def get_cache_key(self, request, view):
+        if request.method != "POST":
+            return None
+        return self.cache_format % {"scope": self.scope, "ident": f"{request.user.pk}:{view.kwargs['assignment_id']}"}
+
+
+class StudentIntegrityView(IntegrityAPIView):
+    permission_classes = (IsAuthenticated, IsStudentRole)
+    throttle_classes = (IntegritySignalThrottle,)
+    http_method_names = ("get", "post", "options")
+
+    def get(self, request, assignment_id):
+        return Response(IntegrityStudentPolicySerializer(student_policy(assignment_id, request.user)).data)
+
+    def post(self, request, assignment_id):
+        serializer = IntegritySignalWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = record_signal(assignment_id, request.user, **serializer.validated_data)
+        return Response(IntegritySignalReceiptSerializer(data).data, status=201 if data["created"] else 200)
+
+
+class TeacherIntegritySummaryView(IntegrityAPIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+    http_method_names = ("get", "options")
+
+    def get(self, request, assessment_id, submission_id):
+        data = teacher_summary(assessment_id, submission_id, request.user)
+        return Response(IntegrityTeacherSummarySerializer(data).data)
 
 
 class StudentDeliveryAPIView(APIView):

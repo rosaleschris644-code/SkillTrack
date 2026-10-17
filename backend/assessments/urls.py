@@ -48,9 +48,13 @@ from .views import TeacherResultListView
 from .views import TeacherSubmissionResultDetailView
 from .views import TeacherRetakeGrantView
 
-app_name = "assessments"
+from .views import TeacherIntegrityPolicyView, StudentIntegrityView, TeacherIntegritySummaryView
 
+app_name = "assessments"
 urlpatterns = [
+    path("<int:assessment_id>/integrity-policy/", TeacherIntegrityPolicyView.as_view(), name="integrity-policy"),
+    path("assigned/<int:assignment_id>/integrity/", StudentIntegrityView.as_view(), name="assigned-integrity"),
+    path("<int:assessment_id>/submissions/<int:submission_id>/integrity/", TeacherIntegritySummaryView.as_view(), name="submission-integrity"),
     path("class-analytics/history/", TeacherClassSkillHistoryView.as_view(), name="class-skill-history"),
     path(
         "class-analytics/contexts/",
