@@ -738,6 +738,9 @@ def close_assessment(assessment_id, actor) -> Assessment:
                 code=ASSESSMENT_INVALID_TRANSITION_CODE,
             )
 
+        from notifications.events import closure_candidates, results_available
+        newly_stable_candidates = closure_candidates(assessment)
+
         # Closing is another authoritative reconciliation boundary. Finalize
         # only timed Attempts whose cutoff has already elapsed; active timers,
         # untimed assignments, and never-started work retain the established
@@ -777,6 +780,7 @@ def close_assessment(assessment_id, actor) -> Assessment:
 
         assessment.status = Assessment.Status.CLOSED
         assessment.save(update_fields=["status", "updated_at"])
+        results_available(assessment, at=assessment.updated_at, assignment_ids=newly_stable_candidates)
         return assessment
 
 
@@ -890,6 +894,8 @@ def release_assessment_results(assessment_id, actor) -> Assessment:
 
         assessment.results_released_at = timezone.now()
         assessment.save(update_fields=["results_released_at", "updated_at"])
+        from notifications.events import results_available
+        results_available(assessment, at=assessment.results_released_at)
         return assessment
 
 
@@ -1333,6 +1339,8 @@ def submit_assessment_answers(assignment_id, student, answers) -> Submission:
         # step. Raising here rolls back the submission, its answers, and draft
         # cleanup if the effective cutoff was crossed during those writes.
         enforce_assignment_access(assignment)
+        from notifications.events import submission_created
+        submission_created(assessment, submission)
         return submission
 
 
@@ -2043,6 +2051,8 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
             draft.delete()
         attempt.status = StudentAssessmentAttempt.Status.COMPLETED
         attempt.save(update_fields=("status",))
+        from notifications.events import submission_created
+        submission_created(assessment, submission)
         return submission
 
 
@@ -2612,6 +2622,11 @@ def grant_assessment_retake(
             assignment.started_at = None
             assignment.expires_at = None
             assignment.save(update_fields=("started_at", "expires_at"))
+        from notifications.events import assignments_created, results_available
+        assignments_created(assessment, [(assignment, retake, False)],
+                            {assignment.student_id: assignment.student})
+        results_available(assessment, at=retake.granted_at,
+                          assignment_ids=[assignment.pk], schedule_expiry=True)
         return retake
 
 
@@ -2734,7 +2749,9 @@ def assign_student(
                 ASSIGNMENT_ALREADY_EXISTS_MESSAGE,
                 code=ASSIGNMENT_ALREADY_EXISTS_CODE,
             ) from exc
-        ensure_initial_assessment_attempt(assignment)
+        attempt = ensure_initial_assessment_attempt(assignment)
+        from notifications.events import assignments_created
+        assignments_created(assessment, [(assignment, attempt, True)], {student.pk: student})
         return assignment
 
 
@@ -2781,6 +2798,7 @@ def _class_assignment_roster_rows(section_ids, as_of):
     ).order_by("student_id", "pk").values_list("pk", "student_id", "section_id"))
 
 
+@transaction.atomic
 def assign_assessment_classes(assessment_id, actor, classes):
     """Atomically capture a complete eligible roster and immutable provenance.
 
@@ -2861,6 +2879,7 @@ def assign_assessment_classes(assessment_id, actor, classes):
                 raise conflict
             schedules = {item["teaching_class_id"]: item for item in classes}
             created = []
+            notification_sources = []
             for item in authorized:
                 schedule = schedules[item.pk]
                 context = AssessmentClassAssignment.objects.create(
@@ -2872,13 +2891,19 @@ def assign_assessment_classes(assessment_id, actor, classes):
                         assessment=assessment, student_id=student_id, class_assignment=context,
                         available_from=context.available_from, due_at=context.due_at,
                     )
-                    ensure_initial_assessment_attempt(recipient)
+                    attempt = ensure_initial_assessment_attempt(recipient)
+                    notification_sources.append((recipient, attempt, True))
                 created.append({"class_assignment_id": context.pk, "teaching_class_id": item.pk,
                                 "recipient_count": len(recipients[item.pk]), "available_from": context.available_from, "due_at": context.due_at})
-            return {"assessment_id": assessment.pk, "roster_reference_date": as_of,
-                    "class_assignments_created": len(created), "student_assignments_created": len(claimed), "classes": created}
+            result = {"assessment_id": assessment.pk, "roster_reference_date": as_of,
+                      "class_assignments_created": len(created), "student_assignments_created": len(claimed), "classes": created}
     except (IntegrityError, ValidationError):
         raise conflict from None
+    # Outside the academic error translator, but inside the outer transaction:
+    # notification failures propagate and roll back all contexts and recipients.
+    from notifications.events import assignments_created
+    assignments_created(assessment, notification_sources, {user.pk: user for user in users})
+    return result
 
 
 def unassign_student(assessment_id, actor, assignment_id) -> None:
@@ -3192,6 +3217,8 @@ def review_pending_student_answer(
             )
             submission.status = Submission.Status.SCORED
             submission.save(update_fields=("earned_points", "status"))
+            from notifications.events import results_available
+            results_available(assessment, at=answer.reviewed_at, assignment_ids=[assignment.pk])
         return submission
 
 

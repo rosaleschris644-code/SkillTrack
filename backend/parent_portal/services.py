@@ -277,6 +277,7 @@ def parent_performance_trend(parent, student_id):
     return {"results": list(reversed(results))}
 
 
+@transaction.atomic
 def create_report_request(parent, submission_id) -> ParentReportRequest:
     """Creates a PENDING request, proving the verified link before creation.
 
@@ -337,6 +338,8 @@ def create_report_request(parent, submission_id) -> ParentReportRequest:
             REPORT_REQUEST_ALREADY_EXISTS_MESSAGE,
             code=REPORT_REQUEST_ALREADY_EXISTS_CODE,
         ) from exc
+    from notifications.events import parent_request_created
+    parent_request_created(assessment, report_request)
     return report_request
 
 
@@ -454,6 +457,8 @@ def approve_report_request(request_id, actor) -> ParentReportRequest:
         report_request.reviewed_at = timezone.now()
         report_request.full_clean()
         report_request.save()
+        from notifications.events import parent_request_decided
+        parent_request_decided(report_request)
     return report_request
 
 
@@ -465,4 +470,6 @@ def reject_report_request(request_id, actor) -> ParentReportRequest:
         report_request.reviewed_at = timezone.now()
         report_request.full_clean()
         report_request.save()
+        from notifications.events import parent_request_decided
+        parent_request_decided(report_request)
     return report_request

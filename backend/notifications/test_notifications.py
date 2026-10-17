@@ -47,10 +47,14 @@ class NotificationTests(APITestCase):
             values["submission"] = self.submission
         elif kind.startswith("ADMIN_"):
             values["operation_id"] = uuid4()
+        elif kind == K.TEACHER_DEADLINE:
+            values["assessment"] = self.assessment
         else:
             values["assignment"] = self.assignment
-        if kind in (K.STUDENT_DUE, K.TEACHER_DEADLINE):
+        if kind == K.STUDENT_DUE:
             values.update(attempt=self.attempt, deadline_at=self.assignment.due_at)
+        elif kind == K.TEACHER_DEADLINE:
+            values["deadline_at"] = self.assignment.due_at
         values.update(kwargs)
         return create_notification(**values)
 
@@ -228,7 +232,7 @@ class NotificationTests(APITestCase):
         self.assignment.due_at = self.now + timedelta(hours=10)
         self.assignment.save()
         second = StudentAssessmentAttempt.objects.create(assignment=self.assignment, attempt_number=2, status="READY")
-        self.make(K.TEACHER_DEADLINE, attempt=second)
+        self.make(K.TEACHER_DEADLINE)
         self.client.force_authenticate(self.users["TEACHER"])
         result = self.get_page()
         self.assertEqual(result.data["results"][0]["href"], f"/workspace/assessments/assign/{self.assessment.pk}")
@@ -337,6 +341,83 @@ class NotificationTests(APITestCase):
 
 
 class NotificationMigrationTests(TestCase):
+    def test_grouped_migration_preserves_18a_rows_and_reverses_in_private_sqlite(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.contrib.postgres.constraints import ExclusionConstraint
+        from django.db import connections
+        from django.db.backends.sqlite3.base import DatabaseWrapper
+        from django.db.migrations.state import ProjectState
+
+        before = ProjectState.from_apps(apps)
+        before.remove_model("notifications", "notification")
+        initial = import_module("notifications.migrations.0001_initial").Migration.operations[0]
+        initial.state_forwards("notifications", before)
+        config = {**connection.settings_dict, "ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:",
+                  "OPTIONS": {}, "USER": "", "PASSWORD": "", "HOST": "", "PORT": "", "TIME_ZONE": None}
+        isolated = DatabaseWrapper(config, alias="grouped_notification_migration_memory")
+        connections[isolated.alias] = isolated
+        try:
+            # Historical models belong to this private state, not the live app
+            # registry. Only the existing PostgreSQL exclusion is omitted here.
+            with isolated.schema_editor(atomic=False) as editor:
+                for model in before.apps.get_models():
+                    model._meta.constraints = [item for item in model._meta.constraints
+                                               if not isinstance(item, ExclusionConstraint)]
+                    editor.create_model(model)
+            User = before.apps.get_model("accounts", "User")
+            teacher = User.objects.using(isolated.alias).create(username="migration-teacher", role="TEACHER")
+            student = User.objects.using(isolated.alias).create(username="migration-student", role="STUDENT")
+            Assessment = before.apps.get_model("assessments", "Assessment")
+            assessment = Assessment.objects.using(isolated.alias).create(created_by_id=teacher.pk, title="Controlled", subject="Science")
+            Assignment = before.apps.get_model("assessments", "StudentAssessmentAssignment")
+            assignment = Assignment.objects.using(isolated.alias).create(assessment_id=assessment.pk, student_id=student.pk)
+            Attempt = before.apps.get_model("assessments", "StudentAssessmentAttempt")
+            attempt = Attempt.objects.using(isolated.alias).create(assignment_id=assignment.pk, attempt_number=1)
+            Old = before.apps.get_model("notifications", "Notification")
+            due = timezone.now() + timedelta(hours=12)
+            Old.objects.using(isolated.alias).create(recipient_id=student.pk, kind=K.STUDENT_ASSIGNED,
+                assignment_id=assignment.pk, event_key="assignment", occurred_at=timezone.now())
+            # An old, individually sourced Teacher reminder must not break the
+            # additive migration or be silently rewritten into a group event.
+            Old.objects.using(isolated.alias).create(recipient_id=teacher.pk, kind=K.TEACHER_DEADLINE,
+                assignment_id=assignment.pk, attempt_id=attempt.pk, deadline_at=due,
+                event_key="legacy-teacher", occurred_at=timezone.now())
+            original = list(Old.objects.using(isolated.alias).order_by("pk").values())
+            operations = import_module("notifications.migrations.0002_grouped_teacher_deadlines").Migration.operations
+            states = [before]
+            for operation in operations:
+                after = states[-1].clone()
+                operation.state_forwards("notifications", after)
+                with isolated.schema_editor(atomic=False) as editor:
+                    operation.database_forwards("notifications", editor, states[-1], after)
+                states.append(after)
+            New = states[-1].apps.get_model("notifications", "Notification")
+            rows = list(New.objects.using(isolated.alias).order_by("pk").values())
+            self.assertEqual([{key: value for key, value in row.items() if key != "assessment_id"}
+                              for row in rows], original)
+            self.assertTrue(all(row["assessment_id"] is None for row in rows))
+            New.objects.using(isolated.alias).create(recipient_id=teacher.pk, kind=K.TEACHER_DEADLINE,
+                assessment_id=assessment.pk, deadline_at=due, event_key="group", occurred_at=timezone.now())
+            with isolated.cursor() as cursor:
+                constraints = isolated.introspection.get_constraints(cursor, "notifications_notification")
+            self.assertTrue(constraints["notif_source_shape"]["check"])
+            self.assertTrue(constraints["notif_recipient_event_uniq"]["unique"])
+            for index in reversed(range(len(operations))):
+                with isolated.schema_editor(atomic=False) as editor:
+                    operations[index].database_backwards("notifications", editor, states[index + 1], states[index])
+            self.assertEqual(Old.objects.using(isolated.alias).count(), 3)
+            # Reversal drops only the new FK; reapply must preserve all rows.
+            for index, operation in enumerate(operations):
+                with isolated.schema_editor(atomic=False) as editor:
+                    operation.database_forwards("notifications", editor, states[index], states[index + 1])
+            self.assertEqual(New.objects.using(isolated.alias).count(), 3)
+            self.assertTrue(all(value is None for value in New.objects.using(isolated.alias)
+                                .values_list("assessment_id", flat=True)))
+        finally:
+            isolated.close()
+            del connections[isolated.alias]
+
     def test_initial_migration_creates_only_notification_table(self):
         from importlib import import_module
         migration = import_module("notifications.migrations.0001_initial").Migration

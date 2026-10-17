@@ -24,9 +24,23 @@ CURSOR_SALT = "notifications.page.v1"
 ROLES = {"ADMIN", "TEACHER", "STUDENT", "PARENT"}
 
 
+def _result_notification_stability_q():
+    """For assignments annotated by the authoritative dashboard result query.
+
+    CLOSED/ARCHIVED results already ignore an unfinished retake under the
+    official stability rules, and its timer cannot be finalized after closure.
+    Keep the additional unreconciled-timer guard for PUBLISHED assessments.
+    """
+    return Q(_stable=True) & (
+        Q(_reconcile=False)
+        | Q(assessment__status__in=(Assessment.Status.CLOSED, Assessment.Status.ARCHIVED))
+    )
+
+
 def create_notification(*, recipient, kind, occurred_at, assignment=None, submission=None,
-                        report_request=None, attempt=None, deadline_at=None, operation_id=None):
-    """Call inside the source transaction. No event producers are wired in 18A.
+                        report_request=None, attempt=None, deadline_at=None, operation_id=None,
+                        assessment=None, not_before=None):
+    """Call inside the source transaction.
 
     get_or_create uses a nested savepoint and retries only the unique identity
     race. Unrelated integrity/database failures propagate to the caller.
@@ -41,18 +55,24 @@ def create_notification(*, recipient, kind, occurred_at, assignment=None, submis
             raise ModelValidationError("Provide the stable operation UUID.")
         identity = str(operation_id)
     else:
-        source = report_request or submission or assignment
+        source = report_request or submission or assignment or assessment
         if source is None or source.pk is None:
             raise ModelValidationError("Provide a persisted source.")
         identity = str(source.pk)
     if kind in (K.TEACHER_DEADLINE, K.STUDENT_DUE):
         if not isinstance(deadline_at, datetime) or timezone.is_naive(deadline_at):
             raise ModelValidationError("Provide an aware deadline.")
-        identity += f":{getattr(attempt, 'pk', None)}:{deadline_at.astimezone(datetime_timezone.utc).isoformat()}"
+        if kind == K.STUDENT_DUE:
+            identity += f":{getattr(attempt, 'pk', None)}"
+        identity += f":{deadline_at.astimezone(datetime_timezone.utc).isoformat()}"
+    if not_before is not None and (kind != K.STUDENT_RESULT or not isinstance(not_before, datetime)
+                                  or timezone.is_naive(not_before)):
+        raise ModelValidationError("Only result candidates accept an aware visibility time.")
     key = hashlib.sha256(f"{kind}:{identity}".encode()).hexdigest()
     values = dict(kind=kind, occurred_at=occurred_at, assignment=assignment, submission=submission,
                   report_request=report_request, attempt=attempt, deadline_at=deadline_at,
-                  not_before=deadline_at - timedelta(hours=24) if deadline_at else None)
+                  assessment=assessment,
+                  not_before=deadline_at - timedelta(hours=24) if deadline_at else not_before)
     candidate = Notification(recipient=recipient, event_key=key, **values)
     candidate.full_clean(validate_unique=False, validate_constraints=False)
     expected_role = kind.split("_", 1)[0]
@@ -94,7 +114,7 @@ def visible_notifications(user, *, at=None):
     else:
         assignments = StudentAssessmentAssignment.objects.filter(pk=OuterRef("assignment_id"), student=user)
         official = _dashboard_result_assignments(StudentAssessmentAssignment.objects.filter(student=user), at).filter(
-            result_visibility_q("assessment__"), _stable=True, _reconcile=False,
+            result_visibility_q("assessment__"), _result_notification_stability_q(),
             _official_id=OuterRef("submission_id"),
         )
         rows = rows.annotate(_assignment=Exists(assignments), _official=Exists(official))
@@ -102,24 +122,30 @@ def visible_notifications(user, *, at=None):
     if user.role in ("TEACHER", "STUDENT"):
         scope = {"assessment__created_by": user} if user.role == "TEACHER" else {"student": user}
         deadlines = _dashboard_result_assignments(StudentAssessmentAssignment.objects.filter(**scope), at).filter(
-            pk=OuterRef("assignment_id"), _current_id=OuterRef("attempt_id"),
             due_at=OuterRef("deadline_at"), due_at__gt=at, due_at__lte=at + timedelta(hours=24),
             assessment__status="PUBLISHED", _submitted=False,
             _effective_status__in=("READY", "ACTIVE"), _cutoff__gt=at,
-        )
+        ).filter(Q(available_from__isnull=True) | Q(available_from__lte=at))
+        if user.role == "TEACHER":
+            deadlines = deadlines.filter(assessment_id=OuterRef("assessment_id"),
+                                         student__is_active=True, student__role="STUDENT")
+        else:
+            deadlines = deadlines.filter(pk=OuterRef("assignment_id"), _current_id=OuterRef("attempt_id"))
         rows = rows.annotate(_deadline=Exists(deadlines))
         allowed |= Q(kind=K.TEACHER_DEADLINE if user.role == "TEACHER" else K.STUDENT_DUE, _deadline=True)
     # Corrupt/incomplete sources are excluded even if inserted outside our internal service.
     clean_shape = (
         Q(kind__in=(K.TEACHER_PARENT_REQUEST, K.PARENT_APPROVED, K.PARENT_REJECTED),
-          assignment__isnull=True, submission__isnull=True, attempt__isnull=True, deadline_at__isnull=True)
+          assessment__isnull=True, assignment__isnull=True, submission__isnull=True, attempt__isnull=True, deadline_at__isnull=True)
         | Q(kind__in=(K.TEACHER_REVIEW, K.STUDENT_RESULT), assignment__isnull=True,
-            report_request__isnull=True, attempt__isnull=True, deadline_at__isnull=True)
+            assessment__isnull=True, report_request__isnull=True, attempt__isnull=True, deadline_at__isnull=True)
         | Q(kind=K.STUDENT_ASSIGNED, submission__isnull=True, report_request__isnull=True,
-            attempt__isnull=True, deadline_at__isnull=True)
-        | Q(kind__in=(K.TEACHER_DEADLINE, K.STUDENT_DUE), submission__isnull=True, report_request__isnull=True)
+            assessment__isnull=True, attempt__isnull=True, deadline_at__isnull=True)
+        | Q(kind=K.STUDENT_DUE, assessment__isnull=True, submission__isnull=True, report_request__isnull=True)
+        | Q(kind=K.TEACHER_DEADLINE, assignment__isnull=True, attempt__isnull=True,
+            submission__isnull=True, report_request__isnull=True)
         | Q(kind__in=(K.ADMIN_IMPORT_FAILED, K.ADMIN_SETUP_FAILED, K.ADMIN_ACCOUNT_FAILED), assignment__isnull=True,
-            submission__isnull=True, report_request__isnull=True, attempt__isnull=True, deadline_at__isnull=True)
+            assessment__isnull=True, submission__isnull=True, report_request__isnull=True, attempt__isnull=True, deadline_at__isnull=True)
     )
     return rows.filter(allowed & clean_shape).order_by("-occurred_at", "-id")
 
@@ -178,7 +204,7 @@ def presentation(item):
         K.TEACHER_REVIEW: ("Responses need review", "A submission requires Teacher grading.",
                            f"/workspace/assessments/assign/{item.submission.assignment.assessment_id}/results" if item.submission_id else ""),
         K.TEACHER_DEADLINE: ("Assignment deadline approaching", "An assignment deadline is within 24 hours.",
-                             f"/workspace/assessments/assign/{item.assignment.assessment_id}" if item.assignment_id else ""),
+                             f"/workspace/assessments/assign/{item.assessment_id}" if item.assessment_id else ""),
         K.STUDENT_ASSIGNED: ("Assessment assigned", "An assessment has been assigned to you.", "/workspace/assigned"),
         K.STUDENT_DUE: ("Assessment due soon", "An assessment is due within 24 hours.", "/workspace/assigned"),
         K.STUDENT_RESULT: ("Result available", "Your official assessment result is available.", "/workspace/assigned"),
