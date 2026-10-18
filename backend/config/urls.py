@@ -19,6 +19,7 @@ from django.urls import include, path
 from .system_health import SystemHealthView
 
 urlpatterns = [
+    path("api/audit-logs/", include("audit_logs.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/system/health/", SystemHealthView.as_view(), name="system-health"),
     path('admin/', admin.site.urls),

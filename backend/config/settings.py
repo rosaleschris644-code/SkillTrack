@@ -80,6 +80,7 @@ INSTALLED_APPS = [
     "assessments",
     "parent_portal",
     "notifications",
+    "audit_logs",
 ]
 
 MIDDLEWARE = [
