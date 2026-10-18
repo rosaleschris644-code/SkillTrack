@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db import transaction
 from django.db.models import Count
@@ -17,6 +18,9 @@ from django.db.models import When
 from django.db.models.functions import Coalesce
 from django.http import Http404
 from django.utils import timezone
+
+from audit_logs.models import AuditAction, AuditResult, AuditTarget
+from audit_logs.services import record_audit_event
 
 from .models import AcademicYear
 from .models import CurriculumFramework
@@ -399,17 +403,53 @@ def _save_validated_assignment(assignment):
     return assignment
 
 
-def create_teacher_class_assignment(**values):
+class AcademicAuditError(Exception):
+    """Audit failure: abort the source transaction, never a domain validation error."""
+
+
+def _record_academic_change(*, actor, action, target_type, target_id):
+    # Optional only for pre-existing internal callers. Admin entry points always
+    # pass request.user explicitly; browser data never supplies this parameter.
+    if actor is None:
+        return
+    try:
+        record_audit_event(actor=actor, action=action, target_type=target_type,
+                           target_id=target_id, result=AuditResult.SUCCESS,
+                           context={"channel": "ADMIN_UI"})
+    except Exception as exc:
+        raise AcademicAuditError("Academic audit could not be recorded.") from exc
+
+
+def _locked_assignment(locked_assignments, assignment_id, teacher_ids):
+    assignment = next((item for item in locked_assignments if item.pk == assignment_id), None)
+    if assignment is None:
+        if not TeacherClassAssignment.objects.filter(pk=assignment_id).exists():
+            raise TeacherClassAssignment.DoesNotExist
+    elif assignment.teacher_id in teacher_ids:
+        # Its Class is protected by the locking queryset's filter. An identity
+        # changed by an earlier transaction is fine if the current User is also
+        # within our locked scope (including an identical concurrent PATCH).
+        return assignment
+    # The pre-lock identity was only a lock-scope hint. Never acquire a newly
+    # discovered Class/User lock after locking Assignment rows, or mutate a row
+    # whose current identity was not protected by that scope.
+    raise ValidationError({"non_field_errors": ["Teaching assignment changed. Please try again."]})
+
+
+def create_teacher_class_assignment(*, actor=None, **values):
     assignment = TeacherClassAssignment(**values)
     with transaction.atomic():
         lock_teacher_assignment_scope(
             teaching_class_ids=(assignment.teaching_class_id,),
             teacher_ids=(assignment.teacher_id,),
         )
-        return _save_validated_assignment(assignment)
+        assignment = _save_validated_assignment(assignment)
+        _record_academic_change(actor=actor, action=AuditAction.TEACHER_ASSIGNMENT_CHANGED,
+                                target_type=AuditTarget.TEACHER_CLASS_ASSIGNMENT, target_id=assignment.pk)
+        return assignment
 
 
-def update_teacher_class_assignment(*, assignment_id, **values):
+def update_teacher_class_assignment(*, assignment_id, actor=None, **values):
     original = TeacherClassAssignment.objects.values(
         "teaching_class_id",
         "teacher_id",
@@ -430,15 +470,20 @@ def update_teacher_class_assignment(*, assignment_id, **values):
             ),
             teacher_ids=(original["teacher_id"], proposed_teacher_id),
         )
-        assignment = next(
-            item for item in locked_assignments if item.pk == assignment_id
-        )
+        assignment = _locked_assignment(locked_assignments, assignment_id,
+                                        (original["teacher_id"], proposed_teacher_id))
+        fields = ("teaching_class_id", "teacher_id", "role", "start_date", "end_date")
+        previous = tuple(getattr(assignment, field) for field in fields)
         for field_name, value in values.items():
             setattr(assignment, field_name, value)
-        return _save_validated_assignment(assignment)
+        assignment = _save_validated_assignment(assignment)
+        if previous != tuple(getattr(assignment, field) for field in fields):
+            _record_academic_change(actor=actor, action=AuditAction.TEACHER_ASSIGNMENT_CHANGED,
+                                    target_type=AuditTarget.TEACHER_CLASS_ASSIGNMENT, target_id=assignment.pk)
+        return assignment
 
 
-def delete_teacher_class_assignment(*, assignment_id):
+def delete_teacher_class_assignment(*, assignment_id, actor=None):
     original = TeacherClassAssignment.objects.values(
         "teaching_class_id",
         "teacher_id",
@@ -448,15 +493,16 @@ def delete_teacher_class_assignment(*, assignment_id):
             teaching_class_ids=(original["teaching_class_id"],),
             teacher_ids=(original["teacher_id"],),
         )
-        assignment = next(
-            item for item in locked_assignments if item.pk == assignment_id
-        )
+        assignment = _locked_assignment(locked_assignments, assignment_id, (original["teacher_id"],))
+        target_id = assignment.pk
         assignment._validate_deletion()
         assignment._skip_assignment_validation = True
         try:
             assignment.delete()
         finally:
             del assignment._skip_assignment_validation
+        _record_academic_change(actor=actor, action=AuditAction.TEACHER_ASSIGNMENT_CHANGED,
+                                target_type=AuditTarget.TEACHER_CLASS_ASSIGNMENT, target_id=target_id)
 
 
 def lock_student_enrollment_scope(*, student_ids):
@@ -492,14 +538,17 @@ def _save_validated_student_enrollment(enrollment):
     return enrollment
 
 
-def create_student_enrollment(**values):
+def create_student_enrollment(*, actor=None, **values):
     enrollment = StudentEnrollment(**values)
     with transaction.atomic():
         lock_student_enrollment_scope(student_ids=(enrollment.student_id,))
-        return _save_validated_student_enrollment(enrollment)
+        enrollment = _save_validated_student_enrollment(enrollment)
+        _record_academic_change(actor=actor, action=AuditAction.ENROLLMENT_CREATED,
+                                target_type=AuditTarget.STUDENT_ENROLLMENT, target_id=enrollment.pk)
+        return enrollment
 
 
-def update_student_enrollment(*, enrollment_id, **values):
+def update_student_enrollment(*, enrollment_id, actor=None, **values):
     with transaction.atomic():
         lock_student_enrollment_update(enrollment_id=enrollment_id)
         original = StudentEnrollment.objects.values("student_id").get(
@@ -517,9 +566,17 @@ def update_student_enrollment(*, enrollment_id, **values):
         enrollment = next(
             item for item in locked_enrollments if item.pk == enrollment_id
         )
+        previous_section_id = enrollment.section_id
         for field_name, value in values.items():
             setattr(enrollment, field_name, value)
-        return _save_validated_student_enrollment(enrollment)
+        enrollment = _save_validated_student_enrollment(enrollment)
+        # This event describes a section change on this record, not an inferred
+        # cross-record transfer. Student-only and date-only edits have no approved
+        # classification in Area 21A and must not be mislabeled as transfers.
+        if previous_section_id != enrollment.section_id:
+            _record_academic_change(actor=actor, action=AuditAction.ENROLLMENT_TRANSFERRED,
+                                    target_type=AuditTarget.STUDENT_ENROLLMENT, target_id=enrollment.pk)
+        return enrollment
 
 
 @dataclass(frozen=True)

@@ -203,7 +203,7 @@ class AdminBulkImportConfirmView(APIView):
 
     def post(self, request):
         try:
-            result = confirm_bulk_import(request.data)
+            result = confirm_bulk_import(request.data, actor=request.user)
         except BulkImportRequestError as exc:
             return Response(exc.errors, status=status.HTTP_400_BAD_REQUEST)
         except BulkImportConflict as exc:

@@ -273,6 +273,7 @@ class StudentEnrollmentAPITests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         mocked_create.assert_called_once_with(
+            actor=self.admin_user,
             student=self.student,
             section=section,
             start_date=date(2026, 6, 1),
@@ -432,6 +433,7 @@ class StudentEnrollmentAPITests(APITestCase):
             mocked_update.call_args.kwargs,
             {
                 "enrollment_id": enrollment.pk,
+                "actor": self.admin_user,
                 "end_date": date(2026, 8, 20),
             },
         )
@@ -472,6 +474,7 @@ class StudentEnrollmentAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         mocked_update.assert_called_once_with(
             enrollment_id=enrollment.pk,
+            actor=self.admin_user,
             student=self.other_student,
         )
         enrollment.refresh_from_db()

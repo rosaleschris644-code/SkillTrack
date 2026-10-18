@@ -56,6 +56,7 @@ from .serializers import TeacherClassAssignmentWriteSerializer
 from .serializers import TeacherMyClassesPageSerializer
 from .serializers import TeacherClassRosterPageSerializer
 from .services import activate_academic_year
+from .services import AcademicAuditError
 from .services import get_admin_dashboard_summary
 from .services import get_teacher_my_classes
 from .services import get_teacher_class_roster
@@ -223,6 +224,14 @@ class CurriculumConfigAPIView(APIView):
     """
 
     permission_classes = (IsAuthenticated, IsAdminRole)
+
+    def handle_exception(self, exc):
+        if isinstance(exc, AcademicAuditError):
+            return Response(
+                {"detail": "Academic change could not be completed. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return super().handle_exception(exc)
 
 
 class AdminDashboardSummaryView(APIView):
@@ -413,6 +422,7 @@ class TeacherClassAssignmentListCreateView(CurriculumConfigAPIView):
         serializer.is_valid(raise_exception=True)
         try:
             assignment = create_teacher_class_assignment(
+                actor=request.user,
                 **serializer.validated_data
             )
         except DjangoValidationError as exc:
@@ -438,6 +448,7 @@ class TeacherClassAssignmentDetailView(CurriculumConfigAPIView):
         try:
             assignment = update_teacher_class_assignment(
                 assignment_id=pk,
+                actor=request.user,
                 **serializer.validated_data,
             )
         except TeacherClassAssignment.DoesNotExist as exc:
@@ -453,7 +464,7 @@ class TeacherClassAssignmentDetailView(CurriculumConfigAPIView):
     def delete(self, request, pk):
         get_object_or_404(TeacherClassAssignment, pk=pk)
         try:
-            delete_teacher_class_assignment(assignment_id=pk)
+            delete_teacher_class_assignment(assignment_id=pk, actor=request.user)
         except TeacherClassAssignment.DoesNotExist as exc:
             raise Http404 from exc
         except DjangoValidationError as exc:
@@ -493,7 +504,7 @@ class StudentEnrollmentListCreateView(CurriculumConfigAPIView):
         serializer = StudentEnrollmentWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            enrollment = create_student_enrollment(**serializer.validated_data)
+            enrollment = create_student_enrollment(actor=request.user, **serializer.validated_data)
         except DjangoValidationError as exc:
             _raise_domain_validation_error(exc)
         enrollment = get_object_or_404(
@@ -517,6 +528,7 @@ class StudentEnrollmentDetailView(CurriculumConfigAPIView):
         try:
             enrollment = update_student_enrollment(
                 enrollment_id=pk,
+                actor=request.user,
                 **serializer.validated_data,
             )
         except StudentEnrollment.DoesNotExist as exc:

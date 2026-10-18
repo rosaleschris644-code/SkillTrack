@@ -411,6 +411,7 @@ class TeacherClassAssignmentAPITests(APITestCase):
             mocked_update.call_args.kwargs,
             {
                 "assignment_id": assignment.pk,
+                "actor": self.admin_user,
                 "end_date": date(2027, 2, 28),
             },
         )

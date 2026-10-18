@@ -1,15 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from threading import Barrier
+from threading import Barrier, Event
+from time import monotonic
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import close_old_connections
+from django.db import OperationalError, close_old_connections, connection
 from django.test import TransactionTestCase
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from academics.models import AcademicYear
 from academics.models import GradeLevel
@@ -17,6 +19,8 @@ from academics.models import Section
 from academics.models import StudentEnrollment
 from academics.models import TeacherClassAssignment
 from academics.services import create_student_enrollment
+from audit_logs.models import AuditRecord
+from audit_logs.services import record_audit_event
 from parent_portal.models import ParentStudentLink
 from parent_portal.services import ParentStudentLinkError
 from parent_portal.services import create_parent_student_link
@@ -124,6 +128,19 @@ class BulkImportConfirmAPITests(APITestCase):
         ):
             self.assertNotIn(forbidden, serialized)
 
+    def assert_enrollment_audits(self, enrollments):
+        target_ids = {item.pk for item in enrollments}
+        events = list(AuditRecord.objects.all())
+        self.assertEqual(len(events), len(target_ids))
+        self.assertEqual({event.target_id for event in events}, target_ids)
+        self.assertEqual(len({event.event_id for event in events}), len(events))
+        for event in events:
+            self.assertEqual(
+                (event.actor_id, event.actor_role, event.action, event.target_type, event.result),
+                (self.admin.pk, "ADMIN", "ENROLLMENT_CREATED", "STUDENT_ENROLLMENT", "SUCCESS"),
+            )
+            self.assertEqual(event.context, {"channel": "ADMIN_UI"})
+
     def test_admin_confirms_teacher_import_with_unusable_passwords_only(self):
         self.authenticate()
         rows = (
@@ -155,6 +172,7 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertFalse(AccountSetupToken.objects.exists())
         mocked_send.assert_not_called()
         self.assert_safe_response(response)
+        self.assertFalse(AuditRecord.objects.exists())
 
     def test_admin_confirms_parent_import_with_verified_relationship(self):
         self.authenticate()
@@ -175,6 +193,7 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertTrue(ParentStudentLink.objects.get(parent=user, student=learner).is_verified)
         self.assertFalse(AccountSetupToken.objects.exists())
         self.assert_safe_response(response)
+        self.assertFalse(AuditRecord.objects.exists())
 
     def test_admin_confirms_student_roster_with_one_enrollment_per_student(self):
         section = self.make_section()
@@ -216,6 +235,7 @@ class BulkImportConfirmAPITests(APITestCase):
             self.assertEqual(row["student_enrollment"]["section_id"], section.pk)
         self.assertFalse(AccountSetupToken.objects.exists())
         self.assert_safe_response(response)
+        self.assert_enrollment_audits(enrollments)
 
     def test_existing_teacher_matches_without_mutation(self):
         self.authenticate()
@@ -248,10 +268,127 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertEqual(second.data["summary"]["existing_enrollments"], 1)
         self.assertEqual(second.data["rows"][0]["enrollment_action"], "EXISTING")
         self.assertEqual(StudentEnrollment.objects.filter(student=user).count(), 1)
+        self.assert_enrollment_audits(StudentEnrollment.objects.filter(student=user))
         overlap = self.post_confirm(kind=STUDENT_ROSTER, rows=(("existing-student", "Student", "One", ""),), section_id=str(section.pk), start_date="2032-06-02")
         self.assertEqual(overlap.status_code, status.HTTP_409_CONFLICT)
         self.assertIn("section_id", overlap.data["preview"]["rows"][0]["errors"])
         self.assertEqual(StudentEnrollment.objects.filter(student=user).count(), 1)
+        self.assert_enrollment_audits(StudentEnrollment.objects.filter(student=user))
+
+    def test_mixed_roster_audits_only_new_enrollments_and_repeat_is_noop(self):
+        section = self.make_section()
+        existing = get_user_model().objects.create_user(
+            username="existing-roster", first_name="Existing", last_name="Learner", role="STUDENT",
+        )
+        existing_enrollment = create_student_enrollment(
+            student=existing, section=section, start_date=date(2032, 6, 1),
+        )
+        self.authenticate()
+        rows = ((existing.username, "Existing", "Learner", ""), ("new-roster", "New", "Learner", ""))
+        first = self.post_confirm(kind=STUDENT_ROSTER, rows=rows, **self.student_context(section))
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(first.data["summary"]["created_enrollments"], 1)
+        self.assertEqual(first.data["summary"]["existing_enrollments"], 1)
+        new_enrollment = StudentEnrollment.objects.exclude(pk=existing_enrollment.pk).get()
+        self.assert_enrollment_audits([new_enrollment])
+        original_event = AuditRecord.objects.get().event_id
+        second = self.post_confirm(kind=STUDENT_ROSTER, rows=rows, **self.student_context(section))
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(second.data["summary"]["created_enrollments"], 0)
+        self.assertEqual(second.data["summary"]["existing_enrollments"], 2)
+        self.assert_enrollment_audits([new_enrollment])
+        self.assertEqual(AuditRecord.objects.get().event_id, original_event)
+        existing_enrollment.refresh_from_db()
+        self.assertEqual((existing_enrollment.student_id, existing_enrollment.section_id), (existing.pk, section.pk))
+
+    def test_existing_roster_without_prior_audit_does_not_fabricate_creation_event(self):
+        section = self.make_section()
+        existing = get_user_model().objects.create_user(
+            username="existing-roster-only", first_name="Existing", last_name="Learner", role="STUDENT",
+        )
+        create_student_enrollment(student=existing, section=section, start_date=date(2032, 6, 1))
+        self.authenticate()
+        response = self.post_confirm(
+            kind=STUDENT_ROSTER, rows=((existing.username, "Existing", "Learner", ""),), **self.student_context(section),
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["summary"]["created_enrollments"], 0)
+        self.assertEqual(response.data["summary"]["existing_enrollments"], 1)
+        self.assertFalse(AuditRecord.objects.exists())
+
+    def test_roster_audit_failure_rolls_back_entire_import_and_preserves_existing_rows(self):
+        section = self.make_section()
+        existing = get_user_model().objects.create_user(
+            username="existing-roster-rollback", first_name="Existing", last_name="Learner", role="STUDENT",
+        )
+        existing_enrollment = create_student_enrollment(
+            student=existing, section=section, start_date=date(2032, 6, 1),
+        )
+        self.authenticate()
+        calls = 0
+        def fail_after_second_insert(**values):
+            nonlocal calls
+            calls += 1
+            event = record_audit_event(**values)
+            if calls == 2:
+                raise OperationalError("provider-private audit storage failure")
+            return event
+        with patch("academics.services.record_audit_event", side_effect=fail_after_second_insert):
+            response = self.post_confirm(
+                kind=STUDENT_ROSTER,
+                rows=((existing.username, "Existing", "Learner", ""), ("audit-rollback-one", "", "", ""),
+                      ("audit-rollback-two", "", "", "")),
+                **self.student_context(section),
+            )
+        self.assertEqual(calls, 2)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data, {"detail": "The import could not be completed. No records were created."})
+        self.assert_safe_response(response)
+        self.assertFalse(get_user_model().objects.filter(username__startswith="audit-rollback-").exists())
+        self.assertEqual(list(StudentEnrollment.objects.values_list("pk", flat=True)), [existing_enrollment.pk])
+        existing_enrollment.refresh_from_db()
+        self.assertEqual((existing_enrollment.student_id, existing_enrollment.section_id), (existing.pk, section.pk))
+        self.assertFalse(AuditRecord.objects.exists())
+
+    def test_roster_first_audit_failure_does_not_commit_a_new_user(self):
+        section = self.make_section()
+        self.authenticate()
+        with patch("academics.services.record_audit_event", side_effect=OperationalError("provider-private failure")):
+            response = self.post_confirm(
+                kind=STUDENT_ROSTER, rows=(("first-audit-failure", "", "", ""),), **self.student_context(section),
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data, {"detail": "The import could not be completed. No records were created."})
+        self.assert_safe_response(response)
+        self.assertFalse(get_user_model().objects.filter(username="first-audit-failure").exists())
+        self.assertFalse(StudentEnrollment.objects.exists())
+        self.assertFalse(AuditRecord.objects.exists())
+
+    def test_student_roster_preview_is_read_only_and_does_not_record_audits(self):
+        section = self.make_section()
+        self.authenticate()
+        user_count = get_user_model().objects.count()
+        response = self.client.post(self.preview_url, {
+            "kind": STUDENT_ROSTER,
+            "file": self.csv_file((("preview-only-student", "", "", ""),)),
+            **self.student_context(section),
+        }, format="multipart")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["summary"]["can_confirm"])
+        self.assertEqual(get_user_model().objects.count(), user_count)
+        self.assertFalse(StudentEnrollment.objects.exists())
+        self.assertFalse(AuditRecord.objects.exists())
+
+    def test_legacy_internal_roster_confirmation_without_actor_remains_compatible(self):
+        section = self.make_section()
+        result = confirm_bulk_import({
+            "kind": STUDENT_ROSTER,
+            "file": self.csv_file((("internal-roster-student", "", "", ""),)),
+            **self.student_context(section),
+        })
+        self.assertEqual(result["summary"]["created_enrollments"], 1)
+        self.assertTrue(StudentEnrollment.objects.filter(student__username="internal-roster-student").exists())
+        self.assertFalse(AuditRecord.objects.exists())
 
     def test_parent_attestation_is_mandatory_and_existing_links_are_idempotent(self):
         self.authenticate()
@@ -392,15 +529,22 @@ class BulkImportConfirmAPITests(APITestCase):
         )
 
     def test_permissions_require_admin(self):
+        section = self.make_section()
         for user in (self.teacher, self.student, self.parent):
             with self.subTest(role=user.role):
                 self.authenticate(user)
                 response = self.post_confirm()
                 self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+                response = self.post_confirm(kind=STUDENT_ROSTER, **self.student_context(section))
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
         self.client.force_authenticate(user=None)
         response = self.post_confirm()
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        response = self.post_confirm(kind=STUDENT_ROSTER, **self.student_context(section))
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertFalse(StudentEnrollment.objects.exists())
+        self.assertFalse(AuditRecord.objects.exists())
 
     def test_later_enrollment_failure_rolls_back_all_users_and_enrollments(self):
         section = self.make_section()
@@ -433,6 +577,7 @@ class BulkImportConfirmAPITests(APITestCase):
             get_user_model().objects.filter(username__startswith="rollback-").exists()
         )
         self.assertFalse(StudentEnrollment.objects.exists())
+        self.assertFalse(AuditRecord.objects.exists())
         self.assert_safe_response(response)
 
     def test_confirmation_lock_precedes_authoritative_preview_validation(self):
@@ -472,6 +617,105 @@ class BulkImportConfirmAPITests(APITestCase):
             "SELECT pg_advisory_xact_lock(%s::bigint)",
             [BULK_IMPORT_CONFIRMATION_LOCK_KEY],
         )
+
+
+@skipUnless(connection.vendor == "postgresql", "Import audit contention requires disposable PostgreSQL.")
+class BulkImportAuditConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_user(username="import-audit-admin", role="ADMIN")
+        self.section = BulkImportConfirmAPITests.make_section()
+        existing = get_user_model().objects.create_user(
+            username="import-audit-existing", first_name="Existing", last_name="Learner", role="STUDENT",
+        )
+        self.existing_enrollment = create_student_enrollment(
+            student=existing, section=self.section, start_date=date(2032, 6, 1),
+        )
+        self.rows = ((existing.username, "Existing", "Learner", ""), ("import-audit-new-one", "New", "One", ""),
+                     ("import-audit-new-two", "New", "Two", ""))
+
+    def contend(self, *, fail_first=False):
+        ready, release, second_started = Event(), Event(), Event()
+        pids = {}
+        def worker(name):
+            close_old_connections()
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET statement_timeout = '15000ms'")
+                    cursor.execute("SET lock_timeout = '10000ms'")
+                    cursor.execute("SELECT pg_backend_pid()")
+                    pids[name] = cursor.fetchone()[0]
+                client = APIClient()
+                client.force_authenticate(get_user_model().objects.get(pk=self.admin.pk))
+                if name == "second":
+                    second_started.set()
+                response = client.post(reverse("accounts:admin-import-confirm"), {
+                    "kind": STUDENT_ROSTER,
+                    "file": BulkImportConfirmAPITests.csv_file(self.rows),
+                    **BulkImportConfirmAPITests.student_context(self.section),
+                }, format="multipart")
+                return response.status_code, response.data
+            finally:
+                connection.close()
+        def held_writer(**values):
+            event = record_audit_event(**values)
+            if connection.connection.info.backend_pid == pids.get("first"):
+                ready.set()
+                if not release.wait(timeout=20):
+                    raise AssertionError("Coordinator did not release import")
+                if fail_first:
+                    raise OperationalError("Synthetic import audit rollback")
+            return event
+        with patch("academics.services.record_audit_event", side_effect=held_writer), ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(worker, "first")
+            try:
+                self.assertTrue(ready.wait(timeout=10), "First import did not hold its source transaction")
+                second = pool.submit(worker, "second")
+                self.assertTrue(second_started.wait(timeout=5))
+                deadline, blocked = monotonic() + 5, False
+                while monotonic() < deadline:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_blocking_pids(%s)", [pids["second"]])
+                        blocked = pids["first"] in cursor.fetchone()[0]
+                    if blocked or second.done():
+                        break
+                self.assertTrue(blocked, "Second import did not wait on PostgreSQL locks")
+            finally:
+                release.set()
+            return first.result(timeout=20), second.result(timeout=20)
+
+    def assert_committed_import(self):
+        enrollments = StudentEnrollment.objects.exclude(pk=self.existing_enrollment.pk)
+        target_ids = set(enrollments.values_list("pk", flat=True))
+        self.assertEqual(len(target_ids), 2)
+        self.assertEqual(StudentEnrollment.objects.count(), 3)
+        self.assertEqual(get_user_model().objects.filter(username__startswith="import-audit-new-").count(), 2)
+        events = list(AuditRecord.objects.all())
+        self.assertEqual(len(events), 2)
+        self.assertEqual({event.target_id for event in events}, target_ids)
+        self.assertEqual(len({event.event_id for event in events}), 2)
+        for event in events:
+            self.assertEqual((event.actor_id, event.actor_role, event.action, event.target_type, event.result),
+                             (self.admin.pk, "ADMIN", "ENROLLMENT_CREATED", "STUDENT_ENROLLMENT", "SUCCESS"))
+            self.assertEqual(event.context, {"channel": "ADMIN_UI"})
+        self.existing_enrollment.refresh_from_db()
+        self.assertEqual(self.existing_enrollment.section_id, self.section.pk)
+
+    def test_repeated_admin_roster_confirmations_commit_one_audit_per_new_enrollment(self):
+        first, second = self.contend()
+        self.assertEqual((first[0], second[0]), (201, 201))
+        self.assertEqual(first[1]["summary"]["created_enrollments"], 2)
+        self.assertEqual(first[1]["summary"]["existing_enrollments"], 1)
+        self.assertEqual(second[1]["summary"]["created_enrollments"], 0)
+        self.assertEqual(second[1]["summary"]["existing_enrollments"], 3)
+        self.assert_committed_import()
+
+    def test_failed_first_admin_import_rolls_back_before_waiting_import_succeeds(self):
+        first, second = self.contend(fail_first=True)
+        self.assertEqual((first[0], second[0]), (503, 201))
+        self.assertEqual(first[1], {"detail": "The import could not be completed. No records were created."})
+        self.assertEqual(second[1]["summary"]["created_enrollments"], 2)
+        self.assertEqual(second[1]["summary"]["existing_enrollments"], 1)
+        self.assert_committed_import()
 
 
 class BulkImportConfirmConcurrencyTests(TransactionTestCase):

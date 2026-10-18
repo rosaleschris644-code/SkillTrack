@@ -325,14 +325,14 @@ class TeacherClassAssignmentAdmin(admin.ModelAdmin):
             for field_name in ("teaching_class", "teacher", "role", "start_date", "end_date")
         }
         if change:
-            saved = update_teacher_class_assignment(assignment_id=obj.pk, **values)
+            saved = update_teacher_class_assignment(assignment_id=obj.pk, actor=request.user, **values)
         else:
-            saved = create_teacher_class_assignment(**values)
+            saved = create_teacher_class_assignment(actor=request.user, **values)
         obj.pk = saved.pk
         obj._state.adding = False
 
     def delete_model(self, request, obj):
-        delete_teacher_class_assignment(assignment_id=obj.pk)
+        delete_teacher_class_assignment(assignment_id=obj.pk, actor=request.user)
 
     def get_actions(self, request):
         actions = super().get_actions(request)
@@ -412,9 +412,9 @@ class StudentEnrollmentAdmin(admin.ModelAdmin):
             for field_name in ("student", "section", "start_date", "end_date")
         }
         if change:
-            saved = update_student_enrollment(enrollment_id=obj.pk, **values)
+            saved = update_student_enrollment(enrollment_id=obj.pk, actor=request.user, **values)
         else:
-            saved = create_student_enrollment(**values)
+            saved = create_student_enrollment(actor=request.user, **values)
         obj.pk = saved.pk
         obj._state.adding = False
 

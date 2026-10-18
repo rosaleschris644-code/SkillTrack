@@ -589,7 +589,9 @@ def _create_imported_user(*, data, role):
     )
 
 
-def confirm_bulk_import(data):
+def confirm_bulk_import(data, *, actor=None):
+    # Admin API callers supply request.user explicitly. The optional default
+    # preserves legacy internal callers; input data never supplies the actor.
     kind = data.get("kind")
     has_attestation = "verify_relationships" in data
     if kind == PARENT_GUARDIAN:
@@ -674,6 +676,7 @@ def confirm_bulk_import(data):
                         existing_enrollments += 1
                     else:
                         enrollment = create_student_enrollment(
+                            actor=actor,
                             student=user, section=section,
                             start_date=start_date, end_date=end_date,
                         )
