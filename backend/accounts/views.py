@@ -1,5 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -18,6 +18,10 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from notifications.admin_events import record_admin_failure
+from academics.models import TeacherClassAssignment
+from academics.services import lock_teacher_assignment_scope
+from audit_logs.models import AuditAction, AuditResult, AuditTarget
+from audit_logs.services import record_audit_event
 
 from .imports import BulkImportConflict
 from .imports import BulkImportCreationError
@@ -246,21 +250,60 @@ class AdminUserStatusView(APIView):
         )
         serializer = AdminUserStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-
-        if serializer.validated_data["is_active"] and not user.has_usable_password():
-            raise serializers.ValidationError({
-                "is_active": ["Complete account setup before activating this account."],
-            })
-
-        user.is_active = serializer.validated_data["is_active"]
+        requested_status = serializer.validated_data["is_active"]
+        class_ids = set(TeacherClassAssignment.objects.filter(
+            teacher_id=user.pk,
+        ).values_list("teaching_class_id", flat=True))
         try:
-            user.full_clean(validate_constraints=False)
-        except DjangoValidationError as exc:
-            raise serializers.ValidationError(exc.message_dict) from exc
-        try:
-            user.save(update_fields=["is_active"])
-        except DjangoValidationError as exc:
-            raise serializers.ValidationError(exc.message_dict) from exc
+            with transaction.atomic():
+                # Match User.save/staffing: TeachingClass -> User -> assignments.
+                # Locking the User first would invert their established order.
+                lock_teacher_assignment_scope(
+                    teaching_class_ids=class_ids, teacher_ids=(user.pk,),
+                )
+                user = get_object_or_404(
+                    User.objects.select_for_update(),
+                    pk=user_id, role__in=MANAGED_ROLE_VALUES,
+                )
+                current_class_ids = set(TeacherClassAssignment.objects.filter(
+                    teacher_id=user.pk,
+                ).values_list("teaching_class_id", flat=True))
+                if not current_class_ids.issubset(class_ids):
+                    # Staffing changed before the User lock. Do not let the
+                    # nested User.save acquire a new class lock after that lock.
+                    raise serializers.ValidationError({
+                        "is_active": ["Teaching assignments changed. Please try again."],
+                    })
+                previous_status = user.is_active
+                if requested_status and not user.has_usable_password():
+                    raise serializers.ValidationError({
+                        "is_active": ["Complete account setup before activating this account."],
+                    })
+                user.is_active = requested_status
+                try:
+                    user.full_clean(validate_constraints=False)
+                except DjangoValidationError as exc:
+                    raise serializers.ValidationError(exc.message_dict) from exc
+                if previous_status != requested_status:
+                    # Still in the source transaction: a later save failure also
+                    # removes this event. Recording before save preserves the
+                    # existing superuser exception even for self-deactivation.
+                    record_audit_event(
+                        actor=request.user,
+                        action=AuditAction.USER_ACTIVATED if requested_status else AuditAction.USER_DEACTIVATED,
+                        target_type=AuditTarget.USER, target_id=user.pk,
+                        result=AuditResult.SUCCESS, context={"channel": "ADMIN_UI"},
+                    )
+                try:
+                    user.save(update_fields=["is_active"])
+                except DjangoValidationError as exc:
+                    raise serializers.ValidationError(exc.message_dict) from exc
+        except (DatabaseError, DjangoValidationError):
+            # Outside atomic: neither the source change nor its audit can commit.
+            return Response(
+                {"detail": "Account status could not be updated. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         return Response(AdminUserListSerializer(user).data)
 
