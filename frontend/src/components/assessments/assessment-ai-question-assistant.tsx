@@ -511,7 +511,7 @@ export function AssessmentAiQuestionAssistant({
         assessmentId,
         {
           topic: trimmedTopic,
-          ...(trimmedLevel ? { learner_level: trimmedLevel } : {}),
+          ...(!curriculumContext && trimmedLevel ? { learner_level: trimmedLevel } : {}),
           skill_id: parsedSkillId,
           difficulty,
           count,
@@ -1021,12 +1021,6 @@ export function AssessmentAiQuestionAssistant({
         aria-label="Question creation method"
         className="mt-5 flex flex-wrap gap-2"
       >
-        <a
-          href="#assessment-add-question"
-          className="inline-flex min-h-11 items-center justify-center rounded-xl border border-input bg-background px-4 text-sm font-medium text-foreground outline-none transition hover:bg-muted focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20"
-        >
-          Blank question
-        </a>
         <Button
           type="button"
           variant={mode === "topic" ? "default" : "outline"}
@@ -1092,18 +1086,20 @@ export function AssessmentAiQuestionAssistant({
           />
         </div>
 
-        <div>
-          <Label htmlFor="ai-draft-learner-level">Learner level (optional)</Label>
-          <Input
-            id="ai-draft-learner-level"
-            value={learnerLevel}
-            maxLength={80}
-            disabled={disabled}
-            onChange={(event) => setLearnerLevel(event.target.value)}
-            placeholder="e.g. Grade 5"
-            className="mt-2"
-          />
-        </div>
+        {!curriculumContext ? (
+          <div>
+            <Label htmlFor="ai-draft-learner-level">Learner level (optional)</Label>
+            <Input
+              id="ai-draft-learner-level"
+              value={learnerLevel}
+              maxLength={80}
+              disabled={disabled}
+              onChange={(event) => setLearnerLevel(event.target.value)}
+              placeholder="e.g. Grade 5"
+              className="mt-2"
+            />
+          </div>
+        ) : null}
 
         <div>
           <Label htmlFor="ai-draft-skill">Skill</Label>
@@ -1785,7 +1781,7 @@ function ExplanationNote({ explanation }: { explanation: string }) {
   return (
     <div>
       <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        AI rationale — not saved to the assessment
+        Draft rationale — not saved to the assessment.
       </h3>
       <p className="mt-1 break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">{explanation}</p>
     </div>

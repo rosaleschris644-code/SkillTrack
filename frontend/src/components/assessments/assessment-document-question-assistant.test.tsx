@@ -142,7 +142,7 @@ describe("AssessmentAiQuestionAssistant document workflow", () => {
     expect(screen.getByText("Replacement A")).toBeInTheDocument();
     expect(screen.getByText("Question B")).toBeInTheDocument();
     expect(screen.queryByText("AI Assistant — Unavailable")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Blank question" })).toHaveAttribute("href", "#assessment-add-question");
+    expect(screen.queryByRole("link", { name: "Blank question" })).not.toBeInTheDocument();
     expect(mockApprove).not.toHaveBeenCalled();
   });
 
@@ -238,21 +238,23 @@ describe("AssessmentAiQuestionAssistant document workflow", () => {
     expect(screen.getByText("Cerebras", { exact: true })).toBeInTheDocument();
     expect(mockApprove).not.toHaveBeenCalled();
   });
-  it("offers blank, topic AI, and document creation without changing the default topic flow", () => {
+  it("offers topic AI and document creation with unchanged question-count limits", () => {
     renderAssistant();
 
-    expect(screen.getByRole("link", { name: "Blank question" })).toHaveAttribute(
-      "href",
-      "#assessment-add-question",
-    );
+    expect(screen.queryByRole("link", { name: "Blank question" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generate with AI" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     expect(screen.getByLabelText("Topic")).toBeInTheDocument();
+    expect(Array.from(
+      (screen.getByLabelText("Number of drafts") as HTMLSelectElement).options,
+      (option) => option.value,
+    )).toEqual(["1", "2", "3"]);
 
     openDocumentMode();
     expect(screen.queryByLabelText("Topic")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Blank question" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Learning material")).toHaveAttribute(
       "accept",
       expect.stringContaining(".docx"),

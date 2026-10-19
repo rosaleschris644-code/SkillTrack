@@ -80,11 +80,74 @@ function renderAssistant(
 }
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
-  it("starts with neutral question-generation availability and keeps manual authoring available", () => {
+  it("starts with neutral availability and only the two AI creation modes", () => {
     renderAssistant();
     expect(screen.getByText("AI Assistant — Not checked")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Blank question" })).toHaveAttribute("href", "#assessment-add-question");
+    expect(screen.queryByRole("link", { name: "Blank question" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate with AI" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Upload learning material" })).toBeEnabled();
     expect(mockGenerate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("omits learner level for an offering with isActive=%s", async (isActive) => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "GEMINI", drafts: [generatedDraft] } });
+    renderAssistant({ curriculumContext: {
+      frameworkCode: "QA-FW-02", frameworkName: "QA Framework",
+      subjectName: "Science", gradeLevelName: "Grade 7", isActive,
+    } });
+    expect(screen.queryByLabelText("Learner level (optional)")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByText(generatedDraft.prompt);
+    expect(mockGenerate).toHaveBeenCalledWith(4, {
+      topic: "Cells", skill_id: 7, difficulty: "medium", count: 1,
+    }, expect.any(AbortSignal));
+    expect(mockGenerate.mock.calls[0][1]).not.toHaveProperty("learner_level");
+  });
+
+  it.each([
+    ["  Grade 5  ", "Grade 5"],
+    ["   ", undefined],
+  ])("preserves optional legacy learner level %j", async (entered, expected) => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "GEMINI", drafts: [generatedDraft] } });
+    renderAssistant({ curriculumContext: null });
+    const input = screen.getByLabelText("Learner level (optional)");
+    expect(input).toHaveAttribute("maxlength", "80");
+    fireEvent.change(input, { target: { value: entered } });
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByText(generatedDraft.prompt);
+    const payload = mockGenerate.mock.calls[0][1];
+    if (expected === undefined) expect(payload).not.toHaveProperty("learner_level");
+    else expect(payload).toHaveProperty("learner_level", expected);
+    expect(input).toHaveValue(entered);
+  });
+
+  it("does not submit retained legacy text after switching to an offering", async () => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "GEMINI", drafts: [generatedDraft] } });
+    const props: ComponentProps<typeof AssessmentAiQuestionAssistant> = {
+      assessmentId: 4, availableSkills: compatibleSkills, skillLoadState: "loaded",
+      skillLoadError: null, onRetrySkillLoad: vi.fn(), onQuestionAdded: vi.fn(),
+      curriculumContext: null,
+    };
+    const view = render(<AssessmentAiQuestionAssistant {...props} />);
+    fireEvent.change(screen.getByLabelText("Learner level (optional)"), { target: { value: "  Grade 5  " } });
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    view.rerender(<AssessmentAiQuestionAssistant {...props} curriculumContext={{
+      frameworkCode: "QA-FW-02", frameworkName: "QA Framework",
+      subjectName: "Science", gradeLevelName: "Grade 7", isActive: true,
+    }} />);
+    expect(screen.queryByLabelText("Learner level (optional)")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByText(generatedDraft.prompt);
+    expect(mockGenerate.mock.calls[0][1]).not.toHaveProperty("learner_level");
+
+    view.rerender(<AssessmentAiQuestionAssistant {...props} />);
+    expect(screen.getByLabelText("Learner level (optional)")).toHaveValue("  Grade 5  ");
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await waitFor(() => expect(mockGenerate).toHaveBeenCalledTimes(2));
+    expect(mockGenerate.mock.calls[1][1]).toHaveProperty("learner_level", "Grade 5");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generate drafts" })).toBeEnabled());
   });
 
   it.each([
@@ -130,6 +193,8 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
     expect(await screen.findByText(label, { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Draft rationale — not saved to the assessment." })).toBeInTheDocument();
+    expect(screen.getByText(generatedDraft.explanation)).toBeInTheDocument();
     expect(screen.getByText(`AI Assistant — ${source === "GEMINI" ? "Available" : "Limited"}`)).toBeInTheDocument();
     expect(screen.queryByText("Rule-based template fallback", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();
@@ -195,6 +260,8 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
     expect(await screen.findByText("Rule-based template fallback", { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Draft rationale — not saved to the assessment." })).toBeInTheDocument();
+    expect(screen.getByText(generatedDraft.explanation)).toBeInTheDocument();
     expect(screen.getByText("AI Assistant — Unavailable")).toBeInTheDocument();
     expect(screen.getByText(/Rule-based templates are not generative AI/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add to assessment" })).not.toBeInTheDocument();
