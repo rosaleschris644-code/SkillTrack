@@ -1440,7 +1440,7 @@ export function AssessmentAiQuestionAssistant({
       ) : null}
 
       {drafts.length > 0 ? (
-        <ul className="mt-4 space-y-4">
+        <ul className="mt-4 min-w-0 space-y-3">
           {drafts.map((draft) => (
             <li key={draft.draftId}>
               <DraftCard
@@ -1501,9 +1501,9 @@ export function AssessmentAiQuestionAssistant({
               .map((candidate) => (
               <li
                 key={candidate.question.id}
-                className="rounded-xl border border-border bg-muted/40 p-4"
+                className="min-w-0 rounded-xl border border-border bg-card p-4"
               >
-                <p className="text-sm leading-6 text-foreground">
+                <p className="break-words text-sm leading-6 text-foreground [overflow-wrap:anywhere]">
                   {candidate.question.prompt}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -1590,7 +1590,7 @@ function DraftCard({
   // canSubmit for consistency with the editing-mode Add button.
   const requiresReviewBeforeAdd = source === "RULE_BASED";
   return (
-    <div className="rounded-xl border border-border bg-muted/40 p-4">
+    <div className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
       {error ? (
         <p
           role="alert"
@@ -1687,19 +1687,22 @@ function DraftCard({
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm leading-6 text-foreground">{draft.prompt}</p>
-          <p className="text-xs font-medium text-muted-foreground">
+          <p className="break-words text-base font-semibold leading-6 text-foreground [overflow-wrap:anywhere]">{draft.prompt}</p>
+          <p className="break-words text-xs font-medium leading-5 text-muted-foreground [overflow-wrap:anywhere]">
             {draft.points} point{draft.points === 1 ? "" : "s"} • {draft.skillName}
           </p>
-          <ul className="space-y-1 text-sm text-foreground">
+          <ul aria-label="Answer choices" className="divide-y divide-border border-y border-border text-sm text-foreground">
             {draft.choices.map((choice, index) => (
-              <li key={index} className="flex items-center gap-2">
+              <li key={index} className="flex min-w-0 items-start gap-2 py-2.5 leading-6">
                 {choice.is_correct ? (
-                  <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                  <CircleCheck aria-hidden="true" className="mt-1 size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
                 ) : (
                   <span aria-hidden="true" className="size-4 shrink-0" />
                 )}
-                {choice.text}
+                <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                  {choice.text}
+                  {choice.is_correct ? <span className="sr-only"> — Correct answer</span> : null}
+                </span>
               </li>
             ))}
           </ul>
@@ -1784,7 +1787,7 @@ function ExplanationNote({ explanation }: { explanation: string }) {
       <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         AI rationale — not saved to the assessment
       </h3>
-      <p className="mt-1 text-sm leading-6 text-muted-foreground">{explanation}</p>
+      <p className="mt-1 break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">{explanation}</p>
     </div>
   );
 }

@@ -169,6 +169,9 @@ function assessmentMatchesView(
 const PRIMARY_ACTION_CLASS =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-sky-900 px-3 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400";
 const MENU_ITEM_CLASS = "min-h-10 cursor-pointer gap-2 px-3 py-2";
+// Keep headers and rows aligned; laptop layouts remain stacked beside the sidebar.
+const ASSESSMENT_GRID_COLUMNS =
+  "2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.9fr)_minmax(0,1.1fr)_minmax(0,1.8fr)]";
 
 type AssessmentFilter =
   | "CURRENT"
@@ -255,10 +258,10 @@ function AssessmentCard({
       <article
         role="row"
         data-assessment-row
-        className="grid gap-3 border-b border-slate-200 px-4 py-4 transition hover:bg-sky-50/60 focus-within:bg-sky-50/60 xl:grid-cols-[minmax(14rem,2fr)_minmax(8rem,1fr)_minmax(7rem,.8fr)_auto_minmax(9rem,1fr)_minmax(13rem,auto)] xl:items-center xl:gap-4 dark:border-slate-800 dark:hover:bg-sky-950/20 dark:focus-within:bg-sky-950/20"
+        className={`grid min-w-0 gap-3 border-b border-slate-200 px-4 py-5 focus-within:bg-sky-50/40 sm:px-5 2xl:items-center 2xl:gap-4 dark:border-slate-800 dark:focus-within:bg-sky-950/20 ${ASSESSMENT_GRID_COLUMNS}`}
       >
         <div role="cell" className="min-w-0">
-          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
             Assessment
           </span>
           <h3 className="break-words text-base font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
@@ -288,7 +291,7 @@ function AssessmentCard({
           ) : null}
         </div>
         <div role="cell" className="min-w-0 text-sm text-foreground">
-          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
             Subject
           </span>
           <span className="break-words [overflow-wrap:anywhere]">
@@ -296,35 +299,35 @@ function AssessmentCard({
           </span>
         </div>
         <div role="cell" className="min-w-0 text-sm text-foreground">
-          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
             Grade
           </span>
           <span className="break-words [overflow-wrap:anywhere]">
             {assessment.grade_level || "Not specified"}
           </span>
         </div>
-        <div role="cell">
-          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+        <div role="cell" className="min-w-0">
+          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
             Status
           </span>
           <AssessmentStatusBadge status={assessment.status} />
         </div>
-        <div role="cell" className="text-sm text-muted-foreground">
-          <span className="mr-2 text-xs font-semibold tracking-wide uppercase xl:hidden">
+        <div role="cell" className="min-w-0 break-words text-sm text-muted-foreground">
+          <span className="mr-2 text-xs font-semibold tracking-wide uppercase 2xl:hidden">
             Updated
           </span>
           <time dateTime={assessment.updated_at}>
             {formatUpdatedAt(assessment.updated_at)}
           </time>
         </div>
-        <div role="cell">
-          <span className="mb-2 block text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:hidden">
+        <div role="cell" className="min-w-0">
+          <span className="mb-2 block text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
             Actions
           </span>
           <div
             role="group"
             aria-label={`Actions for ${assessment.title}`}
-            className="flex items-center gap-2 xl:justify-end"
+            className="flex flex-wrap items-center gap-2 2xl:justify-end"
           >
             {assessment.status === "DRAFT" ? (
               <Link
@@ -1726,12 +1729,12 @@ export function AssessmentList() {
         <div
           role="table"
           aria-label={`${filters.find((filter) => filter.value === activeFilter)?.label ?? "Assessment"} assessments`}
-          className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-card dark:border-slate-800"
+          className="mt-4 min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-card [&>div:last-child>article]:border-b-0 dark:border-slate-800"
         >
-          <div role="rowgroup" className="hidden bg-muted/50 xl:block">
+          <div role="rowgroup" className="sr-only bg-muted/50 2xl:not-sr-only">
             <div
               role="row"
-              className="grid grid-cols-[minmax(14rem,2fr)_minmax(8rem,1fr)_minmax(7rem,.8fr)_auto_minmax(9rem,1fr)_minmax(13rem,auto)] items-center gap-4 px-4 py-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+              className={`grid items-center gap-4 border-b border-slate-200 px-4 py-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase sm:px-5 dark:border-slate-800 ${ASSESSMENT_GRID_COLUMNS}`}
             >
               <span role="columnheader">Assessment</span>
               <span role="columnheader">Subject</span>

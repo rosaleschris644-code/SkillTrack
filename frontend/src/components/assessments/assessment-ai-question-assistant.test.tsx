@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -135,6 +135,58 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();
     expect(mockApprove).not.toHaveBeenCalled();
     expect(mockSaveToBank).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 3])("labels only the actual correct preview choice at index %s", async (correctIndex) => {
+    const choices = generatedDraft.choices.map((choice, index) => ({
+      ...choice, is_correct: index === correctIndex,
+    }));
+    mockGenerate.mockResolvedValue({
+      ok: true, status: 200,
+      data: { source: "GROQ", drafts: [{ ...generatedDraft, choices }] },
+    });
+    renderAssistant();
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+
+    const list = await screen.findByRole("list", { name: "Answer choices" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(within(list).getAllByText(/Correct answer/)).toHaveLength(1);
+    items.forEach((item, index) => {
+      expect(item).toHaveTextContent(choices[index].text);
+      if (index === correctIndex) expect(item).toHaveTextContent("Correct answer");
+      else expect(item).not.toHaveTextContent("Correct answer");
+    });
+    expect(screen.getByText("Groq", { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();
+    expect(mockApprove).not.toHaveBeenCalled();
+    expect(mockSaveToBank).not.toHaveBeenCalled();
+  });
+
+  it("retains full long preview content with explicit wrapping and unchanged actions", async () => {
+    const prompt = "LongQuestionStem".repeat(20);
+    const skillName = "LongSkillName".repeat(10);
+    const option = "LongAnswerOption".repeat(10);
+    mockGenerate.mockResolvedValue({
+      ok: true, status: 200,
+      data: { source: "GEMINI", drafts: [{
+        ...generatedDraft, prompt, skill: { ...generatedDraft.skill, name: skillName },
+        choices: [{ text: option, is_correct: true }, ...generatedDraft.choices.slice(1)],
+      }] },
+    });
+    renderAssistant({ availableSkills: [{ id: 7, name: skillName }] });
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+
+    expect(await screen.findByText(prompt)).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByText(`1 point • ${skillName}`)).toHaveClass("[overflow-wrap:anywhere]");
+    const list = screen.getByRole("list", { name: "Answer choices" });
+    expect(within(list).getByText(option)).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    expect(screen.getByRole("button", { name: "Edit and add" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(mockApprove).not.toHaveBeenCalled();
   });
 
   it("keeps template fallback behind Review and edit", async () => {

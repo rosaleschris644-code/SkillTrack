@@ -571,6 +571,38 @@ describe("AssessmentList lifecycle management", () => {
     expect(singularRow).not.toHaveTextContent("min");
   });
 
+  it("keeps laptop rows stacked and synchronizes shrinkable desktop headers and cells", async () => {
+    const title = "LongAssessmentTitle".repeat(12);
+    mocks.loadManagedAssessments.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: [{ ...published, title }],
+    });
+    render(<AssessmentList />);
+
+    const heading = await screen.findByRole("heading", { name: title });
+    const table = screen.getByRole("table", { name: "Current assessments" });
+    const row = rowContaining(heading);
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((header) => header.textContent?.trim())).toEqual([
+      "Assessment", "Subject", "Grade", "Status", "Updated", "Actions",
+    ]);
+    expect(within(row).getAllByRole("cell")).toHaveLength(6);
+    // jsdom cannot measure layout: enforce the shared breakpoint/column contract.
+    const columns = Array.from(row.classList).filter((value) => value.includes("grid-cols-"));
+    expect(columns).toHaveLength(1);
+    expect(columns[0]).toMatch(/^2xl:grid-cols-\[/);
+    expect(columns[0]).not.toContain("rem");
+    expect(columns[0]).not.toContain("auto");
+    expect(headers[0].parentElement).toHaveClass(columns[0]);
+    expect(headers[0].parentElement?.parentElement).toHaveClass("sr-only", "2xl:not-sr-only");
+    expect(heading).toHaveClass("[overflow-wrap:anywhere]");
+    expect(within(row).getByRole("group", { name: `Actions for ${title}` })).toHaveClass("flex-wrap");
+    expect(within(row).getByRole("link", { name: "Manage assignments" })).toHaveAttribute(
+      "href", `/workspace/assessments/assign/${published.id}`,
+    );
+  });
+
   it("searches key fields and exposes archived records from the top filters", async () => {
     const user = userEvent.setup();
     mocks.loadManagedAssessments.mockResolvedValueOnce({
