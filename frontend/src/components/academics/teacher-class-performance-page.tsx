@@ -8,7 +8,7 @@ import type { TeacherClassAnalyticsContext } from "@/lib/assessments/types";
 import { useTeacherClassPage } from "@/components/academics/use-teacher-class-page";
 import { TeacherClassSkillHistory } from "@/components/academics/teacher-class-skill-history";
 
-const panel = "min-w-0 rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-border";
+const panel = "min-w-0 rounded-2xl border border-sky-100 bg-card p-4 shadow-sm sm:p-5 dark:border-border";
 
 function AnalyticsError({ code, retry }: { code: number; retry: () => void }) {
   const messages: Record<number, string> = {
@@ -57,10 +57,10 @@ function SelectedPerformance({ contextId, teachingClassId, accessLost }: { conte
     {state.status === "loading" ? <p role="status" className="mt-4 text-sm text-muted-foreground">Loading selected performance…</p> : null}
     {state.status === "error" ? <div className="mt-4"><AnalyticsError code={state.code} retry={reload} /></div> : null}
     {state.status === "loaded" ? <>
-      <h3 className="mt-4 break-words text-lg font-semibold [overflow-wrap:anywhere]">{state.data.context.assessment.title}</h3>
+      <h3 className="mt-3 break-words text-lg font-semibold [overflow-wrap:anywhere]">{state.data.context.assessment.title}</h3>
       <ContextSnapshot context={state.data.context} />
       <p className="mt-3 text-sm leading-6 text-muted-foreground">Retained assignment recipients, not necessarily today’s class roster. Skill values describe this assessment, not lifetime mastery.</p>
-      <dl className="my-5 grid grid-cols-1 gap-3 border-y border-border py-4 sm:grid-cols-3">
+      <dl className="my-4 grid grid-cols-1 gap-3 border-y border-border py-3 sm:grid-cols-3">
         {[["Assigned recipients", state.data.assigned_recipients], ["Submitted recipients", state.data.submitted_recipients], ["Eligible scored recipients", state.data.eligible_scored_recipients]].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd></div>)}
       </dl>
       {state.data.has_eligible_results && state.data.skill_performance.length > 0 ? <>
@@ -81,8 +81,8 @@ function SelectedPerformance({ contextId, teachingClassId, accessLost }: { conte
       </> : <p className="mb-4 text-sm leading-6 text-muted-foreground">History selection requires a skill from a scored assessment currently available in this context.</p>}
       {!state.data.has_eligible_results ? <p className="text-sm text-muted-foreground">No eligible scored results are available for this assessment context.</p>
         : state.data.skill_performance.length === 0 ? <p className="text-sm text-muted-foreground">Eligible scored results are available, but no skill rows were provided.</p>
-          : <ul aria-label="Assessment skill results" className="divide-y divide-border">
-            {state.data.skill_performance.map((skill) => <li key={skill.skill_id} className="min-w-0 space-y-2 py-4">
+          : <ul aria-label="Assessment skill results" className="grid min-w-0 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
+            {state.data.skill_performance.map((skill) => <li key={skill.skill_id} className="min-w-0 space-y-2 border-b border-border py-3">
               <h4 className="break-words font-medium [overflow-wrap:anywhere]">{skill.skill_name}</h4>
               <div className="flex flex-wrap justify-between gap-2 text-sm"><span className="tabular-nums">{skill.earned}/{skill.possible} points · {skill.percentage}%</span><span className="text-muted-foreground">{skill.level}</span></div>
               <div role="meter" aria-label={`Assessment performance for ${skill.skill_name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={skill.percentage} aria-valuetext={`${skill.earned} of ${skill.possible} points, ${skill.percentage}%, ${skill.level}`} className="h-2 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950">
@@ -105,7 +105,7 @@ function ClassPerformanceContent({ teachingClassId }: { teachingClassId: number 
   const refresh = () => { setSelected(null); setDenied(null); reload(); };
   const changePage = (next: number) => { setSelected(null); setPage(next); };
   if (denied !== null) return <section className={panel}><AnalyticsError code={denied} retry={refresh} /></section>;
-  return <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+  return <div className="min-w-0 space-y-4">
     <section className={panel} aria-label="Assessment contexts" aria-busy={state.status === "loading"}>
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Assessment contexts</h2><Button variant="outline" className="min-h-11" onClick={refresh}>Refresh contexts</Button></div>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">Select an assessment to load its performance. Names below are historical assignment snapshots.</p>
@@ -113,11 +113,18 @@ function ClassPerformanceContent({ teachingClassId }: { teachingClassId: number 
       {state.status === "error" ? <div className="mt-4"><AnalyticsError code={state.code} retry={refresh} /></div> : null}
       {state.status === "loaded" ? <>
         {state.data.results.length === 0 ? <div className="mt-5 space-y-3"><p>{page === 1 ? "No assessment contexts available for this class." : "No assessment contexts on this page. The available contexts may have changed."}</p>{page > 1 ? <Button variant="outline" onClick={() => changePage(1)}>Return to first page</Button> : null}</div>
-          : <ul className="mt-4 divide-y divide-border">{state.data.results.map((context) => <li key={context.id} className="min-w-0 py-4">
-            <h3 className="break-words font-semibold [overflow-wrap:anywhere]">{context.assessment.title}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{context.assessment.status}</p>
-            <ContextSnapshot context={context} />
-            <Button variant={selected === context.id ? "secondary" : "outline"} aria-pressed={selected === context.id} aria-label={`View skill performance for ${context.assessment.title}`} className="mt-3 min-h-11 max-w-full whitespace-normal" onClick={() => setSelected(context.id)}>View skill performance</Button>
+          : <ul aria-label="Available assessment contexts" className="mt-3 divide-y divide-border">{state.data.results.map((context) => <li key={context.id} className="grid min-w-0 gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+            <div className="min-w-0">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{context.assessment.title}</h3>
+                <p className="text-xs font-medium text-muted-foreground">{context.assessment.status}{selected === context.id ? " · Selected" : ""}</p>
+              </div>
+              <details className="mt-1 min-w-0 text-sm">
+                <summary className="w-fit max-w-full cursor-pointer rounded-sm text-sky-800 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-sky-300">Assignment snapshot · Context {context.id}</summary>
+                <ContextSnapshot context={context} />
+              </details>
+            </div>
+            <Button variant={selected === context.id ? "secondary" : "outline"} aria-pressed={selected === context.id} aria-label={`View skill performance for ${context.assessment.title}`} className="min-h-11 max-w-full whitespace-normal sm:max-w-56" onClick={() => setSelected(context.id)}>View skill performance</Button>
           </li>)}</ul>}
       </> : null}
       <nav aria-label="Assessment context pages" className="mt-5 flex flex-wrap items-center gap-3">

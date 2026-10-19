@@ -31,6 +31,45 @@ function deferred<T>() {
 beforeEach(() => { vi.resetAllMocks(); mocks.history.mockResolvedValue(ok(page)); });
 
 describe("Teacher class skill history", () => {
+  it("keeps scores, recipient counts and dates visible in compact observations with independently expandable snapshots", async () => {
+    const user = userEvent.setup();
+    render(<TeacherClassSkillHistory {...props()} />);
+    const list = await screen.findByRole("list", { name: "Historical assessment observations" });
+    const rows = within(list).getAllByRole("listitem");
+    const disclosures = rows.map((row) => row.querySelector("details")!);
+    for (const row of rows) {
+      expect(row).toHaveClass("min-w-0", "py-3", "md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]");
+      expect(within(row).getByRole("meter").closest("details")).toBeNull();
+      expect(within(row).getByText("Assigned recipients").closest("details")).toBeNull();
+      expect(row.querySelector("time")?.closest("details")).toBeNull();
+    }
+    disclosures.forEach((details) => expect(details).not.toHaveAttribute("open"));
+    const summary = within(rows[0]).getByText("Assignment snapshot · Context 8");
+    summary.focus();
+    expect(summary).toHaveFocus();
+    expect(summary.tagName).toBe("SUMMARY");
+    // Native summary keyboard activation needs browser QA; JSDOM supports click.
+    await user.click(summary);
+    expect(disclosures[0]).toHaveAttribute("open");
+    expect(disclosures[1]).not.toHaveAttribute("open");
+    expect(within(disclosures[0]).getByText(/Historical assignment snapshot/)).toHaveTextContent("2025–2026 · Rizal · Grade 7 · Mathematics");
+    expect(disclosures[0].querySelector("time")).toHaveAttribute("datetime", "2026-02-01");
+    await user.click(summary);
+    expect(disclosures[0]).not.toHaveAttribute("open");
+    expect(summary).toHaveFocus();
+    expect(mocks.history).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps unavailable reasons outside collapsed snapshots", async () => {
+    mocks.history.mockResolvedValue(ok({ ...page, results: [{ ...item, skill_state: "SKILL_NOT_COVERED", skill_performance: null }] }));
+    render(<TeacherClassSkillHistory {...props()} />);
+    const reason = await screen.findByText("The selected skill was not covered by this assessment.");
+    expect(reason.closest("details")).toBeNull();
+    expect(screen.getByText("Assignment snapshot · Context 8").closest("details")).not.toHaveAttribute("open");
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(mocks.history).toHaveBeenCalledTimes(1);
+  });
+
   it("plots server percentages in context order on a fixed axis without recalculating scores", async () => {
     const { container } = render(<TeacherClassSkillHistory {...props()} />);
     const chart = await screen.findByRole("img", { name: "Historical Skill performance for Arithmetic" });

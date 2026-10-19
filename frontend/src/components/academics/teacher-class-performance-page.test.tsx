@@ -48,6 +48,38 @@ async function openHistory(skill = "1") {
 beforeEach(() => { vi.resetAllMocks(); mocks.contexts.mockResolvedValue(ok(page)); mocks.performance.mockResolvedValue(ok(performance)); mocks.history.mockResolvedValue(ok(historyPage)); });
 
 describe("Teacher class performance", () => {
+  it("uses full-width context selection above results and focusable native snapshots without fetching performance", async () => {
+    const user = userEvent.setup();
+    render(<TeacherClassPerformancePage teachingClassId="18" />);
+    const contexts = await screen.findByRole("list", { name: "Available assessment contexts" });
+    const region = screen.getByRole("region", { name: "Assessment contexts" });
+    expect(region.parentElement).toHaveClass("min-w-0", "space-y-4");
+    expect(region.parentElement).not.toHaveClass("grid");
+    const row = within(contexts).getByRole("listitem");
+    expect(row).toHaveClass("min-w-0", "sm:grid-cols-[minmax(0,1fr)_auto]");
+    const summary = within(row).getByText("Assignment snapshot · Context 8");
+    const details = summary.closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    summary.focus();
+    expect(summary).toHaveFocus();
+    expect(summary.tagName).toBe("SUMMARY");
+    // JSDOM does not emulate the browser's Enter activation for native summary.
+    await user.click(summary);
+    expect(details).toHaveAttribute("open");
+    expect(within(details).getByText(/Historical assignment snapshot/)).toHaveTextContent("2026–2027 · Rizal · Grade 7 · Mathematics");
+    expect(within(details).getByText(/Roster reference date/)).toHaveTextContent("2026-10-14");
+    expect(mocks.performance).not.toHaveBeenCalled();
+    expect(mocks.history).not.toHaveBeenCalled();
+    await select();
+    const results = await screen.findByRole("list", { name: "Assessment skill results" });
+    expect(results).toHaveClass("grid", "min-w-0", "sm:grid-cols-2", "xl:grid-cols-3");
+    expect(region.nextElementSibling).toBe(screen.getByRole("region", { name: "Assessment-specific skill performance" }));
+    expect(within(row).getByRole("button", { name: "View skill performance for Fractions" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(row).getByText("PUBLISHED · Selected")).toBeInTheDocument();
+    expect(mocks.performance).toHaveBeenCalledExactlyOnceWith(8, expect.any(AbortSignal));
+    expect(mocks.history).not.toHaveBeenCalled();
+  });
+
   it.each(["ADMIN", "STUDENT", "PARENT"] as const)("route does not load analytics for %s", async (role) => {
     renderWithAuth(await Route({ params: Promise.resolve({ teachingClassId: "18" }) }), { user: MOCK_USERS[role] });
     expect(screen.getByText("My Classes is unavailable.")).toBeInTheDocument();

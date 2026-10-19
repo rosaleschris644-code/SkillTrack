@@ -29,18 +29,18 @@ export function TeacherMyClassesPage() {
           </> : (
             <ul aria-label="Assigned teaching classes" className="space-y-3">
               {state.data.results.map((item) => (
-                <li key={item.id} className="min-w-0 rounded-2xl border border-sky-100 bg-card p-5 shadow-sm sm:p-6 dark:border-border">
+                <li key={item.id} className="min-w-0 rounded-2xl border border-sky-100 bg-card p-4 shadow-sm sm:p-5 dark:border-border">
                   <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
                     <div className="min-w-0">
                       <h2 className="break-words text-lg font-semibold [overflow-wrap:anywhere]">{item.section.name} — {item.subject.name}</h2>
                       <p className="mt-1 text-sm font-medium text-sky-800 dark:text-sky-300">{item.teacher_assignment.status === "CURRENT" ? "Current" : "Upcoming"}</p>
                       <TeacherClassMetadata teachingClass={item} />
                     </div>
-                    <div className="flex flex-col items-start gap-2 self-start">
+                    <div className="flex min-w-0 flex-wrap items-stretch gap-2 self-start md:max-w-64" role="group" aria-label={`Actions for ${item.section.name}, ${item.subject.name}`}>
                       {item.teacher_assignment.status === "CURRENT" && item.roster_available ? (
                         <>
-                          <Link href={`/workspace/my-classes/${item.id}`} aria-label={`View roster for ${item.section.name}, ${item.subject.name}`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 px-4 text-sm font-semibold text-sky-900 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40">View roster</Link>
-                          <Link href={`/workspace/my-classes/${item.id}/performance`} aria-label={`Assessment performance for ${item.section.name}, ${item.subject.name}`} className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-sky-800 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-300 dark:hover:bg-sky-950/40">Assessment performance</Link>
+                          <Link href={`/workspace/my-classes/${item.id}`} aria-label={`View roster for ${item.section.name}, ${item.subject.name}`} className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-xl border border-sky-700 bg-sky-700 px-4 py-2 text-center text-sm font-semibold text-white outline-none hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/50 [overflow-wrap:anywhere] dark:border-sky-400 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300">View roster</Link>
+                          <Link href={`/workspace/my-classes/${item.id}/performance`} aria-label={`Assessment performance for ${item.section.name}, ${item.subject.name}`} className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-xl border border-sky-200 px-4 py-2 text-center text-sm font-semibold text-sky-900 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/50 [overflow-wrap:anywhere] dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40">Assessment performance</Link>
                         </>
                       ) : <p className="max-w-48 text-sm leading-6 text-muted-foreground">Roster not available yet.</p>}
                     </div>

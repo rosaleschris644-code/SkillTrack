@@ -83,6 +83,33 @@ describe("Teacher-only My Classes pages", () => {
 });
 
 describe("My Classes list", () => {
+  it("presents both authorized actions as consistent wrapping buttons with exact destinations and keyboard order", async () => {
+    const user = userEvent.setup();
+    render(<TeacherMyClassesPage />);
+    const group = await screen.findByRole("group", { name: "Actions for Rizal, Mathematics" });
+    expect(group).toHaveClass("flex", "flex-wrap", "min-w-0", "gap-2");
+    const roster = within(group).getByRole("link", { name: "View roster for Rizal, Mathematics" });
+    const performance = within(group).getByRole("link", { name: "Assessment performance for Rizal, Mathematics" });
+    expect(roster).toHaveAttribute("href", "/workspace/my-classes/18");
+    expect(performance).toHaveAttribute("href", "/workspace/my-classes/18/performance");
+    for (const link of [roster, performance]) {
+      expect(link).toHaveClass("min-h-11", "min-w-0", "justify-center", "rounded-xl", "border", "py-2", "text-center", "font-semibold", "focus-visible:ring-3");
+    }
+    roster.focus();
+    await user.tab();
+    expect(performance).toHaveFocus();
+    expect(mocks.classes).toHaveBeenCalledTimes(1);
+  });
+
+  it("wraps long class names without changing action availability or routes", async () => {
+    const name = "LongUnbrokenSectionName".repeat(20);
+    mocks.classes.mockResolvedValueOnce(success({ ...classesPage, results: [{ ...teacherClass, section: { ...teacherClass.section, name } }] }));
+    render(<TeacherMyClassesPage />);
+    expect(await screen.findByRole("heading", { name: `${name} — Mathematics` })).toHaveClass("[overflow-wrap:anywhere]");
+    const links = within(screen.getByRole("group", { name: `Actions for ${name}, Mathematics` })).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/workspace/my-classes/18", "/workspace/my-classes/18/performance"]);
+  });
+
   it("shows loading, requests only page 1, and does not duplicate a request on rerender", async () => {
     const pending = deferred<TeacherClassPageResult<ClassesData>>();
     mocks.classes.mockReturnValueOnce(pending.promise);
