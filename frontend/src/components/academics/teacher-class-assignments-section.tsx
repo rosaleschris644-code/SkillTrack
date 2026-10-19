@@ -1,7 +1,7 @@
 "use client";
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   CurriculumListEmptyState,
@@ -93,7 +93,37 @@ function describeClassLookupError(status: number): string {
   return "We could not load Class filter choices. Try again.";
 }
 
+const PAGE_SIZE = 10;
+type SortField = "teacher" | "subject" | "section" | "year" | "start";
+type SortValue = `${SortField}:${"asc" | "desc"}`;
+const SORT_COLUMNS: { field: SortField; label: string; sortLabel: string; width: string; directions: readonly [string, string] }[] = [
+  { field: "teacher", label: "Teacher", sortLabel: "Teacher", width: "w-[18%]", directions: ["A–Z","Z–A"] },
+  { field: "subject", label: "Class / Subject", sortLabel: "Class / Subject", width: "w-[15%]", directions: ["A–Z","Z–A"] },
+  { field: "section", label: "Section", sortLabel: "Section", width: "w-[14%]", directions: ["A–Z","Z–A"] },
+  { field: "year", label: "School Year", sortLabel: "School Year", width: "w-[12%]", directions: ["A–Z","Z–A"] },
+  { field: "start", label: "Assignment details", sortLabel: "Assignment start date", width: "w-[28%]", directions: ["oldest first","newest first"] },
+];
+const TEXT_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function compareRecords(a: TeacherClassAssignmentRecord, b: TeacherClassAssignmentRecord, field: SortField): number {
+  switch (field) {
+    case "teacher":
+      return TEXT_ORDER.compare(displayName(a), displayName(b));
+    case "subject":
+      return TEXT_ORDER.compare(a.teaching_class.subject.name, b.teaching_class.subject.name);
+    case "section":
+      return TEXT_ORDER.compare(a.teaching_class.section.name, b.teaching_class.section.name);
+    case "year":
+      return TEXT_ORDER.compare(a.teaching_class.section.academic_year.name, b.teaching_class.section.academic_year.name);
+    case "start":
+      return a.start_date.localeCompare(b.start_date);
+  }
+}
+
 export function TeacherClassAssignmentsSection() {
+  const [sort, setSort] = useState<SortValue>("teacher:asc");
+  const [sortField, sortDirection] = sort.split(":") as [SortField, "asc" | "desc"];
+  const [page, setPage] = useState(1);
   const [classFilter, setClassFilter] = useState("");
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -118,6 +148,26 @@ export function TeacherClassAssignmentsSection() {
       describeClassLookupError,
     );
 
+  // The endpoint returns the full matching array for the current server filters.
+  const records = useMemo(() => {
+    if (state.status !== "loaded") return [];
+    return [...state.data].sort((a, b) =>
+      compareRecords(a, b, sortField) * (sortDirection === "asc" ? 1 : -1) || a.id - b.id,
+    );
+  }, [state, sortField, sortDirection]);
+  const totalPages = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  // Preserve the page during loading; clamp only against authoritative loaded data.
+  if (state.status === "loaded" && page !== currentPage) setPage(currentPage);
+  const pageRows = records.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const firstShown = records.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const lastShown = Math.min(currentPage * PAGE_SIZE, records.length);
+
+  function changeSort(next: SortValue) {
+    setSort(next);
+    setPage(1);
+  }
+
   let content: React.ReactNode;
   if (state.status === "loading") {
     content = <CurriculumListSkeleton label="Loading Teacher Assignments." />;
@@ -138,40 +188,61 @@ export function TeacherClassAssignmentsSection() {
     );
   } else {
     content = (
-      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
-        {state.data.map((assignment) => {
-          const teachingClass = assignment.teaching_class;
-          const section = teachingClass.section;
-          return (
-            <li key={assignment.id}>
-              <article className="flex flex-col gap-3 py-4 sm:py-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-semibold text-foreground">
-                          {displayName(assignment)}
-                        </p>
-                        <Badge variant="outline">
-                          {ROLE_LABELS[assignment.role]}
-                        </Badge>
-                        <Badge variant="secondary">
-                          {STATUS_LABELS[assignment.status]}
-                        </Badge>
-                        {!assignment.teacher.is_active ? (
-                          <Badge variant="outline">Inactive Teacher</Badge>
-                        ) : null}
-                        {isHistoricalClass(teachingClass) ? (
-                          <Badge variant="outline">Historical Class</Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        @{assignment.teacher.username}
-                      </p>
+      <div role="region" aria-label="Teacher Assignments table" tabIndex={0}
+        className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
+        <table className="w-full min-w-[72rem] table-fixed text-left text-sm">
+          <caption className="sr-only">Teacher Assignments. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
+          <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
+            <tr>
+              {SORT_COLUMNS.map(({ field, label, sortLabel, width }) => (
+                <th key={field} scope="col" className={cn("px-3 py-3 align-top", width)}
+                  aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+                  <button type="button" aria-label={"Sort by " + sortLabel}
+                    className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
+                    onClick={() => changeSort((field + ":" + (sortField === field && sortDirection === "asc" ? "desc" : "asc")) as SortValue)}>
+                    {label}
+                    <span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
+                  </button>
+                </th>
+              ))}
+              <th scope="col" className="px-3 py-3 align-top">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {pageRows.map((assignment) => {
+              const teachingClass = assignment.teaching_class;
+              const section = teachingClass.section;
+              return (
+                <tr key={assignment.id} className="align-top">
+                  <th scope="row" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
+                    <p className="font-semibold text-foreground">{displayName(assignment)}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">@{assignment.teacher.username}</p>
+                    {!assignment.teacher.is_active ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Inactive Teacher</Badge> : null}
+                  </th>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                    <p>{teachingClass.subject.name}</p>
+                    {isHistoricalClass(teachingClass) ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Historical Class</Badge> : null}
+                  </td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                    <p>{section.name}</p>
+                    <p className="mt-1 text-xs text-muted-foreground"><span className="sr-only">Grade Level: </span>{section.grade_level.name}</p>
+                  </td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{section.academic_year.name}</td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge variant="outline" className="max-w-full whitespace-normal">{ROLE_LABELS[assignment.role]}</Badge>
+                      <Badge variant="secondary">{STATUS_LABELS[assignment.status]}</Badge>
                     </div>
+                    <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
+                      <div><dt className="font-medium text-foreground">Start date</dt><dd>{formatDate(assignment.start_date)}</dd></div>
+                      <div><dt className="font-medium text-foreground">End date</dt><dd>{assignment.end_date ? formatDate(assignment.end_date) : `Through School Year end (${formatDate(assignment.effective_end_date)})`}</dd></div>
+                    </dl>
+                  </td>
+                  <td className="px-3 py-3">
                     <div
                       role="group"
                       aria-label={`Actions for ${displayName(assignment)}`}
-                      className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                      className="flex flex-wrap items-center gap-2"
                     >
                       <Button
                         type="button"
@@ -196,58 +267,20 @@ export function TeacherClassAssignmentsSection() {
                         Remove
                       </Button>
                     </div>
-                  </div>
-
-                  <dl className="grid gap-x-5 gap-y-2 text-sm text-muted-foreground sm:grid-cols-2">
-                    <div>
-                      <dt className="font-medium text-foreground">
-                        Subject / Class
-                      </dt>
-                      <dd>{teachingClass.subject.name}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium text-foreground">Section</dt>
-                      <dd>{section.name}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium text-foreground">
-                        Grade Level
-                      </dt>
-                      <dd>{section.grade_level.name}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium text-foreground">
-                        School Year
-                      </dt>
-                      <dd>{section.academic_year.name}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium text-foreground">
-                        Start date
-                      </dt>
-                      <dd>{formatDate(assignment.start_date)}</dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium text-foreground">End date</dt>
-                      <dd>
-                        {assignment.end_date
-                          ? formatDate(assignment.end_date)
-                          : `Through School Year end (${formatDate(assignment.effective_end_date)})`}
-                      </dd>
-                    </div>
-                  </dl>
-              </article>
-            </li>
-          );
-        })}
-      </ul>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     );
   }
 
   return (
     <section
       aria-labelledby="teacher-assignments-heading"
-      className={cn("p-5 sm:p-6", CURRICULUM_PANEL_SURFACE)}
+      className={cn("min-w-0 max-w-full p-5 sm:p-6", CURRICULUM_PANEL_SURFACE)}
     >
       {successMessage ? (
         <MutationSuccessBanner message={successMessage} />
@@ -289,7 +322,7 @@ export function TeacherClassAssignmentsSection() {
             id="teacher-assignment-class-filter"
             value={classFilter}
             disabled={classState.status === "loading"}
-            onChange={(event) => setClassFilter(event.target.value)}
+            onChange={(event) => { setClassFilter(event.target.value); setPage(1); }}
             className="mt-1.5 h-10 rounded-xl px-3"
           >
             <option value="">All Classes</option>
@@ -305,7 +338,28 @@ export function TeacherClassAssignmentsSection() {
         )}
       </div>
 
-      <div className="mt-5">{content}</div>
+      <div className="mt-4 min-w-0 max-w-full sm:max-w-xs">
+        <Label htmlFor="teacher-class-assignments-section-sort">Sort Teacher Assignments</Label>
+        <Select id="teacher-class-assignments-section-sort" className="mt-1.5" value={sort}
+          onChange={(event) => changeSort(event.target.value as SortValue)}>
+          {SORT_COLUMNS.flatMap(({ field, sortLabel, directions }) => (["asc", "desc"] as const).map((direction, index) => (
+            <option key={`${field}:${direction}`} value={`${field}:${direction}`}>{sortLabel}: {directions[index]}</option>
+          )))}
+        </Select>
+      </div>
+
+      <div className="mt-4 min-w-0 max-w-full">{content}</div>
+      {state.status === "loaded" ? (
+        <nav aria-label="Teacher Assignments pagination" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p aria-live="polite" aria-atomic="true" className="text-muted-foreground">
+            {firstShown}–{lastShown} of {records.length} matching records returned by the server; Page {currentPage} of {totalPages}
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+            <Button type="button" variant="outline" size="sm" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
+          </div>
+        </nav>
+      ) : null}
 
       {createOpen ? (
         <TeacherClassAssignmentFormDialog

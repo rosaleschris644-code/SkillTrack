@@ -1,7 +1,7 @@
 "use client";
 
 import { Pencil, Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   CurriculumListEmptyState,
@@ -21,6 +21,8 @@ import { TeachingClassFormDialog } from "@/components/academics/teaching-class-f
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { loadTeachingClasses } from "@/lib/academics/client";
 import type { TeachingClassRecord } from "@/lib/academics/types";
 import { cn } from "@/lib/utils";
@@ -36,7 +38,34 @@ function describeTeachingClassListError(status: number): string {
   return "We could not load Classes. Please try again.";
 }
 
+const PAGE_SIZE = 10;
+type SortField = "subject" | "section" | "grade" | "year";
+type SortValue = `${SortField}:${"asc" | "desc"}`;
+const SORT_COLUMNS: { field: SortField; label: string; sortLabel: string; width: string; directions: readonly [string, string] }[] = [
+  { field: "subject", label: "Subject / Class", sortLabel: "Subject / Class", width: "w-[22%]", directions: ["A–Z","Z–A"] },
+  { field: "section", label: "Section", sortLabel: "Section", width: "w-[20%]", directions: ["A–Z","Z–A"] },
+  { field: "grade", label: "Grade Level", sortLabel: "Grade Level", width: "w-[18%]", directions: ["low to high","high to low"] },
+  { field: "year", label: "School Year", sortLabel: "School Year", width: "w-[22%]", directions: ["A–Z","Z–A"] },
+];
+const TEXT_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function compareRecords(a: TeachingClassRecord, b: TeachingClassRecord, field: SortField): number {
+  switch (field) {
+    case "subject":
+      return TEXT_ORDER.compare(a.subject.name, b.subject.name);
+    case "section":
+      return TEXT_ORDER.compare(a.section.name, b.section.name);
+    case "grade":
+      return a.section.grade_level.position - b.section.grade_level.position;
+    case "year":
+      return TEXT_ORDER.compare(a.section.academic_year.name, b.section.academic_year.name);
+  }
+}
+
 export function TeachingClassesSection() {
+  const [sort, setSort] = useState<SortValue>("subject:asc");
+  const [sortField, sortDirection] = sort.split(":") as [SortField, "asc" | "desc"];
+  const [page, setPage] = useState(1);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editingClass, setEditingClass] =
@@ -46,6 +75,26 @@ export function TeachingClassesSection() {
     loadTeachingClasses,
     describeTeachingClassListError,
   );
+
+  // The endpoint returns the full matching array for the current server filters.
+  const records = useMemo(() => {
+    if (state.status !== "loaded") return [];
+    return [...state.data].sort((a, b) =>
+      compareRecords(a, b, sortField) * (sortDirection === "asc" ? 1 : -1) || a.id - b.id,
+    );
+  }, [state, sortField, sortDirection]);
+  const totalPages = Math.max(1, Math.ceil(records.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  // Preserve the page during loading; clamp only against authoritative loaded data.
+  if (state.status === "loaded" && page !== currentPage) setPage(currentPage);
+  const pageRows = records.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const firstShown = records.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const lastShown = Math.min(currentPage * PAGE_SIZE, records.length);
+
+  function changeSort(next: SortValue) {
+    setSort(next);
+    setPage(1);
+  }
 
   let content: React.ReactNode;
   if (state.status === "loading") {
@@ -63,86 +112,79 @@ export function TeachingClassesSection() {
     );
   } else {
     content = (
-      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
-        {state.data.map((teachingClass) => {
-          const { section, subject } = teachingClass;
-          return (
-            <li key={teachingClass.id}>
-              <article
-                className={cn(
-                  "py-4 sm:py-5",
-                  teachingClass.is_active &&
-                    "bg-emerald-50/40 dark:bg-emerald-950/10",
-                )}
-              >
-                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold text-foreground">
-                        {subject.name}
-                      </p>
-                      <CurriculumStatusBadge
-                        isActive={teachingClass.is_active}
-                      />
-                      {!subject.is_active ? (
-                        <Badge variant="outline">Inactive Subject</Badge>
-                      ) : null}
+      <div role="region" aria-label="Classes table" tabIndex={0}
+        className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
+        <table className="w-full min-w-[56rem] table-fixed text-left text-sm">
+          <caption className="sr-only">Classes. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
+          <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
+            <tr>
+              {SORT_COLUMNS.map(({ field, label, sortLabel, width }) => (
+                <th key={field} scope="col" className={cn("px-3 py-3 align-top", width)}
+                  aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+                  <button type="button" aria-label={"Sort by " + sortLabel}
+                    className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
+                    onClick={() => changeSort((field + ":" + (sortField === field && sortDirection === "asc" ? "desc" : "asc")) as SortValue)}>
+                    {label}
+                    <span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
+                  </button>
+                </th>
+              ))}
+              <th scope="col" className="px-3 py-3 align-top">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {pageRows.map((teachingClass) => {
+              const { section, subject } = teachingClass;
+              return (
+                <tr key={teachingClass.id} className={cn("align-top", teachingClass.is_active && "bg-emerald-50/40 dark:bg-emerald-950/10")}>
+                  <th scope="row" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
+                    <p className="font-semibold text-foreground">{subject.name}</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      <CurriculumStatusBadge isActive={teachingClass.is_active} />
+                      {!subject.is_active ? <Badge variant="outline" className="max-w-full whitespace-normal">Inactive Subject</Badge> : null}
                     </div>
-                    <dl className="mt-2 space-y-1 text-sm text-muted-foreground">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <dt className="font-medium text-foreground">Section</dt>
-                        <dd>{section.name}</dd>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <dt className="font-medium text-foreground">
-                          Grade Level
-                        </dt>
-                        <dd>{section.grade_level.name}</dd>
-                        {!section.grade_level.is_active ? (
-                          <Badge variant="outline">Inactive Grade Level</Badge>
-                        ) : null}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <dt className="font-medium text-foreground">
-                          School Year
-                        </dt>
-                        <dd>{section.academic_year.name}</dd>
-                        {!section.academic_year.is_active ? (
-                          <Badge variant="outline">Historical School Year</Badge>
-                        ) : null}
-                      </div>
-                    </dl>
-                  </div>
-                  <div
-                    role="group"
-                    aria-label={`Actions for ${subject.name} in ${section.name}`}
-                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
-                  >
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Edit ${subject.name} — ${section.name}`}
-                      onClick={() => setEditingClass(teachingClass)}
-                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
+                  </th>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{section.name}</td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                    <p>{section.grade_level.name}</p>
+                    {!section.grade_level.is_active ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Inactive Grade Level</Badge> : null}
+                  </td>
+                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                    <p>{section.academic_year.name}</p>
+                    {!section.academic_year.is_active ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Historical School Year</Badge> : null}
+                  </td>
+                  <td className="px-3 py-3">
+                    <div
+                      role="group"
+                      aria-label={`Actions for ${subject.name} in ${section.name}`}
+                      className="flex flex-wrap items-center gap-2"
                     >
-                      <Pencil aria-hidden="true" className="size-3.5" />
-                      Edit
-                    </Button>
-                  </div>
-                </div>
-              </article>
-            </li>
-          );
-        })}
-      </ul>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Edit ${subject.name} — ${section.name}`}
+                        onClick={() => setEditingClass(teachingClass)}
+                        className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
+                      >
+                        <Pencil aria-hidden="true" className="size-3.5" />
+                        Edit
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     );
   }
 
   return (
     <section
       aria-labelledby="classes-heading"
-      className={cn("p-5 sm:p-6", CURRICULUM_PANEL_SURFACE)}
+      className={cn("min-w-0 max-w-full p-5 sm:p-6", CURRICULUM_PANEL_SURFACE)}
     >
       {successMessage ? (
         <MutationSuccessBanner message={successMessage} />
@@ -170,7 +212,28 @@ export function TeachingClassesSection() {
         </CurriculumPrimaryButton>
       </div>
 
-      <div className="mt-5">{content}</div>
+      <div className="mt-4 min-w-0 max-w-full sm:max-w-xs">
+        <Label htmlFor="teaching-classes-section-sort">Sort Classes</Label>
+        <Select id="teaching-classes-section-sort" className="mt-1.5" value={sort}
+          onChange={(event) => changeSort(event.target.value as SortValue)}>
+          {SORT_COLUMNS.flatMap(({ field, sortLabel, directions }) => (["asc", "desc"] as const).map((direction, index) => (
+            <option key={`${field}:${direction}`} value={`${field}:${direction}`}>{sortLabel}: {directions[index]}</option>
+          )))}
+        </Select>
+      </div>
+
+      <div className="mt-4 min-w-0 max-w-full">{content}</div>
+      {state.status === "loaded" ? (
+        <nav aria-label="Classes pagination" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p aria-live="polite" aria-atomic="true" className="text-muted-foreground">
+            {firstShown}–{lastShown} of {records.length} Classes; Page {currentPage} of {totalPages}
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+            <Button type="button" variant="outline" size="sm" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
+          </div>
+        </nav>
+      ) : null}
 
       {createOpen ? (
         <TeachingClassFormDialog
