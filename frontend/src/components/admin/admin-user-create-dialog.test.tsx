@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockCreateAdminUser = vi.fn();
@@ -27,6 +27,53 @@ function renderDialog(onCreated = vi.fn()) {
 }
 
 describe("AdminUserCreateDialog", () => {
+  it("bounds the form and scrolls only the body, keeping header and footer outside it", () => {
+    renderDialog();
+    const dialog = screen.getByRole("dialog", { name: /add user/i });
+    const form = screen.getByLabelText(/^username/i).closest("form");
+    const header = dialog.querySelector('[data-slot="dialog-header"]');
+    const body = dialog.querySelector('[data-slot="dialog-body"]');
+    const footer = dialog.querySelector('[data-slot="dialog-footer"]');
+
+    expect(dialog).toHaveClass("flex", "flex-col", "max-h-[85vh]", "overflow-hidden");
+    expect(form).toHaveClass("flex", "min-h-0", "flex-1", "flex-col", "overflow-hidden");
+    expect(body).toHaveClass("grid", "min-h-0", "flex-1", "overflow-y-auto");
+    expect(header).toHaveClass("shrink-0");
+    expect(footer).toHaveClass("shrink-0");
+    expect(form).toContainElement(body as HTMLElement);
+    expect(form).toContainElement(footer as HTMLElement);
+    expect(form).not.toContainElement(header as HTMLElement);
+    expect(body).not.toContainElement(footer as HTMLElement);
+    expect(footer).toContainElement(screen.getByRole("button", { name: /cancel/i }));
+    expect(footer).toContainElement(screen.getByRole("button", { name: /create user/i }));
+    expect(screen.getByLabelText(/^first name/i).parentElement?.parentElement).toHaveClass("sm:grid-cols-2");
+  });
+
+  it.each(["Cancel", "Escape"])("preserves %s dismissal without submitting", async (action) => {
+    const user = userEvent.setup();
+    const { onOpenChange } = renderDialog();
+    if (action === "Cancel") await user.click(screen.getByRole("button", { name: /cancel/i }));
+    else await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(mockCreateAdminUser).not.toHaveBeenCalled();
+  });
+
+  it("keeps footer actions keyboard-reachable and focus trapped in the dialog", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const dialog = screen.getByRole("dialog", { name: /add user/i });
+    await user.click(screen.getByLabelText(/^email/i));
+    await user.tab();
+    expect(within(dialog).getByRole("button", { name: /cancel/i })).toHaveFocus();
+    await user.tab();
+    expect(within(dialog).getByRole("button", { name: /create user/i })).toHaveFocus();
+    await user.tab();
+    expect(within(dialog).getByRole("button", { name: /^close$/i })).toHaveFocus();
+    await user.tab();
+    await waitFor(() => expect(screen.getByLabelText(/^username/i)).toHaveFocus());
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("requires a username before submitting", async () => {
     mockCreateAdminUser.mockResolvedValue({
       ok: true,
@@ -39,6 +86,9 @@ describe("AdminUserCreateDialog", () => {
     await user.click(screen.getByRole("button", { name: /create user/i }));
 
     expect(screen.getByText("Enter a username.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^username/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/^username/i)).toHaveAccessibleDescription("Enter a username.");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
     expect(mockCreateAdminUser).not.toHaveBeenCalled();
   });
 
@@ -197,12 +247,17 @@ describe("AdminUserCreateDialog", () => {
   it("disables Cancel and Close while a request is pending", async () => {
     mockCreateAdminUser.mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
-    renderDialog();
+    const { onOpenChange } = renderDialog();
 
     await user.type(screen.getByLabelText(/^username/i), "new-teacher");
     await user.click(screen.getByRole("button", { name: /create user/i }));
 
     expect(screen.getByRole("button", { name: /cancel/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^close$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /creating/i })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(mockCreateAdminUser).toHaveBeenCalledTimes(1);
   });
 
   it("never returns a password after successful creation", async () => {

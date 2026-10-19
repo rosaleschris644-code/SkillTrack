@@ -230,8 +230,12 @@ export function AdminUserCreateDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form noValidate onSubmit={(event) => void handleSubmit(event)}>
-          <DialogBody className="grid gap-5">
+        <form
+          noValidate
+          onSubmit={(event) => void handleSubmit(event)}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <DialogBody className="grid min-h-0 flex-1 gap-5">
             {formError ? (
               <Alert
                 ref={summaryRef}
