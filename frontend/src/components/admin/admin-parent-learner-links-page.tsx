@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AdminParentLearnerLinkConfirmDialog } from "@/components/admin/admin-parent-learner-link-confirm-dialog";
 import { AdminParentLearnerLinkCreateDialog } from "@/components/admin/admin-parent-learner-link-create-dialog";
@@ -23,6 +23,29 @@ import type { AdminParentLearnerIdentity, AdminParentLearnerLink } from "@/lib/a
 import { cn } from "@/lib/utils";
 
 type Filter = "all" | "verified" | "unverified";
+type SortField = "parent" | "student" | "verification" | "created";
+type SortValue = `${SortField}:${"asc" | "desc"}`;
+const SORT_OPTIONS: { value: SortValue; label: string }[] = [
+  { value: "created:desc", label: "Created: Newest first" },
+  { value: "created:asc", label: "Created: Oldest first" },
+  { value: "parent:asc", label: "Parent name: A–Z" },
+  { value: "parent:desc", label: "Parent name: Z–A" },
+  { value: "student:asc", label: "Learner name: A–Z" },
+  { value: "student:desc", label: "Learner name: Z–A" },
+  { value: "verification:asc", label: "Verification: Unverified first" },
+  { value: "verification:desc", label: "Verification: Verified first" },
+];
+const COLUMNS: { label: string; width: string; field?: SortField }[] = [
+  { label: "Parent", width: "w-[28%]", field: "parent" },
+  { label: "Learner", width: "w-[28%]", field: "student" },
+  { label: "Verification", width: "w-[20%]", field: "verification" },
+  { label: "Actions", width: "w-[24%]" },
+];
+const CELL_CLASS = "block min-w-0 break-words align-top [overflow-wrap:anywhere] @min-[64rem]:table-cell @min-[64rem]:px-4 @min-[64rem]:py-4";
+const MOBILE_LABEL_CLASS = "mb-1 block text-xs font-semibold text-muted-foreground @min-[64rem]:hidden";
+const CREATED_DATE_FORMAT = new Intl.DateTimeFormat("en", {
+  year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
 type Phase =
   | { key: string; kind: "loading" }
   | { key: string; kind: "error"; message: string }
@@ -36,20 +59,34 @@ function errorMessage(status: number): string {
 }
 
 function displayName(identity: AdminParentLearnerIdentity): string {
-  return [identity.first_name, identity.last_name].filter(Boolean).join(" ") || identity.username;
+  return [identity.first_name.trim(), identity.last_name.trim()].filter(Boolean).join(" ") || identity.username;
+}
+
+function normalizeSearch(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function epochMicroseconds(value: string): bigint | null {
+  // The API parser validates calendar dates and offsets. Keep all six supported
+  // fractional digits, and guard conversion so malformed input cannot throw.
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return null;
+  const wholeSecondMilliseconds = Date.parse(`${match[1]}${match[3]}`);
+  if (!Number.isSafeInteger(wholeSecondMilliseconds)) return null;
+  return BigInt(wholeSecondMilliseconds) * BigInt(1000)
+    + BigInt((match[2] ?? "").padEnd(6, "0"));
 }
 
 function matches(identity: AdminParentLearnerIdentity, term: string): boolean {
-  return [identity.username, identity.first_name, identity.last_name, identity.email,
-    `${identity.first_name} ${identity.last_name}`]
-    .some((value) => value.toLowerCase().includes(term));
+  return [identity.username, displayName(identity), identity.email]
+    .some((value) => normalizeSearch(value).includes(term));
 }
 
 function Identity({ label, identity }: { label: string; identity: AdminParentLearnerIdentity }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-1 break-words font-semibold text-foreground">{displayName(identity)}</p>
+      <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>{label}</span>
+      <p className="break-words font-semibold text-foreground [overflow-wrap:anywhere]">{displayName(identity)}</p>
       <p className="break-all text-sm text-muted-foreground">@{identity.username}</p>
       <p className="break-all text-sm text-muted-foreground">{identity.email || "No email address"}</p>
       {!identity.is_active ? <span className="mt-1 inline-block text-xs font-semibold text-amber-700 dark:text-amber-300">Account inactive</span> : null}
@@ -60,6 +97,8 @@ function Identity({ label, identity }: { label: string; identity: AdminParentLea
 export function AdminParentLearnerLinksPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortValue>("created:desc");
+  const [sortField, sortDirection] = sort.split(":") as [SortField, "asc" | "desc"];
   const [reloadKey, setReloadKey] = useState(0);
   const [phase, setPhase] = useState<Phase>({ key: "all:0", kind: "loading" });
   const [createOpen, setCreateOpen] = useState(false);
@@ -82,10 +121,35 @@ export function AdminParentLearnerLinksPage() {
     return () => controller.abort();
   }, [filter, requestKey]);
 
-  const term = search.trim().toLowerCase();
-  const visible = current.kind !== "loaded" ? [] : term
-    ? current.links.filter((link) => matches(link.parent, term) || matches(link.student, term))
-    : current.links;
+  const visible = useMemo(() => {
+    if (phase.key !== requestKey || phase.kind !== "loaded") return [];
+    const term = normalizeSearch(search);
+    return phase.links.filter((link) => matches(link.parent, term) || matches(link.student, term))
+      .sort((a, b) => {
+        let comparison: number;
+        if (sortField === "created") {
+          const first = epochMicroseconds(a.created_at);
+          const second = epochMicroseconds(b.created_at);
+          comparison = first === null || second === null ? 0
+            : first < second ? -1 : first > second ? 1 : 0;
+        } else if (sortField === "verification") {
+          comparison = Number(a.is_verified) - Number(b.is_verified);
+        } else {
+          comparison = normalizeSearch(displayName(a[sortField])).localeCompare(
+            normalizeSearch(displayName(b[sortField])), "en", { sensitivity: "base", numeric: true },
+          );
+        }
+        return comparison * (sortDirection === "asc" ? 1 : -1) || a.id - b.id;
+      });
+  }, [phase, requestKey, search, sortField, sortDirection]);
+  const sortLabel = SORT_OPTIONS.find((option) => option.value === sort)?.label;
+  const controlsChanged = search !== "" || filter !== "all" || sort !== "created:desc";
+
+  function resetControls() {
+    setSearch("");
+    setFilter("all");
+    setSort("created:desc");
+  }
 
   let content: React.ReactNode;
   if (current.kind === "loading") {
@@ -108,24 +172,45 @@ export function AdminParentLearnerLinksPage() {
     content = <CurriculumListEmptyState title="No links match your search." description="Try a different name, username, or email." />;
   } else {
     content = (
-      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
+      <div className="@container min-w-0 rounded-xl border border-border bg-card">
+      <table role="table" className="block w-full text-left text-sm @min-[64rem]:table @min-[64rem]:table-fixed">
+        <caption className="sr-only">Parent and learner links</caption>
+        <thead role="rowgroup" className="sr-only @min-[64rem]:not-sr-only @min-[64rem]:table-header-group">
+          <tr role="row" className="border-b border-border bg-muted/50">
+            {COLUMNS.map(({ label, width, field }) => (
+              <th key={label} scope="col" role="columnheader" className={`${width} px-4 py-3 text-xs font-semibold text-foreground`}
+                aria-sort={field === sortField ? (sortDirection === "asc" ? "ascending" : "descending") : field ? "none" : undefined}>
+                {label}{field === sortField ? <span aria-hidden="true" className="ml-1 text-muted-foreground">{sortDirection === "asc" ? "↑" : "↓"}</span> : null}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="block @min-[64rem]:table-row-group">
         {visible.map((link) => {
           const canVerify = link.parent.is_active && link.student.is_active;
           return (
-            <li key={link.id}>
-              <article className="py-4 sm:py-5">
-                <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center lg:gap-5">
+            <tr key={link.id} role="row" className="grid min-w-0 gap-3 border-b border-border p-4 last:border-b-0 @min-[64rem]:table-row @min-[64rem]:p-0">
+                <td role="cell" className={CELL_CLASS}>
                   <Identity label="Parent" identity={link.parent} />
+                </td>
+                <td role="cell" className={CELL_CLASS}>
                   <Identity label="Learner" identity={link.student} />
+                </td>
+                <td role="cell" className={CELL_CLASS}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Verification</span>
+                  <span className={cn("inline-block rounded-full border px-2.5 py-1 text-xs font-semibold", link.is_verified
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200")}
+                  >{link.is_verified ? "Verified" : "Unverified"}</span>
+                  <p className="mt-2 text-xs text-muted-foreground">Created <time dateTime={link.created_at}>{CREATED_DATE_FORMAT.format(new Date(link.created_at))}</time></p>
+                </td>
+                <td role="cell" className={CELL_CLASS}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Actions</span>
                   <div
                     role="group"
                     aria-label={`Actions for ${link.parent.username} and ${link.student.username}`}
-                    className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1 lg:justify-end"
+                    className="flex min-w-0 flex-wrap items-center gap-2"
                   >
-                    <span className={cn("rounded-full border px-2.5 py-1 text-xs font-semibold", link.is_verified
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
-                      : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200")}
-                    >{link.is_verified ? "Verified" : "Unverified"}</span>
                     <Button type="button" variant="outline" size="sm"
                       className={cn(
                         "min-h-10",
@@ -140,12 +225,13 @@ export function AdminParentLearnerLinksPage() {
                     </Button>
                     {!link.is_verified && !canVerify ? <p className="w-full text-xs text-muted-foreground">Both accounts must be active before this link can be verified.</p> : null}
                   </div>
-                </div>
-              </article>
-            </li>
+                </td>
+            </tr>
           );
         })}
-      </ul>
+        </tbody>
+      </table>
+      </div>
     );
   }
 
@@ -176,8 +262,17 @@ export function AdminParentLearnerLinksPage() {
             <option value="unverified">Unverified</option>
           </Select>
         </div>
+        <div className="min-w-0 sm:min-w-52">
+          <Label htmlFor="parent-links-sort">Sort links</Label>
+          <Select id="parent-links-sort" value={sort} className="mt-1.5 h-9" onChange={(event) => setSort(event.target.value as SortValue)}>
+            {SORT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+        </div>
+        {controlsChanged ? <Button type="button" variant="outline" className="min-h-10" onClick={resetControls}>Reset controls</Button> : null}
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-          {current.kind === "loaded" ? `${visible.length} ${visible.length === 1 ? "link" : "links"} shown` : "Loading…"}
+          {current.kind === "loaded"
+            ? `${visible.length} of ${current.links.length} links shown in the loaded verification subset · ${sortLabel}`
+            : current.kind === "error" ? "Links unavailable." : "Loading…"}
         </p>
       </div>
       <div className="mt-4">{content}</div>
