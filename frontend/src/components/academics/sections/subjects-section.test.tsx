@@ -63,6 +63,151 @@ beforeEach(() => {
   mockDelete.mockReset();
 });
 
+function tableRecords(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    ...SUBJECTS[0], id: index + 1, name: `Record ${String(index + 1).padStart(2, "0")}`,
+    is_active: true,
+  }));
+}
+
+function displayedRecordNames() {
+  return within(screen.getByRole("table")).getAllByRole("rowheader").map((cell) => cell.textContent);
+}
+
+describe("SubjectsSection compact table", () => {
+  it("uses semantic headers and a labeled, keyboard-focusable scroll region", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: tableRecords(2) });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.replace(/[↑↓↕]/g, ""))).toEqual(["Subject","Type","Parent subject","Status","Actions"]);
+    expect(within(table).getAllByRole("rowheader")).toHaveLength(2);
+    const region = screen.getByRole("region", { name: "Subjects table" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("overflow-x-auto", "max-w-full");
+    expect(table).toHaveClass("table-fixed");
+    region.focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Sort by Subject" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("Sort subjects")).toHaveValue("name:desc");
+    expect(screen.getByRole("button", { name: "Sort by Subject" }).closest("th")).toHaveAttribute("aria-sort", "descending");
+  });
+
+  it("paginates all 23 returned records without fetching or truncating the data", async () => {
+    const data = tableRecords(23);
+    data.forEach(Object.freeze);
+    Object.freeze(data);
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    await screen.findByRole("table");
+    expect(displayedRecordNames()).toEqual(data.slice(0, 10).map((record) => record.name));
+    expect(screen.getByRole("status")).toHaveTextContent("10 subjects shown");
+    expect(screen.getByText(/1–10 of 23/)).toHaveTextContent("Page 1 of 3");
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(displayedRecordNames()).toEqual(data.slice(10, 20).map((record) => record.name));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(displayedRecordNames()).toEqual(data.slice(20).map((record) => record.name));
+    expect(screen.getByText(/21–23 of 23/)).toHaveTextContent("Page 3 of 3");
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(displayedRecordNames()).toHaveLength(10);
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    expect(data.map((record) => record.id)).toEqual(Array.from({ length: 23 }, (_, index) => index + 1));
+  });
+
+  it.each([["name:asc",["Alpha","Beta","Gamma"]],["name:desc",["Gamma","Beta","Alpha"]],["kind:asc",["Alpha","Gamma","Beta"]],["kind:desc",["Beta","Alpha","Gamma"]],["parent:asc",["Beta","Gamma","Alpha"]],["parent:desc",["Alpha","Gamma","Beta"]],["status:asc",["Gamma","Beta","Alpha"]],["status:desc",["Alpha","Gamma","Beta"]]] as const)("sorts the full returned data using %s without mutating it", async (sort, expected) => {
+    const data = [
+      { ...SUBJECTS[0], id: 10, name: "Beta", is_active: true, parent_subject: null, parent_subject_name: null },
+      { ...SUBJECTS[0], id: 2, name: "Alpha", is_active: false, parent_subject: 1, parent_subject_name: "Zulu" },
+      { ...SUBJECTS[0], id: 3, name: "Gamma", is_active: true, parent_subject: 1, parent_subject_name: "Parent A" },
+    ];
+    data.forEach(Object.freeze);
+    Object.freeze(data);
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    await screen.findByRole("table");
+    await user.selectOptions(screen.getByLabelText("Sort subjects"), sort);
+    expect(displayedRecordNames()).toEqual(expected);
+    expect(data.map((record) => record.id)).toEqual([10, 2, 3]);
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["status:asc", "status:desc"])("uses ascending numeric ID ties for %s", async (sort) => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: [
+      { ...SUBJECTS[0], id: 10, name: "First input", is_active: true },
+      { ...SUBJECTS[0], id: 2, name: "Second input", is_active: true },
+    ] });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    await screen.findByRole("table");
+    await user.selectOptions(screen.getByLabelText("Sort subjects"), sort);
+    expect(displayedRecordNames()).toEqual(["Second input", "First input"]);
+  });
+
+  it("sorts before pagination, combines search, and resets to page one", async () => {
+    const data = tableRecords(23);
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    await screen.findByRole("table");
+    await user.selectOptions(screen.getByLabelText("Sort subjects"), "name:desc");
+    expect(displayedRecordNames()[0]).toBe("Record 23");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(displayedRecordNames()[0]).toBe("Record 13");
+    await user.type(screen.getByLabelText("Search subjects"), "Record 02");
+    await waitFor(() => expect(displayedRecordNames()).toEqual(["Record 02"]));
+    expect(screen.getByText(/1–1 of 1/)).toHaveTextContent("Page 1 of 1");
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    await waitFor(() => expect(displayedRecordNames()[0]).toBe("Record 23"));
+    expect(screen.getByText(/1–10 of 23/)).toHaveTextContent("Page 1 of 3");
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("resets pagination when the server-side inactive filter changes", async () => {
+    mockLoad.mockResolvedValue({ ok: true, status: 200, data: tableRecords(23) });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("checkbox", { name: "Include inactive records" }));
+    await waitFor(() => expect(screen.getByText(/Page 1 of 3/)).toBeInTheDocument());
+    expect(mockLoad).toHaveBeenLastCalledWith(expect.objectContaining({ includeInactive: true }), expect.any(AbortSignal));
+  });
+
+  it("clamps the last page after a successful deactivation removes its only row", async () => {
+    const data = tableRecords(11);
+    mockLoad.mockResolvedValueOnce({ ok: true, status: 200, data })
+      .mockResolvedValue({ ok: true, status: 200, data: data.slice(0, 10) });
+    mockUpdate.mockResolvedValue({ ok: true, status: 200, data: { ...data[10], is_active: false } });
+    const user = userEvent.setup();
+    render(<SubjectsSection />);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    const row = screen.getByRole("rowheader", { name: "Record 11" }).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Deactivate" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Deactivate" }));
+    await waitFor(() => expect(screen.getByText(/Page 1 of 1/)).toBeInTheDocument());
+    expect(displayedRecordNames()).toHaveLength(10);
+    expect(screen.queryByRole("rowheader", { name: "Record 11" })).not.toBeInTheDocument();
+    expect(mockUpdate).toHaveBeenCalledWith(11, { is_active: false }, expect.any(AbortSignal));
+    expect(mockLoad).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts its request on unmount", () => {
+    mockLoad.mockReturnValue(new Promise(() => {}));
+    const view = render(<SubjectsSection />);
+    const signal = mockLoad.mock.calls[0][1]!;
+    expect(signal.aborted).toBe(false);
+    view.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+});
+
+
 describe("SubjectsSection", () => {
   it("shows a loading state before data resolves", () => {
     mockLoad.mockReturnValue(new Promise(() => {}));
@@ -74,10 +219,10 @@ describe("SubjectsSection", () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     render(<SubjectsSection />);
 
-    await screen.findByText("Subject One");
-    const rootRow = screen.getByText("Subject One").closest("li");
+    await screen.findByRole("rowheader", { name: "Subject One" });
+    const rootRow = screen.getByRole("rowheader", { name: "Subject One" }).closest("tr");
     expect(rootRow).not.toBeNull();
-    expect(rootRow!.querySelector("article")).toBeInTheDocument();
+    expect(within(rootRow!).getByRole("rowheader")).toBeInTheDocument();
     expect(within(rootRow!).getByText("Root")).toBeInTheDocument();
     expect(within(rootRow!).getByText("None")).toBeInTheDocument();
     expect(
@@ -90,17 +235,17 @@ describe("SubjectsSection", () => {
     render(<SubjectsSection />);
 
     await screen.findByText("Subject Two");
-    const componentCard = screen.getByText("Subject Two").closest("li");
+    const componentCard = screen.getByText("Subject Two").closest("tr");
     expect(componentCard).not.toBeNull();
     expect(within(componentCard!).getByText("Component")).toBeInTheDocument();
-    expect(componentCard).toHaveTextContent("Parent: Subject One");
+    expect(within(componentCard!).getByText("Subject One")).toBeInTheDocument();
   });
 
   it("renders readable Active/Inactive states", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     render(<SubjectsSection />);
 
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.getByText("Inactive")).toBeInTheDocument();
   });
@@ -109,11 +254,11 @@ describe("SubjectsSection", () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
 
     await user.type(screen.getByLabelText("Search subjects"), "Two");
 
-    expect(screen.queryByText("Subject One")).not.toBeInTheDocument();
+    expect(screen.queryByRole("rowheader", { name: "Subject One" })).not.toBeInTheDocument();
     expect(screen.getByText("Subject Two")).toBeInTheDocument();
   });
 
@@ -121,11 +266,11 @@ describe("SubjectsSection", () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
 
     await user.type(screen.getByLabelText("Search subjects"), "Subject One");
 
-    expect(screen.getByText("Subject One")).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "Subject One" })).toBeInTheDocument();
     expect(screen.getByText("Subject Two")).toBeInTheDocument();
   });
 
@@ -165,14 +310,14 @@ describe("SubjectsSection", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /try again/i }));
-    expect(await screen.findByText("Subject One")).toBeInTheDocument();
+    expect(await screen.findByRole("rowheader", { name: "Subject One" })).toBeInTheDocument();
     expect(mockLoad).toHaveBeenCalledTimes(2);
   });
 
   it("does not show Delete for an active subject", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     render(<SubjectsSection />);
-    const activeRow = (await screen.findByText("Subject One")).closest("li")!;
+    const activeRow = (await screen.findByRole("rowheader", { name: "Subject One" })).closest("tr")!;
 
     expect(
       within(activeRow).queryByRole("button", { name: /delete/i }),
@@ -182,9 +327,7 @@ describe("SubjectsSection", () => {
   it("shows Delete for an inactive subject", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     render(<SubjectsSection />);
-    const inactiveRow = (await screen.findByText("Subject Two")).closest(
-      "li",
-    )!;
+    const inactiveRow = (await screen.findByText("Subject Two")).closest("tr")!;
 
     expect(
       within(inactiveRow).getByRole("button", { name: /delete/i }),
@@ -200,9 +343,7 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    const inactiveRow = (await screen.findByText("Subject Two")).closest(
-      "li",
-    )!;
+    const inactiveRow = (await screen.findByText("Subject Two")).closest("tr")!;
 
     await user.click(
       within(inactiveRow).getByRole("button", { name: /delete/i }),
@@ -238,9 +379,7 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    const inactiveRow = (await screen.findByText("Subject Two")).closest(
-      "li",
-    )!;
+    const inactiveRow = (await screen.findByText("Subject Two")).closest("tr")!;
     await user.click(
       within(inactiveRow).getByRole("button", { name: /delete/i }),
     );
@@ -276,9 +415,7 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    const inactiveRow = (await screen.findByText("Subject Two")).closest(
-      "li",
-    )!;
+    const inactiveRow = (await screen.findByText("Subject Two")).closest("tr")!;
     await user.click(
       within(inactiveRow).getByRole("button", { name: /delete/i }),
     );
@@ -314,9 +451,7 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    const inactiveRow = (await screen.findByText("Subject Two")).closest(
-      "li",
-    )!;
+    const inactiveRow = (await screen.findByText("Subject Two")).closest("tr")!;
     await user.click(
       within(inactiveRow).getByRole("button", { name: /delete/i }),
     );
@@ -342,9 +477,7 @@ describe("SubjectsSection", () => {
     const user = userEvent.setup();
     render(<SubjectsSection />);
     await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
-    const inactiveRow = (await screen.findByText("Subject Two")).closest(
-      "li",
-    )!;
+    const inactiveRow = (await screen.findByText("Subject Two")).closest("tr")!;
     await user.click(
       within(inactiveRow).getByRole("button", { name: /delete/i }),
     );
@@ -383,9 +516,7 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    const inactiveRow = (await screen.findByText("Subject Two")).closest(
-      "li",
-    )!;
+    const inactiveRow = (await screen.findByText("Subject Two")).closest("tr")!;
     await user.click(
       within(inactiveRow).getByRole("button", { name: /delete/i }),
     );
@@ -709,7 +840,7 @@ describe("SubjectsSection", () => {
     render(<SubjectsSection />);
     await screen.findByText("Subject Two");
 
-    const row = screen.getByText("Subject Two").closest("li")!;
+    const row = screen.getByText("Subject Two").closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /edit/i }));
 
     const dialog = await screen.findByRole("dialog");
@@ -727,9 +858,9 @@ describe("SubjectsSection", () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
 
-    const row = screen.getByText("Subject One").closest("li")!;
+    const row = screen.getByRole("rowheader", { name: "Subject One" }).closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /edit/i }));
 
     const dialog = await screen.findByRole("dialog");
@@ -746,9 +877,9 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
 
-    const row = screen.getByText("Subject One").closest("li")!;
+    const row = screen.getByRole("rowheader", { name: "Subject One" }).closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
     const nameField = within(dialog).getByLabelText(/^name/i);
@@ -777,7 +908,7 @@ describe("SubjectsSection", () => {
     render(<SubjectsSection />);
     await screen.findByText("Subject Two");
 
-    const row = screen.getByText("Subject Two").closest("li")!;
+    const row = screen.getByText("Subject Two").closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
     await user.selectOptions(
@@ -800,9 +931,9 @@ describe("SubjectsSection", () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: SUBJECTS });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
 
-    const row = screen.getByText("Subject One").closest("li")!;
+    const row = screen.getByRole("rowheader", { name: "Subject One" }).closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
 
@@ -820,9 +951,9 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
 
-    const row = screen.getByText("Subject One").closest("li")!;
+    const row = screen.getByRole("rowheader", { name: "Subject One" }).closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /deactivate/i }));
 
     const dialog = await screen.findByRole("dialog");
@@ -851,7 +982,7 @@ describe("SubjectsSection", () => {
     render(<SubjectsSection />);
     await screen.findByText("Subject Two");
 
-    const row = screen.getByText("Subject Two").closest("li")!;
+    const row = screen.getByText("Subject Two").closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /activate/i }));
 
     const dialog = await screen.findByRole("dialog");
@@ -877,9 +1008,9 @@ describe("SubjectsSection", () => {
     });
     const user = userEvent.setup();
     render(<SubjectsSection />);
-    await screen.findByText("Subject One");
+    await screen.findByRole("rowheader", { name: "Subject One" });
 
-    const row = screen.getByText("Subject One").closest("li")!;
+    const row = screen.getByRole("rowheader", { name: "Subject One" }).closest("tr")!;
     expect(within(row).getByText("Active")).toBeInTheDocument();
 
     await user.click(within(row).getByRole("button", { name: /deactivate/i }));

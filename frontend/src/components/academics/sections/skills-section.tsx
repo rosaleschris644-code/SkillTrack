@@ -1,7 +1,7 @@
 "use client";
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { CurriculumDeletionConfirmDialog } from "@/components/academics/curriculum-deletion-confirm-dialog";
 import {
@@ -58,8 +58,32 @@ function statusChangeErrorMessage(status: number): string {
   return "We could not update this skill. Please try again.";
 }
 
+const PAGE_SIZE = 10;
+type SortField = "name" | "offerings" | "status";
+type SortValue = `${SortField}:${"asc" | "desc"}`;
+const SORT_COLUMNS: { field: SortField; label: string }[] = [
+  { field: "name", label: "Skill" },
+  { field: "offerings", label: "Linked offerings" },
+  { field: "status", label: "Status" },
+];
+const TEXT_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function compareRecords(a: SkillConfigRecord, b: SkillConfigRecord, field: SortField): number {
+  switch (field) {
+    case "name":
+      return TEXT_ORDER.compare(a.name, b.name);
+    case "offerings":
+      return a.curriculum_subjects.length - b.curriculum_subjects.length;
+    case "status":
+      return Number(b.is_active) - Number(a.is_active);
+  }
+}
+
 export function SkillsSection() {
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortValue>("name:asc");
+  const [sortField, sortDirection] = sort.split(":") as [SortField, "asc" | "desc"];
+  const [page, setPage] = useState(1);
   const [includeInactive, setIncludeInactive] = useState(false);
   const [offeringId, setOfferingId] = useState("");
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -83,6 +107,29 @@ export function SkillsSection() {
     (signal) => loadCurriculumSubjectList({ includeInactive: true }, signal),
     describeCurriculumListError,
   );
+
+  // The API returns the full matching set for the current server filters.
+  const visible = useMemo(() => {
+    if (state.status !== "loaded") return [];
+    return [...state.data].sort((a, b) =>
+      compareRecords(a, b, sortField) * (sortDirection === "asc" ? 1 : -1) || a.id - b.id,
+    );
+  }, [state, sortField, sortDirection]);
+
+  const paginationKey = JSON.stringify([search, includeInactive, offeringId, sort]);
+  const [pageContext, setPageContext] = useState(paginationKey);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  // Control changes reset the page; successful mutation reloads retain and clamp it.
+  if (pageContext !== paginationKey) {
+    setPageContext(paginationKey);
+    setPage(1);
+  } else if (state.status === "loaded" && page !== currentPage) {
+    setPage(currentPage);
+  }
+  const pageRows = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const firstShown = visible.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const lastShown = Math.min(currentPage * PAGE_SIZE, visible.length);
 
   async function handleStatusConfirm(record: SkillConfigRecord) {
     const controller = new AbortController();
@@ -112,7 +159,7 @@ export function SkillsSection() {
   const hasFilters = Boolean(search || offeringId || includeInactive);
 
   return (
-    <section aria-labelledby="skills-heading" className="space-y-4">
+    <section aria-labelledby="skills-heading" className="min-w-0 max-w-full space-y-4">
       <h2 id="skills-heading" className="sr-only">
         Skills
       </h2>
@@ -134,7 +181,7 @@ export function SkillsSection() {
         onSearchChange={setSearch}
         includeInactive={includeInactive}
         onIncludeInactiveChange={setIncludeInactive}
-        resultCount={state.status === "loaded" ? state.data.length : null}
+        resultCount={state.status === "loaded" ? pageRows.length : null}
         resultNoun="skill"
       >
         <div className="min-w-0 flex-1 sm:min-w-64">
@@ -193,6 +240,22 @@ export function SkillsSection() {
         </div>
       ) : null}
 
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <Label htmlFor="skills-sort">Sort skills</Label>
+          <Select id="skills-sort" className="mt-1.5" value={sort}
+            onChange={(event) => setSort(event.target.value as SortValue)}>
+            {SORT_COLUMNS.flatMap(({ field, label }) => (["asc", "desc"] as const).map((direction) => (
+              <option key={`${field}:${direction}`} value={`${field}:${direction}`}>
+                {label}: {field === "status" ? (direction === "asc" ? "Active first" : "Inactive first")
+                  : field === "offerings" ? (direction === "asc" ? "low to high" : "high to low")
+                  : direction === "asc" ? "A–Z" : "Z–A"}
+              </option>
+            )))}
+          </Select>
+        </div>
+      </div>
+
       {state.status === "loading" ? (
         <CurriculumListSkeleton label="Loading skills." />
       ) : state.status === "error" ? (
@@ -207,87 +270,117 @@ export function SkillsSection() {
           }
         />
       ) : (
-        <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
-          {state.data.map((skill) => (
-            <li key={skill.id}>
-              <article className="py-4 sm:py-5">
-                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold text-foreground">{skill.name}</p>
-                      <CurriculumStatusBadge isActive={skill.is_active} />
-                    </div>
-                    {skill.curriculum_subjects.length === 0 ? (
+        <div role="region" aria-label="Skills table" tabIndex={0}
+          className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
+          <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
+            <caption className="sr-only">Skills. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
+            <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
+              <tr>
+                {SORT_COLUMNS.map(({ field, label }) => (
+                  <th key={field} scope="col" className="px-3 py-3 align-top"
+                    aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" aria-label={"Sort by " + label}
+                      className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
+                      onClick={() => setSort((field + ":" + (sortField === field && sortDirection === "asc" ? "desc" : "asc")) as SortValue)}>
+                      {label}
+                      <span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
+                    </button>
+                  </th>
+                ))}
+                <th scope="col" className="w-[30%] px-3 py-3 text-left font-semibold text-foreground">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {pageRows.map((skill) => (
+                <tr key={skill.id} className="align-top">
+                  <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{skill.name}</th>
+                  <td className="px-3 py-3 text-muted-foreground [overflow-wrap:anywhere]">{skill.curriculum_subjects.length === 0 ? (
                       <p className="mt-2 text-sm text-muted-foreground">
                         No linked curriculum offerings.
                       </p>
                     ) : (
                       <ul
                         aria-label={`Curriculum Offerings linked to ${skill.name}`}
-                        className="mt-2 flex flex-wrap gap-2"
+                        className="flex flex-wrap gap-2"
                       >
                         {skill.curriculum_subjects.map((offering) => (
                           <li key={offering.id}>
-                            <Badge variant="outline" className="max-w-full whitespace-normal">
+                            <Badge variant="outline" className="max-w-full whitespace-normal [overflow-wrap:anywhere]">
                               {offeringLabel(offering)}
                               {offering.is_active ? "" : " — Historical/inactive"}
                             </Badge>
                           </li>
                         ))}
                       </ul>
-                    )}
-                  </div>
-                  <div
-                    role="group"
-                    aria-label={`Actions for ${skill.name}`}
-                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
-                  >
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditingRecord(skill)}
-                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
+                    )}</td>
+                  <td className="px-3 py-3"><CurriculumStatusBadge isActive={skill.is_active} /></td>
+                  <td className="px-3 py-3">
+                    <div
+                      role="group"
+                      aria-label={`Actions for ${skill.name}`}
+                      className="flex flex-wrap items-center gap-2"
                     >
-                      <Pencil aria-hidden="true" className="size-3.5" />
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setStatusRecord(skill)}
-                      className={
-                        skill.is_active
-                          ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
-                          : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
-                      }
-                    >
-                      {skill.is_active ? "Deactivate" : "Activate"}
-                    </Button>
-                    {!skill.is_active ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Delete ${skill.name}`}
-                        onClick={() => setDeletionRecord(skill)}
-                        className={cn(
-                          "min-h-10",
-                          ROSE_DESTRUCTIVE_ACTION_COLORS,
-                        )}
+                        onClick={() => setEditingRecord(skill)}
+                        className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                       >
-                        <Trash2 aria-hidden="true" className="size-3.5" />
-                        Delete
+                        <Pencil aria-hidden="true" className="size-3.5" />
+                        Edit
                       </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </article>
-            </li>
-          ))}
-        </ul>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setStatusRecord(skill)}
+                        className={
+                          skill.is_active
+                            ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
+                            : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
+                        }
+                      >
+                        {skill.is_active ? "Deactivate" : "Activate"}
+                      </Button>
+                      {!skill.is_active ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Delete ${skill.name}`}
+                          onClick={() => setDeletionRecord(skill)}
+                          className={cn(
+                            "min-h-10",
+                            ROSE_DESTRUCTIVE_ACTION_COLORS,
+                          )}
+                        >
+                          <Trash2 aria-hidden="true" className="size-3.5" />
+                          Delete
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+
+      {state.status === "loaded" ? (
+        <nav aria-label="Skills pagination" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p aria-live="polite" aria-atomic="true" className="text-muted-foreground">
+            {firstShown}–{lastShown} of {visible.length} matching skills returned by the server; Page {currentPage} of {totalPages}
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1}
+              onClick={() => setPage(currentPage - 1)}>Previous</Button>
+            <Button type="button" variant="outline" size="sm" disabled={currentPage >= totalPages}
+              onClick={() => setPage(currentPage + 1)}>Next</Button>
+          </div>
+        </nav>
+      ) : null}
 
       {createOpen ? (
         <SkillFormDialog

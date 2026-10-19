@@ -4,7 +4,6 @@ import { Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
-  formatCluster,
   formatCourseType,
   formatTrack,
 } from "@/components/academics/course-metadata-labels";
@@ -17,10 +16,7 @@ import {
 } from "@/components/academics/curriculum-list-states";
 import { CurriculumStatusBadge } from "@/components/academics/curriculum-status-badge";
 import { CurriculumStatusConfirmDialog } from "@/components/academics/curriculum-status-confirm-dialog";
-import {
-  CURRICULUM_PANEL_SURFACE,
-  CURRICULUM_RECORD_SURFACE,
-} from "@/components/academics/curriculum-surfaces";
+import { CURRICULUM_PANEL_SURFACE } from "@/components/academics/curriculum-surfaces";
 import {
   AMBER_CAUTION_ACTION_COLORS,
   CurriculumPrimaryButton,
@@ -34,7 +30,6 @@ import {
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,10 +77,55 @@ const EMPTY_FILTERS: StructuredFilters = {
   track: "",
 };
 
+const PAGE_SIZE = 10;
+type SortField = "subject" | "grade" | "curriculum" | "category" | "track" | "status";
+type SortValue = `${SortField}:${"asc" | "desc"}`;
+const SORT_COLUMNS: { field: SortField; label: string; width: string }[] = [
+  { field: "subject", label: "Subject", width: "w-[18%]" },
+  { field: "grade", label: "Grade Level", width: "w-[9%]" },
+  { field: "curriculum", label: "Curriculum", width: "w-[18%]" },
+  { field: "category", label: "Subject Category", width: "w-[14%]" },
+  { field: "track", label: "Track / Strand or Specialization", width: "w-[15%]" },
+  { field: "status", label: "Status", width: "w-[8%]" },
+];
+const TEXT_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function categoryLabel(value: string | null): string {
+  switch (value) {
+    case null: return "Not specified";
+    case "CORE": return "Core Subject";
+    case "ACADEMIC_ELECTIVE": return "Academic Elective";
+    case "TECH_PRO_ELECTIVE": return "Tech-Pro Elective";
+    default: return formatCourseType(value);
+  }
+}
+
+function trackLabel(value: string | null): string {
+  return value === null ? "Not specified" : formatTrack(value);
+}
+
+function clusterLabel(value: string): string {
+  return value.trim() === "" ? "Not specified" : value;
+}
+
+function compareOfferings(a: CurriculumSubjectRecord, b: CurriculumSubjectRecord, field: SortField): number {
+  switch (field) {
+    case "subject": return TEXT_ORDER.compare(a.subject.name, b.subject.name);
+    case "grade": return a.grade_level.position - b.grade_level.position;
+    case "curriculum": return TEXT_ORDER.compare(a.framework.code, b.framework.code) || TEXT_ORDER.compare(a.framework.name, b.framework.name);
+    case "category": return TEXT_ORDER.compare(categoryLabel(a.course_type), categoryLabel(b.course_type));
+    case "track": return TEXT_ORDER.compare(trackLabel(a.track), trackLabel(b.track)) || TEXT_ORDER.compare(clusterLabel(a.cluster), clusterLabel(b.cluster));
+    case "status": return Number(b.is_active) - Number(a.is_active);
+  }
+}
+
 export function CurriculumOfferingsSection() {
   const [search, setSearch] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
   const [filters, setFilters] = useState<StructuredFilters>(EMPTY_FILTERS);
+  const [sort, setSort] = useState<SortValue>("subject:asc");
+  const [sortField, sortDirection] = sort.split(":") as [SortField, "asc" | "desc"];
+  const [page, setPage] = useState(1);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editingRecord, setEditingRecord] =
@@ -136,22 +176,42 @@ export function CurriculumOfferingsSection() {
   const visible = useMemo(() => {
     if (state.status !== "loaded") return [];
     const term = search.trim().toLowerCase();
-    if (!term) return state.data;
-    return state.data.filter((offering) => {
+    const filtered = state.data.filter((offering) => {
       const haystack = [
         offering.framework.code,
         offering.framework.name,
         offering.grade_level.name,
         offering.subject.name,
         formatCourseType(offering.course_type),
+        categoryLabel(offering.course_type),
         formatTrack(offering.track),
+        trackLabel(offering.track),
         offering.cluster,
+        clusterLabel(offering.cluster),
       ]
         .join(" ")
         .toLowerCase();
       return haystack.includes(term);
     });
-  }, [search, state]);
+    return [...filtered].sort((a, b) =>
+      compareOfferings(a, b, sortField) * (sortDirection === "asc" ? 1 : -1) || a.id - b.id,
+    );
+  }, [search, state, sortField, sortDirection]);
+
+  const paginationKey = JSON.stringify([search, reloadKey, sort]);
+  const [pageContext, setPageContext] = useState(paginationKey);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  // Reset on control changes, but retain (and clamp) the page on mutation reloads.
+  if (pageContext !== paginationKey) {
+    setPageContext(paginationKey);
+    setPage(1);
+  } else if (state.status === "loaded" && page !== currentPage) {
+    setPage(currentPage);
+  }
+  const pageRows = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const firstShown = visible.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const lastShown = Math.min(currentPage * PAGE_SIZE, visible.length);
 
   const hasActiveFilters =
     filters.frameworkId !== "" ||
@@ -213,7 +273,7 @@ export function CurriculumOfferingsSection() {
       : [];
 
   return (
-    <section aria-labelledby="curriculum-offerings-heading" className="space-y-4">
+    <section aria-labelledby="curriculum-offerings-heading" className="min-w-0 max-w-full space-y-4">
       <h2 id="curriculum-offerings-heading" className="sr-only">
         Curriculum offerings
       </h2>
@@ -244,7 +304,7 @@ export function CurriculumOfferingsSection() {
                 id="curriculum-offerings-search"
                 type="search"
                 value={search}
-                placeholder="Search by framework, grade, subject, course type, track, or cluster…"
+                placeholder="Search curriculum, grade, subject, category, track, or specialization…"
                 onChange={(event) => setSearch(event.target.value)}
                 className="pl-8"
               />
@@ -252,7 +312,7 @@ export function CurriculumOfferingsSection() {
           </div>
 
           <div>
-            <Label htmlFor="curriculum-offerings-framework">Framework</Label>
+            <Label htmlFor="curriculum-offerings-framework">Curriculum</Label>
             <Select
               id="curriculum-offerings-framework"
               className="mt-1.5"
@@ -264,7 +324,7 @@ export function CurriculumOfferingsSection() {
                 }))
               }
             >
-              <option value="">All frameworks</option>
+              <option value="">All</option>
               {frameworkOptions.state.status === "loaded"
                 ? frameworkOptions.state.data.map((framework) => (
                     <option key={framework.id} value={framework.id}>
@@ -327,7 +387,7 @@ export function CurriculumOfferingsSection() {
 
           <div>
             <Label htmlFor="curriculum-offerings-course-type">
-              Course type
+              Subject Category
             </Label>
             <Select
               id="curriculum-offerings-course-type"
@@ -340,10 +400,10 @@ export function CurriculumOfferingsSection() {
                 }))
               }
             >
-              <option value="">All course types</option>
+              <option value="">All subject categories</option>
               {courseTypeChoices.map((value) => (
                 <option key={value} value={value}>
-                  {formatCourseType(value)}
+                  {categoryLabel(value)}
                 </option>
               ))}
             </Select>
@@ -373,6 +433,19 @@ export function CurriculumOfferingsSection() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <Label htmlFor="curriculum-offerings-sort">Sort offerings</Label>
+            <Select id="curriculum-offerings-sort" value={sort} className="mt-1.5"
+              onChange={(event) => setSort(event.target.value as SortValue)}>
+              {SORT_COLUMNS.flatMap(({ field, label }) => (["asc", "desc"] as const).map((direction) => (
+                <option key={`${field}:${direction}`} value={`${field}:${direction}`}>
+                  {label}: {field === "grade" ? (direction === "asc" ? "low to high" : "high to low")
+                    : field === "status" ? (direction === "asc" ? "Active first" : "Inactive first")
+                    : direction === "asc" ? "A–Z" : "Z–A"}
+                </option>
+              )))}
+            </Select>
+          </div>
           <label
             htmlFor="curriculum-offerings-include-inactive"
             className="flex h-8 items-center gap-2 text-sm font-medium text-foreground select-none"
@@ -398,8 +471,8 @@ export function CurriculumOfferingsSection() {
 
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
           {state.status === "loaded"
-            ? `${visible.length} ${visible.length === 1 ? "offering" : "offerings"} shown`
-            : "Loading…"}
+            ? `${visible.length} ${visible.length === 1 ? "offering matches" : "offerings match"} the current search and filters (${state.data.length} loaded); ${firstShown}–${lastShown} shown`
+            : state.status === "error" ? "Offerings unavailable." : "Loading…"}
         </p>
       </div>
 
@@ -411,112 +484,96 @@ export function CurriculumOfferingsSection() {
         <CurriculumListEmptyState
           title="No curriculum offerings found."
           description={
-            state.data.length === 0
+            state.data.length === 0 && !hasActiveFilters
               ? "No curriculum offerings have been configured yet."
               : "No offerings match your search or filters."
           }
         />
       ) : (
-        <ul className="space-y-2">
-          {visible.map((offering) => (
-            <li key={offering.id}>
-              <Card className={cn("p-0", CURRICULUM_RECORD_SURFACE)}>
-                <CardContent className="flex flex-wrap items-start justify-between gap-3 p-4">
-                  <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
-                    <div className="col-span-2 sm:col-span-3">
-                      <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                        Framework
-                      </dt>
-                      <dd className="mt-0.5 truncate font-semibold text-foreground">
-                        {offering.framework.code} — {offering.framework.name}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                        Grade level
-                      </dt>
-                      <dd className="mt-0.5 text-foreground">
-                        {offering.grade_level.name}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                        Subject
-                      </dt>
-                      <dd className="mt-0.5 text-foreground">
-                        {offering.subject.name}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                        Course type
-                      </dt>
-                      <dd className="mt-0.5 text-foreground">
-                        {formatCourseType(offering.course_type)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                        Track
-                      </dt>
-                      <dd className="mt-0.5 text-foreground">
-                        {formatTrack(offering.track)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                        Cluster
-                      </dt>
-                      <dd className="mt-0.5 text-foreground">
-                        {formatCluster(offering.cluster)}
-                      </dd>
-                    </div>
-                  </dl>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <CurriculumStatusBadge isActive={offering.is_active} />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditingRecord(offering)}
-                      className={SKY_SECONDARY_ACTION_COLORS}
-                    >
-                      <Pencil aria-hidden="true" className="size-3.5" />
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setStatusRecord(offering)}
-                      className={
-                        offering.is_active
-                          ? AMBER_CAUTION_ACTION_COLORS
-                          : EMERALD_POSITIVE_ACTION_COLORS
-                      }
-                    >
-                      {offering.is_active ? "Deactivate" : "Activate"}
-                    </Button>
-                    {!offering.is_active ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Delete ${offeringLabel(offering)}`}
-                        onClick={() => setDeletionRecord(offering)}
-                        className={ROSE_DESTRUCTIVE_ACTION_COLORS}
-                      >
-                        <Trash2 aria-hidden="true" className="size-3.5" />
-                        Delete
+        <div role="region" aria-label="Curriculum offerings table" tabIndex={0}
+          className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
+          <table className="w-full min-w-[70rem] table-fixed text-left text-sm">
+            <caption className="sr-only">Curriculum offerings. Ten offerings per page. Use the column buttons or Sort offerings control to change ordering.</caption>
+            <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
+              <tr>
+                {SORT_COLUMNS.map(({ field, label, width }) => (
+                  <th key={field} scope="col" className={cn("px-3 py-3 align-top", width)}
+                    aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" aria-label={"Sort by " + label}
+                      className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
+                      onClick={() => setSort((field + ":" + (sortField === field && sortDirection === "asc" ? "desc" : "asc")) as SortValue)}>
+                      {label}
+                      <span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
+                    </button>
+                  </th>
+                ))}
+                <th scope="col" className="w-[18%] px-3 py-3 align-top">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {pageRows.map((offering) => (
+                <tr key={offering.id} className="align-top">
+                  <th scope="row" className="break-words px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">
+                    {offering.subject.name}
+                  </th>
+                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">{offering.grade_level.name}</td>
+                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">
+                    {offering.framework.code} — {offering.framework.name}
+                  </td>
+                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">{categoryLabel(offering.course_type)}</td>
+                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">
+                    {offering.track !== null ? <span className="block">{trackLabel(offering.track)}</span> : null}
+                    {offering.cluster.trim() !== "" ? (
+                      <span className="mt-1 block whitespace-pre-wrap text-xs text-muted-foreground">
+                        <span className="sr-only">Strand / Specialization: </span>{offering.cluster}
+                      </span>
+                    ) : offering.track === null ? <span>Not specified</span> : null}
+                  </td>
+                  <td className="px-3 py-3"><CurriculumStatusBadge isActive={offering.is_active} /></td>
+                  <td className="px-3 py-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button type="button" variant="outline" size="sm"
+                        aria-label={"Edit " + offeringLabel(offering)}
+                        onClick={() => setEditingRecord(offering)}
+                        className={SKY_SECONDARY_ACTION_COLORS}>
+                        <Pencil aria-hidden="true" className="size-3.5" />
+                        Edit
                       </Button>
-                    ) : null}
-                  </div>
-                </CardContent>
-              </Card>
-            </li>
-          ))}
-        </ul>
+                      <Button type="button" variant="outline" size="sm"
+                        aria-label={(offering.is_active ? "Deactivate " : "Activate ") + offeringLabel(offering)}
+                        onClick={() => setStatusRecord(offering)}
+                        className={offering.is_active ? AMBER_CAUTION_ACTION_COLORS : EMERALD_POSITIVE_ACTION_COLORS}>
+                        {offering.is_active ? "Deactivate" : "Activate"}
+                      </Button>
+                      {!offering.is_active ? (
+                        <Button type="button" variant="outline" size="sm"
+                          aria-label={"Delete " + offeringLabel(offering)}
+                          onClick={() => setDeletionRecord(offering)}
+                          className={ROSE_DESTRUCTIVE_ACTION_COLORS}>
+                          <Trash2 aria-hidden="true" className="size-3.5" />
+                          Delete
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+
+      {state.status === "loaded" ? (
+        <nav aria-label="Offering pages" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p aria-live="polite" aria-atomic="true">Page {currentPage} of {totalPages}</p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="min-h-10" disabled={currentPage <= 1}
+              onClick={() => setPage(currentPage - 1)}>Previous</Button>
+            <Button type="button" variant="outline" className="min-h-10" disabled={currentPage >= totalPages}
+              onClick={() => setPage(currentPage + 1)}>Next</Button>
+          </div>
+        </nav>
+      ) : null}
 
       <CurriculumOfferingFormDialog
         mode="create"

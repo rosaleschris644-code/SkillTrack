@@ -26,6 +26,8 @@ import {
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import {
   deleteFramework,
   loadCurriculumFrameworkList,
@@ -46,8 +48,32 @@ function statusChangeErrorMessage(status: number): string {
   return "We could not update this framework. Please try again.";
 }
 
+const PAGE_SIZE = 10;
+type SortField = "name" | "code" | "status";
+type SortValue = `${SortField}:${"asc" | "desc"}`;
+const SORT_COLUMNS: { field: SortField; label: string }[] = [
+  { field: "name", label: "Curriculum name" },
+  { field: "code", label: "Code" },
+  { field: "status", label: "Status" },
+];
+const TEXT_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+function compareRecords(a: CurriculumFrameworkRecord, b: CurriculumFrameworkRecord, field: SortField): number {
+  switch (field) {
+    case "name":
+      return TEXT_ORDER.compare(a.name, b.name);
+    case "code":
+      return TEXT_ORDER.compare(a.code, b.code);
+    case "status":
+      return Number(b.is_active) - Number(a.is_active);
+  }
+}
+
 export function FrameworksSection() {
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortValue>("name:asc");
+  const [sortField, sortDirection] = sort.split(":") as [SortField, "asc" | "desc"];
+  const [page, setPage] = useState(1);
   const [includeInactive, setIncludeInactive] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -64,7 +90,7 @@ export function FrameworksSection() {
     describeCurriculumListError,
   );
 
-  const visible = useMemo(() => {
+  const filtered = useMemo(() => {
     if (state.status !== "loaded") return [];
     const term = search.trim().toLowerCase();
     if (!term) return state.data;
@@ -74,6 +100,25 @@ export function FrameworksSection() {
         framework.name.toLowerCase().includes(term),
     );
   }, [search, state]);
+
+  const visible = useMemo(() => [...filtered].sort((a, b) =>
+    compareRecords(a, b, sortField) * (sortDirection === "asc" ? 1 : -1) || a.id - b.id,
+  ), [filtered, sortField, sortDirection]);
+
+  const paginationKey = JSON.stringify([search, includeInactive, sort]);
+  const [pageContext, setPageContext] = useState(paginationKey);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  // Control changes reset the page; successful mutation reloads retain and clamp it.
+  if (pageContext !== paginationKey) {
+    setPageContext(paginationKey);
+    setPage(1);
+  } else if (state.status === "loaded" && page !== currentPage) {
+    setPage(currentPage);
+  }
+  const pageRows = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const firstShown = visible.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const lastShown = Math.min(currentPage * PAGE_SIZE, visible.length);
 
   async function handleStatusConfirm(record: CurriculumFrameworkRecord) {
     const controller = new AbortController();
@@ -101,7 +146,7 @@ export function FrameworksSection() {
   }
 
   return (
-    <section aria-labelledby="frameworks-heading" className="space-y-4">
+    <section aria-labelledby="frameworks-heading" className="min-w-0 max-w-full space-y-4">
       <h2 id="frameworks-heading" className="sr-only">
         Curriculum frameworks
       </h2>
@@ -125,9 +170,28 @@ export function FrameworksSection() {
         onSearchChange={setSearch}
         includeInactive={includeInactive}
         onIncludeInactiveChange={setIncludeInactive}
-        resultCount={state.status === "loaded" ? visible.length : null}
+        resultCount={state.status === "loaded" ? pageRows.length : null}
         resultNoun="framework"
       />
+
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <Label htmlFor="frameworks-sort">Sort frameworks</Label>
+          <Select id="frameworks-sort" className="mt-1.5" value={sort}
+            onChange={(event) => setSort(event.target.value as SortValue)}>
+            {SORT_COLUMNS.flatMap(({ field, label }) => (["asc", "desc"] as const).map((direction) => (
+              <option key={`${field}:${direction}`} value={`${field}:${direction}`}>
+                {label}: {field === "status" ? (direction === "asc" ? "Active first" : "Inactive first")
+                  : direction === "asc" ? "A–Z" : "Z–A"}
+              </option>
+            )))}
+          </Select>
+        </div>
+        <Button type="button" variant="outline" size="sm" disabled={!search && !includeInactive}
+          onClick={() => { setSearch(""); setIncludeInactive(false); }}>
+          Reset filters
+        </Button>
+      </div>
 
       {state.status === "loading" ? (
         <CurriculumListSkeleton label="Loading curriculum frameworks." />
@@ -143,71 +207,99 @@ export function FrameworksSection() {
           }
         />
       ) : (
-        <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
-          {visible.map((framework) => (
-            <li key={framework.id}>
-              <article className="py-4 sm:py-5">
-                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
-                  <div className="min-w-0">
-                    <p className="break-words font-semibold text-foreground">
-                      {framework.name}
-                    </p>
-                    <p className="mt-0.5 font-mono text-sm text-muted-foreground">
-                      {framework.code}
-                    </p>
-                  </div>
-                  <div
-                    role="group"
-                    aria-label={`Actions for ${framework.code} ${framework.name}`}
-                    className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
-                  >
-                    <CurriculumStatusBadge isActive={framework.is_active} />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditingRecord(framework)}
-                      className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
+        <div role="region" aria-label="Curriculum frameworks table" tabIndex={0}
+          className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
+          <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
+            <caption className="sr-only">Curriculum frameworks. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
+            <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
+              <tr>
+                {SORT_COLUMNS.map(({ field, label }) => (
+                  <th key={field} scope="col" className="px-3 py-3 align-top"
+                    aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+                    <button type="button" aria-label={"Sort by " + label}
+                      className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
+                      onClick={() => setSort((field + ":" + (sortField === field && sortDirection === "asc" ? "desc" : "asc")) as SortValue)}>
+                      {label}
+                      <span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
+                    </button>
+                  </th>
+                ))}
+                <th scope="col" className="w-[30%] px-3 py-3 text-left font-semibold text-foreground">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {pageRows.map((framework) => (
+                <tr key={framework.id} className="align-top">
+                  <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{framework.name}</th>
+                  <td className="px-3 py-3 text-muted-foreground [overflow-wrap:anywhere]"><span className="font-mono">{framework.code}</span></td>
+                  <td className="px-3 py-3"><CurriculumStatusBadge isActive={framework.is_active} /></td>
+                  <td className="px-3 py-3">
+                    <div
+                      role="group"
+                      aria-label={`Actions for ${framework.code} ${framework.name}`}
+                      className="flex flex-wrap items-center gap-2"
                     >
-                      <Pencil aria-hidden="true" className="size-3.5" />
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setStatusRecord(framework)}
-                      className={
-                        framework.is_active
-                          ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
-                          : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
-                      }
-                    >
-                      {framework.is_active ? "Deactivate" : "Activate"}
-                    </Button>
-                    {!framework.is_active ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Delete ${framework.code} — ${framework.name}`}
-                        onClick={() => setDeletionRecord(framework)}
-                        className={cn(
-                          "min-h-10",
-                          ROSE_DESTRUCTIVE_ACTION_COLORS,
-                        )}
+                        onClick={() => setEditingRecord(framework)}
+                        className={cn("min-h-10", SKY_SECONDARY_ACTION_COLORS)}
                       >
-                        <Trash2 aria-hidden="true" className="size-3.5" />
-                        Delete
+                        <Pencil aria-hidden="true" className="size-3.5" />
+                        Edit
                       </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </article>
-            </li>
-          ))}
-        </ul>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setStatusRecord(framework)}
+                        className={
+                          framework.is_active
+                            ? cn("min-h-10", AMBER_CAUTION_ACTION_COLORS)
+                            : cn("min-h-10", EMERALD_POSITIVE_ACTION_COLORS)
+                        }
+                      >
+                        {framework.is_active ? "Deactivate" : "Activate"}
+                      </Button>
+                      {!framework.is_active ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Delete ${framework.code} — ${framework.name}`}
+                          onClick={() => setDeletionRecord(framework)}
+                          className={cn(
+                            "min-h-10",
+                            ROSE_DESTRUCTIVE_ACTION_COLORS,
+                          )}
+                        >
+                          <Trash2 aria-hidden="true" className="size-3.5" />
+                          Delete
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+
+      {state.status === "loaded" ? (
+        <nav aria-label="Curriculum frameworks pagination" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p aria-live="polite" aria-atomic="true" className="text-muted-foreground">
+            {firstShown}–{lastShown} of {visible.length} matching frameworks; Page {currentPage} of {totalPages}
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1}
+              onClick={() => setPage(currentPage - 1)}>Previous</Button>
+            <Button type="button" variant="outline" size="sm" disabled={currentPage >= totalPages}
+              onClick={() => setPage(currentPage + 1)}>Next</Button>
+          </div>
+        </nav>
+      ) : null}
 
       <FrameworkFormDialog
         mode="create"

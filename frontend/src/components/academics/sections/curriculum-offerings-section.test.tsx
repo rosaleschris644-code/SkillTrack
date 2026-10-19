@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("@/lib/academics/client", () => ({
@@ -14,6 +14,7 @@ vi.mock("@/lib/academics/client", () => ({
 }));
 
 import { CurriculumOfferingsSection } from "@/components/academics/sections/curriculum-offerings-section";
+import type { CurriculumSubjectRecord } from "@/lib/academics/types";
 import {
   createCurriculumSubject,
   loadCurriculumFrameworkList,
@@ -157,27 +158,274 @@ async function renderReady() {
   });
 }
 
-function findOfferingCard(text: string): HTMLElement {
+function findOfferingRow(text: string): HTMLElement {
   const matches = screen.getAllByText(text);
   const card = matches
-    .map((el) => el.closest("li"))
-    .find((el): el is HTMLLIElement => el !== null);
+    .map((el) => el.closest("tr"))
+    .find((el): el is HTMLTableRowElement => el !== null);
   if (!card) {
-    throw new Error(`No offering card found containing "${text}"`);
+    throw new Error(`No offering row found containing "${text}"`);
   }
   return card;
 }
 
+function manyOfferings(count: number): CurriculumSubjectRecord[] {
+  return Array.from({ length: count }, (_, index) => ({
+    ...OFFERING_CORE, id: index + 1,
+    subject: { id: 100 + index, name: `Subject ${String(index + 1).padStart(2, "0")}` },
+    track: null, cluster: "",
+  }));
+}
+
+function offeringRows() {
+  return within(screen.getByRole("table")).getAllByRole("row").slice(1);
+}
+
+function shownSubjects() {
+  return within(screen.getByRole("table")).getAllByRole("rowheader").map((cell) => cell.textContent);
+}
+
 describe("CurriculumOfferingsSection", () => {
+  it("renders seven semantic columns in a focusable, bounded horizontal scroll region", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    const user = userEvent.setup();
+    await renderReady();
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent?.replace(/[↑↓↕]/g, ""))).toEqual([
+      "Subject", "Grade Level", "Curriculum", "Subject Category", "Track / Strand or Specialization", "Status", "Actions",
+    ]);
+    within(table).getAllByRole("columnheader").forEach((header) => expect(header).toHaveAttribute("scope", "col"));
+    within(table).getAllByRole("rowheader").forEach((header) => expect(header).toHaveAttribute("scope", "row"));
+    const region = screen.getByRole("region", { name: "Curriculum offerings table" });
+    expect(region).toHaveClass("max-w-full", "overflow-x-auto");
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(table).toHaveClass("min-w-[70rem]", "table-fixed");
+    region.focus();
+    await user.tab();
+    const subjectSort = screen.getByRole("button", { name: "Sort by Subject" });
+    expect(subjectSort).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(subjectSort.closest("th")).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getByLabelText("Sort offerings")).toHaveValue("subject:desc");
+    expect(mockOfferings).toHaveBeenCalledTimes(1);
+  });
+
+  it("paginates every loaded record in groups of ten without refetching", async () => {
+    const records = manyOfferings(23);
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: records });
+    const user = userEvent.setup();
+    await renderReady();
+    expect(offeringRows()).toHaveLength(10);
+    expect(shownSubjects()).toEqual(records.slice(0, 10).map((record) => record.subject.name));
+    expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("23 offerings match the current search and filters (23 loaded); 1–10 shown");
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(shownSubjects()).toEqual(records.slice(10, 20).map((record) => record.subject.name));
+    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(shownSubjects()).toEqual(records.slice(20).map((record) => record.subject.name));
+    expect(screen.getByRole("status")).toHaveTextContent("21–23 shown");
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Sort offerings"), "subject:desc");
+    expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
+    expect(shownSubjects()).toEqual(records.slice(13).reverse().map((record) => record.subject.name));
+    expect(mockOfferings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["subject:asc", ["Algebra", "Botany", "Zoology"]],
+    ["subject:desc", ["Zoology", "Botany", "Algebra"]],
+    ["grade:asc", ["Botany", "Zoology", "Algebra"]],
+    ["grade:desc", ["Algebra", "Zoology", "Botany"]],
+    ["curriculum:asc", ["Algebra", "Botany", "Zoology"]],
+    ["curriculum:desc", ["Zoology", "Botany", "Algebra"]],
+    ["category:asc", ["Algebra", "Zoology", "Botany"]],
+    ["category:desc", ["Botany", "Zoology", "Algebra"]],
+    ["track:asc", ["Botany", "Algebra", "Zoology"]],
+    ["track:desc", ["Zoology", "Algebra", "Botany"]],
+    ["status:asc", ["Botany", "Algebra", "Zoology"]],
+    ["status:desc", ["Zoology", "Botany", "Algebra"]],
+  ])("sorts %s across the loaded dataset without mutating it", async (sort, expected) => {
+    const records = [
+      { ...OFFERING_CORE, id: 9, subject: { id: 1, name: "Zoology" }, grade_level: { id: 1, name: "Grade 2", position: 2 },
+        framework: { id: 1, code: "FW-Z", name: "Zeta" }, track: "TECH_PRO", cluster: "Robotics", is_active: false },
+      { ...OFFERING_CORE, id: 2, subject: { id: 2, name: "Algebra" }, grade_level: { id: 2, name: "Grade 10", position: 10 },
+        framework: { id: 2, code: "FW-A", name: "Alpha" }, course_type: "ACADEMIC_ELECTIVE", track: "ACADEMIC", cluster: "STEM" },
+      { ...OFFERING_CORE, id: 1, subject: { id: 3, name: "Botany" }, grade_level: { id: 3, name: "Grade 1", position: 1 },
+        framework: { id: 3, code: "FW-B", name: "Beta" }, course_type: "TECH_PRO_ELECTIVE", track: "ACADEMIC", cluster: "ABM" },
+    ];
+    const original = JSON.stringify(records);
+    Object.freeze(records);
+    records.forEach(Object.freeze);
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: records });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.selectOptions(screen.getByLabelText("Sort offerings"), sort as string);
+    expect(shownSubjects()).toEqual(expected);
+    expect(JSON.stringify(records)).toBe(original);
+    expect(mockOfferings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["subject:asc", "subject:desc"])("breaks equal %s values by ascending numeric ID", async (sort) => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [
+      { ...OFFERING_CORE, id: 10, cluster: "ID ten" }, { ...OFFERING_CORE, id: 2, cluster: "ID two" },
+    ] });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.selectOptions(screen.getByLabelText("Sort offerings"), sort);
+    expect(offeringRows().map((row) => within(row).getByText(/^ID /).textContent)).toEqual([
+      "Strand / Specialization: ID two", "Strand / Specialization: ID ten",
+    ]);
+  });
+
+  it("combines local search and sorting, resets pagination, and distinguishes no matches", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: manyOfferings(23) });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "subject 2" } });
+    expect(screen.getByText("Page 1 of 1")).toBeInTheDocument();
+    expect(shownSubjects()).toEqual(["Subject 20", "Subject 21", "Subject 22", "Subject 23"]);
+    await user.selectOptions(screen.getByLabelText("Sort offerings"), "subject:desc");
+    expect(shownSubjects()).toEqual(["Subject 23", "Subject 22", "Subject 21", "Subject 20"]);
+    expect(screen.getByRole("status")).toHaveTextContent("4 offerings match the current search and filters (23 loaded); 1–4 shown");
+    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "missing" } });
+    expect(screen.getByText("No offerings match your search or filters.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
+    expect(shownSubjects()[0]).toBe("Subject 23");
+    expect(mockOfferings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["Curriculum", "10", { framework: 10 }], ["Grade level", "30", { gradeLevel: 30 }],
+    ["Subject", "20", { subject: 20 }], ["Subject Category", "CORE", { courseType: "CORE" }],
+    ["Track", "ACADEMIC", { track: "ACADEMIC" }],
+  ])("resets to page one and preserves server filtering for %s", async (label, value, expected) => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: manyOfferings(23).map((record) => ({ ...record, track: "ACADEMIC" })) });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.selectOptions(screen.getByLabelText(label as string), value as string);
+    await waitFor(() => expect(screen.getByText("Page 1 of 3")).toBeInTheDocument());
+    expect(mockOfferings).toHaveBeenCalledTimes(2);
+    expect(mockOfferings.mock.calls[1][0]).toMatchObject(expected);
+  });
+
+  it("clamps the page after deleting the only record on the last page", async () => {
+    let records = manyOfferings(11).map((record) => ({ ...record, is_active: record.id !== 11 }));
+    mockOfferings.mockImplementation(async (filters) => ({ ok: true, status: 200,
+      data: filters.includeInactive ? records : records.filter((record) => record.is_active) }));
+    mockPreviewDeletion.mockResolvedValue({ ok: true, status: 200, data: { ...ALLOWED_DELETION_PREVIEW, resource_id: 11 } });
+    mockDelete.mockImplementation(async () => {
+      records = records.filter((record) => record.id !== 11);
+      return { ok: true, status: 204 };
+    });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("checkbox", { name: /include inactive/i }));
+    await screen.findByText("Page 1 of 2");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(within(offeringRows()[0]).getByRole("button", { name: /delete/i }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /permanently delete/i })).toBeEnabled());
+    await user.click(within(dialog).getByRole("button", { name: /permanently delete/i }));
+    await screen.findByText("Curriculum offering deleted permanently.");
+    await waitFor(() => expect(screen.getByText("Page 1 of 1")).toBeInTheDocument());
+    expect(offeringRows()).toHaveLength(10);
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(mockDelete.mock.calls[0][0]).toBe(11);
+  });
+
+  it("combines authoritative curriculum filtering with local search and ordering", async () => {
+    const records = manyOfferings(23).map((record, index) => ({ ...record,
+      framework: index < 15 ? OFFERING_CORE.framework : OFFERING_BLANK.framework,
+    }));
+    mockOfferings.mockImplementation(async (filters) => ({ ok: true, status: 200,
+      data: records.filter((record) => !filters.framework || record.framework.id === filters.framework) }));
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.selectOptions(screen.getByLabelText("Curriculum"), "10");
+    await screen.findByText("Page 1 of 2");
+    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "subject 1" } });
+    await user.selectOptions(screen.getByLabelText("Sort offerings"), "subject:desc");
+    expect(shownSubjects()).toEqual(["Subject 15", "Subject 14", "Subject 13", "Subject 12", "Subject 11", "Subject 10"]);
+    expect(screen.getByRole("status")).toHaveTextContent("6 offerings match the current search and filters (15 loaded); 1–6 shown");
+    expect(mockOfferings).toHaveBeenCalledTimes(2);
+  });
+
+  it("resets pagination on Include inactive changes without clearing that preference on reset", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: manyOfferings(23) });
+    const user = userEvent.setup();
+    await renderReady();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("checkbox", { name: /include inactive/i }));
+    await screen.findByText("Page 1 of 3");
+    expect(mockOfferings.mock.calls[1][0]).toMatchObject({ includeInactive: true });
+    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "missing" } });
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /include inactive/i })).toHaveAttribute("data-checked");
+    expect(mockOfferings).toHaveBeenCalledTimes(2);
+  });
+
+  it("distinguishes a server-filtered empty list from an unconfigured curriculum", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [] });
+    const user = userEvent.setup();
+    await renderReady();
+    expect(screen.getByText("No curriculum offerings have been configured yet.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Curriculum"), "10");
+    await screen.findByText("No offerings match your search or filters.");
+    expect(screen.getByRole("status")).toHaveTextContent("0 offerings match the current search and filters (0 loaded); 0–0 shown");
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+  });
+
+  it("uses presentation-only elective labels and preserves exact free-text specializations", async () => {
+    const records = [
+      { ...OFFERING_CORE, course_type: "ACADEMIC_ELECTIVE", track: "ACADEMIC", cluster: "  STEM  " },
+      { ...OFFERING_BLANK, course_type: "TECH_PRO_ELECTIVE", track: "TECH_PRO", cluster: "Networks / Electronics" },
+    ];
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: records });
+    await renderReady();
+    expect(within(findOfferingRow("STEM")).getByText("Academic Elective")).toBeInTheDocument();
+    expect(within(findOfferingRow("STEM")).getByText("STEM").textContent).toContain("  STEM  ");
+    const specialization = within(findOfferingRow("Networks / Electronics"));
+    expect(specialization.getByText("Tech-Pro Elective")).toBeInTheDocument();
+    expect(specialization.getByText("Tech-Pro")).toBeInTheDocument();
+    expect(records[0].cluster).toBe("  STEM  ");
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("keeps long subject, curriculum and specialization text available without truncation", async () => {
+    const longName = "LongUnbrokenAcademicName".repeat(12);
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [{ ...OFFERING_CORE,
+      subject: { id: 20, name: longName }, framework: { id: 10, code: "FW-A", name: longName }, cluster: longName,
+    }] });
+    await renderReady();
+    expect(screen.getByRole("rowheader", { name: longName })).toHaveClass("break-words", "[overflow-wrap:anywhere]");
+    const curriculum = within(offeringRows()[0]).getByText(`FW-A — ${longName}`);
+    expect(curriculum).toHaveClass("break-words", "[overflow-wrap:anywhere]");
+    expect(curriculum).not.toHaveClass("truncate");
+    expect(screen.getByRole("button", { name: `Edit FW-A — ${longName} (Level A)` })).toBeInTheDocument();
+  });
+
   it("renders nested framework, grade level, subject, course type, track, cluster, and status", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
 
-    const card = findOfferingCard("Cluster One");
+    const card = findOfferingRow("Cluster One");
     expect(within(card).getByText("FW-A — Framework Alpha")).toBeInTheDocument();
     expect(within(card).getByText("Level A")).toBeInTheDocument();
     expect(within(card).getByText("Subject One")).toBeInTheDocument();
-    expect(within(card).getByText("Core")).toBeInTheDocument();
+    expect(within(card).getByText("Core Subject")).toBeInTheDocument();
     expect(within(card).getByText("Academic")).toBeInTheDocument();
     expect(within(card).getByText("Cluster One")).toBeInTheDocument();
     expect(within(card).getByText("Active")).toBeInTheDocument();
@@ -220,7 +468,7 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(1));
 
-    await user.selectOptions(screen.getByLabelText("Framework"), "10");
+    await user.selectOptions(screen.getByLabelText("Curriculum"), "10");
 
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
     expect(mockOfferings.mock.calls[1][0]).toMatchObject({ framework: 10 });
@@ -256,7 +504,7 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(1));
 
-    await user.selectOptions(screen.getByLabelText("Course type"), "CORE");
+    await user.selectOptions(screen.getByLabelText("Subject Category"), "CORE");
 
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
     expect(mockOfferings.mock.calls[1][0]).toMatchObject({ courseType: "CORE" });
@@ -280,11 +528,11 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(1));
 
-    await user.selectOptions(screen.getByLabelText("Framework"), "10");
+    await user.selectOptions(screen.getByLabelText("Curriculum"), "10");
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
     await user.selectOptions(screen.getByLabelText("Grade level"), "30");
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(3));
-    await user.selectOptions(screen.getByLabelText("Course type"), "CORE");
+    await user.selectOptions(screen.getByLabelText("Subject Category"), "CORE");
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(4));
 
     const lastCall = mockOfferings.mock.calls[3][0];
@@ -319,7 +567,7 @@ describe("CurriculumOfferingsSection", () => {
     );
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
 
-    await user.selectOptions(screen.getByLabelText("Framework"), "10");
+    await user.selectOptions(screen.getByLabelText("Curriculum"), "10");
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(3));
 
     await user.type(
@@ -334,7 +582,7 @@ describe("CurriculumOfferingsSection", () => {
       includeInactive: true,
       framework: undefined,
     });
-    expect(screen.getByLabelText("Framework")).toHaveValue("");
+    expect(screen.getByLabelText("Curriculum")).toHaveValue("");
     expect(screen.getByLabelText("Search offerings")).toHaveValue("");
     expect(
       screen.getByRole("checkbox", { name: /include inactive records/i }),
@@ -356,26 +604,53 @@ describe("CurriculumOfferingsSection", () => {
     expect(mockOfferings).toHaveBeenCalledTimes(1);
   });
 
-  it("displays Unclassified for a null course type", async () => {
+  it("uses one placeholder per missing category or combined track/specialization cell", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
-    expect(await screen.findByText("Unclassified")).toBeInTheDocument();
+    expect(within(findOfferingRow("Level B")).getAllByText("Not specified")).toHaveLength(2);
   });
 
   it("displays the neutral placeholder for a null track and a blank cluster", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
 
-    const blankCard = findOfferingCard("Unclassified");
-    const placeholders = within(blankCard).getAllByText("—");
-    expect(placeholders.length).toBeGreaterThanOrEqual(2);
+    const blankCard = findOfferingRow("Level B");
+    const placeholders = within(blankCard).getAllByText("Not specified");
+    expect(placeholders).toHaveLength(2);
+    const combinedCell = within(blankCard).getAllByRole("cell")[3];
+    expect(within(combinedCell).getAllByText("Not specified")).toHaveLength(1);
+  });
+
+  it("uses All as the Curriculum placeholder without changing the filter value", async () => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
+    await renderReady();
+    const select = screen.getByLabelText("Curriculum");
+    expect(within(select).getByRole("option", { name: "All" })).toHaveValue("");
+    expect(select).toHaveValue("");
+  });
+
+  it.each([
+    [null, "  STEM  ", "  STEM  "],
+    ["ACADEMIC", "", "Academic"],
+    ["TECH_PRO", "  Industrial Arts  ", "Tech-Pro"],
+  ] as const)("preserves real track %s and specialization %s without redundant placeholders", async (track, cluster, text) => {
+    mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [
+      { ...OFFERING_CORE, track, cluster },
+    ] });
+    await renderReady();
+    const combinedCell = within(findOfferingRow("Level A")).getAllByRole("cell")[3];
+    expect(combinedCell.textContent).toContain(text);
+    expect(within(combinedCell).queryByText("Not specified")).not.toBeInTheDocument();
+    if (cluster.trim()) {
+      expect(combinedCell.querySelector(".whitespace-pre-wrap")?.textContent).toBe("Strand / Specialization: " + cluster);
+    }
   });
 
   it("displays unknown future course-type/track values safely via raw fallback", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
 
-    const futureCard = findOfferingCard("Pioneer");
+    const futureCard = findOfferingRow("Pioneer");
     expect(within(futureCard).getByText("FUTURE_TYPE")).toBeInTheDocument();
     expect(within(futureCard).getByText("FUTURE_TRACK")).toBeInTheDocument();
   });
@@ -384,13 +659,13 @@ describe("CurriculumOfferingsSection", () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
 
-    const courseTypeSelect = screen.getByLabelText("Course type");
+    const courseTypeSelect = screen.getByLabelText("Subject Category");
     const courseTypeLabels = within(courseTypeSelect)
       .getAllByRole("option")
       .map((option) => option.textContent);
-    expect(courseTypeLabels).toEqual(["All course types", "Core", "FUTURE_TYPE"]);
-    expect(courseTypeLabels).not.toContain("Academic elective");
-    expect(courseTypeLabels).not.toContain("Tech-Pro elective");
+    expect(courseTypeLabels).toEqual(["All subject categories", "Core Subject", "FUTURE_TYPE"]);
+    expect(courseTypeLabels).not.toContain("Academic Elective");
+    expect(courseTypeLabels).not.toContain("Tech-Pro Elective");
 
     const trackSelect = screen.getByLabelText("Track");
     const trackLabels = within(trackSelect)
@@ -435,7 +710,7 @@ describe("CurriculumOfferingsSection", () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
 
-    expect(within(findOfferingCard("Cluster One")).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
+    expect(within(findOfferingRow("Cluster One")).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
   it("shows an Add curriculum offering action", async () => {
@@ -1016,14 +1291,14 @@ describe("CurriculumOfferingsSection", () => {
   it("does not show Delete for an active offering", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
-    const activeRow = findOfferingCard("Cluster One");
+    const activeRow = findOfferingRow("Cluster One");
     expect(within(activeRow).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
   it("shows Delete for an inactive offering", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
-    const inactiveRow = findOfferingCard("Level B");
+    const inactiveRow = findOfferingRow("Level B");
     expect(within(inactiveRow).getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
 
@@ -1032,7 +1307,7 @@ describe("CurriculumOfferingsSection", () => {
     mockPreviewDeletion.mockResolvedValue({ ok: true, status: 200, data: ALLOWED_DELETION_PREVIEW });
     const user = userEvent.setup();
     await renderReady();
-    const inactiveRow = findOfferingCard("Level B");
+    const inactiveRow = findOfferingRow("Level B");
     await user.click(within(inactiveRow).getByRole("button", { name: /delete/i }));
     const dialog = await screen.findByRole("dialog", { name: /permanently delete curriculum offering/i });
     expect(within(dialog).getByText(/FW-B.*Subject Two.*Level B/)).toBeInTheDocument();
@@ -1050,7 +1325,7 @@ describe("CurriculumOfferingsSection", () => {
     });
     const user = userEvent.setup();
     await renderReady();
-    await user.click(within(findOfferingCard("Level B")).getByRole("button", { name: /delete/i }));
+    await user.click(within(findOfferingRow("Level B")).getByRole("button", { name: /delete/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Assessments \(1\)/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Linked skills \(1\)/)).toBeInTheDocument();
@@ -1064,7 +1339,7 @@ describe("CurriculumOfferingsSection", () => {
     mockDelete.mockResolvedValue({ ok: true, status: 204 });
     const user = userEvent.setup();
     await renderReady();
-    await user.click(within(findOfferingCard("Level B")).getByRole("button", { name: /delete/i }));
+    await user.click(within(findOfferingRow("Level B")).getByRole("button", { name: /delete/i }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /permanently delete/i }));
     await waitFor(() => expect(mockDelete).toHaveBeenCalledTimes(1));
@@ -1081,7 +1356,7 @@ describe("CurriculumOfferingsSection", () => {
     mockDelete.mockResolvedValue({ ok: false, status: 500, error: { status: 500, code: null, detail: "We could not delete the curriculum offering. Please try again.", blocker_count: null, dependencies: [] } });
     const user = userEvent.setup();
     await renderReady();
-    await user.click(within(findOfferingCard("Level B")).getByRole("button", { name: /delete/i }));
+    await user.click(within(findOfferingRow("Level B")).getByRole("button", { name: /delete/i }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /permanently delete/i }));
     await within(dialog).findByText("We could not delete the curriculum offering. Please try again.");
@@ -1100,7 +1375,7 @@ describe("CurriculumOfferingsSection", () => {
     const user = userEvent.setup();
     await renderReady();
 
-    const row = findOfferingCard("Cluster One");
+    const row = findOfferingRow("Cluster One");
     await user.click(within(row).getByRole("button", { name: /deactivate/i }));
 
     const dialog = await screen.findByRole("dialog");
@@ -1128,7 +1403,7 @@ describe("CurriculumOfferingsSection", () => {
     const user = userEvent.setup();
     await renderReady();
 
-    const row = findOfferingCard("Unclassified");
+    const row = findOfferingRow("Level B");
     await user.click(within(row).getByRole("button", { name: /activate/i }));
 
     const dialog = await screen.findByRole("dialog");
@@ -1157,7 +1432,7 @@ describe("CurriculumOfferingsSection", () => {
     const user = userEvent.setup();
     await renderReady();
 
-    const row = findOfferingCard("Cluster One");
+    const row = findOfferingRow("Cluster One");
     expect(within(row).getByText("Active")).toBeInTheDocument();
 
     await user.click(within(row).getByRole("button", { name: /deactivate/i }));
