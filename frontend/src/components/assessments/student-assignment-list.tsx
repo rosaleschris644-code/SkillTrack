@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, ClipboardList, RotateCw } from "lucide-react";
+import { ClipboardList, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -12,6 +12,7 @@ import type { StudentAssignmentListItem } from "@/lib/assessments/types";
 
 const DUE_SOON_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+const PAGE_SIZE = 10;
 
 function listError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -133,16 +134,15 @@ function AssignmentStatusBadge({
 
 function StudentAssignmentListSkeleton() {
   return (
-    <div role="status" aria-live="polite" className="space-y-4">
+    <div role="status" aria-live="polite" className="min-w-0 overflow-hidden rounded-2xl border border-sky-100 bg-card dark:border-sky-900/40">
       <span className="sr-only">Loading assigned assessments.</span>
       {[0, 1, 2].map((item) => (
-        <div
-          key={item}
-          className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40"
-        >
-          <Skeleton className="h-5 w-2/3 bg-sky-100 dark:bg-sky-900/30" />
-          <Skeleton className="mt-3 h-4 w-1/3" />
-          <Skeleton className="mt-6 h-10 w-full" />
+        <div key={item} aria-hidden="true" className="grid min-w-0 grid-cols-2 gap-3 border-b border-border p-3 last:border-b-0 sm:grid-cols-5">
+          <Skeleton className="h-5 w-full bg-sky-100 dark:bg-sky-900/30" />
+          <Skeleton className="h-5 w-20" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-5 w-full" />
+          <Skeleton className="h-10 w-full" />
         </div>
       ))}
     </div>
@@ -161,109 +161,90 @@ function StudentAssignmentRecord({
     !assignment.is_submitted &&
     assignment.assessment_status === "PUBLISHED" &&
     (availability === "unscheduled" || availability === "available" || availability === "due-soon");
+  const actionLabel = assignment.is_submitted
+    ? assignment.result_available ? "View result" : "View details"
+    : canStart ? "Start assessment" : "View details";
   return (
-    <article className="flex flex-col gap-3 py-4 sm:py-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
-        <div className="min-w-0">
-          <AssignmentStatusBadge
-            isSubmitted={assignment.is_submitted}
-            assessmentStatus={assignment.assessment_status}
-            availability={availability}
-          />
-          <h2 className="mt-1 break-words text-base font-semibold text-foreground sm:text-lg">
-            {assignment.assessment_title}
-          </h2>
-        </div>
-        <div
-          role="group"
-          aria-label={`Actions for ${assignment.assessment_title}`}
-          className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
-        >
+    <tr className="align-top">
+      <th scope="row" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
+        <h3 className="break-words text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
+          {assignment.assessment_title}
+        </h3>
+      </th>
+      <td className="space-y-2 px-3 py-3 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+        <AssignmentStatusBadge
+          isSubmitted={assignment.is_submitted}
+          assessmentStatus={assignment.assessment_status}
+          availability={availability}
+        />
+        {!assignment.is_submitted && assignment.assessment_status === "CLOSED" ? (
+          <p>This assessment is closed and can no longer be started or submitted.</p>
+        ) : null}
+        {!assignment.is_submitted &&
+        assignment.assessment_status === "PUBLISHED" &&
+        availability === "upcoming" ? (
+          <p>Not available yet. You can view the details before it opens.</p>
+        ) : null}
+        {!assignment.is_submitted &&
+        assignment.assessment_status === "PUBLISHED" &&
+        availability === "deadline-passed" ? (
+          <p>The deadline has passed. You can still view the assessment details.</p>
+        ) : null}
+        {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
+          <p>Archived historical record</p>
+        ) : null}
+        {!assignment.is_submitted &&
+        assignment.assessment_status === "PUBLISHED" &&
+        availability === "due-soon" ? (
+          <p>Due within 24 hours. Complete this assessment before the listed deadline.</p>
+        ) : null}
+        {assignment.is_submitted && !assignment.result_available ? (
+          <p>Awaiting teacher release</p>
+        ) : null}
+      </td>
+      <td className="px-3 py-3 [overflow-wrap:anywhere]">
+        {assignment.available_from || assignment.due_at ? (
+          <dl className="space-y-2 text-xs leading-5 text-muted-foreground">
+            {assignment.available_from ? (
+              <div className="min-w-0">
+                <dt className="font-medium text-foreground">Opens</dt>
+                <dd className="mt-0.5 break-words">
+                  <time dateTime={assignment.available_from}>
+                    {formatLocalDateTime(assignment.available_from)}
+                  </time>
+                </dd>
+              </div>
+            ) : null}
+            {assignment.due_at ? (
+              <div className="min-w-0">
+                <dt className="font-medium text-foreground">Deadline</dt>
+                <dd className="mt-0.5 break-words">
+                  <time dateTime={assignment.due_at}>
+                    {formatLocalDateTime(assignment.due_at)}
+                  </time>
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : <p className="text-xs leading-5 text-muted-foreground">No opening or deadline set.</p>}
+      </td>
+      <td className="px-3 py-3 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+        <time dateTime={assignment.assigned_at}>{formatLocalDateTime(assignment.assigned_at)}</time>
+      </td>
+      <td className="px-3 py-3">
+        <div role="group" aria-label={`Actions for ${assignment.assessment_title}`} className="flex min-w-0 flex-wrap items-center gap-2">
           <Link
             id={`assignment-${assignment.id}-open`}
             href={`/workspace/assigned/${assignment.id}`}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
+            aria-label={`${actionLabel} for ${assignment.assessment_title}`}
+            className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-3 py-2 text-center text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
           >
-            <ClipboardList aria-hidden="true" className="size-4" />
-            {assignment.is_submitted
-              ? assignment.result_available
-                ? "View result"
-                : "View details"
-              : canStart
-                ? "Start assessment"
-                : "View details"}
-            <span className="sr-only">
-              {" "}
-              for {assignment.assessment_title}
-            </span>
+            <ClipboardList aria-hidden="true" className="size-4 shrink-0" />
+            {actionLabel}
           </Link>
         </div>
-      </div>
-      {!assignment.is_submitted && assignment.assessment_status === "CLOSED" ? (
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">
-          This assessment is closed and can no longer be started or submitted.
-        </p>
-      ) : null}
-      {!assignment.is_submitted &&
-      assignment.assessment_status === "PUBLISHED" &&
-      availability === "upcoming" ? (
-        <p className="text-sm leading-6 text-muted-foreground">
-          Not available yet. You can view the details before it opens.
-        </p>
-      ) : null}
-      {!assignment.is_submitted &&
-      assignment.assessment_status === "PUBLISHED" &&
-      availability === "deadline-passed" ? (
-        <p className="text-sm leading-6 text-muted-foreground">
-          The deadline has passed. You can still view the assessment details.
-        </p>
-      ) : null}
-      {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">
-          Archived historical record
-        </p>
-      ) : null}
-      {!assignment.is_submitted &&
-      assignment.assessment_status === "PUBLISHED" &&
-      availability === "due-soon" ? (
-        <p className="text-sm leading-6 text-muted-foreground">
-          Due within 24 hours. Complete this assessment before the listed deadline.
-        </p>
-      ) : null}
-      {assignment.is_submitted && !assignment.result_available ? (
-        <p className="text-sm leading-6 text-muted-foreground">
-          Awaiting teacher release
-        </p>
-      ) : null}
-      {assignment.available_from || assignment.due_at ? (
-        <dl className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
-          {assignment.available_from ? (
-            <div className="min-w-0">
-              <dt className="font-medium text-foreground">Opens</dt>
-              <dd className="mt-0.5 break-words">
-                <time dateTime={assignment.available_from}>
-                  {formatLocalDateTime(assignment.available_from)}
-                </time>
-              </dd>
-            </div>
-          ) : null}
-          {assignment.due_at ? (
-            <div className="min-w-0">
-              <dt className="font-medium text-foreground">Deadline</dt>
-              <dd className="mt-0.5 break-words">
-                <time dateTime={assignment.due_at}>
-                  {formatLocalDateTime(assignment.due_at)}
-                </time>
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : null}
-      <p className="flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-        <CalendarClock aria-hidden="true" className="size-4" />
-        Assigned {formatLocalDateTime(assignment.assigned_at)}
-      </p>
-    </article>
+      </td>
+    </tr>
   );
 }
 
@@ -272,6 +253,7 @@ export function StudentAssignmentList() {
   const [referenceTime, setReferenceTime] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
+  const [page, setPage] = useState(1);
   const generationRef = useRef(0);
   const clockRef = useRef<number | null>(null);
 
@@ -378,6 +360,7 @@ export function StudentAssignmentList() {
           onClick={() => {
             setItems(null);
             setReferenceTime(null);
+            setPage(1);
             setError(null);
             setRequestVersion((value) => value + 1);
           }}
@@ -397,6 +380,10 @@ export function StudentAssignmentList() {
   const visibleItems = items.filter(
     (assignment) => assignment.is_submitted || assignment.assessment_status !== "ARCHIVED",
   );
+  const totalPages = Math.max(1, Math.ceil(visibleItems.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  if (page !== currentPage) setPage(currentPage);
+  const pageItems = visibleItems.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   if (visibleItems.length === 0) {
     return (
@@ -416,7 +403,7 @@ export function StudentAssignmentList() {
   }
 
   return (
-    <section aria-labelledby="assigned-assessments-heading">
+    <section aria-labelledby="assigned-assessments-heading" className="min-w-0 max-w-full">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div>
           <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">Assigned to you</p>
@@ -431,16 +418,39 @@ export function StudentAssignmentList() {
           {visibleItems.length} {visibleItems.length === 1 ? "assessment" : "assessments"}
         </p>
       </div>
-      <ul className="mt-4 divide-y divide-sky-100 dark:divide-sky-900/40">
-        {visibleItems.map((assignment) => (
-          <li key={assignment.id}>
-            <StudentAssignmentRecord
-              assignment={assignment}
-              now={referenceTime}
-            />
-          </li>
-        ))}
-      </ul>
+      <div role="region" aria-label="Assigned assessments table" tabIndex={0}
+        className="mt-3 max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
+        <table className="w-full min-w-[64rem] table-fixed text-left text-sm">
+          <caption className="sr-only">Assigned assessments in the provided order. Ten assessments per page.</caption>
+          <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
+            <tr>
+              <th scope="col" className="w-[28%] px-3 py-3">Assessment</th>
+              <th scope="col" className="w-[20%] px-3 py-3">Status</th>
+              <th scope="col" className="w-[22%] px-3 py-3">Schedule</th>
+              <th scope="col" className="w-[14%] px-3 py-3">Assigned</th>
+              <th scope="col" className="w-[16%] px-3 py-3">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {pageItems.map((assignment) => (
+              <StudentAssignmentRecord
+                key={assignment.id}
+                assignment={assignment}
+                now={referenceTime}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="Assigned assessment pages" className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">
+          Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, visibleItems.length)} of {visibleItems.length} {visibleItems.length === 1 ? "assessment" : "assessments"} · Page {currentPage} of {totalPages}
+        </p>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" className="min-h-11" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+          <Button type="button" variant="outline" className="min-h-11" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
+        </div>
+      </nav>
     </section>
   );
 }

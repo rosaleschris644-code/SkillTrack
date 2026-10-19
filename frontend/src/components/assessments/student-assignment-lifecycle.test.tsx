@@ -1,4 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +44,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function recordContaining(element: HTMLElement): HTMLElement {
-  const record = element.closest("li");
+  const record = element.closest("tr");
   if (!(record instanceof HTMLElement)) {
     throw new Error("Expected assignment record.");
   }
@@ -87,7 +89,7 @@ describe("StudentAssignmentList lifecycle actions", () => {
     expect(screen.getByText("3 assessments")).toBeInTheDocument();
 
     const publishedCard = recordContaining(screen.getByText("Assessment 1"));
-    expect(publishedCard.querySelector("article")).toBeInTheDocument();
+    expect(within(publishedCard).getByRole("rowheader")).toBeInTheDocument();
     expect(
       within(publishedCard).getByRole("group", {
         name: "Actions for Assessment 1",
@@ -326,6 +328,162 @@ describe("StudentAssignmentList lifecycle actions", () => {
   });
 });
 
+describe("Student assignment compact table and local pagination", () => {
+  it("renders semantic columns, a focusable scroll container and exact schedule/assigned timestamps", async () => {
+    const scheduled = assignment(1, "PUBLISHED", false, {
+      available_from: "2026-10-01T12:00:00Z", due_at: "2026-10-03T12:00:00Z",
+    });
+    scheduled.assessment_title = "LongUnbrokenAssessmentTitle".repeat(20);
+    mocks.loadAssignedAssessments.mockResolvedValue({ ok: true, status: 200, data: [scheduled] });
+    const user = userEvent.setup();
+    render(<StudentAssignmentList />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Assessment", "Status", "Schedule", "Assigned", "Action"]);
+    within(table).getAllByRole("columnheader").forEach((header) => expect(header).toHaveAttribute("scope", "col"));
+    expect(table.querySelector("caption")).toHaveTextContent("Ten assessments per page");
+    expect(table).toHaveClass("table-fixed", "min-w-[64rem]");
+    const region = screen.getByRole("region", { name: "Assigned assessments table" });
+    expect(region).toHaveClass("max-w-full", "overflow-x-auto", "focus-visible:outline-2");
+    expect(region).toHaveAttribute("tabindex", "0");
+    const row = within(table).getByRole("rowheader");
+    expect(row).toHaveAttribute("scope", "row");
+    expect(row).toHaveClass("[overflow-wrap:anywhere]");
+    const record = row.closest("tr")!;
+    for (const value of [scheduled.available_from, scheduled.due_at, scheduled.assigned_at]) {
+      expect(record.querySelector(`time[datetime="${value}"]`)).toHaveTextContent(new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value!)));
+    }
+    region.focus();
+    await user.tab();
+    const link = within(record).getByRole("link", { name: `Start assessment for ${scheduled.assessment_title}` });
+    expect(link).toHaveFocus();
+    expect(link).toHaveAttribute("id", "assignment-1-open");
+    expect(link).toHaveAttribute("href", "/workspace/assigned/1");
+    expect(link).toHaveClass("min-h-11", "max-w-full", "focus-visible:ring-3");
+  });
+
+  it("paginates 21 visible assessments in backend order after filtering, preserving actions without refetching or mutation", async () => {
+    const visible = Array.from({ length: 21 }, (_, index) => assignment(21 - index, "PUBLISHED", false));
+    visible[1] = assignment(20, "CLOSED", false);
+    visible[2] = assignment(19, "CLOSED", true);
+    visible[20] = { ...assignment(1, "ARCHIVED", true), result_available: false };
+    const data = [assignment(100, "ARCHIVED", false), ...visible.slice(0, 10), assignment(101, "ARCHIVED", false), ...visible.slice(10)];
+    const original = JSON.stringify(data);
+    data.forEach(Object.freeze);
+    Object.freeze(data);
+    mocks.loadAssignedAssessments.mockResolvedValue({ ok: true, status: 200, data });
+    const user = userEvent.setup();
+    render(<StudentAssignmentList />);
+    await screen.findByRole("table");
+    const titles = () => screen.getAllByRole("rowheader").map((header) => header.textContent);
+    expect(titles()).toEqual(visible.slice(0, 10).map((item) => item.assessment_title));
+    expect(screen.getByText("21 assessments")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 1–10 of 21 assessments · Page 1 of 3");
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Start assessment for Assessment 21" })).toHaveAttribute("href", "/workspace/assigned/21");
+    expect(screen.getByRole("link", { name: "View details for Assessment 20" })).toHaveAttribute("href", "/workspace/assigned/20");
+    expect(screen.getByRole("link", { name: "View result for Assessment 19" })).toHaveAttribute("href", "/workspace/assigned/19");
+    const seen = [...titles()];
+    const next = screen.getByRole("button", { name: "Next" });
+    next.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 11–20 of 21 assessments · Page 2 of 3");
+    expect(titles()).toEqual(visible.slice(10, 20).map((item) => item.assessment_title));
+    seen.push(...titles());
+    await user.click(next);
+    expect(titles()).toEqual(["Assessment 1"]);
+    seen.push(...titles());
+    expect(seen).toEqual(visible.map((item) => item.assessment_title));
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 21–21 of 21 assessments · Page 3 of 3");
+    expect(next).toBeDisabled();
+    expect(screen.getByText("Archived historical record")).toBeInTheDocument();
+    expect(screen.getByText("Awaiting teacher release")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View details for Assessment 1" })).toHaveAttribute("href", "/workspace/assigned/1");
+    expect(screen.queryByRole("link", { name: /view result/i })).not.toBeInTheDocument();
+    const previous = screen.getByRole("button", { name: "Previous" });
+    previous.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent("Page 2 of 3");
+    await user.click(previous);
+    expect(titles()).toEqual(visible.slice(0, 10).map((item) => item.assessment_title));
+    expect(previous).toBeDisabled();
+    expect(screen.queryByText("Assessment 100")).not.toBeInTheDocument();
+    expect(screen.queryByText("Assessment 101")).not.toBeInTheDocument();
+    expect(JSON.stringify(data)).toBe(original);
+    expect(mocks.loadAssignedAssessments).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, 1, 10, 11, 20, 21])("handles %i visible assessments without invalid pages", async (count) => {
+    const data = Array.from({ length: count }, (_, index) => assignment(index + 1, "PUBLISHED", false));
+    mocks.loadAssignedAssessments.mockResolvedValue({ ok: true, status: 200, data });
+    render(<StudentAssignmentList />);
+    if (count === 0) {
+      expect(await screen.findByRole("heading", { name: "No assessments assigned yet." })).toBeInTheDocument();
+      expect(screen.queryByRole("navigation", { name: "Assigned assessment pages" })).not.toBeInTheDocument();
+      return;
+    }
+    await screen.findByRole("table");
+    expect(screen.getAllByRole("rowheader")).toHaveLength(Math.min(10, count));
+    expect(screen.getByRole("status")).toHaveTextContent(`Page 1 of ${Math.ceil(count / 10)}`);
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(count <= 10);
+    while (!screen.getByRole("button", { name: "Next" }).hasAttribute("disabled")) {
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    }
+    expect(screen.getAllByRole("rowheader")).toHaveLength((count - 1) % 10 + 1);
+    expect(screen.getByRole("status")).toHaveTextContent(`Page ${Math.ceil(count / 10)} of ${Math.ceil(count / 10)}`);
+    expect(mocks.loadAssignedAssessments).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the true empty state when all returned assignments are hidden archived records", async () => {
+    mocks.loadAssignedAssessments.mockResolvedValue({ ok: true, status: 200, data: Array.from({ length: 21 }, (_, i) => assignment(i + 1, "ARCHIVED", false)) });
+    render(<StudentAssignmentList />);
+    expect(await screen.findByRole("heading", { name: "No assessments assigned yet." })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /start assessment|view result/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps a compact loading skeleton until the full response arrives", () => {
+    mocks.loadAssignedAssessments.mockReturnValue(new Promise(() => {}));
+    render(<StudentAssignmentList />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading assigned assessments.");
+    expect(screen.getByRole("status")).toHaveClass("min-w-0", "overflow-hidden");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  });
+
+  it.each([401, 403])("retains safe authorization error handling for HTTP %i", async (status) => {
+    mocks.loadAssignedAssessments.mockResolvedValue({ ok: false, status });
+    render(<StudentAssignmentList />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(status === 401 ? "Your session has expired. Sign in again." : "Assigned assessments are available only to students.");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("retries a network failure without exposing raw errors", async () => {
+    mocks.loadAssignedAssessments.mockRejectedValueOnce(new Error("PRIVATE ERROR"))
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [assignment(1, "PUBLISHED", false)] });
+    render(<StudentAssignmentList />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load your assigned assessments. Please try again.");
+    expect(screen.queryByText("PRIVATE ERROR")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("table");
+    expect(screen.getByRole("status")).toHaveTextContent("Page 1 of 1");
+    expect(mocks.loadAssignedAssessments).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores an obsolete response after StrictMode replaces the first request", async () => {
+    let resolveOld!: (value: unknown) => void;
+    mocks.loadAssignedAssessments.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValue({ ok: true, status: 200, data: [assignment(2, "PUBLISHED", false)] });
+    render(<StrictMode><StudentAssignmentList /></StrictMode>);
+    await screen.findByText("Assessment 2");
+    expect(mocks.loadAssignedAssessments.mock.calls[0][0].aborted).toBe(true);
+    await act(async () => resolveOld({ ok: true, status: 200, data: [assignment(1, "PUBLISHED", false)] }));
+    expect(screen.queryByText("Assessment 1")).not.toBeInTheDocument();
+    expect(screen.getByText("Assessment 2")).toBeInTheDocument();
+    expect(mocks.loadAssignedAssessments).toHaveBeenCalledTimes(2);
+  });
+});
+
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (time: number) => new Date(time).toISOString();
 
@@ -406,6 +564,51 @@ describe("mounted Student assignment schedule transitions", () => {
     await act(async () => { view = render(<StudentAssignmentList />); });
     return view;
   }
+
+  it("updates off-page schedules with the shared timer and keeps the selected page when statuses change", async () => {
+    const data = Array.from({ length: 21 }, (_, index) => assignment(index + 1, "PUBLISHED", false));
+    data[0] = assignment(1, "PUBLISHED", false, { available_from: null, due_at: iso(NOW + DAY + 1000) });
+    data[10] = assignment(11, "PUBLISHED", false, { available_from: iso(NOW + 1000), due_at: iso(NOW + 2000) });
+    data[20] = assignment(21, "PUBLISHED", false, { available_from: iso(NOW + 1500), due_at: null });
+    await mount(data);
+    expect(screen.queryByText("Assessment 11")).not.toBeInTheDocument();
+    expect(within(recordContaining(screen.getByText("Assessment 1"))).getByText("Available")).toBeInTheDocument();
+    expect(scheduleTimers.count()).toBe(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(within(recordContaining(screen.getByText("Assessment 1"))).getByText("Due soon")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const opening = recordContaining(screen.getByText("Assessment 11"));
+    expect(within(opening).getByText("Due soon")).toBeInTheDocument();
+    expect(scheduleTimers.count()).toBe(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(within(opening).getByText("Deadline passed")).toBeInTheDocument();
+    expect(within(opening).queryByRole("link", { name: /start assessment/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Page 2 of 3");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(recordContaining(screen.getByText("Assessment 21"))).getByText("Available")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Page 3 of 3");
+    expect(mocks.loadAssignedAssessments).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["focus", "visibility"])("refreshes an off-page deadline on %s without fetching or resetting pagination", async (event) => {
+    const data = Array.from({ length: 21 }, (_, index) => assignment(index + 1, "PUBLISHED", false));
+    data[10] = assignment(11, "PUBLISHED", false, { available_from: iso(NOW + 1000), due_at: iso(NOW + 2000) });
+    await mount(data);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Upcoming")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    vi.setSystemTime(NOW + 3000);
+    if (event === "visibility") {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      fireEvent(document, new Event("visibilitychange"));
+    } else fireEvent(window, new Event("focus"));
+    expect(screen.getByRole("status")).toHaveTextContent("Page 3 of 3");
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(screen.getByText("Deadline passed")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View details for Assessment 11" })).toBeInTheDocument();
+    expect(scheduleTimers.count()).toBe(0);
+    expect(mocks.loadAssignedAssessments).toHaveBeenCalledTimes(1);
+  });
 
   it("updates opening, Due soon and deadline boundaries on the same mounted list with one shared timer", async () => {
     await mount([
