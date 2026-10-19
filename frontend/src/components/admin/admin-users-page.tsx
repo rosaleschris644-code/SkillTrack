@@ -59,12 +59,40 @@ type Phase =
   | { kind: "loaded"; users: AdminUserRecord[] };
 
 function displayName(user: AdminUserRecord): string {
-  const full = [user.first_name, user.last_name].filter(Boolean).join(" ");
+  const full = [user.first_name.trim(), user.last_name.trim()].filter(Boolean).join(" ");
   return full || user.username;
+}
+
+type SortField = "username" | "name" | "role" | "status";
+type SortValue = `${SortField}:${"asc" | "desc"}`;
+const SORT_OPTIONS: { value: SortValue; label: string }[] = [
+  { value: "username:asc", label: "Username: A–Z" },
+  { value: "username:desc", label: "Username: Z–A" },
+  { value: "name:asc", label: "Display name: A–Z" },
+  { value: "name:desc", label: "Display name: Z–A" },
+  { value: "role:asc", label: "Role: A–Z" },
+  { value: "role:desc", label: "Role: Z–A" },
+  { value: "status:asc", label: "Status: Active first" },
+  { value: "status:desc", label: "Status: Inactive first" },
+];
+const COLUMNS: { label: string; width: string; fields: SortField[] }[] = [
+  { label: "User", width: "w-[24%]", fields: ["username", "name"] },
+  { label: "Email", width: "w-[24%]", fields: [] },
+  { label: "Role", width: "w-[12%]", fields: ["role"] },
+  { label: "Status", width: "w-[16%]", fields: ["status"] },
+  { label: "Actions", width: "w-[24%]", fields: [] },
+];
+const CELL_CLASS = "block min-w-0 break-words align-top [overflow-wrap:anywhere] @min-[64rem]:table-cell @min-[64rem]:px-4 @min-[64rem]:py-4";
+const MOBILE_LABEL_CLASS = "mb-1 block text-xs font-semibold text-muted-foreground @min-[64rem]:hidden";
+
+function normalizeSearch(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 export function AdminUsersPage() {
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortValue>("username:asc");
+  const [sortField, sortDirection] = sort.split(":") as [SortField, "asc" | "desc"];
   const [roleFilter, setRoleFilter] = useState<"" | ManagedRole>("");
   const [statusFilter, setStatusFilter] = useState<"" | "active" | "inactive">(
     "",
@@ -122,16 +150,24 @@ export function AdminUsersPage() {
 
   const visible = useMemo(() => {
     if (phase.kind !== "loaded") return [];
-    const term = search.trim().toLowerCase();
-    if (!term) return phase.users;
+    const term = normalizeSearch(search);
     return phase.users.filter(
       (user) =>
-        user.username.toLowerCase().includes(term) ||
-        user.first_name.toLowerCase().includes(term) ||
-        user.last_name.toLowerCase().includes(term) ||
-        user.email.toLowerCase().includes(term),
-    );
-  }, [search, phase]);
+        [user.username, displayName(user), user.email].some((value) => normalizeSearch(value).includes(term)),
+    ).sort((a, b) => {
+      const value = (user: AdminUserRecord) => sortField === "name" ? displayName(user)
+        : sortField === "role" ? ROLE_LABELS[user.role]
+        : sortField === "status" ? (user.is_active ? "Active" : "Inactive") : user.username;
+      const comparison = value(a).localeCompare(value(b), "en", { sensitivity: "base", numeric: true });
+      return comparison * (sortDirection === "asc" ? 1 : -1) || a.id - b.id;
+    });
+  }, [search, phase, sortField, sortDirection]);
+  const hasServerFilters = roleFilter !== "" || statusFilter !== "";
+  const controlsChanged = search !== "" || hasServerFilters || sort !== "username:asc";
+
+  function resetControls() {
+    setSearch(""); setSort("username:asc"); setRoleFilter(""); setStatusFilter("");
+  }
 
   let content: React.ReactNode;
   if (phase.kind === "loading") {
@@ -146,8 +182,8 @@ export function AdminUsersPage() {
   } else if (phase.users.length === 0) {
     content = (
       <CurriculumListEmptyState
-        title="No users found."
-        description="No teacher, student, or parent accounts have been created yet."
+        title={hasServerFilters ? "No users match the selected role or status." : "No users found."}
+        description={hasServerFilters ? "Try another role or status, or reset the controls." : "No teacher, student, or parent accounts have been created yet."}
       />
     );
   } else if (visible.length === 0) {
@@ -159,29 +195,53 @@ export function AdminUsersPage() {
     );
   } else {
     content = (
-      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
+      <div className="@container min-w-0 rounded-xl border border-border bg-card">
+      <table role="table" className="block w-full text-left text-sm @min-[64rem]:table @min-[64rem]:table-fixed">
+        <caption className="sr-only">Managed users</caption>
+        <thead role="rowgroup" className="sr-only @min-[64rem]:not-sr-only @min-[64rem]:table-header-group">
+          <tr role="row" className="border-b border-border bg-muted/50">
+            {COLUMNS.map(({ label, width, fields }) => (
+              <th key={label} scope="col" role="columnheader" className={`${width} px-4 py-3 text-xs font-semibold text-foreground`}
+                aria-sort={fields.includes(sortField) ? (sortDirection === "asc" ? "ascending" : "descending") : fields.length ? "none" : undefined}>
+                {label}
+                {fields.includes(sortField) ? <span aria-hidden="true" className="ml-1 text-muted-foreground">{label === "User" ? (sortField === "name" ? "(Display name) " : "(Username) ") : ""}{sortDirection === "asc" ? "↑" : "↓"}</span> : null}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="block @min-[64rem]:table-row-group">
         {visible.map((user) => (
-          <li key={user.id}>
-            <article className="py-4 sm:py-5">
-              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
-                <div className="min-w-0">
-                  <p className="break-words font-semibold text-foreground">
+          <tr key={user.id} role="row" className="grid min-w-0 gap-3 border-b border-border p-4 last:border-b-0 @min-[64rem]:table-row @min-[64rem]:p-0">
+                <td role="cell" className={CELL_CLASS}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>User</span>
+                  <p className="break-words font-semibold text-foreground [overflow-wrap:anywhere]">
                     {displayName(user)}
                   </p>
-                  <p className="mt-1 break-words text-sm text-muted-foreground">
-                    @{user.username} · {ROLE_LABELS[user.role]}
+                  <p className="mt-1 break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                    @{user.username}
                   </p>
+                </td>
+                <td role="cell" className={CELL_CLASS}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Email</span>
                   <p className="mt-1 break-all text-sm text-muted-foreground">
                     {user.email || "No email address"}
                   </p>
-                </div>
+                </td>
+                <td role="cell" className={CELL_CLASS}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Role</span>{ROLE_LABELS[user.role]}
+                </td>
+                <td role="cell" className={CELL_CLASS}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Status</span>
+                  <CurriculumStatusBadge isActive={user.is_active} />
+                  {user.setup_available === true ? <p className="mt-2 text-xs text-muted-foreground">Password setup needed</p> : null}
+                </td>
+                <td role="cell" className={CELL_CLASS}>
+                <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Actions</span>
                 <div
                   role="group"
                   aria-label={`Actions for ${user.username}`}
-                  className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
+                  className="flex min-w-0 flex-wrap items-center gap-2"
                 >
-                  <CurriculumStatusBadge isActive={user.is_active} />
-                  {user.setup_available === true ? <span className="text-xs text-muted-foreground">Password setup needed</span> : null}
                   <Button
                     type="button"
                     variant="outline"
@@ -209,11 +269,12 @@ export function AdminUsersPage() {
                     {user.is_active ? "Deactivate" : "Activate"}
                   </Button>
                 </div>
-              </div>
-            </article>
-          </li>
+                </td>
+          </tr>
         ))}
-      </ul>
+        </tbody>
+      </table>
+      </div>
     );
   }
 
@@ -309,14 +370,21 @@ export function AdminUsersPage() {
             <option value="inactive">Inactive</option>
           </Select>
         </div>
+        <div className="min-w-0 sm:min-w-48">
+          <Label htmlFor="admin-users-sort">Sort users</Label>
+          <Select id="admin-users-sort" value={sort} onChange={(event) => setSort(event.target.value as SortValue)} className="mt-1.5 h-9">
+            {SORT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+        </div>
+        {controlsChanged ? <Button type="button" variant="outline" onClick={resetControls} className="min-h-10">Reset controls</Button> : null}
         <p
           role="status"
           aria-live="polite"
           className="text-sm text-muted-foreground"
         >
           {phase.kind === "loaded"
-            ? `${visible.length} ${visible.length === 1 ? "user" : "users"} shown`
-            : "Loading…"}
+            ? `${visible.length} of ${phase.users.length} users shown in the loaded role/status subset · ${SORT_OPTIONS.find((option) => option.value === sort)?.label}`
+            : phase.kind === "error" ? "Users unavailable." : "Loading…"}
         </p>
       </div>
 
