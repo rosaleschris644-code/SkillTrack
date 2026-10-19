@@ -1,4 +1,5 @@
 from datetime import datetime
+from uuid import UUID
 
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -2004,6 +2005,68 @@ class AiQuestionDraftApproveRequestSerializer(serializers.Serializer):
         if unknown:
             raise serializers.ValidationError("This request has unknown fields.")
         return attrs
+
+
+class AiQuestionBatchChoiceSerializer(IntegrityExactFieldsSerializer):
+    text = serializers.CharField(max_length=200)
+    is_correct = StrictBooleanField()
+
+
+class AiQuestionBatchDraftSerializer(AiQuestionDraftApproveRequestSerializer):
+    """Reuse single-approval content rules without its pre-lock Skill lookup."""
+
+    points = StrictMultipartPositiveIntegerField(min_value=1, max_value=100)
+    skill_id = StrictMultipartPositiveIntegerField(
+        min_value=1, max_value=MAX_DATABASE_IDENTIFIER,
+    )
+    choices = AiQuestionBatchChoiceSerializer(many=True, min_length=4, max_length=4)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) != self.ALLOWED_FIELDS:
+            raise serializers.ValidationError({"detail": "Invalid draft fields."})
+        # JSON integers only; do not normalize floats or booleans into scores/IDs.
+        if any(type(data[key]) is not int for key in ("points", "skill_id")):
+            raise serializers.ValidationError({"detail": "Expected integer values."})
+        if not isinstance(data["draft_id"], str) or not isinstance(data["prompt"], str):
+            raise serializers.ValidationError({"detail": "Expected text values."})
+        choices = data["choices"]
+        if isinstance(choices, list) and any(
+            isinstance(choice, dict) and not isinstance(choice.get("text"), str)
+            for choice in choices
+        ):
+            raise serializers.ValidationError({"detail": "Expected choice text."})
+        return super().to_internal_value(data)
+
+    def validate_skill_id(self, value):
+        # The service checks all Skills together under locks before any insert.
+        # A committed retry must still resolve after a Skill is deactivated.
+        return value
+
+    def validate(self, attrs):
+        # Nested ListSerializer children do not have initial_data. Exact keys
+        # were already checked in to_internal_value, unlike the single endpoint.
+        return attrs
+
+
+class AiQuestionBatchApproveRequestSerializer(IntegrityExactFieldsSerializer):
+    operation_id = serializers.UUIDField()
+    drafts = AiQuestionBatchDraftSerializer(many=True, min_length=1, max_length=3)
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and "operation_id" in data and not isinstance(data["operation_id"], (str, UUID)):
+            raise serializers.ValidationError({"detail": "Expected an operation UUID."})
+        return super().to_internal_value(data)
+
+    def validate_drafts(self, value):
+        if len({item["draft_id"] for item in value}) != len(value):
+            raise serializers.ValidationError("Draft IDs must be unique.")
+        return value
+
+
+class AiQuestionBatchApproveResponseSerializer(serializers.Serializer):
+    operation_id = serializers.UUIDField()
+    assessment_id = serializers.IntegerField()
+    questions = QuestionReadSerializer(many=True)
 
 
 class AiQuestionDraftSkillSerializer(serializers.Serializer):

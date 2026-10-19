@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import AiQuestionDraftApproveView
+from .views import AiQuestionBatchApproveView
 from .views import AiQuestionDraftGenerateView
 from .views import DocumentQuestionDraftGenerateView
 from .views import AddQuestionFromBankView
@@ -142,6 +143,11 @@ urlpatterns = [
         "<int:assessment_id>/ai-question-drafts/generate-from-document/",
         DocumentQuestionDraftGenerateView.as_view(),
         name="ai-question-draft-generate-from-document",
+    ),
+    path(
+        "<int:assessment_id>/ai-question-drafts/approve-batch/",
+        AiQuestionBatchApproveView.as_view(),
+        name="ai-question-draft-approve-batch",
     ),
     path(
         "<int:assessment_id>/ai-question-drafts/approve/",

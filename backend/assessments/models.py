@@ -171,6 +171,30 @@ class Assessment(models.Model):
         return f"{self.title} ({self.get_status_display()})"
 
 
+class AiQuestionBatchApproval(models.Model):
+    """Committed operation receipt, not a claim that a Teacher read a draft.
+
+    The original response survives later question edits/deletions so a lost
+    response can be retried without recreating content or changing its meaning.
+    Only the batch service writes receipts; there is no receipt mutation API.
+    """
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE)
+    operation_id = models.UUIDField()
+    payload_fingerprint = models.CharField(max_length=64)
+    response_snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("actor", "assessment", "operation_id"),
+                name="ai_batch_actor_assess_op_uniq",
+            ),
+        ]
+
+
 class Question(models.Model):
     class QuestionType(models.TextChoices):
         MULTIPLE_CHOICE = "MCQ", "Multiple choice"

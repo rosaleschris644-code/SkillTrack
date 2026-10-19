@@ -64,6 +64,7 @@ from .models import QuestionBankItem
 from .models import StudentAssessmentAssignment
 from .models import Submission
 from .serializers import AiQuestionDraftApproveRequestSerializer
+from .serializers import AiQuestionBatchApproveRequestSerializer
 from .serializers import AiQuestionDraftGenerateRequestSerializer
 from .serializers import AiQuestionDraftGenerateResponseSerializer
 from .serializers import DocumentQuestionDraftGenerateRequestSerializer
@@ -178,6 +179,7 @@ from .services import RESULT_RELEASE_INVALID_TRANSITION_MESSAGE
 from .services import RETAKE_INVALID_TRANSITION_CODE
 from .services import RETAKE_INVALID_TRANSITION_MESSAGE
 from .services import approve_ai_question_draft
+from .services import approve_ai_question_batch, AiQuestionBatchApprovalError
 from .services import create_question_bank_item
 from .services import save_question_to_bank
 from .services import add_question_from_bank
@@ -2460,6 +2462,31 @@ class AiQuestionDraftApproveView(AiQuestionDraftAPIView):
             QuestionReadSerializer(question).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class AiQuestionBatchApproveView(AiQuestionDraftAPIView):
+    http_method_names = ("post", "options")
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def post(self, request, assessment_id):
+        # Match authoring privacy: unauthorized/non-DRAFT identities are 404.
+        self.get_assessment(assessment_id)
+        serializer = AiQuestionBatchApproveRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            exc = AiQuestionBatchApprovalError("ai_batch.invalid_request")
+            return Response({"code": exc.code, "detail": exc.detail}, status=exc.status)
+        try:
+            snapshot, created = approve_ai_question_batch(
+                assessment_id, request.user, **serializer.validated_data,
+            )
+        except AiQuestionBatchApprovalError as exc:
+            return Response({"code": exc.code, "detail": exc.detail}, status=exc.status)
+        # Snapshot already uses the whitelisted QuestionReadSerializer contract.
+        return Response(snapshot, status=201 if created else 200)
 
 
 def _class_analytics_invalid_request():

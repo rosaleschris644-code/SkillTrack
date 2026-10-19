@@ -45,6 +45,7 @@ from academics.services import _require_active_teacher
 from parent_portal.models import ParentReportRequest
 
 from .models import Assessment
+from .models import AiQuestionBatchApproval
 from .models import AssessmentClassAssignment
 from .models import AcceptedAnswerAlternative
 from .models import AcceptedAnswerGroup
@@ -4270,6 +4271,118 @@ def approve_ai_question_draft(
             ) from exc
 
     return Question.objects.prefetch_related("choices", "skills").get(pk=question.pk)
+
+
+class AiQuestionBatchApprovalError(Exception):
+    """Fixed public errors only; never serialize persistence exception text."""
+
+    DETAILS = {
+        "ai_batch.invalid_request": (400, "Provide one to three valid reviewed question drafts and an operation UUID."),
+        "ai_batch.invalid_skill": (400, "Select active Skills compatible with this assessment."),
+        "ai_batch.idempotency_conflict": (409, "This operation UUID was already used for different question drafts."),
+        "ai_batch.conflict": (409, "The batch conflicts with current assessment data. Refresh and try again."),
+    }
+
+    def __init__(self, code):
+        self.code = code
+        self.status, self.detail = self.DETAILS[code]
+        super().__init__(code)
+
+
+def approve_ai_question_batch(assessment_id, actor, *, operation_id, drafts):
+    """Atomically insert an ordered MCQ batch or replay its committed receipt.
+
+    Lock order: Assessment -> Offering -> Skills (PK order) -> Skill links.
+    Assessment locking serializes retries, single approval, bank insertion and
+    publication. The DB unique key is a second guard, not a preflight-only check.
+    All request and dependency validation precedes the first Question insert.
+    No provider is called and draft IDs do not constitute proof of human review.
+    """
+    # Local imports avoid the existing serializers -> services dependency cycle.
+    from .serializers import AiQuestionBatchApproveRequestSerializer
+    from .serializers import AiQuestionBatchApproveResponseSerializer
+
+    if not getattr(actor, "is_authenticated", False) or not get_user_model().objects.filter(
+        pk=actor.pk, role=get_user_model().Role.TEACHER, is_active=True,
+    ).exists():
+        raise PermissionDenied
+    serializer = AiQuestionBatchApproveRequestSerializer(data={
+        "operation_id": str(operation_id), "drafts": drafts,
+    })
+    if not serializer.is_valid():
+        raise AiQuestionBatchApprovalError("ai_batch.invalid_request")
+    data = serializer.validated_data
+    fingerprint = sha256(json.dumps(
+        data["drafts"], sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    ).encode("utf-8")).hexdigest()
+
+    try:
+        with transaction.atomic():
+            # NO KEY UPDATE still serializes authoring/publication services,
+            # but permits FK KEY SHARE checks from existing manual authoring.
+            # Otherwise an uncommitted manual position insert could wait for
+            # this parent while this batch waits for its unique position key.
+            assessment = Assessment.objects.select_for_update(no_key=True).filter(
+                pk=assessment_id, created_by=actor, status=Assessment.Status.DRAFT,
+            ).first()
+            if assessment is None:
+                raise Http404
+            existing = AiQuestionBatchApproval.objects.filter(
+                actor=actor, assessment=assessment, operation_id=data["operation_id"],
+            ).first()
+            if existing is not None:
+                if existing.payload_fingerprint != fingerprint:
+                    raise AiQuestionBatchApprovalError("ai_batch.idempotency_conflict")
+                return existing.response_snapshot, False
+
+            if assessment.curriculum_subject_id is not None:
+                # Retained inactive offerings stay editable, as in single approval.
+                assessment.curriculum_subject = CurriculumSubject.objects.select_for_update(no_key=True).get(
+                    pk=assessment.curriculum_subject_id,
+                )
+            skill_ids = sorted({item["skill_id"] for item in data["drafts"]})
+            skills = list(Skill.objects.select_for_update(no_key=True).filter(pk__in=skill_ids).order_by("pk"))
+            if assessment.curriculum_subject_id is not None:
+                # At most three relevant links; legacy approvals need no links.
+                list(Skill.curriculum_subjects.through.objects.select_for_update().filter(
+                    skill_id__in=skill_ids,
+                    curriculumsubject_id=assessment.curriculum_subject_id,
+                ).order_by("pk"))
+            if len(skills) != len(skill_ids) or any(
+                not skill.is_active or not skill_is_compatible_with_assessment(assessment, skill)
+                for skill in skills
+            ):
+                raise AiQuestionBatchApprovalError("ai_batch.invalid_skill")
+
+            next_position = (assessment.questions.aggregate(latest=Max("position"))["latest"] or 0) + 1
+            questions = []
+            for position, item in enumerate(data["drafts"], start=next_position):
+                question = Question.objects.create(
+                    assessment=assessment, prompt=item["prompt"], points=item["points"],
+                    position=position,
+                )
+                Choice.objects.bulk_create([
+                    Choice(question=question, position=index, **choice)
+                    for index, choice in enumerate(item["choices"], start=1)
+                ])
+                QuestionSkill.objects.create(question=question, skill_id=item["skill_id"])
+                questions.append(question.pk)
+            created = list(Question.objects.filter(pk__in=questions).order_by("position", "pk").prefetch_related(
+                "choices", "skills", "accepted_answer_groups__alternatives", "rubric_criteria",
+            ))
+            snapshot = dict(AiQuestionBatchApproveResponseSerializer({
+                "operation_id": str(data["operation_id"]), "assessment_id": assessment.pk,
+                "questions": created,
+            }).data)
+            AiQuestionBatchApproval.objects.create(
+                actor=actor, assessment=assessment, operation_id=data["operation_id"],
+                payload_fingerprint=fingerprint, response_snapshot=snapshot,
+            )
+            return snapshot, True
+    except IntegrityError as exc:
+        # Outside atomic: a failed insert cannot leave a broken transaction or
+        # a success receipt behind. Normal duplicate calls serialize above.
+        raise AiQuestionBatchApprovalError("ai_batch.conflict") from exc
 
 
 QUESTION_BANK_INVALID_CODE = "question_bank.invalid"
