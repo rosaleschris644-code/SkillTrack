@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockLoadDetail = vi.fn();
@@ -85,6 +85,58 @@ beforeEach(() => {
 });
 
 describe("ParentReportDetailPage", () => {
+  it("shows one visible guide below approved valid skills without changing the supplied levels", async () => {
+    const detail = approvedDetail();
+    const longName = "LongUnbrokenSkillName".repeat(20);
+    detail.report.skill_breakdown.push({ skill_id: 2, skill_name: longName, earned: 1, possible: 8, percentage: 12, level: "Needs Improvement" });
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+    render(<ParentReportDetailPage requestId="41" />);
+    const guide = await screen.findByRole("region", { name: "Skill level guide" });
+    const list = screen.getByRole("list", { name: "Skill performance in this assessment" });
+    expect(guide).toBeVisible();
+    expect(guide.previousElementSibling).toBe(list);
+    expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
+    expect(within(list).getByText("Developing")).toBeInTheDocument();
+    expect(within(list).getByText("80%")).toBeInTheDocument();
+    expect(within(list).getByText("12%")).toBeInTheDocument();
+    expect(within(list).getByText("1 of 8 points")).toBeInTheDocument();
+    expect(within(list).getByRole("heading", { name: longName })).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
+    expect(mockDownloadPdf).not.toHaveBeenCalled();
+  });
+
+  it.each(["PENDING", "REJECTED"])("never exposes the guide or protected skills for %s, even if report data is supplied", async (status) => {
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: { ...approvedDetail(), status } });
+    render(<ParentReportDetailPage requestId="41" />);
+    await screen.findByText(status === "PENDING" ? "Pending" : "Rejected");
+    expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fractions")).not.toBeInTheDocument();
+    expect(screen.queryByText("80%")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download PDF" })).not.toBeInTheDocument();
+  });
+
+  it("omits the guide for an approved report with no skills", async () => {
+    const detail = approvedDetail();
+    detail.report.skill_breakdown = [];
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+    render(<ParentReportDetailPage requestId="41" />);
+    await screen.findByText("Sam Student");
+    expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
+  });
+
+  it("removes the approved guide when switching to a pending report request", async () => {
+    mockLoadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: approvedDetail() })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { ...BASE_DETAIL, id: 42, status: "PENDING", report: null } });
+    const view = render(<ParentReportDetailPage requestId="41" />);
+    await screen.findByRole("region", { name: "Skill level guide" });
+    view.rerender(<ParentReportDetailPage requestId="42" />);
+    expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
+    await screen.findByText("Pending");
+    expect(screen.queryByRole("region", { name: "Skill level guide" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
   it("shows only status for a PENDING request, never report contents", async () => {
     mockLoadDetail.mockResolvedValue({
       ok: true,
@@ -179,13 +231,13 @@ describe("ParentReportDetailPage", () => {
     expect(zeroBar).toHaveAttribute("aria-valuenow", "0");
     expect(zeroBar).toHaveAttribute("aria-valuetext", "0 of 5 points, 0%");
     expect(screen.getByText("0 of 5 points")).toBeInTheDocument();
-    expect(screen.getByText("Needs Improvement")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Skill performance in this assessment" })).getByText("Needs Improvement")).toBeInTheDocument();
 
     const fullBar = screen.getByRole("progressbar", { name: "Performance for Equivalent values" });
     expect(fullBar).toHaveAttribute("aria-valuenow", "100");
     expect(fullBar).toHaveAttribute("aria-valuetext", "5 of 5 points, 100%");
     expect(screen.getByText("5 of 5 points")).toBeInTheDocument();
-    expect(screen.getByText("Proficient")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Skill performance in this assessment" })).getByText("Proficient")).toBeInTheDocument();
     expect(screen.getByText(/does not represent lifetime mastery or progress over time/)).toBeInTheDocument();
   });
 
@@ -206,6 +258,7 @@ describe("ParentReportDetailPage", () => {
     expect(screen.queryByText("Over-scored")).not.toBeInTheDocument();
     expect(screen.queryByText("Mismatched percentage")).not.toBeInTheDocument();
     expect(screen.queryByText("Negative score")).not.toBeInTheDocument();
+    expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
   });
 
   it("renders no recommendation section when none is approved", async () => {

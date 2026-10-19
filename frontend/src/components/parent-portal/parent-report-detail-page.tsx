@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { SkillLevelGuide } from "@/components/assessments/skill-level-guide";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { SkillBreakdownEntry } from "@/lib/assessments/types";
@@ -409,7 +410,7 @@ export function ParentReportDetailPage({
                   className="rounded-2xl border border-sky-100 bg-card p-4 dark:border-sky-900/40 sm:p-5"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                    <h3 className="min-w-0 break-words font-semibold text-foreground">
+                    <h3 className="min-w-0 break-words font-semibold text-foreground [overflow-wrap:anywhere]">
                       {entry.skill_name}
                     </h3>
                     <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200">
@@ -442,6 +443,7 @@ export function ParentReportDetailPage({
                 </li>
               ))}
             </ul>
+            <SkillLevelGuide />
           </section>
         ) : null}
 

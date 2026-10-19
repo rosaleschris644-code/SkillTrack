@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { StudentAssessmentResult } from "@/components/assessments/student-assessment-result";
 import { TeacherResultDetailView } from "@/components/assessments/teacher-result-detail-view";
 import { TeacherResultList } from "@/components/assessments/teacher-result-list";
+import type { SubmissionResult, TeacherResultDetail } from "@/lib/assessments/types";
 
 const score = {
   earned_points: 2,
@@ -22,7 +24,97 @@ const skillBreakdown = [
   },
 ];
 
+function studentResult(): SubmissionResult {
+  return { id: 4, assignment_id: 5, assessment_id: 6, assessment_title: "Science quiz", status: "SCORED",
+    submitted_at: "2026-01-01T00:00:00Z", ...score, skill_breakdown: skillBreakdown, graded_essays: [] };
+}
+
+function teacherResult(): TeacherResultDetail {
+  return { ...studentResult(), student_id: 7, student_username: "student-one", student_first_name: "Student", student_last_name: "One",
+    attempt_number: 1, is_official: true, grading_pending: false, pending_answers: [] };
+}
+
 describe("assessment result presentation", () => {
+  it("shows one visible Student guide below multiple skills without recalculating backend percentages or labels", () => {
+    const longName = "LongUnbrokenSkillName".repeat(20);
+    render(<StudentAssessmentResult result={{ ...studentResult(), skill_breakdown: [
+      { ...skillBreakdown[0], earned: 1, possible: 8, percentage: 12, level: "Needs Improvement" },
+      { ...skillBreakdown[0], skill_id: 9, skill_name: longName, earned: 8, possible: 10, percentage: 80, level: "Developing" },
+    ] }} />);
+    const guide = screen.getByRole("region", { name: "Skill level guide" });
+    expect(guide).toBeVisible();
+    expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
+    expect(guide.previousElementSibling).toContainElement(screen.getByRole("heading", { name: longName }));
+    expect(screen.getByText("1 of 8 points (12%)")).toBeInTheDocument();
+    expect(screen.getByText("8 of 10 points (80%)")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { name: longName });
+    expect(heading).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    // Deliberately preserve the supplied label rather than deriving it from 80%.
+    expect(within(heading.parentElement!).getByText("Developing")).toBeInTheDocument();
+  });
+
+  it("omits the Student guide when no skill results exist", () => {
+    render(<StudentAssessmentResult result={{ ...studentResult(), skill_breakdown: [] }} />);
+    expect(screen.queryByRole("region", { name: "Skill level guide" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to assigned assessments" })).toHaveAttribute("href", "/workspace/assigned");
+  });
+
+  it("keeps the Teacher guide in a default-collapsed native disclosure below finalized skills", async () => {
+    const user = userEvent.setup();
+    render(<TeacherResultDetailView result={teacherResult()} />);
+    const summary = screen.getByText("How skill levels are assigned");
+    const details = summary.closest("details")!;
+    expect(summary.tagName).toBe("SUMMARY");
+    expect(details).not.toHaveAttribute("open");
+    expect(screen.getByRole("region", { name: "Skill level guide" })).not.toBeVisible();
+    expect(details.previousElementSibling).toContainElement(screen.getByRole("heading", { name: "Evidence" }));
+    summary.focus();
+    expect(summary).toHaveFocus();
+    // Native summary Enter/Space activation requires browser QA, not JSDOM.
+    await user.click(summary);
+    expect(details).toHaveAttribute("open");
+    expect(screen.getByRole("region", { name: "Skill level guide" })).toBeVisible();
+    expect(screen.getByText("2 of 3 points (67%)")).toBeInTheDocument();
+    await user.click(summary);
+    expect(details).not.toHaveAttribute("open");
+    expect(screen.getByRole("region", { name: "Skill level guide" })).not.toBeVisible();
+    expect(summary).toHaveFocus();
+  });
+
+  it.each([true, false])("omits the Teacher guide for grading pending=%s when no finalized skills are available", (gradingPending) => {
+    render(<TeacherResultDetailView result={{ ...teacherResult(), grading_pending: gradingPending,
+      status: gradingPending ? "SUBMITTED" : "SCORED", percentage: gradingPending ? null : 67,
+      skill_breakdown: gradingPending ? skillBreakdown : [] }} />);
+    expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
+    expect(screen.queryByText("How skill levels are assigned")).not.toBeInTheDocument();
+    if (gradingPending) expect(screen.getByText("Awaiting teacher review")).toBeInTheDocument();
+  });
+
+  it.each(["Student", "Teacher"])("keeps %s essay rubrics and feedback distinct from the shared guide across multiple long-named skills", async (role) => {
+    const longName = "LongUnbrokenSkillName".repeat(20);
+    const result: SubmissionResult = { ...studentResult(), earned_points: 4, total_points: 5, percentage: 80,
+      skill_breakdown: [
+        { skill_id: 8, skill_name: "Evidence", earned: 4, possible: 5, percentage: 80, level: "Proficient" },
+        { skill_id: 9, skill_name: longName, earned: 4, possible: 5, percentage: 80, level: "Proficient" },
+      ],
+      graded_essays: [{ id: 20, question_id: 30, question_prompt: "Explain your conclusion.", question_points: 5,
+        text_response: "My conclusion.", points_awarded: 4, teacher_feedback: "Support your conclusion with an example.",
+        reviewed_at: "2026-01-02T00:00:00Z", rubric_scores: [{ criterion_id: 40, position: 1,
+          title: "Reasoning", description: "Explains clearly.", max_points: 5, points_awarded: 4 }] }],
+    };
+    render(role === "Student" ? <StudentAssessmentResult result={result} /> : <TeacherResultDetailView result={{ ...teacherResult(), ...result }} />);
+    const essaySection = screen.getByRole("heading", { name: role === "Student" ? "Essay grading" : "Reviewed essay grading" }).closest("section")!;
+    expect(within(essaySection).getByText("Reasoning")).toBeInTheDocument();
+    expect(within(essaySection).getByText("4 / 5")).toBeInTheDocument();
+    expect(within(essaySection).getByText("Support your conclusion with an example.")).toBeInTheDocument();
+    expect(within(essaySection).queryByText("Skill level guide")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: longName })).toHaveClass("[overflow-wrap:anywhere]");
+    if (role === "Teacher") await userEvent.setup().click(screen.getByText("How skill levels are assigned"));
+    expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Skill level guide" })).toBeVisible();
+  });
+
   it("presents a student score, percentage, and existing skill breakdown clearly", () => {
     render(
       <StudentAssessmentResult
@@ -42,7 +134,7 @@ describe("assessment result presentation", () => {
 
     expect(screen.getByText("Score")).toBeInTheDocument();
     expect(screen.getByText("2 / 3")).toBeInTheDocument();
-    expect(screen.getByText("Percentage")).toBeInTheDocument();
+    expect(screen.getByText("Percentage", { selector: "dt" })).toBeInTheDocument();
     expect(screen.getByText("67%")).toBeInTheDocument();
     expect(screen.getByText("Evidence")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Essay grading" })).not.toBeInTheDocument();
@@ -104,6 +196,7 @@ describe("assessment result presentation", () => {
     expect(screen.getByRole("heading", { name: "Teacher feedback" })).toBeInTheDocument();
     expect(screen.getByText("Strong reasoning. Add a final example.")).toBeInTheDocument();
     expect(screen.queryByText("My conclusion.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skill level guide" })).not.toBeInTheDocument();
   });
 
   it("handles finalized Essay grading without written feedback", () => {

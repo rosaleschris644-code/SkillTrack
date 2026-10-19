@@ -1,6 +1,7 @@
 import { Award, CircleCheck } from "lucide-react";
 import Link from "next/link";
 
+import { SkillLevelGuide } from "@/components/assessments/skill-level-guide";
 import { Card, CardContent } from "@/components/ui/card";
 import type { SkillLevel, SubmissionResult } from "@/lib/assessments/types";
 
@@ -131,8 +132,8 @@ export function StudentAssessmentResult({
                 className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40"
               >
                 <CardContent className="p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <h3 className="font-semibold text-foreground">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <h3 className="min-w-0 flex-1 break-words font-semibold text-foreground [overflow-wrap:anywhere]">
                       {entry.skill_name}
                     </h3>
                     <span
@@ -151,6 +152,7 @@ export function StudentAssessmentResult({
               </Card>
             ))}
           </div>
+          <SkillLevelGuide />
         </section>
       ) : null}
 

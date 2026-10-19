@@ -1,5 +1,6 @@
 import { Award } from "lucide-react";
 
+import { SkillLevelGuide } from "@/components/assessments/skill-level-guide";
 import { Card, CardContent } from "@/components/ui/card";
 import type { SkillLevel, TeacherResultDetail } from "@/lib/assessments/types";
 
@@ -159,8 +160,8 @@ export function TeacherResultDetailView({
                 className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40"
               >
                 <CardContent className="p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <h3 className="font-semibold text-foreground">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <h3 className="min-w-0 flex-1 break-words font-semibold text-foreground [overflow-wrap:anywhere]">
                       {entry.skill_name}
                     </h3>
                     <span
@@ -179,6 +180,12 @@ export function TeacherResultDetailView({
               </Card>
             ))}
           </div>
+          <details className="mt-4 min-w-0">
+            <summary className="w-fit max-w-full cursor-pointer rounded-lg px-2 py-2 text-sm font-medium text-sky-800 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-sky-300">
+              How skill levels are assigned
+            </summary>
+            <SkillLevelGuide />
+          </details>
         </section>
       ) : null}
     </div>
