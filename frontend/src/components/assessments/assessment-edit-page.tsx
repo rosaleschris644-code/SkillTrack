@@ -24,6 +24,7 @@ import {
 import type {
   AssessmentDetail,
   AssessmentValidationReport,
+  QuestionRecord,
 } from "@/lib/assessments/types";
 
 function editLoadError(status: number): string {
@@ -77,7 +78,7 @@ export function AssessmentEditPage({
   const router = useRouter();
   const assessmentId = parseAssessmentRouteId(rawAssessmentId);
   const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(assessmentId));
   const [requestVersion, setRequestVersion] = useState(0);
   const [successMessage, setSuccessMessage] = useState<string | null>(
@@ -92,6 +93,13 @@ export function AssessmentEditPage({
   >(null);
   const [manualSkillRetry, setManualSkillRetry] = useState(0);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [batchLocked, setBatchLocked] = useState(false);
+  const batchRefreshControllerRef = useRef<AbortController | null>(null);
+  const activeAssessmentIdRef = useRef(assessmentId);
+  useEffect(() => {
+    activeAssessmentIdRef.current = assessmentId;
+    return () => batchRefreshControllerRef.current?.abort();
+  }, [assessmentId]);
   const [publishReport, setPublishReport] =
     useState<AssessmentValidationReport | null>(null);
   const [publishFailure, setPublishFailure] = useState<string | null>(null);
@@ -127,8 +135,10 @@ export function AssessmentEditPage({
         }
         if (result.ok && result.data.status === "DRAFT") {
           setAssessment(result.data);
+          setLoadError(null);
         } else {
-          setLoadError(editLoadError(result.ok ? 404 : result.status));
+          const status = result.ok ? 404 : result.status;
+          setLoadError({ status, message: editLoadError(status) });
         }
       })
       .catch((reason: unknown) => {
@@ -139,7 +149,7 @@ export function AssessmentEditPage({
         ) {
           return;
         }
-        setLoadError(editLoadError(0));
+        setLoadError({ status: 0, message: editLoadError(0) });
       })
       .finally(() => {
         if (!controller.signal.aborted && generationRef.current === generation) {
@@ -201,7 +211,7 @@ export function AssessmentEditPage({
   ]);
 
   async function handlePublish() {
-    if (!assessment || publishingRef.current) {
+    if (!assessment || publishingRef.current || batchLocked) {
       return;
     }
 
@@ -234,6 +244,31 @@ export function AssessmentEditPage({
     }
   }
 
+  async function handleBatchAdded(targetId: number, count: number): Promise<QuestionRecord[] | null> {
+    if (!assessmentId || targetId !== assessmentId || activeAssessmentIdRef.current !== targetId) return null;
+    batchRefreshControllerRef.current?.abort();
+    const controller = new AbortController();
+    batchRefreshControllerRef.current = controller;
+    const generation = ++generationRef.current;
+    try {
+      const result = await loadAssessment(assessmentId, controller.signal);
+      if (controller.signal.aborted || activeAssessmentIdRef.current !== assessmentId ||
+          generation !== generationRef.current || !result.ok || result.data.id !== assessmentId ||
+          result.data.status !== "DRAFT") return null;
+      setAssessment(result.data);
+      setLoadError(null);
+      setSuccessMessage(`${count} question${count === 1 ? "" : "s"} added. Assessment refreshed.`);
+      setPublishReport(null);
+      setPublishFailure(null);
+      return result.data.questions;
+    } catch { return null; }
+  }
+
+  // A transient background failure must not unmount the assistant: its frozen
+  // operation may already have committed and is needed for an idempotent retry.
+  // Initial loads and authorization/non-DRAFT failures still fail closed.
+  const recoverableRefreshError = assessment?.id === assessmentId && loadError !== null &&
+    (loadError.status === 0 || loadError.status >= 500);
   let content: React.ReactNode;
   if (isLoading) {
     content = (
@@ -249,7 +284,7 @@ export function AssessmentEditPage({
         Loading assessment details.
       </div>
     );
-  } else if (loadError || !assessment) {
+  } else if (!assessment || (loadError && !recoverableRefreshError)) {
     content = (
       <section
         data-assessment-unavailable
@@ -261,7 +296,7 @@ export function AssessmentEditPage({
           <div>
             <h2 className="font-semibold">Draft unavailable</h2>
             <p className="mt-1 text-sm leading-6">
-              {loadError ??
+              {loadError?.message ??
                 "This draft assessment is unavailable or no longer editable."}
             </p>
           </div>
@@ -298,6 +333,17 @@ export function AssessmentEditPage({
         : null;
     content = (
       <div className="grid gap-6">
+        {recoverableRefreshError ? (
+          <section role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+            <p>{loadError?.message}</p>
+            <p className="mt-1">The last loaded draft and batch retry information have been kept. Resolve any pending batch before retrying this refresh.</p>
+            <Button type="button" variant="outline" disabled={batchLocked} className="mt-3"
+              onClick={() => {
+                setLoadError(null);
+                setRequestVersion((value) => value + 1);
+              }}>Retry draft refresh</Button>
+          </section>
+        ) : null}
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
           <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
             {successMessage ? (
@@ -368,7 +414,7 @@ export function AssessmentEditPage({
                 </p>
               ) : null}
             </section>
-            <div className="mt-6">
+            <fieldset disabled={batchLocked} className="mt-6 min-w-0">
               <AssessmentMetadataForm
                 key={assessment.id}
                 mode="edit"
@@ -387,7 +433,7 @@ export function AssessmentEditPage({
                   setSuccessMessage("Assessment details saved.");
                 }}
               />
-            </div>
+            </fieldset>
           </section>
 
           <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
@@ -433,6 +479,8 @@ export function AssessmentEditPage({
             setManualSkillRetry((value) => value + 1);
           }}
           curriculumContext={curriculumContext}
+          onBatchAdded={(count) => handleBatchAdded(assessment.id, count)}
+          onBatchLockChange={setBatchLocked}
           onQuestionAdded={() => {
             setSuccessMessage("Question added.");
             setPublishReport(null);
@@ -441,6 +489,8 @@ export function AssessmentEditPage({
           }}
         />
 
+        {batchLocked ? <p role="status" className="text-sm text-muted-foreground">Resolve the reviewed-question batch before changing assessment content or publishing.</p> : null}
+        <fieldset disabled={batchLocked} className="min-w-0">
         <AssessmentQuestionAuthoring
           assessment={assessment}
           availableSkills={manualSkillsForCurrentContext}
@@ -463,6 +513,7 @@ export function AssessmentEditPage({
           publishReport={publishReport}
           publishError={publishFailure}
         />
+        </fieldset>
       </div>
     );
   }

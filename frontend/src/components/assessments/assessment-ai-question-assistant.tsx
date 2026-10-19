@@ -19,6 +19,7 @@ import type { SkillRecord } from "@/lib/academics/types";
 import type { SkillLoadState } from "@/components/assessments/assessment-question-editor";
 import {
   approveAiQuestionDraft,
+  approveAiQuestionBatch,
   generateAssessmentQuestionDraftsFromDocument,
   generateAiQuestionDrafts,
 } from "@/lib/assessments/client";
@@ -26,6 +27,8 @@ import { saveQuestionToBank } from "@/lib/assessments/question-bank-client";
 import {
   AI_QUESTION_DRAFT_COUNTS,
   AI_QUESTION_DRAFT_DIFFICULTIES,
+  parseAiQuestionBatchInput,
+  type AiQuestionBatchInput,
   type AiQuestionDraft,
   type AiQuestionDraftApiError,
   type AiQuestionDraftChoice,
@@ -219,6 +222,7 @@ interface DraftForm {
   skillName: string;
   choices: AiQuestionDraftChoice[];
   editing: boolean;
+  reviewOpened: boolean;
 }
 
 function toDraftForm(draft: AiQuestionDraft, source: AiQuestionDraftSource): DraftForm {
@@ -233,6 +237,7 @@ function toDraftForm(draft: AiQuestionDraft, source: AiQuestionDraftSource): Dra
     skillName: draft.skill.name,
     choices: draft.choices.map((choice) => ({ ...choice })),
     editing: false,
+    reviewOpened: false,
   };
 }
 
@@ -244,7 +249,25 @@ function canSubmitDraft(draft: DraftForm): boolean {
   if (draft.choices.length !== 4) return false;
   if (draft.choices.some((choice) => !choice.text.trim())) return false;
   if (draft.choices.filter((choice) => choice.is_correct).length !== 1) return false;
-  return true;
+  return parseAiQuestionBatchInput({ operation_id: "00000000-0000-4000-8000-000000000000",
+    drafts: [draftPayload(draft)] }) !== null;
+}
+
+function draftPayload(draft: DraftForm) {
+  return { draft_id: draft.draftId, prompt: draft.prompt.trim(), points: draft.points,
+    skill_id: draft.skillId, choices: draft.choices.map((choice) => ({
+      text: choice.text.trim(), is_correct: choice.is_correct,
+    })) };
+}
+
+interface BatchOperation {
+  assessmentId: number;
+  contextKey: string;
+  input: AiQuestionBatchInput;
+  drafts: DraftForm[];
+  state: "confirm" | "pending" | "uncertain" | "conflict" | "confirmed" | "rejected";
+  error: string | null;
+  questionIds?: number[];
 }
 
 type PendingAction =
@@ -284,6 +307,8 @@ interface AssessmentAiQuestionAssistantProps {
   onRetrySkillLoad: () => void;
   curriculumContext: AssessmentCurriculumContext | null;
   onQuestionAdded: (question: QuestionRecord) => void;
+  onBatchAdded?: (count: number) => Promise<QuestionRecord[] | null>;
+  onBatchLockChange?: (locked: boolean) => void;
 }
 
 export interface AssessmentCurriculumContext {
@@ -302,6 +327,8 @@ export function AssessmentAiQuestionAssistant({
   onRetrySkillLoad,
   curriculumContext,
   onQuestionAdded,
+  onBatchAdded,
+  onBatchLockChange,
 }: AssessmentAiQuestionAssistantProps) {
   const [mode, setMode] = useState<QuestionDraftMode>("topic");
   const [availability, setAvailability] = useState<AssistantAvailability>("Not checked");
@@ -330,6 +357,46 @@ export function AssessmentAiQuestionAssistant({
     ApprovedQuestionBankSave[]
   >([]);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [reviewed, setReviewed] = useState<Record<string, string>>({});
+  const [batch, setBatch] = useState<BatchOperation | null>(null);
+  const [batchSuccess, setBatchSuccess] = useState<string | null>(null);
+  const batchRef = useRef<BatchOperation | null>(null);
+  const approvalLockRef = useRef(false);
+  const batchBusyRef = useRef(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const batchTriggerRef = useRef<HTMLButtonElement>(null);
+  const batchConfirmRef = useRef<HTMLButtonElement>(null);
+  const batchSuccessRef = useRef<HTMLParagraphElement>(null);
+  const assistantHeadingRef = useRef<HTMLHeadingElement>(null);
+  const contextKey = JSON.stringify([assessmentId, curriculumContext,
+    availableSkills.map((skill) => skill.id), skillLoadState]);
+  const [reviewContextKey, setReviewContextKey] = useState(contextKey);
+  if (reviewContextKey !== contextKey) {
+    setReviewContextKey(contextKey);
+    setReviewed({});
+    setBatchSuccess(null);
+    if (batch?.state === "confirm") setBatch(null);
+  }
+  const currentContextRef = useRef(contextKey);
+  const currentAssessmentRef = useRef(assessmentId);
+  useEffect(() => {
+    currentContextRef.current = contextKey;
+    currentAssessmentRef.current = assessmentId;
+    if (batchRef.current?.state === "confirm" && batchRef.current.contextKey !== contextKey) {
+      batchRef.current = null;
+    }
+  }, [contextKey, assessmentId]);
+  useEffect(() => {
+    onBatchLockChange?.(batch !== null);
+    return () => onBatchLockChange?.(false);
+  }, [batch, onBatchLockChange]);
+  useEffect(() => {
+    if (batch?.state === "confirm") batchConfirmRef.current?.focus();
+    if (!batch || batch.state === "confirm") return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [batch]);
 
   const mountedRef = useRef(true);
   const modeRef = useRef<QuestionDraftMode>("topic");
@@ -380,9 +447,9 @@ export function AssessmentAiQuestionAssistant({
     ? skillId
     : defaultSkillId;
 
-  const disabled = pendingAction !== null;
+  const disabled = pendingAction !== null || batch !== null;
   const documentControlsDisabled =
-    pendingAction?.kind === "add" || pendingAction?.kind === "save-to-bank";
+    batch !== null || pendingAction?.kind === "add" || pendingAction?.kind === "save-to-bank";
   const skillLoadBlocked =
     skillLoadState !== "loaded" || availableSkills.length === 0;
   const canGenerate =
@@ -425,6 +492,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function changeMode(nextMode: QuestionDraftMode) {
+    if (batchRef.current) return;
     if (nextMode === modeRef.current) return;
 
     topicGenerationVersionRef.current += 1;
@@ -448,6 +516,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function handleDocumentFileChange(file: File | null) {
+    if (batchRef.current) return;
     resetDocumentContext(
       "Previous generated questions were cleared for the new file.",
     );
@@ -467,6 +536,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function changeDocumentSkill(value: string) {
+    if (batchRef.current) return;
     if (value === selectedSkillId) return;
     resetDocumentContext(
       "Previous generated questions were cleared because the Skill changed.",
@@ -475,6 +545,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function changeDocumentDifficulty(value: AiQuestionDraftDifficulty) {
+    if (batchRef.current) return;
     if (value === difficulty) return;
     resetDocumentContext(
       "Previous generated questions were cleared because the difficulty changed.",
@@ -483,6 +554,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function changeDocumentCount(value: AiQuestionDraftCount) {
+    if (batchRef.current) return;
     if (value === count) return;
     resetDocumentContext(
       "Previous generated questions were cleared because the question count changed.",
@@ -491,7 +563,9 @@ export function AssessmentAiQuestionAssistant({
   }
 
   async function runGenerate() {
-    if (pendingAction || topicGenerationControllerRef.current) return;
+    if (pendingAction || batchRef.current || approvalLockRef.current || topicGenerationControllerRef.current) return;
+    setReviewed({});
+    setBatchSuccess(null);
     const trimmedTopic = topic.trim();
     const parsedSkillId = Number(selectedSkillId);
     if (!trimmedTopic || !Number.isInteger(parsedSkillId) || parsedSkillId < 1) {
@@ -567,6 +641,7 @@ export function AssessmentAiQuestionAssistant({
   async function runDocumentGenerate() {
     if (
       pendingAction ||
+      batchRef.current ||
       documentGenerationControllerRef.current ||
       !documentFile
     ) {
@@ -586,6 +661,8 @@ export function AssessmentAiQuestionAssistant({
     documentGenerationControllerRef.current = controller;
     setAvailability("Not checked");
     setPendingAction({ kind: "generate-document" });
+    setReviewed({});
+    setBatchSuccess(null);
     setGenerateError(null);
     setDocumentResetMessage(null);
 
@@ -649,6 +726,7 @@ export function AssessmentAiQuestionAssistant({
     if (
       modeRef.current !== "document" ||
       pendingAction ||
+      batchRef.current ||
       regenerationControllersRef.current.has(draftId) ||
       !documentFile
     ) {
@@ -656,6 +734,7 @@ export function AssessmentAiQuestionAssistant({
     }
     const target = drafts.find((draft) => draft.draftId === draftId);
     if (!target) return;
+    invalidateReview(draftId);
 
     const parsedSkillId = target.skillId;
     const contextVersion = documentContextVersionRef.current;
@@ -760,9 +839,10 @@ export function AssessmentAiQuestionAssistant({
   }
 
   async function handleAdd(draftId: string) {
-    if (pendingAction) return;
+    if (pendingAction || batchRef.current || approvalLockRef.current || bankSavePendingRef.current) return;
     const draft = drafts.find((item) => item.draftId === draftId);
     if (!draft) return;
+    approvalLockRef.current = true;
 
     setPendingAction({ kind: "add", draftId });
     setAddErrors((prev) => {
@@ -819,6 +899,7 @@ export function AssessmentAiQuestionAssistant({
         }));
       }
     } finally {
+      approvalLockRef.current = false;
       if (mountedRef.current) {
         setPendingAction(null);
       }
@@ -826,7 +907,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   async function handleSaveToBank(questionId: number) {
-    if (bankSavePendingRef.current || pendingAction) return;
+    if (bankSavePendingRef.current || pendingAction || batchRef.current || approvalLockRef.current) return;
     const candidate = approvedQuestions.find(
       (item) =>
         item.assessmentId === assessmentId &&
@@ -925,7 +1006,8 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function handleDiscard(draftId: string) {
-    if (pendingAction) return;
+    if (pendingAction || batchRef.current) return;
+    invalidateReview(draftId);
     const regeneration = regenerationControllersRef.current.get(draftId);
     if (regeneration) {
       regeneration.abort();
@@ -951,12 +1033,17 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function updateDraft(draftId: string, patch: Partial<DraftForm>) {
+    if (batchRef.current) return;
+    invalidateReview(draftId);
     setDrafts((prev) =>
-      prev.map((item) => (item.draftId === draftId ? { ...item, ...patch } : item)),
+      prev.map((item) => (item.draftId === draftId ? { ...item, ...patch,
+        reviewOpened: patch.editing === true || item.reviewOpened } : item)),
     );
   }
 
   function updateChoiceText(draftId: string, index: number, text: string) {
+    if (batchRef.current) return;
+    invalidateReview(draftId);
     setDrafts((prev) =>
       prev.map((item) => {
         if (item.draftId !== draftId) return item;
@@ -969,6 +1056,8 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function setCorrectChoice(draftId: string, index: number) {
+    if (batchRef.current) return;
+    invalidateReview(draftId);
     setDrafts((prev) =>
       prev.map((item) => {
         if (item.draftId !== draftId) return item;
@@ -982,6 +1071,8 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function cancelEditing(draftId: string) {
+    if (batchRef.current) return;
+    invalidateReview(draftId);
     const original = originalsRef.current.get(draftId);
     if (!original) {
       updateDraft(draftId, { editing: false });
@@ -994,6 +1085,97 @@ export function AssessmentAiQuestionAssistant({
     );
   }
 
+  function invalidateReview(draftId: string) {
+    setReviewed((current) => { const next = { ...current }; delete next[draftId]; return next; });
+  }
+  function reviewSignature(draft: DraftForm) {
+    return JSON.stringify([contextKey, draftPayload(draft), draft.explanation, draft.difficulty]);
+  }
+  const eligible = drafts.filter((draft) => !skillLoadBlocked &&
+    availableSkills.some((skill) => skill.id === draft.skillId) &&
+    canSubmitDraft(draft) && !regeneratingDraftIds.has(draft.draftId) &&
+    (draft.source !== "RULE_BASED" || draft.reviewOpened) && reviewed[draft.draftId] === reviewSignature(draft));
+
+  function updateBatch(operation: BatchOperation | null) {
+    batchRef.current = operation;
+    setBatch(operation);
+  }
+  function prepareBatch() {
+    if (pendingAction || approvalLockRef.current || batchRef.current ||
+        bankSavePendingRef.current || topicGenerationControllerRef.current || documentGenerationControllerRef.current ||
+        regenerationControllersRef.current.size || eligible.length < 1 || eligible.length > 3) return;
+    const input = parseAiQuestionBatchInput({ operation_id: crypto.randomUUID(), drafts: eligible.map(draftPayload) });
+    if (!input) return;
+    updateBatch({ assessmentId, contextKey, input, drafts: eligible, state: "confirm", error: null });
+    setBatchSuccess(null);
+  }
+  async function submitBatch() {
+    const operation = batchRef.current;
+    if (!operation || batchBusyRef.current || approvalLockRef.current || bankSavePendingRef.current || pendingAction) return;
+    if (operation.assessmentId !== assessmentId) return;
+    if (operation.state === "confirm" && (operation.contextKey !== currentContextRef.current ||
+        operation.input.drafts.some((item) => !eligible.some((draft) => draft.draftId === item.draft_id)))) {
+      updateBatch(null);
+      return;
+    }
+    batchBusyRef.current = true;
+    setBatchBusy(true);
+    const controller = new AbortController();
+    try {
+      let confirmed = operation;
+      if (operation.state !== "confirmed") {
+        updateBatch({ ...operation, state: "pending", error: null });
+        const result = await approveAiQuestionBatch(operation.assessmentId, operation.input, controller.signal);
+        if (!mountedRef.current) return;
+        if (!result.ok) {
+          const rejected = result.status === 400 && result.error?.code.startsWith("ai_batch.");
+          const message = result.status === 401 ? "Your session expired. Sign in, then retry this same operation."
+            : result.status === 403 || result.status === 404 ? "Access or draft status changed. Keep this operation and restore access before retrying."
+            : rejected ? "The server rejected this batch without adding questions. Retry the same operation or return to review and recheck the Skills and content."
+            : result.status === 409 ? "The operation conflicts with current data. Retry only this same operation; do not submit a replacement batch."
+            : "The outcome is not confirmed. Keep this page open and retry the same operation; questions may already have been added.";
+          updateBatch({ ...operation, state: rejected ? "rejected" : result.status === 409 ? "conflict" : "uncertain", error: message });
+          return;
+        }
+        confirmed = { ...operation, state: "confirmed", questionIds: result.data.questions.map((question) => question.id), error: null };
+        updateBatch(confirmed);
+      }
+      if (currentAssessmentRef.current !== operation.assessmentId) {
+        updateBatch({ ...confirmed, error: "This confirmed operation belongs to another assessment. Return to that assessment to reconcile it." });
+        return;
+      }
+      // Never insert receipt snapshots into the editor or Question Bank UI.
+      const currentQuestions = await onBatchAdded?.(operation.input.drafts.length);
+      if (!mountedRef.current) return;
+      if (!currentQuestions) {
+        updateBatch({ ...confirmed, error: "The batch was confirmed, but the assessment could not be refreshed. Retry assessment refresh; do not add again." });
+        return;
+      }
+      const ids = new Set(confirmed.questionIds);
+      setApprovedQuestions((current) => [...current.filter((item) => !ids.has(item.question.id)),
+        ...currentQuestions.filter((question) => ids.has(question.id)).map((question) => ({
+          assessmentId: operation.assessmentId, question,
+          difficulty: operation.drafts[confirmed.questionIds!.indexOf(question.id)].difficulty,
+          creationRequestId: crypto.randomUUID(), state: "ready" as const, error: null,
+        }))]);
+      const submitted = new Set(operation.input.drafts.map((draft) => draft.draft_id));
+      setDrafts((current) => current.filter((draft) => !submitted.has(draft.draftId)));
+      submitted.forEach((id) => originalsRef.current.delete(id));
+      setReviewed({});
+      const addedCount = operation.input.drafts.length;
+      setBatchSuccess(`${addedCount} question${addedCount === 1 ? "" : "s"} added in one confirmed operation. Assessment refreshed.`);
+      updateBatch(null);
+      requestAnimationFrame(() => { if (mountedRef.current) batchSuccessRef.current?.focus(); });
+    } catch {
+      if (mountedRef.current) updateBatch({ ...(batchRef.current ?? operation),
+        state: batchRef.current?.state === "confirmed" ? "confirmed" : "uncertain",
+        error: "The outcome or refresh could not be confirmed. Keep this page open and retry the same operation." });
+    } finally {
+      batchBusyRef.current = false;
+      if (mountedRef.current) setBatchBusy(false);
+    }
+  }
+
   return (
     <section
       aria-labelledby="ai-question-assistant-heading"
@@ -1001,6 +1183,8 @@ export function AssessmentAiQuestionAssistant({
     >
       <h2
         id="ai-question-assistant-heading"
+        ref={assistantHeadingRef}
+        tabIndex={-1}
         className="flex items-center gap-2 text-xl font-semibold text-foreground"
       >
         <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
@@ -1436,6 +1620,48 @@ export function AssessmentAiQuestionAssistant({
       ) : null}
 
       {drafts.length > 0 ? (
+        <div className="mt-4 space-y-3 border-y border-border py-4">
+          <p className="text-sm text-muted-foreground">{eligible.length} reviewed questions eligible. Review acknowledgments are not factual verification.</p>
+          <p className="text-sm text-muted-foreground">Review each prompt, choices, correct answer, points and Skill before checking its box. Edits clear acknowledgment.</p>
+          <Button ref={batchTriggerRef} type="button" disabled={disabled || eligible.length === 0 || regeneratingDraftIds.size > 0}
+            className="min-h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            onClick={prepareBatch}>Add All Reviewed to Assessment</Button>
+          {batchSuccess ? <p ref={batchSuccessRef} tabIndex={-1} role="status">{batchSuccess}</p> : null}
+        </div>
+      ) : batchSuccess ? <p ref={batchSuccessRef} tabIndex={-1} role="status" className="mt-4 text-sm">{batchSuccess}</p> : null}
+      {batch ? (
+        <div role={batch.state === "confirm" ? "group" : "status"} aria-label="Reviewed question batch" className="mt-4 space-y-3 rounded-xl border border-border bg-muted/40 p-4">
+          {batch.state === "confirm" ? <>
+            <p>Add {batch.input.drafts.length} reviewed questions to this assessment in one atomic operation? Unreviewed questions are excluded.</p>
+            <Button ref={batchConfirmRef} type="button" className="min-h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+              onClick={() => void submitBatch()}>Confirm add reviewed questions</Button>
+            <Button type="button" variant="outline" onClick={() => {
+              updateBatch(null);
+              requestAnimationFrame(() => { if (mountedRef.current) batchTriggerRef.current?.focus(); });
+            }}>Cancel batch</Button>
+          </> : <>
+            <p>{batch.state === "pending" ? `Adding ${batch.input.drafts.length} questions atomically…`
+              : batch.state === "confirmed" && batchBusy ? "Batch confirmed. Refreshing the authoritative assessment…"
+              : "Keep this page open until the operation and assessment refresh are resolved. Leaving this page can lose its retry information."}</p>
+            {batch.error ? <p role="alert">{batch.error}</p> : null}
+            <Button type="button" disabled={batch.state === "pending" || batchBusy || batch.assessmentId !== assessmentId}
+              onClick={() => void submitBatch()}>{batch.state === "confirmed" ? "Retry assessment refresh" : "Retry same batch operation"}</Button>
+            {batch.state === "rejected" ? <Button type="button" variant="outline" disabled={batchBusy}
+              onClick={() => {
+                setReviewed({});
+                updateBatch(null);
+                onRetrySkillLoad();
+                requestAnimationFrame(() => {
+                  if (mountedRef.current && assistantHeadingRef.current?.isConnected) {
+                    assistantHeadingRef.current.focus();
+                  }
+                });
+              }}>Return to review — no questions added</Button> : null}
+          </>}
+        </div>
+      ) : null}
+
+      {drafts.length > 0 ? (
         <ul className="mt-4 min-w-0 space-y-3">
           {drafts.map((draft) => (
             <li key={draft.draftId}>
@@ -1453,6 +1679,15 @@ export function AssessmentAiQuestionAssistant({
                   null
                 }
                 canSubmit={canSubmitDraft(draft)}
+                reviewed={reviewed[draft.draftId] === reviewSignature(draft)}
+                canReview={canSubmitDraft(draft) && !skillLoadBlocked &&
+                  availableSkills.some((skill) => skill.id === draft.skillId) &&
+                  (draft.source !== "RULE_BASED" || draft.reviewOpened)}
+                onReview={(checked) => {
+                  if (batchRef.current) return;
+                  if (checked) setReviewed((current) => ({ ...current, [draft.draftId]: reviewSignature(draft) }));
+                  else invalidateReview(draft.draftId);
+                }}
                 onEdit={() => updateDraft(draft.draftId, { editing: true })}
                 onCancelEdit={() => cancelEditing(draft.draftId)}
                 onDiscard={() => handleDiscard(draft.draftId)}
@@ -1551,6 +1786,9 @@ interface DraftCardProps {
   disabled: boolean;
   error: string | null;
   canSubmit: boolean;
+  reviewed: boolean;
+  canReview: boolean;
+  onReview: (checked: boolean) => void;
   onEdit: () => void;
   onCancelEdit: () => void;
   onDiscard: () => void;
@@ -1570,6 +1808,9 @@ function DraftCard({
   disabled,
   error,
   canSubmit,
+  reviewed,
+  canReview,
+  onReview,
   onEdit,
   onCancelEdit,
   onDiscard,
@@ -1587,6 +1828,13 @@ function DraftCard({
   const requiresReviewBeforeAdd = source === "RULE_BASED";
   return (
     <div className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+      <label className="mb-4 flex items-start gap-3 text-sm leading-6">
+        <input type="checkbox" className="mt-1 size-4 shrink-0 accent-sky-800 focus-visible:outline-2 focus-visible:outline-sky-500 dark:accent-sky-400"
+          aria-label={`I reviewed this question for bulk addition: ${draft.prompt}`}
+          checked={reviewed} disabled={disabled || regenerating || !canReview}
+          onChange={(event) => onReview(event.target.checked)} />
+        <span>I reviewed this question for bulk addition{requiresReviewBeforeAdd && !draft.reviewOpened ? " — use Review and edit first" : ""}.</span>
+      </label>
       {error ? (
         <p
           role="alert"

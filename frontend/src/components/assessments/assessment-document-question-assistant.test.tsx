@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mockGenerateTopic = vi.fn();
 const mockGenerateDocument = vi.fn();
 const mockApprove = vi.fn();
+const mockBatch = vi.fn();
 const mockSaveToBank = vi.fn();
 
 vi.mock("@/lib/assessments/client", () => ({
@@ -12,6 +13,7 @@ vi.mock("@/lib/assessments/client", () => ({
   generateAssessmentQuestionDraftsFromDocument: (...args: unknown[]) =>
     mockGenerateDocument(...args),
   approveAiQuestionDraft: (...args: unknown[]) => mockApprove(...args),
+  approveAiQuestionBatch: (...args: unknown[]) => mockBatch(...args),
 }));
 
 vi.mock("@/lib/assessments/question-bank-client", () => ({
@@ -108,10 +110,52 @@ beforeEach(() => {
   mockGenerateTopic.mockReset();
   mockGenerateDocument.mockReset();
   mockApprove.mockReset();
+  mockBatch.mockReset();
   mockSaveToBank.mockReset();
 });
 
 describe("AssessmentAiQuestionAssistant document workflow", () => {
+  it("adds reviewed document drafts in one batch and refreshes once", async () => {
+    mockGenerateDocument.mockResolvedValue(success(draft("draft-a", "Question A"), draft("draft-b", "Question B")));
+    const questions = [1, 2].map((id) => ({ id, question_type: "MCQ" as const, prompt: `Persisted ${id}`,
+      position: id, points: 1, explanation: "", accepted_answer_groups: [], rubric_criteria: [],
+      skills: [{ id: 7, name: "Cells", is_active: true }],
+      choices: draft("example", "Example").choices.map((choice, i) => ({ id: 20 + id * 4 + i, position: i + 1, ...choice })) }));
+    mockBatch.mockImplementation(async (_id, input) => ({ ok: true, status: 201,
+      data: { operation_id: input.operation_id, assessment_id: 4, questions } }));
+    const refresh = vi.fn(async () => questions);
+    renderAssistant({ onBatchAdded: refresh }); openDocumentMode(); upload(pdf());
+    fireEvent.change(screen.getByLabelText("Number of questions"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByText("Question A");
+    screen.getAllByRole("checkbox", { name: /I reviewed this question/ }).forEach((box) => fireEvent.click(box));
+    fireEvent.click(screen.getByRole("button", { name: "Add All Reviewed to Assessment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm add reviewed questions" }));
+    await screen.findByText(/2 questions added in one confirmed operation/);
+    expect(mockBatch).toHaveBeenCalledTimes(1);
+    expect(mockBatch.mock.calls[0][1].drafts.map((item: { draft_id: string }) => item.draft_id)).toEqual(["draft-a", "draft-b"]);
+    expect(mockBatch.mock.calls[0][1]).not.toHaveProperty("file");
+    expect(mockApprove).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(2);
+    expect(screen.queryByText("Question A")).not.toBeInTheDocument();
+    expect(screen.queryByText("Question B")).not.toBeInTheDocument();
+  });
+  it("invalidates document review after regeneration and file replacement", async () => {
+    mockGenerateDocument.mockResolvedValueOnce(success(draft("draft-a", "Question A")))
+      .mockResolvedValueOnce(success(draft("draft-new", "Replacement")));
+    renderAssistant(); openDocumentMode(); upload(pdf());
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByText("Question A");
+    fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed this question/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await screen.findByText("Replacement");
+    expect(screen.getByRole("checkbox", { name: /I reviewed this question/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Add All Reviewed to Assessment" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed this question/ }));
+    upload(pdf("replacement.pdf"));
+    expect(screen.queryByRole("checkbox", { name: /I reviewed this question/ })).not.toBeInTheDocument();
+    expect(mockBatch).not.toHaveBeenCalled();
+  });
   it.each([true, false])("uses the latest eligible completion for concurrent document regeneration (success first: %s)", async (successFirst) => {
     const first = deferred<ReturnType<typeof success>>();
     const second = deferred<ReturnType<typeof success>>();

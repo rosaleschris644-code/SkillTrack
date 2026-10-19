@@ -3766,6 +3766,106 @@ export interface AiQuestionDraftApiError {
   retry_after?: number;
 }
 
+export interface AiQuestionBatchInput {
+  operation_id: string;
+  drafts: AiQuestionDraftApproveInput[];
+}
+
+export interface AiQuestionBatchResult {
+  operation_id: string;
+  assessment_id: number;
+  questions: QuestionRecord[];
+}
+
+const AI_BATCH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function batchOwnKeys(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return isRecord(value) && Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(value, key));
+}
+function batchId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function batchText(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim().length > 0 &&
+    Array.from(value.trim()).length <= max && !/[\u0000\uD800-\uDFFF]/u.test(value);
+}
+
+export function parseAiQuestionBatchInput(value: unknown): AiQuestionBatchInput | null {
+  if (!batchOwnKeys(value, ["operation_id", "drafts"]) ||
+      typeof value.operation_id !== "string" || !AI_BATCH_UUID.test(value.operation_id) ||
+      !Array.isArray(value.drafts) || value.drafts.length < 1 || value.drafts.length > 3) return null;
+  const drafts: AiQuestionDraftApproveInput[] = [];
+  for (const item of value.drafts) {
+    if (!batchOwnKeys(item, ["draft_id", "prompt", "points", "skill_id", "choices"]) ||
+        !batchText(item.draft_id, 64) || !batchText(item.prompt, 500) ||
+        !batchId(item.points) || item.points > 100 || !batchId(item.skill_id) ||
+        !Array.isArray(item.choices) || item.choices.length !== 4) return null;
+    const choices: AiQuestionDraftChoice[] = [];
+    for (const choice of item.choices) {
+      if (!batchOwnKeys(choice, ["text", "is_correct"]) || !batchText(choice.text, 200) ||
+          typeof choice.is_correct !== "boolean") return null;
+      choices.push({ text: choice.text.trim(), is_correct: choice.is_correct });
+    }
+    if (choices.filter((choice) => choice.is_correct).length !== 1 ||
+        new Set(choices.map((choice) => choice.text.toLowerCase().replace(/ß/g, "ss").replace(/ς/g, "σ"))).size !== 4) return null;
+    drafts.push({ draft_id: item.draft_id.trim(), prompt: item.prompt.trim(),
+      points: item.points, skill_id: item.skill_id, choices });
+  }
+  if (new Set(drafts.map((draft) => draft.draft_id)).size !== drafts.length) return null;
+  return { operation_id: value.operation_id.toLowerCase(), drafts };
+}
+
+export function parseAiQuestionBatchResult(
+  value: unknown, assessmentId: number, input: AiQuestionBatchInput,
+): AiQuestionBatchResult | null {
+  if (!batchOwnKeys(value, ["operation_id", "assessment_id", "questions"]) ||
+      value.operation_id !== input.operation_id || value.assessment_id !== assessmentId ||
+      !batchId(value.assessment_id) || !Array.isArray(value.questions) ||
+      value.questions.length !== input.drafts.length) return null;
+  const questions: QuestionRecord[] = [];
+  const questionIds = new Set<number>();
+  const choiceIds = new Set<number>();
+  for (const [index, raw] of value.questions.entries()) {
+    if (!batchOwnKeys(raw, ["id", "question_type", "prompt", "position", "points", "explanation",
+      "choices", "accepted_answer_groups", "rubric_criteria", "skills"])) return null;
+    const question = parseQuestionRecord(raw);
+    const expected = input.drafts[index];
+    if (!question || !batchId(question.id) || questionIds.has(question.id) ||
+        !batchId(question.position) || question.question_type !== "MCQ" ||
+        question.prompt !== expected.prompt || question.points !== expected.points ||
+        question.explanation !== "" || question.accepted_answer_groups.length !== 0 ||
+        question.rubric_criteria.length !== 0 || question.skills.length !== 1 ||
+        !Array.isArray(raw.skills) || !batchOwnKeys(raw.skills[0], ["id", "name", "is_active"]) ||
+        question.skills[0].id !== expected.skill_id || !batchText(question.skills[0].name, 100) ||
+        question.choices.length !== 4 || !Array.isArray(raw.choices) ||
+        (index > 0 && question.position !== questions[index - 1].position + 1)) return null;
+    for (const [choiceIndex, choice] of question.choices.entries()) {
+      if (!batchOwnKeys(raw.choices[choiceIndex], ["id", "text", "position", "is_correct"]) ||
+          !batchId(choice.id) || choiceIds.has(choice.id) || choice.position !== choiceIndex + 1 ||
+          choice.text !== expected.choices[choiceIndex].text ||
+          choice.is_correct !== expected.choices[choiceIndex].is_correct) return null;
+      choiceIds.add(choice.id);
+    }
+    questionIds.add(question.id);
+    questions.push(question);
+  }
+  return { operation_id: input.operation_id, assessment_id: assessmentId, questions };
+}
+
+const AI_BATCH_ERRORS: Record<string, { status: number; detail: string }> = {
+  "ai_batch.invalid_request": { status: 400, detail: "Provide one to three valid reviewed question drafts and an operation UUID." },
+  "ai_batch.invalid_skill": { status: 400, detail: "Select active Skills compatible with this assessment." },
+  "ai_batch.idempotency_conflict": { status: 409, detail: "This operation UUID was already used for different question drafts." },
+  "ai_batch.conflict": { status: 409, detail: "The batch conflicts with current assessment data. Refresh and try again." },
+};
+export function parseAiQuestionBatchError(value: unknown, status: number): AiQuestionDraftApiError | null {
+  if (!batchOwnKeys(value, ["code", "detail"]) || typeof value.code !== "string" ||
+      !Object.prototype.hasOwnProperty.call(AI_BATCH_ERRORS, value.code)) return null;
+  const expected = AI_BATCH_ERRORS[value.code];
+  return status === expected.status && value.detail === expected.detail
+    ? { code: value.code, detail: expected.detail } : null;
+}
+
 export function parseAiGenerationGuardError(
   value: unknown,
   status: number,

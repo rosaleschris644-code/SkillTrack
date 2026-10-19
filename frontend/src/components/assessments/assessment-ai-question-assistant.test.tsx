@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import type { AiQuestionBatchInput, QuestionRecord } from "@/lib/assessments/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockGenerate = vi.fn();
 const mockGenerateFromDocument = vi.fn();
 const mockApprove = vi.fn();
+const mockBatch = vi.fn();
 const mockSaveToBank = vi.fn();
 
 vi.mock("@/lib/assessments/client", () => ({
@@ -12,6 +14,7 @@ vi.mock("@/lib/assessments/client", () => ({
   generateAssessmentQuestionDraftsFromDocument: (...args: unknown[]) =>
     mockGenerateFromDocument(...args),
   approveAiQuestionDraft: (...args: unknown[]) => mockApprove(...args),
+  approveAiQuestionBatch: (...args: unknown[]) => mockBatch(...args),
 }));
 vi.mock("@/lib/assessments/question-bank-client", () => ({
   saveQuestionToBank: (...args: unknown[]) => mockSaveToBank(...args),
@@ -53,6 +56,7 @@ beforeEach(() => {
   mockGenerate.mockReset();
   mockGenerateFromDocument.mockReset();
   mockApprove.mockReset();
+  mockBatch.mockReset();
   mockSaveToBank.mockReset();
 });
 
@@ -80,6 +84,204 @@ function renderAssistant(
 }
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
+  const persistedBatch = (input: AiQuestionBatchInput): QuestionRecord[] => input.drafts.map((draft, index) => ({
+    id: 100 + index, question_type: "MCQ", prompt: draft.prompt, position: index + 1, points: draft.points,
+    explanation: "", accepted_answer_groups: [], rubric_criteria: [],
+    skills: [{ id: draft.skill_id, name: "Cells", is_active: true }],
+    choices: draft.choices.map((choice, i) => ({ id: 200 + index * 4 + i, position: i + 1, ...choice })),
+  }));
+  async function generateBatch(count = 2, overrides: Partial<ComponentProps<typeof AssessmentAiQuestionAssistant>> = {}, source = "GEMINI") {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source, drafts: Array.from({ length: count }, (_, index) => ({
+      ...generatedDraft, draft_id: `draft-${index}`, prompt: `Question ${index + 1}?`,
+    })) } });
+    mockBatch.mockImplementation(async (_id: number, input: AiQuestionBatchInput) => ({ ok: true, status: 201,
+      data: { operation_id: input.operation_id, assessment_id: 4, questions: persistedBatch(input) } }));
+    const refresh = vi.fn(async () => persistedBatch(mockBatch.mock.calls.at(-1)![1]));
+    const view = renderAssistant({ onBatchAdded: refresh, ...overrides });
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByText("Question 1?");
+    return { ...view, refresh };
+  }
+  const reviewBoxes = () => screen.getAllByRole("checkbox", { name: /I reviewed this question for bulk addition/ });
+  const bulk = () => screen.getByRole("button", { name: "Add All Reviewed to Assessment" });
+  const confirm = () => screen.getByRole("button", { name: "Confirm add reviewed questions" });
+
+  it("requires explicit review and adds only the reviewed subset in one atomic request", async () => {
+    const { refresh } = await generateBatch(3);
+    expect(bulk()).toBeDisabled();
+    reviewBoxes().slice(0, 2).forEach((box) => fireEvent.click(box));
+    expect(screen.getByText(/2 reviewed questions eligible/)).toBeInTheDocument();
+    fireEvent.click(bulk());
+    expect(screen.getByText(/Add 2 reviewed questions/)).toBeInTheDocument();
+    expect(mockBatch).not.toHaveBeenCalled();
+    fireEvent.click(confirm());
+    await screen.findByText(/2 questions added in one confirmed operation/);
+    expect(mockBatch).toHaveBeenCalledTimes(1);
+    expect(mockBatch.mock.calls[0][1].drafts.map((d: { draft_id: string }) => d.draft_id)).toEqual(["draft-0", "draft-1"]);
+    expect(mockApprove).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(2);
+    expect(screen.getByText("Question 3?")).toBeInTheDocument();
+    expect(reviewBoxes()).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Save to Question Bank" })).toHaveLength(2);
+  });
+  it("invalidates review on prompt edits, choices, correct answer and cancel editing", async () => {
+    await generateBatch(1);
+    fireEvent.click(reviewBoxes()[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit and add" }));
+    expect(reviewBoxes()[0]).not.toBeChecked();
+    fireEvent.click(reviewBoxes()[0]);
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Edited?" } });
+    expect(reviewBoxes()[0]).not.toBeChecked();
+    fireEvent.click(reviewBoxes()[0]);
+    fireEvent.change(screen.getByLabelText("Choice 2 text"), { target: { value: "Changed" } });
+    expect(reviewBoxes()[0]).not.toBeChecked();
+    fireEvent.click(reviewBoxes()[0]);
+    fireEvent.click(screen.getByLabelText("Choice 2 is correct"));
+    expect(reviewBoxes()[0]).not.toBeChecked();
+    fireEvent.click(reviewBoxes()[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(reviewBoxes()[0]).not.toBeChecked();
+  });
+  it("does not permit invalid drafts or templates before Review and edit", async () => {
+    await generateBatch(1, {}, "RULE_BASED");
+    expect(reviewBoxes()[0]).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Review and edit" }));
+    expect(reviewBoxes()[0]).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: " " } });
+    expect(reviewBoxes()[0]).toBeDisabled();
+    expect(bulk()).toBeDisabled();
+    expect(mockBatch).not.toHaveBeenCalled();
+  });
+  it("cancels confirmation without losing draft edits and restores focus", async () => {
+    await generateBatch(1);
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk());
+    expect(confirm()).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel batch" }));
+    await waitFor(() => expect(bulk()).toHaveFocus());
+    expect(reviewBoxes()[0]).toBeChecked();
+    expect(mockBatch).not.toHaveBeenCalled();
+  });
+  it.each(["network", 401, 403, 404, 409, 503])("preserves a frozen exact operation after %s, including double clicks", async (failure) => {
+    const { refresh } = await generateBatch(1);
+    if (failure === "network") mockBatch.mockRejectedValueOnce(new TypeError("network"));
+    else mockBatch.mockResolvedValueOnce({ ok: false, status: failure, error: null });
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk());
+    const button = confirm(); fireEvent.click(button); fireEvent.click(button);
+    await screen.findByRole("alert");
+    expect(mockBatch).toHaveBeenCalledTimes(1);
+    const original = JSON.stringify(mockBatch.mock.calls[0][1]);
+    expect(screen.getByRole("button", { name: "Add to assessment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Generate with AI" })).toBeDisabled();
+    expect(reviewBoxes()[0]).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry same batch operation" }));
+    await screen.findByText(/1 question added in one confirmed operation/);
+    expect(mockBatch).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mockBatch.mock.calls[1][1])).toBe(original);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+  it("reconciles HTTP 200 replay from current data, never receipt snapshots", async () => {
+    const currentQuestion: QuestionRecord = { ...persistedQuestion, question_type: "MCQ", accepted_answer_groups: [], rubric_criteria: [], id: 100, prompt: "Authoritative edited question" };
+    const refresh = vi.fn(async () => [currentQuestion]);
+    await generateBatch(1, { onBatchAdded: refresh });
+    mockBatch.mockImplementation(async (_id: number, input: AiQuestionBatchInput) => ({ ok: true, status: 200,
+      data: { operation_id: input.operation_id, assessment_id: 4, questions: persistedBatch(input) } }));
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk()); fireEvent.click(confirm());
+    await screen.findByText(/1 question added in one confirmed operation/);
+    expect(screen.queryByText("Question 1?")).not.toBeInTheDocument();
+    expect(screen.getByText("Authoritative edited question")).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(1);
+  });
+  it("retries only authoritative refresh after confirmed approval", async () => {
+    const refresh = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce([]);
+    await generateBatch(1, { onBatchAdded: refresh });
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk()); fireEvent.click(confirm());
+    await screen.findByText(/batch was confirmed, but/);
+    expect(reviewBoxes()[0]).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry assessment refresh" }));
+    await screen.findByText(/1 question added in one confirmed operation/);
+    expect(mockBatch).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Save to Question Bank" })).not.toBeInTheDocument();
+  });
+  it("returns to review only after a definitive atomic rejection", async () => {
+    const retrySkills = vi.fn();
+    await generateBatch(1, { onRetrySkillLoad: retrySkills });
+    mockBatch.mockResolvedValueOnce({ ok: false, status: 400, error: {
+      code: "ai_batch.invalid_skill", detail: "Select active Skills compatible with this assessment.",
+    } });
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk()); fireEvent.click(confirm());
+    await screen.findByRole("alert");
+    const returnToReview = screen.getByRole("button", { name: "Return to review — no questions added" });
+    returnToReview.focus();
+    expect(returnToReview).toHaveFocus();
+    fireEvent.click(returnToReview);
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Draft with AI" })).toHaveFocus());
+    expect(reviewBoxes()[0]).not.toBeChecked();
+    expect(screen.getByText("Question 1?")).toBeInTheDocument();
+    expect(retrySkills).toHaveBeenCalledTimes(1);
+    expect(mockBatch).toHaveBeenCalledTimes(1);
+  });
+  it("does not restore rejection-recovery focus after the assistant unmounts", async () => {
+    const view = await generateBatch(1);
+    mockBatch.mockResolvedValueOnce({ ok: false, status: 400, error: {
+      code: "ai_batch.invalid_skill", detail: "Select active Skills compatible with this assessment.",
+    } });
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk()); fireEvent.click(confirm());
+    await screen.findByRole("alert");
+    const focus = vi.spyOn(screen.getByRole("heading", { name: "Draft with AI" }), "focus");
+    let restoreFocus!: FrameRequestCallback;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      restoreFocus = callback;
+      return 1;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Return to review — no questions added" }));
+    view.unmount();
+    restoreFocus(0);
+    expect(focus).not.toHaveBeenCalled();
+  });
+  it("does not replace a conflicting operation or report partial success", async () => {
+    const { refresh } = await generateBatch(1);
+    mockBatch.mockResolvedValue({ ok: false, status: 409, error: {
+      code: "ai_batch.idempotency_conflict", detail: "This operation UUID was already used for different question drafts.",
+    } });
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk()); fireEvent.click(confirm());
+    await screen.findByRole("alert");
+    const original = JSON.stringify(mockBatch.mock.calls[0][1]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry same batch operation" }));
+    await waitFor(() => expect(mockBatch).toHaveBeenCalledTimes(2));
+    expect(JSON.stringify(mockBatch.mock.calls[1][1])).toBe(original);
+    expect(screen.queryByRole("button", { name: /Return to review/ })).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByText(/questions added in one confirmed operation/)).not.toBeInTheDocument();
+  });
+  it("ignores stale completion for a different assessment without losing the operation", async () => {
+    const view = await generateBatch(1);
+    let resolve!: (result: unknown) => void;
+    mockBatch.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk()); fireEvent.click(confirm());
+    const input: AiQuestionBatchInput = mockBatch.mock.calls[0][1];
+    view.rerender(<AssessmentAiQuestionAssistant assessmentId={5} availableSkills={compatibleSkills}
+      skillLoadState="loaded" skillLoadError={null} onRetrySkillLoad={vi.fn()} curriculumContext={null}
+      onQuestionAdded={vi.fn()} onBatchAdded={view.refresh} />);
+    resolve({ ok: true, status: 201, data: { operation_id: input.operation_id, assessment_id: 4, questions: persistedBatch(input) } });
+    await screen.findByText(/belongs to another assessment/);
+    expect(view.refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Retry assessment refresh" })).toBeDisabled();
+    expect(mockBatch).toHaveBeenCalledTimes(1);
+  });
+  it("invalidates acknowledgments and prepared confirmation when context changes", async () => {
+    const view = await generateBatch(1);
+    fireEvent.click(reviewBoxes()[0]); fireEvent.click(bulk());
+    view.rerender(<AssessmentAiQuestionAssistant assessmentId={4} availableSkills={compatibleSkills}
+      skillLoadState="loaded" skillLoadError={null} onRetrySkillLoad={vi.fn()} curriculumContext={null}
+      onQuestionAdded={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Confirm add reviewed questions" })).not.toBeInTheDocument();
+    expect(reviewBoxes()[0]).not.toBeChecked();
+    expect(bulk()).toBeDisabled();
+    expect(mockBatch).not.toHaveBeenCalled();
+  });
   it("starts with neutral availability and only the two AI creation modes", () => {
     renderAssistant();
     expect(screen.getByText("AI Assistant — Not checked")).toBeInTheDocument();

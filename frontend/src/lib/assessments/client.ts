@@ -1,4 +1,9 @@
 import {
+  parseAiQuestionBatchInput,
+  parseAiQuestionBatchResult,
+  parseAiQuestionBatchError,
+  type AiQuestionBatchInput,
+  type AiQuestionBatchResult,
   parseAiQuestionDraftApiError,
   parseDocumentQuestionDraftApiError,
   parseDocumentQuestionDraftGenerateResult,
@@ -1589,6 +1594,26 @@ export function approveAiQuestionDraft(
     parseQuestionRecord,
     { body: input, signal },
   );
+}
+
+export async function approveAiQuestionBatch(
+  assessmentId: number, input: AiQuestionBatchInput, signal: AbortSignal,
+): Promise<AiQuestionDraftResult<AiQuestionBatchResult>> {
+  const parsed = parseAiQuestionBatchInput(input);
+  if (!Number.isSafeInteger(assessmentId) || assessmentId < 1 || !parsed) {
+    return { ok: false, status: 400, error: null };
+  }
+  const response = await fetch(`/api/assessments/${assessmentId}/ai-question-drafts/approve-batch`, {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed),
+  });
+  let value: unknown;
+  try { value = await response.json(); }
+  catch { return { ok: false, status: response.ok ? 502 : response.status, error: null }; }
+  if (!response.ok) return { ok: false, status: response.status, error: parseAiQuestionBatchError(value, response.status) };
+  const data = (response.status === 200 || response.status === 201)
+    ? parseAiQuestionBatchResult(value, assessmentId, parsed) : null;
+  return data ? { ok: true, status: response.status, data } : { ok: false, status: 502, error: null };
 }
 import {
   parseClassAssignmentInput,
