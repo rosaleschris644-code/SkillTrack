@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReportableSubmission } from "@/lib/parent-portal/types";
 
 const mockLoadLinkedStudents = vi.fn();
 const mockLoadReportableResults = vi.fn();
@@ -75,6 +76,271 @@ function deferred<T>() {
   const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 }
+
+function reportRecords(count: number): ReportableSubmission[] {
+  return Array.from({ length: count }, (_, index) => ({
+    ...RESULT_NO_REQUEST,
+    id: 1000 - index,
+    assessment_title: `Assessment ${String(index + 1).padStart(2, "0")}`,
+    submitted_at: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+  }));
+}
+
+function loadRecords(data: ReportableSubmission[]) {
+  mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [STUDENT] });
+  mockLoadReportableResults.mockResolvedValue({ ok: true, status: 200, data });
+}
+
+function pageStatus() {
+  return within(screen.getByRole("navigation", { name: "Learner report pages" })).getByRole("status");
+}
+
+describe("Parent report compact table and pagination", () => {
+  it("keeps duplicate titles distinguishable, exact dates, all status meanings and authorized action routes", async () => {
+    const other = { ...STUDENT, id: 3, username: "alex.learner", first_name: "Alex", last_name: "Learner" };
+    loadRecords([RESULT_NO_REQUEST, { ...RESULT_PENDING, student: other }, RESULT_APPROVED, { ...RESULT_REJECTED, student: other }]);
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Assessment", "Learner", "Submitted", "Status", "Action"]);
+    within(table).getAllByRole("columnheader").forEach((header) => expect(header).toHaveAttribute("scope", "col"));
+    expect(table.querySelector("caption")).toHaveTextContent("Ten records per page");
+    const headers = within(table).getAllByRole("rowheader");
+    expect(headers.map((header) => header.textContent)).toEqual(Array(4).fill("Fractions Quiz"));
+    const rows = headers.map((header) => header.closest("tr")!);
+    const labels = ["Not requested", "Waiting for Teacher review", "Report ready", "Report not approved"];
+    rows.forEach((row, index) => {
+      expect(headers[index]).toHaveAttribute("scope", "row");
+      expect(within(row).getByText(labels[index])).toHaveAttribute("data-slot", "badge");
+      expect(within(row).getByText(labels[index])).toHaveClass("h-auto", "whitespace-normal");
+      expect(row.querySelector("time")).toHaveAttribute("datetime", RESULT_NO_REQUEST.submitted_at);
+      expect(row.querySelector("time")).toHaveTextContent(new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(RESULT_NO_REQUEST.submitted_at)));
+      expect(row).toHaveTextContent(index % 2 === 0 ? "Sam Student" : "Alex Learner");
+      expect(row).toHaveTextContent(index % 2 === 0 ? "@student.user" : "@alex.learner");
+    });
+    expect(within(rows[0]).getByRole("button", { name: "Request report for Fractions Quiz" })).toHaveAccessibleDescription("Sam Student @student.user");
+    expect(within(rows[1]).getByRole("link", { name: "View request for Fractions Quiz (Alex Learner)" })).toHaveAttribute("href", "/workspace/reports/41");
+    expect(within(rows[2]).getByRole("link", { name: "View report for Fractions Quiz (Sam Student)" })).toHaveAttribute("href", "/workspace/reports/43");
+    expect(within(rows[3]).getByRole("link", { name: "View request for Fractions Quiz (Alex Learner)" })).toHaveAttribute("href", "/workspace/reports/42");
+    expect(screen.queryByText(/80%|8\/10/)).not.toBeInTheDocument();
+    const region = screen.getByRole("region", { name: "Learner reports table" });
+    expect(region).toHaveClass("max-w-full", "overflow-x-auto", "focus-visible:outline-2");
+    expect(table).toHaveClass("table-fixed", "min-w-[64rem]");
+    region.focus();
+    await user.tab();
+    expect(within(rows[0]).getByRole("button")).toHaveFocus();
+    for (const row of rows) expect(within(row).getByRole(row === rows[0] ? "button" : "link")).toHaveClass("min-h-11", "max-w-full", "rounded-xl");
+    expect(mockCreateRequest).not.toHaveBeenCalled();
+  });
+
+  it("traverses 21 records in backend order without mutation or additional GET requests", async () => {
+    const data = reportRecords(21);
+    const original = JSON.stringify(data);
+    data.forEach(Object.freeze);
+    Object.freeze(data);
+    loadRecords(data);
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await screen.findByRole("table");
+    const titles = () => screen.getAllByRole("rowheader").map((header) => header.textContent);
+    expect(titles()).toEqual(data.slice(0, 10).map((item) => item.assessment_title));
+    expect(pageStatus()).toHaveTextContent("Showing 1–10 of 21 records · Page 1 of 3");
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    const seen = [...titles()];
+    const next = screen.getByRole("button", { name: "Next" });
+    next.focus();
+    await user.keyboard("{Enter}");
+    expect(titles()).toEqual(data.slice(10, 20).map((item) => item.assessment_title));
+    expect(pageStatus()).toHaveTextContent("Showing 11–20 of 21 records · Page 2 of 3");
+    seen.push(...titles());
+    await user.click(next);
+    expect(titles()).toEqual([data[20].assessment_title]);
+    seen.push(...titles());
+    expect(pageStatus()).toHaveTextContent("Showing 21–21 of 21 records · Page 3 of 3");
+    expect(next).toBeDisabled();
+    expect(seen).toEqual(data.map((item) => item.assessment_title));
+    const previous = screen.getByRole("button", { name: "Previous" });
+    previous.focus();
+    await user.keyboard("{Enter}");
+    expect(pageStatus()).toHaveTextContent("Page 2 of 3");
+    await user.click(previous);
+    expect(pageStatus()).toHaveTextContent("Page 1 of 3");
+    expect(previous).toBeDisabled();
+    expect(JSON.stringify(data)).toBe(original);
+    expect(mockLoadLinkedStudents).toHaveBeenCalledTimes(1);
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(1);
+    expect(mockCreateRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 1, 10, 11, 20, 21])("handles %i records and final-page boundaries", async (count) => {
+    loadRecords(reportRecords(count));
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    if (count === 0) {
+      await screen.findByText("No submitted results are available to request yet.");
+      expect(screen.queryByRole("navigation", { name: "Learner report pages" })).not.toBeInTheDocument();
+      return;
+    }
+    await screen.findByRole("table");
+    expect(screen.getAllByRole("rowheader")).toHaveLength(Math.min(count, 10));
+    const lastPage = Math.ceil(count / 10);
+    for (let page = 1; page < lastPage; page++) await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getAllByRole("rowheader")).toHaveLength((count - 1) % 10 + 1);
+    expect(pageStatus()).toHaveTextContent(`Page ${lastPage} of ${lastPage}`);
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps every creation action locked across pages while one POST is pending, then releases after a known failure", async () => {
+    loadRecords(reportRecords(21));
+    const post = deferred<unknown>();
+    mockCreateRequest.mockReturnValue(post.promise);
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: "Request report for Assessment 01" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    const buttons = screen.getAllByRole("button", { name: /Request report for/ });
+    buttons.forEach((button) => expect(button).toBeDisabled());
+    await user.click(buttons[0]);
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("button", { name: "Request report for Assessment 21" })).toBeDisabled();
+    expect(screen.getByText("Requesting report. Other report requests are temporarily unavailable.")).toHaveAttribute("role", "status");
+    expect(mockCreateRequest).toHaveBeenCalledExactlyOnceWith(1000, expect.any(AbortSignal));
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(1);
+    await act(async () => post.resolve({ ok: false, status: 503, error: null }));
+    expect(screen.getByRole("button", { name: "Request report for Assessment 21" })).toBeEnabled();
+    expect(pageStatus()).toHaveTextContent("Page 3 of 3");
+    expect(screen.getByRole("alert")).toHaveTextContent("We could not submit this request. Please try again.");
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes the authorized list after an off-page POST succeeds without resetting the chosen page", async () => {
+    const data = reportRecords(21);
+    loadRecords(data);
+    const post = deferred<unknown>();
+    const refresh = deferred<unknown>();
+    mockLoadReportableResults.mockReset().mockResolvedValueOnce({ ok: true, status: 200, data }).mockReturnValueOnce(refresh.promise);
+    mockCreateRequest.mockReturnValue(post.promise);
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: "Request report for Assessment 01" }));
+    const signal = mockCreateRequest.mock.calls[0][1] as AbortSignal;
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(signal.aborted).toBe(false);
+    await act(async () => post.resolve({ ok: true, status: 201, data: { id: 88, status: "PENDING" } }));
+    await screen.findByText("Loading your reports.");
+    await act(async () => refresh.resolve({ ok: true, status: 200, data: data.map((item, index) => index === 0 ? { ...item, request_id: 88, request_status: "PENDING" } : item) }));
+    expect(pageStatus()).toHaveTextContent("Showing 11–20 of 21 records · Page 2 of 3");
+    expect(screen.getByRole("button", { name: "Request report for Assessment 11" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(screen.getByRole("link", { name: "View request for Assessment 01 (Sam Student)" })).toHaveAttribute("href", "/workspace/reports/88");
+    expect(screen.queryByRole("button", { name: "Request report for Assessment 01" })).not.toBeInTheDocument();
+    expect(mockCreateRequest).toHaveBeenCalledExactlyOnceWith(1000, signal);
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([21, 4, 0])("retains or clamps the page after a successful POST refresh returns %i records", async (count) => {
+    const data = reportRecords(21);
+    loadRecords(data);
+    const refresh = deferred<unknown>();
+    mockLoadReportableResults.mockReset().mockResolvedValueOnce({ ok: true, status: 200, data }).mockReturnValueOnce(refresh.promise);
+    mockCreateRequest.mockResolvedValue({ ok: true, status: 201, data: { id: 88, status: "PENDING" } });
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Request report for Assessment 21" }));
+    await screen.findByText("Loading your reports.");
+    expect(screen.queryByRole("navigation", { name: "Learner report pages" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Request report for/ })).not.toBeInTheDocument();
+    const fresh = data.map((item, index) => index === 20 ? { ...item, request_id: 88, request_status: "PENDING" as const } : item).slice(0, count);
+    await act(async () => refresh.resolve({ ok: true, status: 200, data: fresh }));
+    if (count === 0) {
+      expect(screen.getByText("No submitted results are available to request yet.")).toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    } else if (count === 4) {
+      expect(pageStatus()).toHaveTextContent("Showing 1–4 of 4 records · Page 1 of 1");
+      expect(screen.queryByText("Assessment 21")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    } else {
+      expect(pageStatus()).toHaveTextContent("Showing 21–21 of 21 records · Page 3 of 3");
+      expect(screen.getByText("Waiting for Teacher review")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "View request for Assessment 21 (Sam Student)" })).toHaveAttribute("href", "/workspace/reports/88");
+    }
+    expect(mockCreateRequest).toHaveBeenCalledExactlyOnceWith(980, expect.any(AbortSignal));
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(2);
+    expect(mockLoadLinkedStudents).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains the changed page through uncertain POST reconciliation and permits GET-only recovery after a failed refresh", async () => {
+    const data = reportRecords(21);
+    loadRecords(data);
+    const post = deferred<unknown>();
+    const failedRefresh = deferred<unknown>();
+    const retryRefresh = deferred<unknown>();
+    mockLoadReportableResults.mockReset().mockResolvedValueOnce({ ok: true, status: 200, data })
+      .mockReturnValueOnce(failedRefresh.promise).mockReturnValueOnce(retryRefresh.promise);
+    mockCreateRequest.mockReturnValue(post.promise);
+    const user = userEvent.setup();
+    render(<ParentReportsListPage />);
+    await user.click(await screen.findByRole("button", { name: "Request report for Assessment 01" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await act(async () => post.reject(new TypeError("PRIVATE lost response")));
+    expect(screen.getByRole("status")).toHaveTextContent("Checking report request status.");
+    expect(screen.queryByRole("button", { name: /Request report for/ })).not.toBeInTheDocument();
+    await act(async () => failedRefresh.resolve({ ok: false, status: 503 }));
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh status" }));
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/PRIVATE/)).not.toBeInTheDocument();
+    const fresh = data.map((item, index) => index === 0 ? { ...item, request_id: 88, request_status: "PENDING" as const } : item);
+    await act(async () => retryRefresh.resolve({ ok: true, status: 200, data: fresh }));
+    expect(pageStatus()).toHaveTextContent("Page 3 of 3");
+    expect(screen.getByRole("button", { name: "Request report for Assessment 21" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(screen.getByRole("link", { name: "View request for Assessment 01 (Sam Student)" })).toHaveAttribute("href", "/workspace/reports/88");
+    expect(screen.queryByRole("button", { name: "Request report for Assessment 01" })).not.toBeInTheDocument();
+    expect(mockCreateRequest).toHaveBeenCalledTimes(1);
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(3);
+  });
+
+  it("resets pages and aborts an off-page mutation when Parent identity changes, ignoring its later success", async () => {
+    loadRecords(reportRecords(21));
+    const post = deferred<unknown>();
+    mockCreateRequest.mockReturnValue(post.promise);
+    const user = userEvent.setup();
+    const view = render(<ParentReportsListPage />);
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Request report for Assessment 21" }));
+    const signal = mockCreateRequest.mock.calls[0][1] as AbortSignal;
+    mockAuth.user = { id: 9, role: "PARENT" };
+    mockLoadReportableResults.mockResolvedValue({ ok: true, status: 200, data: [{ ...RESULT_NO_REQUEST, assessment_title: "New Parent record" }] });
+    view.rerender(<ParentReportsListPage />);
+    expect(signal.aborted).toBe(true);
+    await screen.findByText("New Parent record");
+    expect(pageStatus()).toHaveTextContent("Page 1 of 1");
+    expect(screen.queryByText("Assessment 21")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request report for New Parent record" })).toBeEnabled();
+    await act(async () => post.resolve({ ok: true, status: 201, data: { id: 88, status: "PENDING" } }));
+    expect(screen.queryByText("Waiting for Teacher review")).not.toBeInTheDocument();
+    expect(mockLoadReportableResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("wraps long learner identities and handles malformed submission dates defensively", async () => {
+    const username = "LongUnbrokenUsername".repeat(15);
+    loadRecords([{ ...RESULT_NO_REQUEST, student: { ...STUDENT, username, first_name: "", last_name: "" }, submitted_at: "invalid" }]);
+    render(<ParentReportsListPage />);
+    await screen.findByRole("table");
+    expect(screen.getByText(username).closest("td")).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByText("Date unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request report for Fractions Quiz" })).toHaveAccessibleDescription(`${username} @${username}`);
+  });
+});
 
 describe("ParentReportsListPage", () => {
   function loadInitialResult() {
@@ -306,8 +572,8 @@ describe("ParentReportsListPage", () => {
 
     render(<ParentReportsListPage />);
 
-    const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
-    expect(row.querySelector("article")).toBeInTheDocument();
+    const row = (await screen.findByText("Fractions Quiz")).closest("tr")!;
+    expect(within(row).getByRole("rowheader")).toBeInTheDocument();
     expect(
       within(row).getByRole("group", { name: "Actions for Fractions Quiz" }),
     ).toBeInTheDocument();
@@ -335,7 +601,7 @@ describe("ParentReportsListPage", () => {
 
     render(<ParentReportsListPage />);
 
-    const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
+    const row = (await screen.findByText("Fractions Quiz")).closest("tr")!;
     const link = within(row).getByRole("link", {
       name: "View request for Fractions Quiz (Sam Student)",
     });
@@ -369,7 +635,7 @@ describe("ParentReportsListPage", () => {
 
       render(<ParentReportsListPage />);
 
-      const row = (await screen.findByText("Fractions Quiz")).closest("li")!;
+      const row = (await screen.findByText("Fractions Quiz")).closest("tr")!;
       expect(within(row).getByText(label)).toBeInTheDocument();
       const link = within(row).getByRole("link", {
         name: `${action} for Fractions Quiz (Sam Student)`,
@@ -408,9 +674,9 @@ describe("ParentReportsListPage", () => {
     expect(actions[1]).toHaveAttribute("href", "/workspace/reports/41");
     expect(actions[2]).toHaveAttribute("href", "/workspace/reports/43");
     expect(actions[3]).toHaveAttribute("href", "/workspace/reports/42");
-    expect(actions[2].closest("li")).toHaveTextContent("Alex Learner");
-    expect(actions[2].closest("li")).not.toHaveTextContent("Sam Student");
-    for (const action of [screen.getByRole("link", { name: "Back to dashboard" }), ...actions]) {
+    expect(actions[2].closest("tr")).toHaveTextContent("Alex Learner");
+    expect(actions[2].closest("tr")).not.toHaveTextContent("Sam Student");
+    for (const action of [screen.getByRole("link", { name: "Back to dashboard" }), screen.getByRole("region", { name: "Learner reports table" }), ...actions]) {
       await user.tab();
       expect(action).toHaveFocus();
     }

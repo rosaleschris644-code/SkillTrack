@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { useAuth } from "@/components/auth/use-auth";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   createParentReportRequest,
@@ -39,6 +40,19 @@ const STATUS_ACTION: Record<ParentReportRequestStatus, string> = {
   REJECTED: "View request",
 };
 
+const PAGE_SIZE = 10;
+const STATUS_COLORS: Record<ParentReportRequestStatus, string> = {
+  PENDING: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200",
+  APPROVED: "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200",
+  REJECTED: "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-200",
+};
+const DATE_FORMATTER = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
+
+function formatSubmitted(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? "Date unavailable" : DATE_FORMATTER.format(date);
+}
+
 type Phase =
   | { kind: "loading" }
   | { kind: "error"; message: string }
@@ -56,6 +70,7 @@ export function ParentReportsListPage() {
 function ParentReportsListContent() {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const [page, setPage] = useState(1);
   const [pendingSubmissionId, setPendingSubmissionId] = useState<
     number | null
   >(null);
@@ -150,6 +165,15 @@ function ParentReportsListContent() {
     }
   }
 
+  const total = phase.kind === "loaded" ? phase.results.length : 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  // Keep page position while checking status; clamp only against fresh results.
+  if (phase.kind === "loaded" && page !== currentPage) setPage(currentPage);
+  const pageResults = phase.kind === "loaded"
+    ? phase.results.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+    : [];
+
   let content: React.ReactNode;
   if (phase.kind === "loading") {
     content = (
@@ -212,56 +236,85 @@ function ParentReportsListContent() {
     );
   } else {
     content = (
-      <ul className="divide-y divide-sky-100 dark:divide-sky-900/40">
-        {phase.results.map((result) => (
-          <li key={result.id}>
-            <article className="flex min-w-0 flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:py-5">
-                <div className="min-w-0">
-                  <p className="break-words font-semibold text-foreground">
-                    {result.assessment_title}
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {result.student.first_name} {result.student.last_name}
-                  </p>
-                </div>
-                <div
-                  role="group"
-                  aria-label={`Actions for ${result.assessment_title}`}
-                  className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end"
-                >
-                  {result.request_status === null ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={pendingSubmissionId !== null || isReconciling}
-                    onClick={() => void handleRequest(result.id)}
-                    aria-label={`Request report for ${result.assessment_title}`}
-                    className="min-h-10 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-                  >
-                    <FileText aria-hidden="true" className="size-3.5" />
-                    {pendingSubmissionId === result.id
-                      ? "Requesting…"
-                      : "Request report"}
-                  </Button>
-                ) : (
-                  <div className="flex min-w-0 flex-col items-start gap-2 sm:items-end">
-                    <p className="text-sm text-muted-foreground">
-                      {STATUS_LABEL[result.request_status]}
-                    </p>
-                    <Link
-                      href={`/workspace/reports/${result.request_id}`}
-                      aria-label={`${STATUS_ACTION[result.request_status]} for ${result.assessment_title} (${[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username})`}
-                      className="inline-flex min-h-10 items-center justify-center rounded-xl border border-sky-200 bg-card px-3 py-2 text-sm font-semibold text-sky-900 outline-none transition-colors hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40"
+      <div className="min-w-0 max-w-full">
+        <div role="region" aria-label="Learner reports table" tabIndex={0}
+          className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
+          <table className="w-full min-w-[64rem] table-fixed text-left text-sm">
+            <caption className="sr-only">Learner reports in the provided order. Ten records per page. Reports require Teacher approval.</caption>
+            <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="w-[28%] px-3 py-3">Assessment</th>
+                <th scope="col" className="w-[22%] px-3 py-3">Learner</th>
+                <th scope="col" className="w-[18%] px-3 py-3">Submitted</th>
+                <th scope="col" className="w-[18%] px-3 py-3">Status</th>
+                <th scope="col" className="w-[14%] px-3 py-3">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {pageResults.map((result) => (
+                <tr key={result.id} className="align-top">
+                  <th scope="row" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
+                    <p className="break-words font-semibold text-foreground [overflow-wrap:anywhere]">{result.assessment_title}</p>
+                  </th>
+                  <td id={`parent-report-learner-${result.id}`} className="px-3 py-3 [overflow-wrap:anywhere]">
+                    <p>{[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">@{result.student.username}</p>
+                  </td>
+                  <td className="px-3 py-3 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                    <time dateTime={result.submitted_at}>{formatSubmitted(result.submitted_at)}</time>
+                  </td>
+                  <td className="px-3 py-3">
+                    <Badge variant="outline" className={`h-auto min-h-5 max-w-full whitespace-normal leading-5 ${result.request_status === null ? "border-border bg-muted text-muted-foreground" : STATUS_COLORS[result.request_status]}`}>
+                      {result.request_status === null ? "Not requested" : STATUS_LABEL[result.request_status]}
+                    </Badge>
+                  </td>
+                  <td className="px-3 py-3">
+                    <div
+                      role="group"
+                      aria-label={`Actions for ${result.assessment_title}`}
+                      aria-describedby={`parent-report-learner-${result.id}`}
+                      className="flex min-w-0 flex-wrap items-start gap-2"
                     >
-                      {STATUS_ACTION[result.request_status]}
-                    </Link>
-                  </div>
-                  )}
-                </div>
-            </article>
-          </li>
-        ))}
-      </ul>
+                      {result.request_status === null ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={pendingSubmissionId !== null || isReconciling}
+                          onClick={() => void handleRequest(result.id)}
+                          aria-label={`Request report for ${result.assessment_title}`}
+                          aria-describedby={`parent-report-learner-${result.id}`}
+                          className="h-auto min-h-11 max-w-full whitespace-normal rounded-xl bg-sky-900 px-3 py-2 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+                        >
+                          <FileText aria-hidden="true" className="size-3.5" />
+                          {pendingSubmissionId === result.id ? "Requesting…" : "Request report"}
+                        </Button>
+                      ) : (
+                        <Link
+                          href={`/workspace/reports/${result.request_id}`}
+                          aria-label={`${STATUS_ACTION[result.request_status]} for ${result.assessment_title} (${[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username})`}
+                          aria-describedby={`parent-report-learner-${result.id}`}
+                          className="inline-flex min-h-11 max-w-full items-center justify-center rounded-xl border border-sky-200 bg-card px-3 py-2 text-center text-sm font-semibold text-sky-900 outline-none transition-colors hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40"
+                        >
+                          {STATUS_ACTION[result.request_status]}
+                        </Link>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <nav aria-label="Learner report pages" className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">
+            Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, total)} of {total} {total === 1 ? "record" : "records"} · Page {currentPage} of {totalPages}
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="min-h-11" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+            <Button type="button" variant="outline" className="min-h-11" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
+          </div>
+        </nav>
+      </div>
     );
   }
 
@@ -281,6 +334,11 @@ function ParentReportsListContent() {
           className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
         >
           {requestError}
+        </p>
+      ) : null}
+      {pendingSubmissionId !== null ? (
+        <p role="status" aria-live="polite" className="mb-3 text-sm text-muted-foreground">
+          Requesting report. Other report requests are temporarily unavailable.
         </p>
       ) : null}
       {content}
