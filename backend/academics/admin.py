@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.db import transaction
 from django.db.models import Q
+from audit_logs.admin_support import CurriculumAuditAdminMixin
 
 from .models import AcademicYear
 from .models import GradeLevel
@@ -199,7 +200,7 @@ class AcademicYearAdmin(admin.ModelAdmin):
 
 
 @admin.register(GradeLevel)
-class GradeLevelAdmin(admin.ModelAdmin):
+class GradeLevelAdmin(CurriculumAuditAdminMixin, admin.ModelAdmin):
     list_display = ("position", "name", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)
@@ -224,7 +225,7 @@ class SectionAdmin(admin.ModelAdmin):
 
 
 @admin.register(Subject)
-class SubjectAdmin(admin.ModelAdmin):
+class SubjectAdmin(CurriculumAuditAdminMixin, admin.ModelAdmin):
     list_display = ("name", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)
@@ -232,7 +233,7 @@ class SubjectAdmin(admin.ModelAdmin):
 
 
 @admin.register(Skill)
-class SkillAdmin(admin.ModelAdmin):
+class SkillAdmin(CurriculumAuditAdminMixin, admin.ModelAdmin):
     list_display = ("name", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)

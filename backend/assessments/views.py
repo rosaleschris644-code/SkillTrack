@@ -326,6 +326,12 @@ def _save_safely(serializer, **trusted_values):
 class AuthoringAPIView(APIView):
     permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
 
+    def handle_exception(self, exc):
+        from audit_logs.services import AuditWriteError
+        if isinstance(exc, AuditWriteError):
+            return Response({"detail": "The change could not be completed. Please try again."}, status=503)
+        return super().handle_exception(exc)
+
     def get_assessment(self, assessment_id, *, nested=False, for_update=False):
         queryset = _owned_drafts(self.request.user).select_related(
             "created_by"
@@ -1274,6 +1280,11 @@ def _update_recommendation(
             )
     except DjangoValidationError as exc:
         return _recommendation_error_response(exc)
+    except Exception as exc:
+        from audit_logs.services import AuditWriteError
+        if not isinstance(exc, AuditWriteError):
+            raise
+        return Response({"detail": "The change could not be completed. Please try again."}, status=503)
     return Response(TeacherRecommendationSerializer(recommendation).data)
 
 

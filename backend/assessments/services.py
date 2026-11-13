@@ -705,6 +705,9 @@ def publish_assessment(assessment_id, actor) -> AssessmentValidationResult:
 
         assessment.status = Assessment.Status.PUBLISHED
         assessment.save(update_fields=["status", "updated_at"])
+        from audit_logs.services import record_success
+        record_success(actor=actor, action="ASSESSMENT_PUBLISHED", target_type="ASSESSMENT",
+                       target_id=assessment.pk, channel="TEACHER_UI")
         return result
 
 
@@ -3559,6 +3562,9 @@ def approve_recommendation(
         recommendation.reviewed_at = timezone.now()
         recommendation.full_clean()
         recommendation.save()
+        from audit_logs.services import record_success
+        record_success(actor=actor, action="RECOMMENDATION_APPROVED", target_type="RESULT_RECOMMENDATION",
+                       target_id=recommendation.pk, channel="TEACHER_UI")
     return recommendation
 
 

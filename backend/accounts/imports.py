@@ -701,7 +701,7 @@ def confirm_bulk_import(data, *, actor=None):
                         relationship_action = "ALREADY_VERIFIED"
                         already_verified_relationships += 1
                     else:
-                        link = set_parent_student_link_verified(link.pk, True)
+                        link = set_parent_student_link_verified(link.pk, True, actor=actor)
                         relationship_action = "VERIFIED"
                         verified_relationships += 1
                     relationship_result = {"id": link.pk, "is_verified": link.is_verified}

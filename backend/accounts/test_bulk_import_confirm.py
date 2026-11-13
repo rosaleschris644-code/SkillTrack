@@ -193,7 +193,16 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertTrue(ParentStudentLink.objects.get(parent=user, student=learner).is_verified)
         self.assertFalse(AccountSetupToken.objects.exists())
         self.assert_safe_response(response)
-        self.assertFalse(AuditRecord.objects.exists())
+        self.assertEqual(AuditRecord.objects.count(), 1)
+        event = AuditRecord.objects.get()
+        self.assertEqual(event.actor_id, self.admin.pk)
+        self.assertEqual(event.actor_role, "ADMIN")
+        self.assertEqual(event.action, "PARENT_LINK_VERIFIED")
+        self.assertEqual(event.target_type, "PARENT_STUDENT_LINK")
+        self.assertEqual(event.target_id, ParentStudentLink.objects.get(parent=user, student=learner).pk)
+        self.assertEqual(event.target_id, response.data["rows"][0]["relationship"]["id"])
+        self.assertEqual(event.result, "SUCCESS")
+        self.assertEqual(event.context, {"channel": "ADMIN_UI"})
 
     def test_admin_confirms_student_roster_with_one_enrollment_per_student(self):
         section = self.make_section()
@@ -408,6 +417,21 @@ class BulkImportConfirmAPITests(APITestCase):
         self.assertEqual(first.data["summary"]["verified_relationships"], 1)
         self.assertEqual(second.data["summary"]["already_verified_relationships"], 1)
         self.assertEqual(ParentStudentLink.objects.filter(parent=parent, student=learner).count(), 1)
+        event = AuditRecord.objects.get(action="PARENT_LINK_VERIFIED")
+        self.assertEqual((event.actor_id, event.target_type, event.target_id, event.context),
+                         (self.admin.pk, "PARENT_STUDENT_LINK", first.data["rows"][0]["relationship"]["id"], {"channel": "ADMIN_UI"}))
+
+    def test_parent_verification_audit_failure_rolls_back_entire_import(self):
+        self.authenticate()
+        with patch("audit_logs.services.record_audit_event", side_effect=RuntimeError("private storage details")) as writer:
+            response = self.post_confirm(kind=PARENT_GUARDIAN,
+                rows=(("new-audited-parent", "New", "Parent", "", self.student.username),), verify_relationships="true")
+        self.assertEqual(response.status_code, 503)
+        writer.assert_called_once()
+        self.assertNotIn("private", str(response.data))
+        self.assertFalse(get_user_model().objects.filter(username="new-audited-parent").exists())
+        self.assertFalse(ParentStudentLink.objects.exists())
+        self.assertFalse(AuditRecord.objects.exists())
 
     def test_existing_unverified_parent_link_is_verified_without_replacement(self):
         self.authenticate()

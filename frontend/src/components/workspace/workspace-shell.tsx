@@ -362,6 +362,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
       isVisible: canManageCurriculum,
     },
     {
+      href: "/workspace/audit-logs", label: "Audit Logs", icon: FileText,
+      isCurrent: pathname.startsWith("/workspace/audit-logs"), isVisible: user.role === "ADMIN",
+    },
+    {
       href: "/workspace/system-health", label: "System Health", icon: Activity,
       isCurrent: systemHealthIsCurrent, isVisible: canViewSystemHealth,
     },
@@ -677,6 +681,13 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 Curriculum
               </Link>
             ) : null}
+            {user.role === "ADMIN" ? <Link href="/workspace/audit-logs" data-audit-logs-nav
+              aria-current={pathname.startsWith("/workspace/audit-logs") ? "page" : undefined}
+              className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${pathname.startsWith("/workspace/audit-logs")
+                ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
+                : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"}`}>
+              <FileText aria-hidden="true" className="size-4" />Audit Logs
+            </Link> : null}
             {canViewSystemHealth ? (
               <Link href="/workspace/system-health" data-system-health-nav
                 aria-current={systemHealthIsCurrent ? "page" : undefined}

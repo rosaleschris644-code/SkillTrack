@@ -19,6 +19,34 @@ CURSOR_SALT = "audit_logs.page.v1"
 CURSOR_MAX_AGE = 3600
 
 
+class AuditWriteError(Exception):
+    """Abort the source transaction without exposing storage diagnostics."""
+
+
+def record_success(*, actor, action, target_type, target_id, channel):
+    """Trusted producers only. Actorless maintenance is not attributed to a user.
+
+    Authenticated entry points must explicitly propagate their actor; this
+    preserves existing actorless internal callers without fabricating identity.
+    """
+    if actor is None:
+        return
+    try:
+        return record_audit_event(actor=actor, action=action, target_type=target_type,
+                                  target_id=target_id, result=AuditResult.SUCCESS,
+                                  context={"channel": channel})
+    except Exception:
+        raise AuditWriteError("The change could not be audited.") from None
+
+
+def curriculum_snapshot(instance):
+    """Compare persisted curriculum facts locally; never store their contents."""
+    values = tuple(getattr(instance, field.attname) for field in instance._meta.concrete_fields)
+    if instance._meta.model_name == "skill":
+        values += (tuple(instance.curriculum_subjects.order_by("pk").values_list("pk", flat=True)),)
+    return values
+
+
 def record_audit_event(*, actor, action, target_type, target_id, result, context=None, event_id=None):
     """Call inside the source operation's DEFAULT database atomic block.
 

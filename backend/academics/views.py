@@ -226,7 +226,8 @@ class CurriculumConfigAPIView(APIView):
     permission_classes = (IsAuthenticated, IsAdminRole)
 
     def handle_exception(self, exc):
-        if isinstance(exc, AcademicAuditError):
+        from audit_logs.services import AuditWriteError
+        if isinstance(exc, (AcademicAuditError, AuditWriteError)):
             return Response(
                 {"detail": "Academic change could not be completed. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -595,7 +596,26 @@ class CurriculumDeletionPreviewAPIView(CurriculumConfigAPIView):
         return Response(_deletion_preview_payload(instance, self.resource_type))
 
 
-def _perform_safe_delete(model, pk):
+def _save_curriculum(serializer, actor):
+    from audit_logs.services import curriculum_snapshot, record_success
+    from audit_logs.admin_support import curriculum_target
+    with transaction.atomic():
+        before = None
+        if serializer.instance is not None:
+            current = get_object_or_404(type(serializer.instance).objects.select_for_update(), pk=serializer.instance.pk)
+            before = curriculum_snapshot(current)
+            # Validate again against the locked row, not the stale pre-lock object.
+            serializer = type(serializer)(current, data=serializer.initial_data, partial=serializer.partial)
+            serializer.is_valid(raise_exception=True)
+        instance = serializer.save()
+        if before != curriculum_snapshot(instance):
+            record_success(actor=actor, action="CURRICULUM_CHANGED",
+                           target_type=curriculum_target(instance),
+                           target_id=instance.pk, channel="ADMIN_UI")
+        return instance
+
+
+def _perform_safe_delete(model, pk, actor):
     """Re-checks the current database state and deletes only if safe.
 
     Never trusts a prior preview response: the active-flag and dependency
@@ -629,6 +649,11 @@ def _perform_safe_delete(model, pk):
                     },
                     status=status.HTTP_409_CONFLICT,
                 )
+            from audit_logs.services import record_success
+            record_success(actor=actor, action="CURRICULUM_CHANGED",
+                           target_type={GradeLevel: "GRADE_LEVEL", Subject: "SUBJECT", Skill: "SKILL",
+                                        CurriculumFramework: "CURRICULUM_FRAMEWORK", CurriculumSubject: "CURRICULUM_SUBJECT"}[model],
+                           target_id=instance.pk, channel="ADMIN_UI")
             instance.delete()
     except (ProtectedError, RestrictedError, IntegrityError):
         return Response(
@@ -648,7 +673,7 @@ class GradeLevelConfigListView(CurriculumConfigAPIView):
     def post(self, request):
         serializer = GradeLevelWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        grade_level = serializer.save()
+        grade_level = _save_curriculum(serializer, request.user)
         return Response(
             GradeLevelConfigSerializer(grade_level).data,
             status=status.HTTP_201_CREATED,
@@ -666,11 +691,11 @@ class GradeLevelConfigDetailView(CurriculumConfigAPIView):
             grade_level, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
-        grade_level = serializer.save()
+        grade_level = _save_curriculum(serializer, request.user)
         return Response(GradeLevelConfigSerializer(grade_level).data)
 
     def delete(self, request, pk):
-        return _perform_safe_delete(GradeLevel, pk)
+        return _perform_safe_delete(GradeLevel, pk, request.user)
 
 
 class GradeLevelDeletionPreviewView(CurriculumDeletionPreviewAPIView):
@@ -690,7 +715,7 @@ class SubjectConfigListView(CurriculumConfigAPIView):
     def post(self, request):
         serializer = SubjectWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        subject = serializer.save()
+        subject = _save_curriculum(serializer, request.user)
         return Response(
             SubjectConfigSerializer(subject).data,
             status=status.HTTP_201_CREATED,
@@ -714,11 +739,11 @@ class SubjectConfigDetailView(CurriculumConfigAPIView):
             subject, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
-        subject = serializer.save()
+        subject = _save_curriculum(serializer, request.user)
         return Response(SubjectConfigSerializer(subject).data)
 
     def delete(self, request, pk):
-        return _perform_safe_delete(Subject, pk)
+        return _perform_safe_delete(Subject, pk, request.user)
 
 
 class SubjectDeletionPreviewView(CurriculumDeletionPreviewAPIView):
@@ -739,7 +764,7 @@ class CurriculumFrameworkConfigListView(CurriculumConfigAPIView):
     def post(self, request):
         serializer = CurriculumFrameworkWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        framework = serializer.save()
+        framework = _save_curriculum(serializer, request.user)
         return Response(
             CurriculumFrameworkConfigSerializer(framework).data,
             status=status.HTTP_201_CREATED,
@@ -757,11 +782,11 @@ class CurriculumFrameworkConfigDetailView(CurriculumConfigAPIView):
             framework, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
-        framework = serializer.save()
+        framework = _save_curriculum(serializer, request.user)
         return Response(CurriculumFrameworkConfigSerializer(framework).data)
 
     def delete(self, request, pk):
-        return _perform_safe_delete(CurriculumFramework, pk)
+        return _perform_safe_delete(CurriculumFramework, pk, request.user)
 
 
 class CurriculumFrameworkDeletionPreviewView(CurriculumDeletionPreviewAPIView):
@@ -812,7 +837,7 @@ class CurriculumSubjectConfigListView(CurriculumConfigAPIView):
     def post(self, request):
         serializer = CurriculumSubjectWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        curriculum_subject = serializer.save()
+        curriculum_subject = _save_curriculum(serializer, request.user)
         return Response(
             CurriculumSubjectConfigSerializer(curriculum_subject).data,
             status=status.HTTP_201_CREATED,
@@ -842,13 +867,13 @@ class CurriculumSubjectConfigDetailView(CurriculumConfigAPIView):
             curriculum_subject, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
-        curriculum_subject = serializer.save()
+        curriculum_subject = _save_curriculum(serializer, request.user)
         return Response(
             CurriculumSubjectConfigSerializer(curriculum_subject).data
         )
 
     def delete(self, request, pk):
-        return _perform_safe_delete(CurriculumSubject, pk)
+        return _perform_safe_delete(CurriculumSubject, pk, request.user)
 
 
 class CurriculumSubjectDeletionPreviewView(CurriculumDeletionPreviewAPIView):
@@ -908,7 +933,7 @@ class SkillConfigListView(CurriculumConfigAPIView):
     def post(self, request):
         serializer = SkillConfigWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        skill = serializer.save()
+        skill = _save_curriculum(serializer, request.user)
         skill = get_object_or_404(_skill_config_queryset(), pk=skill.pk)
         return Response(
             SkillConfigSerializer(skill).data,
@@ -929,12 +954,12 @@ class SkillConfigDetailView(CurriculumConfigAPIView):
             partial=True,
         )
         serializer.is_valid(raise_exception=True)
-        skill = serializer.save()
+        skill = _save_curriculum(serializer, request.user)
         skill = get_object_or_404(_skill_config_queryset(), pk=skill.pk)
         return Response(SkillConfigSerializer(skill).data)
 
     def delete(self, request, pk):
-        return _perform_safe_delete(Skill, pk)
+        return _perform_safe_delete(Skill, pk, request.user)
 
 
 class SkillDeletionPreviewView(CurriculumDeletionPreviewAPIView):

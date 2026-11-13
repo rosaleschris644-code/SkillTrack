@@ -86,7 +86,7 @@ def create_parent_student_link(parent_id, student_id):
     return link
 
 
-def set_parent_student_link_verified(link_id, is_verified):
+def set_parent_student_link_verified(link_id, is_verified, *, actor=None):
     with transaction.atomic():
         # Lock only the link row; related users are read after the lock.
         link = ParentStudentLink.objects.select_for_update().filter(
@@ -106,6 +106,11 @@ def set_parent_student_link_verified(link_id, is_verified):
         if link.is_verified != is_verified:
             link.is_verified = is_verified
             link.save(update_fields=("is_verified", "updated_at"))
+            if is_verified:
+                from audit_logs.services import record_success
+                record_success(actor=actor, action="PARENT_LINK_VERIFIED",
+                               target_type="PARENT_STUDENT_LINK", target_id=link.pk,
+                               channel="ADMIN_UI")
         # Resolve identities while the status mutation is still authoritative.
         link.parent
         link.student
@@ -459,6 +464,9 @@ def approve_report_request(request_id, actor) -> ParentReportRequest:
         report_request.save()
         from notifications.events import parent_request_decided
         parent_request_decided(report_request)
+        from audit_logs.services import record_success
+        record_success(actor=actor, action="REPORT_APPROVED", target_type="PARENT_REPORT_REQUEST",
+                       target_id=report_request.pk, channel="TEACHER_UI")
     return report_request
 
 
@@ -472,4 +480,7 @@ def reject_report_request(request_id, actor) -> ParentReportRequest:
         report_request.save()
         from notifications.events import parent_request_decided
         parent_request_decided(report_request)
+        from audit_logs.services import record_success
+        record_success(actor=actor, action="REPORT_REJECTED", target_type="PARENT_REPORT_REQUEST",
+                       target_id=report_request.pk, channel="TEACHER_UI")
     return report_request

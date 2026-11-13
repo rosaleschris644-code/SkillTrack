@@ -3,6 +3,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
+from audit_logs.admin_support import TransitionAuditAdminMixin
 
 from .models import Assessment
 from .models import Choice
@@ -58,7 +59,9 @@ class ChoiceInline(admin.TabularInline):
 
 
 @admin.register(Assessment)
-class AssessmentAdmin(admin.ModelAdmin):
+class AssessmentAdmin(TransitionAuditAdminMixin, admin.ModelAdmin):
+    audit_actions = {"PUBLISHED": "ASSESSMENT_PUBLISHED"}
+    audit_target = "ASSESSMENT"
     list_display = (
         "title",
         "subject",

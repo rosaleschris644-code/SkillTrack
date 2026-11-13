@@ -79,6 +79,12 @@ def _link_error_response(exc):
 class AdminParentStudentLinkAPIView(APIView):
     permission_classes = (IsAuthenticated, IsAdminRole)
 
+    def handle_exception(self, exc):
+        from audit_logs.services import AuditWriteError
+        if isinstance(exc, AuditWriteError):
+            return Response({"detail": "The change could not be completed. Please try again."}, status=503)
+        return super().handle_exception(exc)
+
 
 class AdminParentStudentLinkListCreateView(AdminParentStudentLinkAPIView):
     def get(self, request):
@@ -112,7 +118,7 @@ class AdminParentStudentLinkVerificationView(AdminParentStudentLinkAPIView):
         serializer.is_valid(raise_exception=True)
         try:
             link = set_parent_student_link_verified(
-                link_id, serializer.validated_data["is_verified"],
+                link_id, serializer.validated_data["is_verified"], actor=request.user,
             )
         except ParentStudentLinkError as exc:
             return _link_error_response(exc)
@@ -289,6 +295,12 @@ class ParentReportRequestPdfView(ParentAPIView):
 
 class TeacherParentReportAPIView(APIView):
     permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
+
+    def handle_exception(self, exc):
+        from audit_logs.services import AuditWriteError
+        if isinstance(exc, AuditWriteError):
+            return Response({"detail": "The change could not be completed. Please try again."}, status=503)
+        return super().handle_exception(exc)
 
 
 class TeacherParentReportRequestListView(TeacherParentReportAPIView):

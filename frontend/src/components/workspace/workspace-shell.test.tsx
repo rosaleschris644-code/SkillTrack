@@ -398,6 +398,19 @@ describe("WorkspaceShell administrator workspace overview", () => {
 });
 
 describe("WorkspaceShell teacher workspace overview", () => {
+  it("provides Admin-only Audit Logs navigation and active desktop/mobile state", () => {
+    navigationMocks.pathname = "/workspace/audit-logs";
+    const view = renderWithAuth(<WorkspaceShell><div>audit content</div></WorkspaceShell>, { user: MOCK_USERS.ADMIN });
+    expect(screen.getByRole("link", { name: "Audit Logs" })).toHaveAttribute("href", "/workspace/audit-logs");
+    expect(screen.getByRole("link", { name: "Audit Logs" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: /Current page: Audit Logs/ })).toBeInTheDocument();
+    view.unmount();
+    for (const role of ["TEACHER", "STUDENT", "PARENT"] as const) {
+      const other = renderWithAuth(<WorkspaceShell><div>content</div></WorkspaceShell>, { user: MOCK_USERS[role] });
+      expect(screen.queryByRole("link", { name: "Audit Logs" })).not.toBeInTheDocument();
+      other.unmount();
+    }
+  });
   it("provides Admin-only System Health navigation and current-page state", () => {
     navigationMocks.pathname = "/workspace/system-health";
     const view = renderWithAuth(<WorkspaceShell><div>health content</div></WorkspaceShell>, { user: MOCK_USERS.ADMIN });
@@ -891,7 +904,7 @@ describe("WorkspaceShell mobile navigation", () => {
       "ADMIN",
       "/workspace/school-setup",
       "School Setup",
-      ["Dashboard", "Users", "School Setup", "Curriculum", "System Health"],
+      ["Dashboard", "Users", "School Setup", "Curriculum", "Audit Logs", "System Health"],
     ],
     [
       "TEACHER",
