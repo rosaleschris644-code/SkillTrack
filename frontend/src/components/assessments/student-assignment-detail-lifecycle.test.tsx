@@ -1018,6 +1018,32 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     },
   );
 
+  it.each([true, false])("preserves expired assignment metadata with timing available: %s", async (hasTiming) => {
+    const metadata = { id: 16, assessment_title: "Grade 9 Science – Matter and Its Properties",
+      available_from: "2026-10-01T08:00:00Z", due_at: "2026-10-02T08:00:00Z" };
+    mocks.loadAssignments.mockResolvedValueOnce({ ok: true, status: 200, data: [
+      { ...metadata, id: 15, assessment_title: "Another assessment" }, metadata,
+    ] });
+    mocks.loadTiming.mockResolvedValueOnce(hasTiming ? { ok: true, status: 200, data: {
+      status: "EXPIRED", availability_code: "assignment.deadline_passed",
+      available_from: metadata.available_from, due_at: metadata.due_at,
+      started_at: null, expires_at: null, effective_cutoff: metadata.due_at, server_now: "2026-10-03T08:00:00Z",
+    } } : { ok: false, status: 404 });
+    mocks.loadDetail.mockResolvedValueOnce({ ok: false, status: 403,
+      error: { code: "assignment.deadline_passed", detail: "Deadline passed." } });
+    const view = render(<StudentAssignmentDetailPage assignmentId="16" />);
+    expect(await screen.findByRole("heading", { name: "Deadline passed" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: metadata.assessment_title })).toBeInTheDocument();
+    const times = Array.from(view.container.querySelectorAll("time")).map((time) => time.getAttribute("datetime"));
+    expect(times).toContain(metadata.available_from);
+    expect(times).toContain(metadata.due_at);
+    expect(screen.queryByText("Another assessment")).not.toBeInTheDocument();
+    expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start assessment" })).not.toBeInTheDocument();
+    expect(mocks.startAssessment).not.toHaveBeenCalled();
+    expect(mocks.finalizeExpired).not.toHaveBeenCalled();
+  });
+
   it("keeps an unrelated 403 on the generic authorization path", async () => {
     mocks.loadTiming.mockResolvedValueOnce({
       ok: false,

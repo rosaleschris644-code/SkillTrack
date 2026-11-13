@@ -22,6 +22,7 @@ import type {
   AssignmentTimerGateErrorCode,
   StudentAssessmentDetail,
   StudentAssessmentTiming,
+  StudentAssignmentListItem,
   StudentDeliveryApiError,
   StudentSubmissionResponse,
   SubmissionResult,
@@ -106,7 +107,7 @@ function AssessmentCountdown({
 type Phase =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "scheduling-denied"; reason: SchedulingDenial }
+  | { kind: "scheduling-denied"; reason: SchedulingDenial; metadata?: Pick<StudentAssignmentListItem, "assessment_title" | "available_from" | "due_at"> }
   | { kind: "finalizing-expired"; title: string }
   | { kind: "finalization-error"; title: string; message: string }
   | { kind: "pre-start"; timing: StudentAssessmentTiming; title: string }
@@ -233,11 +234,11 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
     generationRef.current = generation;
     const isCurrent = () => !controller.signal.aborted && generationRef.current === generation;
 
-    const setDetailPhase = (detailOutcome: Awaited<ReturnType<typeof loadAssignedAssessmentDetail>>, timing: StudentAssessmentTiming | null) => {
+    const setDetailPhase = (detailOutcome: Awaited<ReturnType<typeof loadAssignedAssessmentDetail>>, timing: StudentAssessmentTiming | null, metadata?: Pick<StudentAssignmentListItem, "assessment_title" | "available_from" | "due_at">) => {
       if (!isCurrent()) return;
       if (!detailOutcome.ok) {
         const denial = schedulingDenial(detailOutcome.status, detailOutcome.error);
-        if (denial) setPhase({ kind: "scheduling-denied", reason: denial });
+        if (denial) setPhase({ kind: "scheduling-denied", reason: denial, metadata });
         else if (detailOutcome.status === 403 && detailOutcome.error?.code === "assignment.expired") void finalizeExpired("Timed assessment");
         else if (detailOutcome.status === 403 && detailOutcome.error?.code === "assignment.not_started") reload();
         else setPhase({ kind: "error", message: deliveryError(detailOutcome.status) });
@@ -255,7 +256,8 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
         loadAssignedAssessments(controller.signal),
       ]);
       if (!isCurrent()) return;
-      const title = listOutcome.ok ? listOutcome.data.find((item) => item.id === assignmentId)?.assessment_title ?? "Assigned assessment" : "Assigned assessment";
+      const metadata = listOutcome.ok ? listOutcome.data.find((item) => item.id === assignmentId) : undefined;
+      const title = metadata?.assessment_title ?? "Assigned assessment";
       const timingTitle = title === "Assigned assessment" ? "Timed assessment" : title;
       if (
         timingOutcome.ok &&
@@ -288,18 +290,18 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
       }
       if (timingOutcome.ok) {
         const timing = timingOutcome.data;
-        if (timing.availability_code === "assignment.not_open") { setPhase({ kind: "scheduling-denied", reason: "not-open" }); return; }
-        if (timing.availability_code === "assignment.deadline_passed") { setPhase({ kind: "scheduling-denied", reason: "deadline-passed" }); return; }
+        if (timing.availability_code === "assignment.not_open") { setPhase({ kind: "scheduling-denied", reason: "not-open", metadata: { assessment_title: title, available_from: timing.available_from, due_at: timing.due_at } }); return; }
+        if (timing.availability_code === "assignment.deadline_passed") { setPhase({ kind: "scheduling-denied", reason: "deadline-passed", metadata: { assessment_title: title, available_from: timing.available_from, due_at: timing.due_at } }); return; }
         if (timing.status === "NOT_STARTED") { setPhase({ kind: "pre-start", timing, title: timing.pre_start?.title ?? timingTitle }); return; }
         if (timing.status === "SUBMITTED") { reload(); return; }
         const detailOutcome = await loadAssignedAssessmentDetail(assignmentId, controller.signal);
-        setDetailPhase(detailOutcome, timing.status === "ACTIVE" ? timing : null);
+        setDetailPhase(detailOutcome, timing.status === "ACTIVE" ? timing : null, metadata);
         return;
       }
       // The timing API intentionally hides unsubmitted closed/archived records.
       if (timingOutcome.status === 404) {
         const detailOutcome = await loadAssignedAssessmentDetail(assignmentId, controller.signal);
-        setDetailPhase(detailOutcome, null);
+        setDetailPhase(detailOutcome, null, metadata);
         return;
       }
       setPhase({ kind: "error", message: deliveryError(timingOutcome.status) });
@@ -481,7 +483,11 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
   const title = phase.kind === "take" || phase.kind === "closed" || phase.kind === "unavailable-lifecycle" ? phase.assessment.title : phase.kind === "pre-start" || phase.kind === "finalizing-expired" || phase.kind === "finalization-error" || phase.kind === "withheld-result" ? phase.title : phase.kind === "result" ? phase.result.assessment_title : "Assigned assessment";
   const description = phase.kind === "take" ? phase.assessment.instructions || "Answer each question, then submit." : phase.kind === "pre-start" ? "Start when you are ready. Your teacher set the time limit." : phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "withheld-result" ? phase.gradingPending ? "Your assessment is awaiting teacher review." : "Your result is awaiting teacher release." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
   const summary = phase.kind === "pre-start" ? phase.timing.pre_start : null;
-  return <AssessmentPageShell eyebrow="Assigned assessment" title={title} description={description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">
+  return <AssessmentPageShell eyebrow="Assigned assessment" title={phase.kind === "scheduling-denied" ? phase.metadata?.assessment_title ?? title : title} description={phase.kind === "scheduling-denied" ? "This assessment is not currently available to start or submit." : description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">
+    {phase.kind === "scheduling-denied" && phase.metadata ? <dl aria-label="Assignment schedule" className="mb-5 space-y-2 text-sm text-muted-foreground">
+      {phase.metadata.available_from ? <div><dt className="inline font-semibold">Opens: </dt><dd className="inline"><time dateTime={phase.metadata.available_from}>{formatLocalDateTime(phase.metadata.available_from)}</time></dd></div> : null}
+      {phase.metadata.due_at ? <div><dt className="inline font-semibold">Due: </dt><dd className="inline"><time dateTime={phase.metadata.due_at}>{formatLocalDateTime(phase.metadata.due_at)}</time></dd></div> : null}
+    </dl> : null}
     {summary ? <section aria-label="Before you start" className="mb-5 space-y-3 rounded-2xl border border-sky-100 bg-card p-5 text-sm dark:border-sky-900/40">
       <h2 className="font-semibold">Before you start</h2>
       <dl className="flex flex-wrap gap-5">
