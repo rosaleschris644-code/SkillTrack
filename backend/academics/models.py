@@ -135,6 +135,9 @@ class AcademicYear(models.Model):
 class CurriculumFramework(models.Model):
     code = models.CharField(max_length=50)
     name = models.CharField(max_length=150)
+    # Descriptive curriculum metadata, deliberately independent of AcademicYear.
+    version = models.CharField(max_length=50, blank=True, default="")
+    effective_from = models.DateField(null=True, blank=True)
     is_deped_standard = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
 
@@ -161,6 +164,7 @@ class CurriculumFramework(models.Model):
 
         self.code = self.code.strip()
         self.name = self.name.strip()
+        self.version = self.version.strip()
 
         if not self.code:
             errors["code"] = "Enter a stable curriculum framework code."

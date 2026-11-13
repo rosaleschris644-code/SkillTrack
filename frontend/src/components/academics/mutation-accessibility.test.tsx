@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("@/lib/academics/client", () => ({
@@ -81,6 +81,20 @@ mockLoadFrameworkList.mockResolvedValue({ ok: true, status: 200, data: [] });
 mockLoadGradeLevelList.mockResolvedValue({ ok: true, status: 200, data: [] });
 
 describe("mutation form accessibility", () => {
+  it("submits optional curriculum version and effectivity without a School Year binding", async () => {
+    const user = userEvent.setup();
+    mockCreateFramework.mockResolvedValueOnce({ ok: true, status: 201, data: { ...SAMPLE_FRAMEWORK, version: "2024", effective_from: "2024-06-01" } });
+    render(<FrameworkFormDialog mode="create" open onOpenChange={() => {}} onSaved={() => {}} />);
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/^code/i), "FW-A");
+    await user.type(within(dialog).getByLabelText(/^name/i), "Framework Alpha");
+    await user.type(within(dialog).getByLabelText("Version (optional)"), "2024");
+    fireEvent.change(within(dialog).getByLabelText("Effective from (optional)"), { target: { value: "2024-06-01" } });
+    await user.click(within(dialog).getByRole("button", { name: /create framework/i }));
+    expect(mockCreateFramework).toHaveBeenCalledWith({ code: "FW-A", name: "Framework Alpha", is_active: true,
+      version: "2024", effective_from: "2024-06-01" }, expect.any(AbortSignal));
+    mockCreateFramework.mockClear();
+  });
   it("associates every form field with an accessible label", async () => {
     render(
       <GradeLevelFormDialog

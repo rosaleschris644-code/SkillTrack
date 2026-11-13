@@ -36,18 +36,22 @@ interface FormValues {
   code: string;
   name: string;
   is_active: boolean;
+  version: string;
+  effective_from: string;
 }
 
 function valuesFromFramework(
   framework?: CurriculumFrameworkRecord,
 ): FormValues {
   if (!framework) {
-    return { code: "", name: "", is_active: true };
+    return { code: "", name: "", is_active: true, version: "", effective_from: "" };
   }
   return {
     code: framework.code,
     name: framework.name,
     is_active: framework.is_active,
+    version: framework.version ?? "",
+    effective_from: framework.effective_from ?? "",
   };
 }
 
@@ -58,6 +62,8 @@ function buildPatch(
   const patch: CurriculumFrameworkPatchInput = {};
   const code = values.code.trim();
   const name = values.name.trim();
+  if (values.version.trim() !== (original.version ?? "")) patch.version = values.version.trim();
+  if ((values.effective_from || null) !== (original.effective_from ?? null)) patch.effective_from = values.effective_from || null;
   if (code !== original.code) {
     patch.code = code;
   }
@@ -202,6 +208,8 @@ export function FrameworkFormDialog({
                 code: values.code.trim(),
                 name: values.name.trim(),
                 is_active: values.is_active,
+                ...(values.version.trim() ? { version: values.version.trim() } : {}),
+                ...(values.effective_from ? { effective_from: values.effective_from } : {}),
               },
               controller.signal,
             )
@@ -344,6 +352,19 @@ export function FrameworkFormDialog({
                 </p>
               ) : null}
             </div>
+
+            <p id="framework-effectivity-help" className="text-sm text-muted-foreground">
+              A curriculum version can be used across multiple School Years. This date is descriptive and does not automatically activate or deactivate it. Use a separate program code for a different version; editing metadata does not migrate existing relationships.
+            </p>
+            {(["version", "effective_from"] as const).map((field) => <div key={field}>
+              <Label htmlFor={`framework-${field}`}>{field === "version" ? "Version (optional)" : "Effective from (optional)"}</Label>
+              <Input id={`framework-${field}`} type={field === "effective_from" ? "date" : "text"}
+                maxLength={field === "version" ? 50 : undefined} value={values[field]} disabled={isPending}
+                aria-invalid={Boolean(fieldErrors[field])}
+                aria-describedby={`framework-effectivity-help${fieldErrors[field] ? ` framework-${field}-error` : ""}`}
+                onChange={(event) => updateField(field, event.target.value)} className="mt-1.5" />
+              {fieldErrors[field] ? <p id={`framework-${field}-error`} className="mt-1.5 text-sm text-destructive">{fieldErrors[field]}</p> : null}
+            </div>)}
 
             <label
               htmlFor="framework-is-active"

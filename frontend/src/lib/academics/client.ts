@@ -462,6 +462,8 @@ const STUDENT_ENROLLMENT_FIELDS = new Set<StudentEnrollmentField>([
   "end_date",
 ]);
 const FRAMEWORK_FIELDS = new Set<CurriculumFrameworkField>([
+  "version",
+  "effective_from",
   "code",
   "name",
   "is_active",

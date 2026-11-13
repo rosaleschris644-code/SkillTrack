@@ -976,6 +976,8 @@ class CurriculumFrameworkConfigAPITests(
                 "code": "K12",
                 "name": "Revised K-12",
                 "is_active": True,
+                "version": "",
+                "effective_from": None,
             },
         )
 
@@ -1029,7 +1031,7 @@ class CurriculumFrameworkConfigAPITests(
 
         self.assertEqual(
             set(response.data[0]),
-            {"id", "code", "name", "is_active"},
+            {"id", "code", "name", "is_active", "version", "effective_from"},
         )
 
     def test_anonymous_post_is_rejected(self):
@@ -1105,6 +1107,8 @@ class CurriculumFrameworkConfigAPITests(
                 "code": "K12",
                 "name": "Revised K-12",
                 "is_active": True,
+                "version": "",
+                "effective_from": None,
             },
         )
 
@@ -1212,7 +1216,7 @@ class CurriculumFrameworkConfigAPITests(
 
         self.assertEqual(
             set(response.data),
-            {"id", "code", "name", "is_active"},
+            {"id", "code", "name", "is_active", "version", "effective_from"},
         )
 
     def test_deactivation_succeeds(self):

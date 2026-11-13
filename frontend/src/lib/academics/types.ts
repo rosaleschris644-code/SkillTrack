@@ -871,6 +871,8 @@ export interface CurriculumFrameworkRecord {
   code: string;
   name: string;
   is_active: boolean;
+  version?: string;
+  effective_from?: string | null;
 }
 
 export function parseCurriculumFrameworkRecord(
@@ -890,7 +892,13 @@ export function parseCurriculumFrameworkRecord(
     return null;
   }
 
-  return { id, code, name, is_active };
+  // Accept the old response during backend/frontend rolling deployment.
+  if ((value.version !== undefined && (typeof value.version !== "string" || value.version.length > 50))
+    || (value.effective_from !== undefined && value.effective_from !== null && !isDateOnlyString(value.effective_from))) return null;
+  return { id, code, name, is_active,
+    ...(value.version !== undefined ? { version: value.version as string } : {}),
+    ...(value.effective_from !== undefined ? { effective_from: value.effective_from as string | null } : {}),
+  };
 }
 
 export function parseCurriculumFrameworkList(
@@ -1120,6 +1128,8 @@ export interface CurriculumFrameworkCreateInput {
   code: string;
   name: string;
   is_active: boolean;
+  version?: string;
+  effective_from?: string | null;
 }
 
 export type CurriculumFrameworkPatchInput =

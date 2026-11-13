@@ -396,6 +396,14 @@ describe("parseSubjectList", () => {
 });
 
 describe("parseCurriculumFrameworkRecord", () => {
+  it("preserves optional version/effectivity and rejects malformed metadata", () => {
+    const base = { id: 1, code: "V24", name: "Curriculum", is_active: true };
+    expect(parseCurriculumFrameworkRecord({ ...base, version: "2024", effective_from: "2024-06-01" }))
+      .toEqual({ ...base, version: "2024", effective_from: "2024-06-01" });
+    expect(parseCurriculumFrameworkRecord({ ...base, version: "", effective_from: null })).not.toBeNull();
+    expect(parseCurriculumFrameworkRecord({ ...base, version: 2024 })).toBeNull();
+    expect(parseCurriculumFrameworkRecord({ ...base, effective_from: "invalid" })).toBeNull();
+  });
   it("accepts a valid record", () => {
     expect(
       parseCurriculumFrameworkRecord({

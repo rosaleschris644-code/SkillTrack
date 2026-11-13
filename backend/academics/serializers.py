@@ -428,7 +428,7 @@ class SubjectWriteSerializer(FullCleanWriteMixin, serializers.ModelSerializer):
 class CurriculumFrameworkConfigSerializer(serializers.ModelSerializer):
     class Meta:
         model = CurriculumFramework
-        fields = ("id", "code", "name", "is_active")
+        fields = ("id", "code", "name", "is_active", "version", "effective_from")
         read_only_fields = fields
 
 
@@ -437,7 +437,7 @@ class CurriculumFrameworkWriteSerializer(
 ):
     class Meta:
         model = CurriculumFramework
-        fields = ("code", "name", "is_active")
+        fields = ("code", "name", "is_active", "version", "effective_from")
 
 
 class CurriculumFrameworkNestedSerializer(serializers.ModelSerializer):

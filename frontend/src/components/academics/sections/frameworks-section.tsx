@@ -230,7 +230,10 @@ export function FrameworksSection() {
             <tbody className="divide-y divide-border">
               {pageRows.map((framework) => (
                 <tr key={framework.id} className="align-top">
-                  <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{framework.name}</th>
+                  <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{framework.name}
+                    {framework.version ? <p className="mt-1 text-xs font-normal">Version {framework.version}</p> : null}
+                    {framework.effective_from ? <p className="mt-1 text-xs font-normal text-muted-foreground">Effective from <time dateTime={framework.effective_from}>{framework.effective_from}</time></p> : null}
+                  </th>
                   <td className="px-3 py-3 text-muted-foreground [overflow-wrap:anywhere]"><span className="font-mono">{framework.code}</span></td>
                   <td className="px-3 py-3"><CurriculumStatusBadge isActive={framework.is_active} /></td>
                   <td className="px-3 py-3">
