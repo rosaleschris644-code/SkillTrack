@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from dataclasses import dataclass
+from dataclasses import replace
 from datetime import datetime
 from datetime import timedelta
 from hashlib import sha256
@@ -1405,6 +1406,7 @@ class StudentAssessmentTimingSnapshot:
     expires_at: datetime | None
     effective_cutoff: datetime | None
     server_now: datetime
+    pre_start: dict | None = None
 
 
 def enforce_assignment_availability(assignment, *, at=None) -> None:
@@ -1802,10 +1804,22 @@ def get_student_assessment_timing_status(assignment_id, student):
     ):
         raise Http404
 
-    return build_student_assessment_timing_snapshot(
+    snapshot = build_student_assessment_timing_snapshot(
         assignment,
         is_submitted=is_submitted,
     )
+    if snapshot.status == TIMING_STATUS_NOT_STARTED and snapshot.availability_code is None:
+        assessment = assignment.assessment
+        totals = assessment.questions.aggregate(points=Sum("points"))
+        return replace(snapshot, pre_start={
+            "title": assessment.title, "question_count": assessment.questions.count(),
+            "total_points": totals["points"] or 0,
+            "duration_minutes": assessment.duration_minutes,
+            "attempts_allowed": attempt.attempt_number,
+            "instructions": assessment.instructions,
+            "track_focus_changes": assessment.track_focus_changes,
+        })
+    return snapshot
 
 
 def start_timed_assessment_assignment(assignment_id, student):

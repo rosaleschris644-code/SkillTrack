@@ -92,11 +92,13 @@ function AssessmentCountdown({
 
   const underOneMinute = remaining > 0 && remaining < 60_000;
   return (
-    <aside aria-label="Assessment timer" className="mb-5 flex min-h-11 items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
+    <aside aria-label="Assessment timer" className="fixed bottom-3 right-3 left-3 z-20 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-950 sm:left-auto sm:max-w-sm dark:border-sky-900/50 dark:bg-sky-950 dark:text-sky-100">
       <span className="font-semibold">Time remaining</span>
       <time dateTime={`PT${Math.ceil(remaining / 1000)}S`} aria-live="off" className={`min-w-16 text-right font-mono font-semibold tabular-nums ${underOneMinute ? "text-amber-800 dark:text-amber-200" : ""}`}>
         {formatRemaining(remaining)}
       </time>
+      <span role="status" aria-live="polite">{remaining > 0 && remaining <= 600_000
+        ? `${remaining <= 60_000 ? 1 : remaining <= 300_000 ? 5 : 10} minute${remaining <= 60_000 ? "" : "s"} or less remaining.` : ""}</span>
     </aside>
   );
 }
@@ -288,7 +290,7 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
         const timing = timingOutcome.data;
         if (timing.availability_code === "assignment.not_open") { setPhase({ kind: "scheduling-denied", reason: "not-open" }); return; }
         if (timing.availability_code === "assignment.deadline_passed") { setPhase({ kind: "scheduling-denied", reason: "deadline-passed" }); return; }
-        if (timing.status === "NOT_STARTED") { setPhase({ kind: "pre-start", timing, title: timingTitle }); return; }
+        if (timing.status === "NOT_STARTED") { setPhase({ kind: "pre-start", timing, title: timing.pre_start?.title ?? timingTitle }); return; }
         if (timing.status === "SUBMITTED") { reload(); return; }
         const detailOutcome = await loadAssignedAssessmentDetail(assignmentId, controller.signal);
         setDetailPhase(detailOutcome, timing.status === "ACTIVE" ? timing : null);
@@ -478,7 +480,20 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
 
   const title = phase.kind === "take" || phase.kind === "closed" || phase.kind === "unavailable-lifecycle" ? phase.assessment.title : phase.kind === "pre-start" || phase.kind === "finalizing-expired" || phase.kind === "finalization-error" || phase.kind === "withheld-result" ? phase.title : phase.kind === "result" ? phase.result.assessment_title : "Assigned assessment";
   const description = phase.kind === "take" ? phase.assessment.instructions || "Answer each question, then submit." : phase.kind === "pre-start" ? "Start when you are ready. Your teacher set the time limit." : phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "withheld-result" ? phase.gradingPending ? "Your assessment is awaiting teacher review." : "Your result is awaiting teacher release." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
-  return <AssessmentPageShell eyebrow="Assigned assessment" title={title} description={description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">{content}</AssessmentPageShell>;
+  const summary = phase.kind === "pre-start" ? phase.timing.pre_start : null;
+  return <AssessmentPageShell eyebrow="Assigned assessment" title={title} description={description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">
+    {summary ? <section aria-label="Before you start" className="mb-5 space-y-3 rounded-2xl border border-sky-100 bg-card p-5 text-sm dark:border-sky-900/40">
+      <h2 className="font-semibold">Before you start</h2>
+      <dl className="flex flex-wrap gap-5">
+        <div><dt className="font-semibold">Questions</dt><dd>{summary.question_count}</dd></div>
+        <div><dt className="font-semibold">Total points</dt><dd>{summary.total_points}</dd></div>
+        <div><dt className="font-semibold">Time limit</dt><dd>{summary.duration_minutes} minutes</dd></div>
+        <div><dt className="font-semibold">Attempts currently allowed</dt><dd>{summary.attempts_allowed}</dd></div>
+      </dl>
+      {summary.instructions ? <div><h3 className="font-semibold">Instructions</h3><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{summary.instructions}</p></div> : null}
+      {summary.track_focus_changes ? <p>Your Teacher enabled page-visibility recording. Normal browser behavior may generate signals. These contextual signals are not proof of cheating, do not affect scores and do not automatically submit your work. Recording begins only while you are answering; delivery is best-effort.</p> : null}
+    </section> : null}
+    {content}</AssessmentPageShell>;
 }
 
 function LoadingState() { return <div role="status" aria-live="polite" className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"><LoaderCircle aria-hidden="true" className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300" />Loading assessment.</div>; }

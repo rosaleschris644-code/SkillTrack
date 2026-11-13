@@ -1091,6 +1091,13 @@ describe("assignment scheduling parsers", () => {
       server_now: "2026-10-01T08:00:00Z",
     };
     expect(parseStudentAssessmentTiming(active)).toEqual(active);
+    const pre_start = { title: "Stored title", question_count: 3, total_points: 9, duration_minutes: 20,
+      attempts_allowed: 2, instructions: "Stored instructions", track_focus_changes: true };
+    const ready = { ...active, status: "NOT_STARTED", started_at: null, expires_at: null, pre_start };
+    expect(parseStudentAssessmentTiming(ready)).toEqual(ready);
+    expect(parseStudentAssessmentTiming({ ...ready, pre_start: { ...pre_start, questions: [] } })).toBeNull();
+    expect(parseStudentAssessmentTiming({ ...ready, pre_start: { ...pre_start, attempts_allowed: 0 } })).toBeNull();
+    expect(parseStudentAssessmentTiming({ ...active, pre_start })).toBeNull();
     expect(parseStudentAssessmentTiming({ ...active, status: "PAUSED" })).toBeNull();
     expect(parseStudentAssessmentTiming({ ...active, server_now: "2026-10-01T08:00:00" })).toBeNull();
     expect(parseStudentAssessmentTiming({ ...active, private: true })).toBeNull();

@@ -100,6 +100,18 @@ beforeEach(() => {
 });
 
 describe("StudentAssessmentTakeForm", () => {
+  it("navigates questions with keyboard focus and shows unanswered status", async () => {
+    render(<StudentAssessmentTakeForm assignmentId={4} assessment={assessment} onSubmitted={() => {}} />);
+    const groups = screen.getAllByRole("group", { name: /^Question/ });
+    const first = screen.getByRole("navigation", { name: "Navigation for question 1" });
+    expect(within(first).getByRole("button", { name: "Previous question" })).toBeDisabled();
+    fireEvent.click(within(first).getByRole("button", { name: "Next question" }));
+    expect(groups[1]).toHaveFocus();
+    const second = screen.getByRole("navigation", { name: "Navigation for question 2" });
+    expect(within(second).getByText("Unanswered")).toBeInTheDocument();
+    fireEvent.click(within(second).getByRole("button", { name: "Previous question" }));
+    expect(groups[0]).toHaveFocus();
+  });
   it("restores and submits Short Answer and Enumeration responses by stable IDs", async () => {
     const constructedAssessment: StudentAssessmentDetail = {
       ...assessment,

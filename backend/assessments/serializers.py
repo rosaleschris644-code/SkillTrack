@@ -1104,7 +1104,18 @@ class StudentDashboardSummarySerializer(serializers.Serializer):
     results_sampled = serializers.IntegerField(read_only=True)
 
 
+class StudentPreStartSerializer(serializers.Serializer):
+    title = serializers.CharField(read_only=True)
+    question_count = serializers.IntegerField(read_only=True)
+    total_points = serializers.IntegerField(read_only=True)
+    duration_minutes = serializers.IntegerField(read_only=True)
+    attempts_allowed = serializers.IntegerField(read_only=True)
+    instructions = serializers.CharField(read_only=True)
+    track_focus_changes = serializers.BooleanField(read_only=True)
+
+
 class StudentAssessmentTimingSerializer(serializers.Serializer):
+    pre_start = StudentPreStartSerializer(read_only=True, allow_null=True)
     status = serializers.CharField(read_only=True)
     availability_code = serializers.CharField(
         allow_null=True,

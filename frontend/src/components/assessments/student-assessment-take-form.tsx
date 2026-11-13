@@ -911,8 +911,13 @@ export function StudentAssessmentTakeForm({
     void recoverSubmittedResult(controller.signal);
   }
 
+  const questionElements = useRef<Record<number, HTMLFieldSetElement | null>>({});
+  function goToQuestion(id: number) {
+    questionElements.current[id]?.focus();
+  }
+
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} noValidate>
+    <form className="pb-32" onSubmit={(event) => void handleSubmit(event)} noValidate>
       <StudentIntegrityDisclosure assignmentId={assignmentId} canRecord={canRecordIntegrity}
         active={draftReady && !isSubmitting && !submissionResolved && schedulingDenial === null
           && resultRecoveryStatus === "idle" && assessment.status === "PUBLISHED"} />
@@ -1002,14 +1007,28 @@ export function StudentAssessmentTakeForm({
       ) : null}
 
       <div className="space-y-6">
-        {assessment.questions.map((question) => (
+        {assessment.questions.map((question, index) => (
           <fieldset
             key={question.id}
-            className="min-w-0 rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
+            ref={(element) => { questionElements.current[question.id] = element; }}
+            tabIndex={-1}
+            className="min-w-0 scroll-mt-32 rounded-2xl border border-sky-100 bg-card p-5 focus-visible:outline-2 focus-visible:outline-sky-500 sm:p-6 dark:border-sky-900/40"
           >
             <legend className="sr-only">
               Question {question.position}
             </legend>
+            <nav aria-label={`Navigation for question ${question.position}`} className="mb-3 flex flex-wrap items-center gap-3">
+              <Button type="button" variant="outline" size="sm" disabled={index === 0}
+                onClick={() => goToQuestion(assessment.questions[index - 1].id)}>Previous question</Button>
+              <Button type="button" variant="outline" size="sm" disabled={index === assessment.questions.length - 1}
+                onClick={() => goToQuestion(assessment.questions[index + 1].id)}>Next question</Button>
+              <span className="text-xs text-muted-foreground">{(() => {
+                const answer = answers[question.id];
+                const answered = typeof answer === "number" || (typeof answer === "string" && answer.trim().length > 0)
+                  || (Array.isArray(answer) && answer.some((item) => item.trim().length > 0));
+                return answered ? "Answered" : "Unanswered";
+              })()}</span>
+            </nav>
             <div className="space-y-2 text-foreground">
               <p
                 aria-hidden="true"

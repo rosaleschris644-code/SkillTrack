@@ -29,6 +29,7 @@ from .test_api_student import StudentDeliveryAPITestCase
 
 TIMING_NOW = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
 TIMING_RESPONSE_FIELDS = {
+    "pre_start",
     "status",
     "availability_code",
     "available_from",
@@ -41,6 +42,23 @@ TIMING_RESPONSE_FIELDS = {
 
 
 class StudentAssessmentTimingAPITests(StudentDeliveryAPITestCase):
+    def test_pre_start_summary_is_authoritative_and_excludes_question_content(self):
+        assessment, assignment = self.make_timing_assignment()
+        assessment.instructions = "Read carefully."
+        assessment.save(update_fields=["instructions"])
+        self.client.force_authenticate(self.student)
+        response = self.client.get(self.timing_url(assignment.pk))
+        self.assertEqual(response.status_code, 200)
+        summary = response.data["pre_start"]
+        self.assertEqual(set(summary), {"title", "question_count", "total_points", "duration_minutes", "attempts_allowed", "instructions", "track_focus_changes"})
+        self.assertEqual(summary["title"], assessment.title)
+        self.assertEqual(summary["instructions"], "Read carefully.")
+        self.assertEqual(summary["question_count"], assessment.questions.count())
+        self.assertEqual(summary["total_points"], sum(q.points for q in assessment.questions.all()))
+        self.assertEqual(summary["duration_minutes"], assessment.duration_minutes)
+        self.assertEqual(summary["attempts_allowed"], assignment.attempts.get().attempt_number)
+        self.assertEqual(summary["track_focus_changes"], assessment.track_focus_changes)
+
     def timing_url(self, assignment_id):
         return reverse(
             "assessments:assigned-timing",

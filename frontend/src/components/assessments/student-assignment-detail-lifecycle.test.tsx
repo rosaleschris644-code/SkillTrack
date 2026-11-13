@@ -205,6 +205,8 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
   it("keeps timed questions behind an explicit Start action and uses its authoritative result", async () => {
     const notStarted = {
+      pre_start: { title: "Lifecycle quiz", question_count: 7, total_points: 21, duration_minutes: 20,
+        attempts_allowed: 2, instructions: "Read the supplied instructions.", track_focus_changes: true },
       status: "NOT_STARTED" as const,
       availability_code: null,
       available_from: null,
@@ -234,6 +236,12 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
     expect(await screen.findByRole("heading", { name: "Ready to start?" })).toBeInTheDocument();
     expect(screen.getByText("Lifecycle quiz")).toBeInTheDocument();
+    const introduction = screen.getByRole("region", { name: "Before you start" });
+    expect(introduction).toHaveTextContent("21");
+    expect(introduction).toHaveTextContent("20 minutes");
+    expect(introduction).toHaveTextContent("Attempts currently allowed");
+    expect(introduction).toHaveTextContent("Read the supplied instructions.");
+    expect(introduction).toHaveTextContent("not proof of cheating");
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
     const start = screen.getByRole("button", { name: "Start assessment" });
     fireEvent.click(start);

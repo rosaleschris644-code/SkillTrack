@@ -845,6 +845,8 @@ export type StudentAssessmentTimingStatus =
   (typeof STUDENT_ASSESSMENT_TIMING_STATUSES)[number];
 
 export interface StudentAssessmentTiming {
+  pre_start?: { title: string; question_count: number; total_points: number; duration_minutes: number;
+    attempts_allowed: number; instructions: string; track_focus_changes: boolean } | null;
   status: StudentAssessmentTimingStatus;
   availability_code: AssignmentSchedulingErrorCode | null;
   available_from: string | null;
@@ -2426,9 +2428,20 @@ function isStudentAssessmentTimingStatus(
 export function parseStudentAssessmentTiming(
   value: unknown,
 ): StudentAssessmentTiming | null {
-  if (!isRecord(value) || !hasExactKeys(value, STUDENT_ASSESSMENT_TIMING_KEYS)) {
+  if (!isRecord(value) || !hasExactKeys(value, Object.hasOwn(value, "pre_start")
+    ? [...STUDENT_ASSESSMENT_TIMING_KEYS, "pre_start"] : STUDENT_ASSESSMENT_TIMING_KEYS)) {
     return null;
   }
+
+  const summary = value.pre_start;
+  if (summary !== undefined && summary !== null && (
+    !isRecord(summary) || !hasExactKeys(summary, ["title", "question_count", "total_points", "duration_minutes", "attempts_allowed", "instructions", "track_focus_changes"])
+    || value.status !== "NOT_STARTED" || value.availability_code !== null
+    || typeof summary.title !== "string" || typeof summary.instructions !== "string"
+    || typeof summary.track_focus_changes !== "boolean"
+    || !isSafeIntegerAtLeast(summary.question_count, 0) || !isSafeIntegerAtLeast(summary.total_points, 0)
+    || !isSafeIntegerAtLeast(summary.duration_minutes, 1) || summary.duration_minutes > 600
+    || !isSafeIntegerAtLeast(summary.attempts_allowed, 1))) return null;
 
   const availableFrom = parseNullableIsoDateTime(value.available_from);
   const dueAt = parseNullableIsoDateTime(value.due_at);
@@ -2461,6 +2474,7 @@ export function parseStudentAssessmentTiming(
   return {
     status: value.status,
     availability_code: availabilityCode,
+    ...(summary !== undefined ? { pre_start: summary as StudentAssessmentTiming["pre_start"] } : {}),
     available_from: availableFrom,
     due_at: dueAt,
     started_at: startedAt,
