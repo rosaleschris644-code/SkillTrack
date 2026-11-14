@@ -33,6 +33,9 @@ import {
   type AiQuestionDraftApiError,
   type AiQuestionDraftChoice,
   type AiQuestionDraftCount,
+  THINKING_LEVELS,
+  normalizeThinkingLevel,
+  type ThinkingLevel,
   type AiQuestionDraftDifficulty,
   type AiQuestionDraftSource,
   type QuestionRecord,
@@ -212,6 +215,8 @@ function validateDocumentFile(file: File): string | null {
 }
 
 interface DraftForm {
+  thinkingLevel?: ThinkingLevel;
+  thinkingSuggested: boolean;
   source: AiQuestionDraftSource;
   draftId: string;
   prompt: string;
@@ -226,7 +231,10 @@ interface DraftForm {
 }
 
 function toDraftForm(draft: AiQuestionDraft, source: AiQuestionDraftSource): DraftForm {
+  const thinking = source === "RULE_BASED" ? undefined : normalizeThinkingLevel(draft.thinking_level);
   return {
+    thinkingLevel: thinking,
+    thinkingSuggested: thinking !== undefined,
     source,
     draftId: draft.draft_id,
     prompt: draft.prompt,
@@ -1699,6 +1707,7 @@ export function AssessmentAiQuestionAssistant({
                 onAdd={() => void handleAdd(draft.draftId)}
                 onChangePrompt={(value) => updateDraft(draft.draftId, { prompt: value })}
                 onChangePoints={(value) => updateDraft(draft.draftId, { points: value })}
+                onChangeThinking={(value) => updateDraft(draft.draftId, { thinkingLevel: value, thinkingSuggested: false })}
                 onChangeChoiceText={(index, value) =>
                   updateChoiceText(draft.draftId, index, value)
                 }
@@ -1796,6 +1805,7 @@ interface DraftCardProps {
   onAdd: () => void;
   onChangePrompt: (value: string) => void;
   onChangePoints: (value: number) => void;
+  onChangeThinking: (value: ThinkingLevel | undefined) => void;
   onChangeChoiceText: (index: number, value: string) => void;
   onSelectCorrectChoice: (index: number) => void;
 }
@@ -1818,6 +1828,7 @@ function DraftCard({
   onAdd,
   onChangePrompt,
   onChangePoints,
+  onChangeThinking,
   onChangeChoiceText,
   onSelectCorrectChoice,
 }: DraftCardProps) {
@@ -1828,6 +1839,17 @@ function DraftCard({
   const requiresReviewBeforeAdd = source === "RULE_BASED";
   return (
     <div className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+      <details className="mb-3 text-sm text-muted-foreground">
+        <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-sky-500">Thinking Level (optional)</summary>
+        <label className="mt-2 block">Thinking Level
+          <select value={draft.thinkingLevel ?? ""} disabled={disabled || pending || regenerating}
+            onChange={(event) => onChangeThinking(normalizeThinkingLevel(event.target.value))} className={SELECT_CLASS}>
+            <option value="">Not specified</option>
+            {THINKING_LEVELS.map((level) => <option key={level} value={level}>{level.charAt(0).toUpperCase() + level.slice(1)}</option>)}
+          </select>
+        </label>
+        <p className="mt-2">{draft.thinkingSuggested ? "AI-suggested guidance; adjust or clear it after review." : "Optional Teacher guidance; no AI classification is claimed."} This is not a verified classification or publishing requirement. Thinking Level is draft-only and is not saved to the assessment or Question Bank.</p>
+      </details>
       <label className="mb-4 flex items-start gap-3 text-sm leading-6">
         <input type="checkbox" className="mt-1 size-4 shrink-0 accent-sky-800 focus-visible:outline-2 focus-visible:outline-sky-500 dark:accent-sky-400"
           aria-label={`I reviewed this question for bulk addition: ${draft.prompt}`}
@@ -2029,7 +2051,7 @@ function ExplanationNote({ explanation }: { explanation: string }) {
   return (
     <div>
       <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        Draft rationale — not saved to the assessment.
+        Why this question? — draft rationale, not saved to the assessment.
       </h3>
       <p className="mt-1 break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">{explanation}</p>
     </div>

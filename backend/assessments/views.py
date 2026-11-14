@@ -2363,6 +2363,7 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
             "drafts": [
                 {
                     "draft_id": str(uuid.uuid4()),
+                    **({"thinking_level": draft["thinking_level"]} if source != "RULE_BASED" and draft.get("thinking_level") else {}),
                     "prompt": draft["prompt"],
                     "points": 1,
                     "explanation": draft["explanation"],
@@ -2471,6 +2472,7 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
             "drafts": [
                 {
                     "draft_id": str(uuid.uuid4()),
+                    **({"thinking_level": draft["thinking_level"]} if draft.get("thinking_level") else {}),
                     "prompt": draft["prompt"],
                     "points": 1,
                     "explanation": draft["explanation"],

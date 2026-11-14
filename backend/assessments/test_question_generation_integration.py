@@ -140,6 +140,13 @@ class DNSWorkerStartupFailureTests(SimpleTestCase):
 
 @override_settings(**CONFIG)
 class GenerationServiceIntegrationTests(SimpleTestCase):
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    def test_optional_thinking_level_flows_through_topic_and_document_services(self):
+        payload = {"drafts": [{**VALID_BATCH["drafts"][0], "thinking_level": "apply"}]}
+        with patch.object(QuestionProviderAdapter, "generate", AsyncMock(return_value=json.dumps(payload))):
+            self.assertEqual(generate_question_drafts(**TOPIC)[0][0]["thinking_level"], "apply")
+            self.assertEqual(generate_document_question_draft_batch(DOCUMENT, **DOCUMENT_OPTIONS).drafts[0]["thinking_level"], "apply")
+
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
     def test_disabled_preserves_topic_and_document_legacy_paths(self):
         with patch("assessments.ai_question_drafts.generate_with_gemini", return_value=(VALID_BATCH["drafts"], None)) as topic:

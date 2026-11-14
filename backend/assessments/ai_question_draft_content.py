@@ -14,7 +14,9 @@ MAX_CHOICE_LENGTH = 200
 REQUIRED_CHOICE_COUNT = 4
 
 ALLOWED_BATCH_FIELDS = frozenset({"drafts"})
-ALLOWED_DRAFT_FIELDS = frozenset({"prompt", "explanation", "choices"})
+REQUIRED_DRAFT_FIELDS = frozenset({"prompt", "explanation", "choices"})
+ALLOWED_DRAFT_FIELDS = REQUIRED_DRAFT_FIELDS | {"thinking_level"}
+THINKING_LEVELS = ("remember", "understand", "apply", "analyze", "evaluate", "create")
 ALLOWED_CHOICE_FIELDS = frozenset({"text", "is_correct"})
 
 _ANSWER_LABEL_RE = re.compile(r"(?<!\S)(?:\(([A-D])\)|([A-D])[.):])(?=\s)", re.IGNORECASE)
@@ -138,7 +140,7 @@ def validate_question_draft(value):
     unknown = keys - ALLOWED_DRAFT_FIELDS
     if unknown:
         raise AiQuestionDraftContentError("A draft has unknown fields.")
-    missing = ALLOWED_DRAFT_FIELDS - keys
+    missing = REQUIRED_DRAFT_FIELDS - keys
     if missing:
         raise AiQuestionDraftContentError("A draft is missing required fields.")
 
@@ -150,7 +152,11 @@ def validate_question_draft(value):
     if _has_duplicated_answer_block(prompt, choices):
         raise AiQuestionDraftContentError("Answer choices must not be repeated in the question stem.")
 
-    return {"prompt": prompt, "explanation": explanation, "choices": choices}
+    result = {"prompt": prompt, "explanation": explanation, "choices": choices}
+    thinking = value.get("thinking_level")
+    if isinstance(thinking, str) and thinking in THINKING_LEVELS:
+        result["thinking_level"] = thinking
+    return result
 
 
 def validate_question_draft_batch(value, *, expected_count):

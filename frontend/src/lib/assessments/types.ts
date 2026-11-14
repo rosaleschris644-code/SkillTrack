@@ -3760,6 +3760,7 @@ export interface AiQuestionDraftSkill {
 }
 
 export interface AiQuestionDraft {
+  thinking_level?: ThinkingLevel;
   draft_id: string;
   prompt: string;
   points: number;
@@ -4019,9 +4020,10 @@ export function parseAiQuestionDraft(value: unknown): AiQuestionDraft | null {
   }
 
   const keys = Object.keys(value);
+  const expectedKeys = Object.hasOwn(value, "thinking_level") ? [...AI_QUESTION_DRAFT_KEYS, "thinking_level"] : AI_QUESTION_DRAFT_KEYS;
   if (
-    keys.length !== AI_QUESTION_DRAFT_KEYS.length ||
-    !AI_QUESTION_DRAFT_KEYS.every((key) => key in value)
+    keys.length !== expectedKeys.length ||
+    !expectedKeys.every((key) => Object.hasOwn(value, key))
   ) {
     return null;
   }
@@ -4041,7 +4043,15 @@ export function parseAiQuestionDraft(value: unknown): AiQuestionDraft | null {
     return null;
   }
 
-  return { draft_id, prompt, points, explanation, difficulty, skill, choices };
+  const thinking = normalizeThinkingLevel(value.thinking_level);
+  return { draft_id, prompt, points, explanation, difficulty, skill, choices,
+    ...(thinking ? { thinking_level: thinking } : {}) };
+}
+
+export const THINKING_LEVELS = ["remember", "understand", "apply", "analyze", "evaluate", "create"] as const;
+export type ThinkingLevel = typeof THINKING_LEVELS[number];
+export function normalizeThinkingLevel(value: unknown): ThinkingLevel | undefined {
+  return typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value) ? value as ThinkingLevel : undefined;
 }
 
 function parseAiQuestionDraftList(value: unknown): AiQuestionDraft[] | null {

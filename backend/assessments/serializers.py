@@ -2111,6 +2111,7 @@ class AiQuestionDraftItemSerializer(serializers.Serializer):
     """
 
     draft_id = serializers.CharField()
+    thinking_level = serializers.CharField(required=False)
     prompt = serializers.CharField()
     points = serializers.IntegerField()
     explanation = serializers.CharField()

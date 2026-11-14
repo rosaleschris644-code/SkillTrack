@@ -57,7 +57,9 @@ DOCUMENT_GENERATION_INSTRUCTIONS = (
     "{{\"drafts\": []}} so the application can reject the unsupported request; "
     "do not fabricate questions or fill the batch with unrelated content. "
     "Otherwise, return strict JSON only, with exactly {count} draft(s), "
-    "using this exact shape: "
+    "Optionally add thinking_level: remember, understand, apply, analyze, evaluate, or create. "
+    "Omit it when uncertain; it is editable guidance, not a verified classification. "
+    "using this shape with only that optional additional field: "
     '{{"drafts": [{{"prompt": "string", "explanation": "string", '
     '"choices": [{{"text": "string", "is_correct": true}}, '
     '{{"text": "string", "is_correct": false}}, '

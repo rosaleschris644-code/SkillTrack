@@ -45,6 +45,20 @@ DUPLICATED_OPTIONS_DRAFT = {
 
 
 class QuestionDraftContentValidatorTests(SimpleTestCase):
+    def test_optional_thinking_level_never_blocks_valid_draft_content(self):
+        for level in ("remember", "understand", "apply", "analyze", "evaluate", "create"):
+            self.assertEqual(validate_question_draft({**VALID_DRAFT, "thinking_level": level})["thinking_level"], level)
+        for unsupported in (None, "unknown", "APPLY", "", [], {}, 42):
+            self.assertEqual(validate_question_draft({**VALID_DRAFT, "thinking_level": unsupported}), VALID_DRAFT)
+        self.assertEqual(validate_question_draft(VALID_DRAFT), VALID_DRAFT)
+
+    def test_optional_suggestion_survives_full_batch_and_output_serialization(self):
+        from .serializers import AiQuestionDraftItemSerializer
+        batch = validate_question_draft_batch({"drafts": [{**VALID_DRAFT, "thinking_level": "apply"}]}, expected_count=1)
+        payload = {**batch[0], "draft_id": "temporary", "points": 1, "difficulty": "medium",
+                   "skill": {"id": 1, "code": "S1", "name": "Numbers"}}
+        self.assertEqual(AiQuestionDraftItemSerializer(payload).data["thinking_level"], "apply")
+
     def test_repeated_complete_answer_blocks_are_rejected(self):
         prompts = (
             "What is 2 + 3? A. 4 B. 5 C. 6 D. 7",

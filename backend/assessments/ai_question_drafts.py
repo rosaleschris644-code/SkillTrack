@@ -54,13 +54,15 @@ GEMINI_PROMPT_INSTRUCTIONS = (
     "The prompt field must contain only the question stem, never answer choices "
     "or labeled A-D options. Put answer options only in the choices array "
     "and explanations only in the explanation field. "
+    "Optionally suggest thinking_level as remember, understand, apply, analyze, evaluate, or create. "
+    "Omit it when uncertain; it is editable Teacher guidance, not a verified classification. "
     "Each draft must have exactly four "
     "answer choices, exactly one of which is correct, and no two choices "
     "within the same draft may duplicate each other. Do not reference any "
     "student, teacher, or other real person, and do not include any "
     "identifying information. Respond with strict JSON and nothing else — "
     "no markdown code fences, no prose before or after — matching exactly "
-    "this shape: "
+    "this shape, allowing only thinking_level as an optional additional field: "
     '{{"drafts": [{{"prompt": "string", "explanation": "string", '
     '"choices": [{{"text": "string", "is_correct": true}}, '
     '{{"text": "string", "is_correct": false}}, '

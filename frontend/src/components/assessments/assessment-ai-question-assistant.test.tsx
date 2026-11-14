@@ -21,6 +21,7 @@ vi.mock("@/lib/assessments/question-bank-client", () => ({
 }));
 
 import { AssessmentAiQuestionAssistant } from "@/components/assessments/assessment-ai-question-assistant";
+import { parseAiQuestionDraft } from "@/lib/assessments/types";
 
 const compatibleSkills = [{ id: 7, name: "Cells" }];
 const generatedDraft = {
@@ -84,6 +85,35 @@ function renderAssistant(
 }
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
+  it.each([undefined, null, "unknown", {}, "apply"])("keeps valid draft content usable with optional Thinking Level %s", (thinking_level) => {
+    const draft = parseAiQuestionDraft({ ...generatedDraft, thinking_level });
+    expect(draft).not.toBeNull();
+    expect(draft?.thinking_level).toBe(thinking_level === "apply" ? "apply" : undefined);
+  });
+
+  it.each(["GEMINI", "RULE_BASED"])("lets the Teacher edit and clear draft-only guidance honestly for %s", async (source) => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source, drafts: [{ ...generatedDraft, thinking_level: "apply" }] } });
+    mockApprove.mockResolvedValue({ ok: true, status: 201, data: persistedQuestion });
+    renderAssistant();
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await screen.findByText(generatedDraft.prompt);
+    const summary = screen.getByText("Thinking Level (optional)");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(summary);
+    const select = screen.getByLabelText("Thinking Level");
+    expect(select).toHaveValue(source === "GEMINI" ? "apply" : "");
+    fireEvent.change(select, { target: { value: "analyze" } });
+    expect(select).toHaveValue("analyze");
+    expect(screen.queryByText(/AI-suggested guidance/)).not.toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "" } });
+    expect(select).toHaveValue("");
+    expect(screen.getByText(/not saved to the assessment or Question Bank/)).toBeInTheDocument();
+    if (source === "RULE_BASED") fireEvent.click(screen.getByRole("button", { name: "Review and edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to assessment" }));
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledTimes(1));
+    expect(mockApprove.mock.calls[0][1]).not.toHaveProperty("thinking_level");
+  });
   const persistedBatch = (input: AiQuestionBatchInput): QuestionRecord[] => input.drafts.map((draft, index) => ({
     id: 100 + index, question_type: "MCQ", prompt: draft.prompt, position: index + 1, points: draft.points,
     explanation: "", accepted_answer_groups: [], rubric_criteria: [],
@@ -395,7 +425,7 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
     expect(await screen.findByText(label, { exact: true })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Draft rationale — not saved to the assessment." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Why this question? — draft rationale, not saved to the assessment." })).toBeInTheDocument();
     expect(screen.getByText(generatedDraft.explanation)).toBeInTheDocument();
     expect(screen.getByText(`AI Assistant — ${source === "GEMINI" ? "Available" : "Limited"}`)).toBeInTheDocument();
     expect(screen.queryByText("Rule-based template fallback", { exact: true })).not.toBeInTheDocument();
@@ -462,7 +492,7 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
     expect(await screen.findByText("Rule-based template fallback", { exact: true })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Draft rationale — not saved to the assessment." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Why this question? — draft rationale, not saved to the assessment." })).toBeInTheDocument();
     expect(screen.getByText(generatedDraft.explanation)).toBeInTheDocument();
     expect(screen.getByText("AI Assistant — Unavailable")).toBeInTheDocument();
     expect(screen.getByText(/Rule-based templates are not generative AI/)).toBeInTheDocument();
