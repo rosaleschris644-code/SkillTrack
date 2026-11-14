@@ -14,6 +14,13 @@ from django.utils.dateparse import parse_datetime
 
 
 class Assessment(models.Model):
+    class AnswerReviewPolicy(models.TextChoices):
+        IMMEDIATE = "IMMEDIATE", "Immediate"
+        AFTER_CLOSE = "AFTER_CLOSE", "After assessment closes"
+        HIDDEN = "HIDDEN", "Hidden"
+
+    answer_review_policy = models.CharField(max_length=16, choices=AnswerReviewPolicy.choices,
+                                           default=AnswerReviewPolicy.AFTER_CLOSE)
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "Draft"
         FOR_REVIEW = "FOR_REVIEW", "For review"
@@ -79,6 +86,7 @@ class Assessment(models.Model):
             ),
         ]
         constraints = [
+            models.CheckConstraint(condition=Q(answer_review_policy__in=("IMMEDIATE", "AFTER_CLOSE", "HIDDEN")), name="assessment_review_policy_known"),
             models.CheckConstraint(
                 condition=(
                     Q(duration_minutes__isnull=True)

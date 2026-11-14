@@ -110,6 +110,7 @@ import {
 } from "@/lib/assessments/types";
 
 const METADATA_FIELDS = new Set<AssessmentMetadataField>([
+  "answer_review_policy",
   "title",
   "description",
   "instructions",

@@ -746,6 +746,7 @@ class AssessmentResultReleaseSerializer(serializers.ModelSerializer):
 
 
 class AssessmentDetailSerializer(serializers.ModelSerializer):
+    answer_review_policy = serializers.CharField(read_only=True)
     created_by = serializers.IntegerField(
         source="created_by_id",
         read_only=True,
@@ -762,6 +763,7 @@ class AssessmentDetailSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "created_by",
+            "answer_review_policy",
             "title",
             "description",
             "instructions",
@@ -785,6 +787,7 @@ class AssessmentDetailSerializer(serializers.ModelSerializer):
 
 
 class AssessmentWriteSerializer(serializers.ModelSerializer):
+    answer_review_policy = serializers.ChoiceField(choices=Assessment.AnswerReviewPolicy.choices, required=False)
     subject = serializers.CharField()
     grade_level = serializers.CharField(required=False, allow_blank=True)
     created_by = serializers.IntegerField(
@@ -805,6 +808,7 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "created_by",
+            "answer_review_policy",
             "title",
             "description",
             "instructions",

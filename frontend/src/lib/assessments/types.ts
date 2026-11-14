@@ -12,6 +12,7 @@ export type AssessmentStatus = (typeof ASSESSMENT_STATUSES)[number];
 export const RESULT_RELEASE_MODES = ["IMMEDIATE", "MANUAL"] as const;
 
 export type ResultReleaseMode = (typeof RESULT_RELEASE_MODES)[number];
+export type AnswerReviewPolicy = "IMMEDIATE" | "AFTER_CLOSE" | "HIDDEN";
 
 export const ASSESSMENT_METADATA_LIMITS = {
   title: 200,
@@ -21,6 +22,7 @@ export const ASSESSMENT_METADATA_LIMITS = {
 } as const;
 
 export interface AssessmentMetadataInput {
+  answer_review_policy?: AnswerReviewPolicy;
   title: string;
   description: string;
   instructions: string;
@@ -32,6 +34,7 @@ export interface AssessmentMetadataInput {
 }
 
 export interface AssessmentUpdateMetadataInput {
+  answer_review_policy?: AnswerReviewPolicy;
   title: string;
   description: string;
   instructions: string;
@@ -44,6 +47,7 @@ export interface AssessmentUpdateMetadataInput {
 }
 
 export interface AssessmentCreateMetadataInput {
+  answer_review_policy?: AnswerReviewPolicy;
   title: string;
   description: string;
   instructions: string;
@@ -272,6 +276,7 @@ export interface AssessmentCurriculumSubject {
 }
 
 export interface AssessmentDetail {
+  answer_review_policy?: AnswerReviewPolicy;
   id: number;
   created_by: number;
   title: string;
@@ -2663,6 +2668,7 @@ export function parseAssessmentDetail(
   if (!isRecord(value)) {
     return null;
   }
+  if (value.answer_review_policy !== undefined && !["IMMEDIATE", "AFTER_CLOSE", "HIDDEN"].includes(value.answer_review_policy as string)) return null;
 
   const duration = parseNullablePositiveInteger(value.duration_minutes);
   const releasedAt = parseNullableIsoDateTime(value.results_released_at);
@@ -2710,6 +2716,7 @@ export function parseAssessmentDetail(
   return {
     id,
     created_by,
+    ...(value.answer_review_policy !== undefined ? { answer_review_policy: value.answer_review_policy as AnswerReviewPolicy } : {}),
     title,
     description,
     instructions,
@@ -2816,7 +2823,7 @@ export function parseAssessmentDuplicateResult(
     : null;
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ASSESSMENT_DETAIL_KEYS) ||
+    !hasExactKeys(value, Object.hasOwn(value, "answer_review_policy") ? [...ASSESSMENT_DETAIL_KEYS, "answer_review_policy"] : ASSESSMENT_DETAIL_KEYS) ||
     !offeringShape ||
     !Array.isArray(value.questions) ||
     !value.questions.every(hasExactDuplicateQuestionShape)

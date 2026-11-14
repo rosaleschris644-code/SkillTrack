@@ -1,4 +1,5 @@
 from django.urls import path
+from .views import StudentAnswerReviewView
 
 from .views import AiQuestionDraftApproveView
 from .views import AiQuestionBatchApproveView
@@ -53,6 +54,7 @@ from .views import TeacherIntegrityPolicyView, StudentIntegrityView, TeacherInte
 
 app_name = "assessments"
 urlpatterns = [
+    path("assigned/<int:assignment_id>/answer-review/", StudentAnswerReviewView.as_view(), name="assigned-answer-review"),
     path("<int:assessment_id>/integrity-policy/", TeacherIntegrityPolicyView.as_view(), name="integrity-policy"),
     path("assigned/<int:assignment_id>/integrity/", StudentIntegrityView.as_view(), name="assigned-integrity"),
     path("<int:assessment_id>/submissions/<int:submission_id>/integrity/", TeacherIntegritySummaryView.as_view(), name="submission-integrity"),

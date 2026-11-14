@@ -30,6 +30,7 @@ import {
 } from "@/components/academics/use-curriculum-list";
 
 interface FormValues {
+  answer_review_policy: "IMMEDIATE" | "AFTER_CLOSE" | "HIDDEN";
   title: string;
   description: string;
   instructions: string;
@@ -60,6 +61,7 @@ const EMPTY_VALUES: FormValues = {
   curriculum_subject: "",
   result_release_mode: "IMMEDIATE",
   randomize_delivery_order: false,
+  answer_review_policy: "AFTER_CLOSE",
 };
 
 function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
@@ -74,6 +76,7 @@ function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
     curriculum_subject: assessment.curriculum_subject?.id.toString() ?? "",
     result_release_mode: assessment.result_release_mode,
     randomize_delivery_order: assessment.randomize_delivery_order,
+    answer_review_policy: assessment.answer_review_policy ?? "AFTER_CLOSE",
   };
 }
 
@@ -125,6 +128,8 @@ function updateMetadataFromValues(
 ): AssessmentUpdateMetadataInput {
   const duration = values.duration_minutes.trim();
   const base = {
+    ...(values.answer_review_policy !== (initialAssessment?.answer_review_policy ?? "AFTER_CLOSE")
+      ? { answer_review_policy: values.answer_review_policy } : {}),
     title: values.title.trim(),
     description: values.description.trim(),
     instructions: values.instructions.trim(),
@@ -154,6 +159,7 @@ function updateMetadataFromValues(
 function createMetadataFromValues(values: FormValues): AssessmentCreateMetadataInput {
   const duration = values.duration_minutes.trim();
   return {
+    ...(values.answer_review_policy !== "AFTER_CLOSE" ? { answer_review_policy: values.answer_review_policy } : {}),
     title: values.title.trim(),
     description: values.description.trim(),
     instructions: values.instructions.trim(),
@@ -476,6 +482,23 @@ export function AssessmentMetadataForm({
                 {fieldError("subject")}
               </p>
             ) : null}
+          </div>
+        ) : null}
+
+        {(mode === "create" || initialAssessment?.status === "DRAFT") ? (
+          <div>
+            <Label htmlFor="answer-review-policy">Correct-answer review</Label>
+            <select id="answer-review-policy" disabled={isPending} value={values.answer_review_policy}
+              aria-invalid={Boolean(fieldError("answer_review_policy"))}
+              aria-describedby={fieldError("answer_review_policy") ? "answer-review-policy-error" : undefined}
+              onChange={(event) => setValues((current) => ({ ...current, answer_review_policy: event.target.value as FormValues["answer_review_policy"] }))}
+              className="mt-2 min-h-11 w-full rounded-xl border border-input bg-background px-3 focus-visible:outline-2 focus-visible:outline-sky-500">
+              <option value="IMMEDIATE">Immediate after submission</option>
+              <option value="AFTER_CLOSE">After assessment closes</option>
+              <option value="HIDDEN">Hidden</option>
+            </select>
+            {fieldError("answer_review_policy") ? <p id="answer-review-policy-error" className="mt-2 text-sm text-destructive">{fieldError("answer_review_policy")}</p> : null}
+            <p className="mt-2 text-sm text-muted-foreground">Review also requires a released, finalized result and no remaining usable retake.</p>
           </div>
         ) : null}
 

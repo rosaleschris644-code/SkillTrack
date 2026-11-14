@@ -595,6 +595,7 @@ def duplicate_assessment(assessment_id, actor) -> Assessment:
                 status=Assessment.Status.DRAFT,
                 duration_minutes=source.duration_minutes,
                 randomize_delivery_order=source.randomize_delivery_order,
+                answer_review_policy=source.answer_review_policy,
                 result_release_mode=source.result_release_mode,
                 results_released_at=None,
             )

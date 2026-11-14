@@ -2,6 +2,7 @@ import { Award, CircleCheck } from "lucide-react";
 import Link from "next/link";
 
 import { SkillLevelGuide } from "@/components/assessments/skill-level-guide";
+import { StudentAnswerReview } from "@/components/assessments/student-answer-review";
 import { Card, CardContent } from "@/components/ui/card";
 import type { SkillLevel, SubmissionResult } from "@/lib/assessments/types";
 
@@ -156,6 +157,7 @@ export function StudentAssessmentResult({
         </section>
       ) : null}
 
+      <StudentAnswerReview assignmentId={result.assignment_id} submissionId={result.id} />
       <Link
         href="/workspace/assigned"
         className="mt-8 inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"

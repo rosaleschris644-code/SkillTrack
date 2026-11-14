@@ -77,6 +77,14 @@ beforeEach(() => {
 });
 
 describe("AssessmentMetadataForm curriculum mutation payloads", () => {
+  it.each(["IMMEDIATE", "HIDDEN"])("saves the Teacher's explicit answer-review policy %s", async (policy) => {
+    const user = userEvent.setup();
+    render(<AssessmentMetadataForm mode="edit" assessmentId={1} initialAssessment={assessment} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText("Correct-answer review")).toHaveValue("AFTER_CLOSE");
+    await user.selectOptions(screen.getByLabelText("Correct-answer review"), policy);
+    await user.click(screen.getByRole("button", { name: "Save details" }));
+    expect(mockUpdateAssessment).toHaveBeenCalledWith(1, expect.objectContaining({ answer_review_policy: policy }), expect.any(AbortSignal));
+  });
   it("defaults student delivery randomization off and sends the exact boolean", async () => {
     const user = userEvent.setup();
     render(<AssessmentMetadataForm mode="create" onSaved={vi.fn()} />);

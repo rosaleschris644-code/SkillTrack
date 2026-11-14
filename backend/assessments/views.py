@@ -1726,6 +1726,53 @@ class StudentDashboardSummaryView(StudentDeliveryAPIView):
         ).data)
 
 
+class StudentAnswerReviewView(StudentDeliveryAPIView):
+    """Separate, gated key surface. Existing delivery/results never carry keys."""
+    http_method_names = ["get", "options"]
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def get(self, request, assignment_id):
+        from .services import official_result_is_visible, official_submission_for_assignment
+        if not request.user.is_active:
+            return Response({"detail": "Forbidden."}, status=403)
+        discovered = self.get_assignment(assignment_id)
+        # Same Assessment -> Assignment order as retake/publication services.
+        # Retake grants cannot race key serialization inside this transaction.
+        with transaction.atomic():
+            assessment = Assessment.objects.select_for_update().get(pk=discovered.assessment_id)
+            assignment = get_object_or_404(StudentAssessmentAssignment.objects.select_for_update(),
+                                           pk=assignment_id, student=request.user, assessment=assessment)
+            assignment.assessment = assessment
+            unavailable = {"assignment_id": assignment.pk, "submission_id": None, "available": False, "questions": []}
+            if (assessment.status not in ("PUBLISHED", "CLOSED", "ARCHIVED")
+                    or assessment.answer_review_policy == "HIDDEN"
+                    or (assessment.answer_review_policy == "AFTER_CLOSE" and assessment.status not in ("CLOSED", "ARCHIVED"))
+                    or not official_result_is_visible(assignment)):
+                return Response(unavailable)
+            submission = official_submission_for_assignment(assignment)
+            if submission is None:
+                return Response(unavailable)
+            rows = []
+            for answer in submission.answers.select_related("question", "selected_choice").order_by("question__position", "id"):
+                question = answer.question
+                if question.assessment_id != assessment.pk:
+                    return Response(unavailable)
+                submitted = ([answer.selected_choice.text] if answer.selected_choice_id else
+                             answer.enumeration_response if answer.enumeration_response is not None else
+                             [answer.text_response or ""])
+                correct = ([[choice.text] for choice in question.choices.filter(is_correct=True).order_by("position", "id")]
+                           if question.question_type in ("MCQ", "TRUE_FALSE") else
+                           [[alt.text for alt in group.alternatives.all()] for group in question.accepted_answer_groups.order_by("position", "id").prefetch_related("alternatives")]
+                           if question.question_type in ("SHORT_ANSWER", "ENUMERATION") else [])
+                rows.append({"question_id": question.pk, "prompt": question.prompt,
+                             "submitted": submitted, "correct": correct})
+            return Response({"assignment_id": assignment.pk, "submission_id": submission.pk, "available": True, "questions": rows})
+
+
 class StudentAssignmentTimingView(StudentDeliveryAPIView):
     def get(self, request, assignment_id):
         try:
