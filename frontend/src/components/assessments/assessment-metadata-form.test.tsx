@@ -77,6 +77,22 @@ beforeEach(() => {
 });
 
 describe("AssessmentMetadataForm curriculum mutation payloads", () => {
+  it.each(["create", "edit"] as const)("uses current helper wording and exposes required context in %s", async (mode) => {
+    render(<AssessmentMetadataForm mode={mode} assessmentId={mode === "edit" ? 1 : undefined}
+      initialAssessment={mode === "edit" ? assessment : undefined} onSaved={vi.fn()} />);
+    expect(await screen.findByRole("combobox", { name: "Subject by grade" })).toBeRequired();
+    expect(screen.getByText("Subject and grade level come from the selected subject by grade.")).toBeInTheDocument();
+    if (mode === "create") {
+      expect(screen.getByText("Select a subject by grade to see its subject and grade level.")).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/selected offering|Select an offering/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the legacy edit selector optional", async () => {
+    render(<AssessmentMetadataForm mode="edit" assessmentId={1}
+      initialAssessment={{ ...assessment, curriculum_subject: null }} onSaved={vi.fn()} />);
+    expect(await screen.findByRole("combobox", { name: "Subject by grade" })).not.toBeRequired();
+  });
   it.each(["IMMEDIATE", "HIDDEN"])("saves the Teacher's explicit answer-review policy %s", async (policy) => {
     const user = userEvent.setup();
     render(<AssessmentMetadataForm mode="edit" assessmentId={1} initialAssessment={assessment} onSaved={vi.fn()} />);

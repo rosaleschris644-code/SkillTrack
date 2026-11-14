@@ -412,6 +412,7 @@ export function AssessmentMetadataForm({
             <Label htmlFor="assessment-curriculum-offering">Subject by grade</Label>
             <select
               id="assessment-curriculum-offering"
+              aria-required={mode === "create" || Boolean(currentOffering)}
               value={values.curriculum_subject}
               disabled={isPending || isOfferingLoading || noOfferings || offeringLoadError || offeringMutationLocked}
               aria-invalid={Boolean(fieldError("curriculum_subject"))}
@@ -453,9 +454,9 @@ export function AssessmentMetadataForm({
             {fieldError("curriculum_subject") ? (
               <p id="curriculum-offering-error" className="mt-2 text-sm text-red-700">{fieldError("curriculum_subject")}</p>
             ) : null}
-            <p className="mt-2 text-xs text-muted-foreground">Subject and Grade level come from the selected offering.</p>
+            <p className="mt-2 text-xs text-muted-foreground">Subject and grade level come from the selected subject by grade.</p>
             <div aria-live="polite" className="mt-2 text-sm text-foreground">
-              {values.curriculum_subject ? `${values.subject} — ${values.grade_level}` : "Select an offering to see its Subject and Grade level."}
+              {values.curriculum_subject ? `${values.subject} — ${values.grade_level}` : "Select a subject by grade to see its subject and grade level."}
             </div>
             {fieldError("subject") ? <p className="mt-2 text-sm text-red-700">{fieldError("subject")}</p> : null}
             {fieldError("grade_level") ? <p className="mt-2 text-sm text-red-700">{fieldError("grade_level")}</p> : null}
