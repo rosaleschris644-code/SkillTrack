@@ -1247,13 +1247,13 @@ export function AssessmentAiQuestionAssistant({
           </p>
           {!curriculumContext.isActive ? (
             <p className="mt-1 text-xs text-amber-900 dark:text-amber-200">
-              This inactive Curriculum Offering is retained; its configured context remains authoritative for generation.
+              This inactive Subject by grade is retained; its configured context remains authoritative for generation.
             </p>
           ) : null}
         </div>
       ) : (
         <p className="mt-4 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-          This legacy assessment is not linked to a configured Curriculum Offering. AI Skills use the active global Skill list.
+          This legacy assessment is not linked to a configured Subject by grade. AI Skills use the active global Skill list.
         </p>
       )}
 
@@ -1303,7 +1303,7 @@ export function AssessmentAiQuestionAssistant({
                   : curriculumContext
                     ? skillLoadState === "error"
                       ? skillLoadError ?? "We could not load compatible Skills. Please try again."
-                      : "No active Skills are configured for this Curriculum Offering."
+                      : "No active Skills are configured for this Subject by grade."
                     : "No active skills are available yet."}
               </p>
               {skillLoadState === "error" ? (
@@ -1450,7 +1450,7 @@ export function AssessmentAiQuestionAssistant({
                       ? skillLoadState === "error"
                         ? skillLoadError ??
                           "We could not load compatible Skills. Please try again."
-                        : "No active Skills are configured for this Curriculum Offering."
+                        : "No active Skills are configured for this Subject by grade."
                       : "No active skills are available yet."}
                 </p>
                 {skillLoadState === "error" ? (

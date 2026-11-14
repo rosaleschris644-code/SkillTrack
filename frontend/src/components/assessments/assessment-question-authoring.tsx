@@ -372,7 +372,7 @@ export function AssessmentQuestionAuthoring({
   const isPending = pendingOperation !== null;
   const emptySkillsMessage =
     assessment.curriculum_subject && skillLoadState === "loaded"
-      ? "No active Skills are configured for this Curriculum Offering."
+      ? "No active Skills are configured for this Subject by grade."
       : "No active skills are available yet. An administrator adds skills in the Django admin.";
   const authoritativeRecovery = findPositionRecovery(assessment);
   const effectiveRecovery = authoritativeRecovery ?? positionRecovery;
@@ -1658,7 +1658,7 @@ export function AssessmentQuestionAuthoring({
           assessment.curriculum_subject &&
           availableSkills.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No active Skills are configured for this Curriculum Offering.
+              No active Skills are configured for this Subject by grade.
             </p>
           ) : null}
         </div>

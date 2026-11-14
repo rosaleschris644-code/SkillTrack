@@ -64,7 +64,7 @@ beforeEach(() => {
   push.mockReset();
 });
 
-describe("AssessmentCreatePage curriculum offering flow", () => {
+describe("AssessmentCreatePage subject by grade flow", () => {
   it("returns to the assessment area without draft-only wording", async () => {
     mockLoadOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_A] });
 
@@ -86,7 +86,7 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
     mockLoadOfferings.mockReturnValue(new Promise(() => {}));
     render(<AssessmentCreatePage />);
     expect(mockLoadOfferings).toHaveBeenCalledWith(expect.any(AbortSignal));
-    expect(screen.getByLabelText("Curriculum offering")).toBeDisabled();
+    expect(screen.getByLabelText("Subject by grade")).toBeDisabled();
     expect(screen.getByRole("button", { name: /create draft/i })).toBeDisabled();
     expect(mockCreateAssessment).not.toHaveBeenCalled();
   });
@@ -95,7 +95,7 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
     mockLoadOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_A, OFFERING_B] });
     const user = userEvent.setup();
     render(<AssessmentCreatePage />);
-    const selector = await screen.findByLabelText("Curriculum offering");
+    const selector = await screen.findByLabelText("Subject by grade");
     expect(within(selector).getByRole("option", { name: /QA-FW.*Grade 7.*English/ })).toBeInTheDocument();
     expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Grade level")).toBeDisabled();
@@ -109,10 +109,10 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
     mockLoadOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_A] });
     const user = userEvent.setup();
     render(<AssessmentCreatePage />);
-    await screen.findByLabelText("Curriculum offering");
+    await screen.findByLabelText("Subject by grade");
     await user.type(screen.getByLabelText("Title"), "New assessment");
     await user.click(screen.getByRole("button", { name: /create draft/i }));
-    expect(await screen.findByText("Select a curriculum offering.")).toBeInTheDocument();
+    expect(await screen.findByText("Select a subject by grade.")).toBeInTheDocument();
     expect(mockCreateAssessment).not.toHaveBeenCalled();
   });
 
@@ -122,7 +122,7 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
     const user = userEvent.setup();
     render(<AssessmentCreatePage />);
     await user.type(screen.getByLabelText("Title"), "New assessment");
-    await user.selectOptions(await screen.findByLabelText("Curriculum offering"), "17");
+    await user.selectOptions(await screen.findByLabelText("Subject by grade"), "17");
     await user.type(screen.getByLabelText("Description"), "Description");
     await user.type(screen.getByLabelText("Instructions"), "Instructions");
     await user.type(screen.getByLabelText("Duration in minutes"), "30");
@@ -145,7 +145,7 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
     const user = userEvent.setup();
     render(<AssessmentCreatePage />);
     expect(await screen.findByText(/administrator must configure/i)).toBeInTheDocument();
-    expect(screen.getByLabelText("Curriculum offering")).toBeDisabled();
+    expect(screen.getByLabelText("Subject by grade")).toBeDisabled();
 
     mockLoadOfferings.mockResolvedValueOnce({ ok: false, status: 503 });
     mockLoadOfferings.mockResolvedValueOnce({ ok: true, status: 200, data: [OFFERING_A] });
@@ -162,20 +162,20 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
       ok: false,
       status: 400,
       fieldErrors: {
-        curriculum_subject: "Select an active curriculum offering.",
-        subject: "Subject must match the selected curriculum offering.",
-        grade_level: "Grade level must match the selected curriculum offering.",
+        curriculum_subject: "Select an active subject by grade.",
+        subject: "Subject must match the selected subject by grade.",
+        grade_level: "Grade level must match the selected subject by grade.",
       },
       nonFieldError: null,
     });
     const user = userEvent.setup();
     render(<AssessmentCreatePage />);
     await user.type(screen.getByLabelText("Title"), "New assessment");
-    await user.selectOptions(await screen.findByLabelText("Curriculum offering"), "17");
+    await user.selectOptions(await screen.findByLabelText("Subject by grade"), "17");
     await user.click(screen.getByRole("button", { name: /create draft/i }));
-    expect(await screen.findByText("Select an active curriculum offering.")).toBeInTheDocument();
-    expect(screen.getAllByText("Subject must match the selected curriculum offering.").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Grade level must match the selected curriculum offering.").length).toBeGreaterThan(0);
+    expect(await screen.findByText("Select an active subject by grade.")).toBeInTheDocument();
+    expect(screen.getAllByText("Subject must match the selected subject by grade.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Grade level must match the selected subject by grade.").length).toBeGreaterThan(0);
   });
 
   it("prevents duplicate submissions while create is pending", async () => {
@@ -184,11 +184,11 @@ describe("AssessmentCreatePage curriculum offering flow", () => {
     const user = userEvent.setup();
     render(<AssessmentCreatePage />);
     await user.type(screen.getByLabelText("Title"), "New assessment");
-    await user.selectOptions(await screen.findByLabelText("Curriculum offering"), "17");
+    await user.selectOptions(await screen.findByLabelText("Subject by grade"), "17");
     const submit = screen.getByRole("button", { name: /create draft/i });
     await user.click(submit);
     await user.click(submit);
     expect(mockCreateAssessment).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Curriculum offering")).toBeDisabled();
+    expect(screen.getByLabelText("Subject by grade")).toBeDisabled();
   });
 });

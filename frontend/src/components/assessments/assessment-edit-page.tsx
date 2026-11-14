@@ -380,7 +380,7 @@ export function AssessmentEditPage({
                     </p>
                   ) : (
                     <p className="mt-2 text-sm text-muted-foreground">
-                      This legacy assessment is not linked to a configured Curriculum Offering.
+                      This legacy assessment is not linked to a configured Subject by grade.
                     </p>
                   )}
                 </div>

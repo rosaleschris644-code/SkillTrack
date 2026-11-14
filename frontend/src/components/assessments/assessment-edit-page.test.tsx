@@ -337,7 +337,7 @@ describe("AssessmentEditPage curriculum context", () => {
 
     expect(await screen.findByText("QA-FW — Grade 7 — English")).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: /curriculum offering/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /subject by grade/i })).not.toBeInTheDocument();
     await waitFor(() =>
       expect(mockLoadSkills).toHaveBeenCalledWith(expect.any(AbortSignal), {
         curriculumSubjectId: 17,

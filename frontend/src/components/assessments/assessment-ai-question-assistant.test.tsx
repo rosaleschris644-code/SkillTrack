@@ -526,7 +526,7 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     renderAssistant({ curriculumContext: null, availableSkills: [] });
 
     expect(
-      screen.getByText(/legacy assessment is not linked to a configured Curriculum Offering/),
+      screen.getByText(/legacy assessment is not linked to a configured Subject by grade/),
     ).toBeInTheDocument();
     expect(screen.getByText("No active skills are available yet.")).toBeInTheDocument();
   });
@@ -535,7 +535,7 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     renderAssistant({ availableSkills: [] });
 
     expect(
-      screen.getByText("No active Skills are configured for this Curriculum Offering."),
+      screen.getByText("No active Skills are configured for this Subject by grade."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generate drafts" })).toBeDisabled();
   });

@@ -287,7 +287,7 @@ export function AssessmentMetadataForm({
     const validationErrors = validateMetadata(values, mode);
     if (mode === "create" && !values.curriculum_subject) {
       delete validationErrors.subject;
-      validationErrors.curriculum_subject = "Select a curriculum offering.";
+      validationErrors.curriculum_subject = "Select a subject by grade.";
     }
     if (Object.keys(validationErrors).length > 0) {
       setFieldErrors(validationErrors);
@@ -409,7 +409,7 @@ export function AssessmentMetadataForm({
 
         {mode === "create" || mode === "edit" ? (
           <div>
-            <Label htmlFor="assessment-curriculum-offering">Curriculum offering</Label>
+            <Label htmlFor="assessment-curriculum-offering">Subject by grade</Label>
             <select
               id="assessment-curriculum-offering"
               value={values.curriculum_subject}
@@ -421,10 +421,10 @@ export function AssessmentMetadataForm({
             >
               <option value="" disabled={Boolean(currentOffering)}>
                 {isOfferingLoading
-                  ? "Loading curriculum offerings…"
+                  ? "Loading subjects by grade…"
                   : mode === "edit" && !currentOffering
                     ? "Keep legacy Subject and Grade Level"
-                    : "Select a curriculum offering"}
+                    : "Select a subject by grade"}
               </option>
               {offeringOptions.map((offering) => (
                     <option
@@ -437,11 +437,11 @@ export function AssessmentMetadataForm({
                   ))}
             </select>
             {noOfferings ? (
-              <p className="mt-2 text-sm text-muted-foreground">An administrator must configure an active Curriculum Offering before a new Assessment can be created.</p>
+              <p className="mt-2 text-sm text-muted-foreground">An administrator must configure an active Subject by grade before a new Assessment can be created.</p>
             ) : null}
             {offeringLoadError ? (
               <div className="mt-2 flex items-center gap-3 text-sm text-red-700">
-                <span>{offerings.state.status === "error" ? offerings.state.message : "We could not load curriculum offerings."}</span>
+                <span>{offerings.state.status === "error" ? offerings.state.message : "We could not load subjects by grade."}</span>
                 <Button type="button" variant="outline" size="sm" onClick={offerings.reload}>Retry</Button>
               </div>
             ) : null}

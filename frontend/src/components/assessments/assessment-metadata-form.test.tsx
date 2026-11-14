@@ -94,7 +94,7 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
     });
     expect(randomize).not.toBeChecked();
     await user.click(randomize);
-    await user.selectOptions(screen.getByLabelText("Curriculum offering"), "17");
+    await user.selectOptions(screen.getByLabelText("Subject by grade"), "17");
     await user.type(screen.getByLabelText("Title"), "Randomized quiz");
     await user.click(screen.getByRole("button", { name: /create draft/i }));
 
@@ -133,7 +133,7 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
     const user = userEvent.setup();
     render(<AssessmentMetadataForm mode="create" onSaved={vi.fn()} />);
     await user.click(await screen.findByRole("radio", { name: /release results after closing/i }));
-    await user.selectOptions(screen.getByLabelText("Curriculum offering"), "17");
+    await user.selectOptions(screen.getByLabelText("Subject by grade"), "17");
     await user.type(screen.getByLabelText("Title"), "Manual quiz");
     expect(screen.getByText(/students and parents will not see results/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /create draft/i }));
@@ -168,7 +168,7 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
       />,
     );
 
-    await screen.findByLabelText("Curriculum offering");
+    await screen.findByLabelText("Subject by grade");
     expect(screen.queryByRole("group", { name: "Result release" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("radio", { name: /release results after closing/i }),
@@ -190,7 +190,7 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
       />,
     );
 
-    await screen.findByLabelText("Curriculum offering");
+    await screen.findByLabelText("Subject by grade");
     expect(
       screen.getByRole("checkbox", {
         name: "Randomize question and choice order",
@@ -223,7 +223,7 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
       />,
     );
 
-    const selector = await screen.findByLabelText("Curriculum offering");
+    const selector = await screen.findByLabelText("Subject by grade");
     await user.selectOptions(selector, "18");
     await user.click(screen.getByRole("button", { name: /save details/i }));
 
@@ -237,12 +237,12 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
     expect(payload).not.toHaveProperty("grade_level");
   });
 
-  it("shows a curriculum offering field error beside the selector", async () => {
+  it("shows a subject by grade field error beside the selector", async () => {
     mockUpdateAssessment.mockResolvedValue({
       ok: false,
       status: 400,
       fieldErrors: {
-        curriculum_subject: "Curriculum offering cannot be changed after questions have been added.",
+        curriculum_subject: "Subject by grade cannot be changed after questions have been added.",
       },
       nonFieldError: null,
     });
@@ -255,11 +255,11 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
       />,
     );
 
-    await screen.findByLabelText("Curriculum offering");
+    await screen.findByLabelText("Subject by grade");
     await userEvent.setup().click(screen.getByRole("button", { name: /save details/i }));
 
     expect(
-      await screen.findByText(/curriculum offering cannot be changed/i),
+      await screen.findByText(/subject by grade cannot be changed/i),
     ).toBeInTheDocument();
   });
 });
