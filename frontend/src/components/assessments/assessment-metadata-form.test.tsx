@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockLoadOfferings = vi.fn();
@@ -88,10 +88,46 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
     expect(screen.queryByText(/selected offering|Select an offering/)).not.toBeInTheDocument();
   });
 
-  it("keeps the legacy edit selector optional", async () => {
+  it.each(["available", "empty", "error"])("saves unlinked legacy metadata with an optional selector when choices are %s", async (choices) => {
+    const user = userEvent.setup();
+    const legacy = { ...assessment, curriculum_subject: null };
+    const onSaved = vi.fn();
+    mockLoadOfferings.mockResolvedValue(choices === "error"
+      ? { ok: false, status: 503 }
+      : { ok: true, status: 200, data: choices === "empty" ? [] : [offeringA] });
+    mockUpdateAssessment.mockResolvedValue({ ok: true, status: 200, data: legacy });
+    render(<AssessmentMetadataForm mode="edit" assessmentId={1}
+      initialAssessment={legacy} onSaved={onSaved} />);
+    const selector = screen.getByRole("combobox", { name: "Subject by grade" });
+    expect(selector).not.toBeRequired();
+    expect(selector).toHaveAttribute("aria-required", "false");
+    expect(selector).not.toHaveAttribute("required");
+    expect(selector).toHaveValue("");
+    if (choices !== "error") await waitFor(() => expect(selector).toBeEnabled());
+    else await screen.findByRole("button", { name: "Retry" });
+    if (choices === "error") expect(selector).toBeDisabled();
+    expect(screen.getByRole("option", { name: "Keep legacy Subject and Grade Level" })).not.toHaveAttribute("disabled");
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "Legacy title updated");
+    await user.click(screen.getByRole("button", { name: "Save details" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(legacy));
+    expect(mockUpdateAssessment).toHaveBeenCalledTimes(1);
+    const payload = mockUpdateAssessment.mock.calls[0][1];
+    expect(payload).toMatchObject({ title: "Legacy title updated", subject: "English", grade_level: "Grade 7" });
+    expect(payload).not.toHaveProperty("curriculum_subject");
+    expect(mockCreateAssessment).not.toHaveBeenCalled();
+  });
+
+  it("still validates the required legacy Subject without requiring a subject by grade", async () => {
+    const user = userEvent.setup();
     render(<AssessmentMetadataForm mode="edit" assessmentId={1}
       initialAssessment={{ ...assessment, curriculum_subject: null }} onSaved={vi.fn()} />);
-    expect(await screen.findByRole("combobox", { name: "Subject by grade" })).not.toBeRequired();
+    await user.clear(screen.getByLabelText("Subject"));
+    await user.click(screen.getByRole("button", { name: "Save details" }));
+    expect((await screen.findAllByText("Enter a subject.")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("combobox", { name: "Subject by grade" })).not.toBeRequired();
+    expect(screen.queryByText("Select a subject by grade.")).not.toBeInTheDocument();
+    expect(mockUpdateAssessment).not.toHaveBeenCalled();
   });
   it.each(["IMMEDIATE", "HIDDEN"])("saves the Teacher's explicit answer-review policy %s", async (policy) => {
     const user = userEvent.setup();
