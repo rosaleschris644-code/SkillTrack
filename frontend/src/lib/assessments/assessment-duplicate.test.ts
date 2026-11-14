@@ -40,6 +40,19 @@ afterEach(() => {
 });
 
 describe("assessment duplicate contracts", () => {
+  it("accepts the actual nonempty Django question payload and preserves a non-default review policy", async () => {
+    const payload = { ...duplicate, answer_review_policy: "IMMEDIATE", total_points: 1, questions: [{
+      id: 41, question_type: "MCQ", prompt: "Which?", position: 1, points: 1, explanation: "Reason",
+      choices: [{ id: 51, text: "Yes", position: 1, is_correct: true }, { id: 52, text: "No", position: 2, is_correct: false }],
+      accepted_answer_groups: [], rubric_criteria: [], skills: [],
+    }] };
+    expect(parseAssessmentDuplicateResult(payload)).toEqual(payload);
+    const fetch = vi.fn().mockResolvedValue(Response.json(payload, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await duplicateAssessment(7, new AbortController().signal)).toEqual({ ok: true, status: 201, data: payload });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(parseAssessmentDuplicateResult({ ...payload, questions: [{ ...payload.questions[0], rubric_criteria: [{ private: "unexpected" }] }] })).toBeNull();
+  });
   it("accepts only the exact canonical new-draft response", () => {
     const parsed = parseAssessmentDuplicateResult(duplicate);
     expect(parsed).toEqual(duplicate);

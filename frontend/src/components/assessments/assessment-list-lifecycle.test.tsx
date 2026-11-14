@@ -237,6 +237,34 @@ describe("AssessmentList lifecycle management", () => {
     expect(draftFilter).toBeEnabled();
   });
 
+  it("navigates to a created nonempty draft through the real duplicate client without false failure or retry", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/assessments/client")>("@/lib/assessments/client");
+    mocks.duplicateAssessment.mockImplementationOnce(actual.duplicateAssessment);
+    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [published] });
+    const payload = { id: 230, created_by: 3, title: "Copy", description: "", instructions: "", subject: "Science", grade_level: "Grade 7",
+      curriculum_subject: { id: 8, is_active: true, framework: { id: 2, code: "SCI", name: "Science" },
+        grade_level: { id: 7, name: "Grade 7", position: 7 }, subject: { id: 4, name: "Science" }, course_type: null, track: null, cluster: "" },
+      status: "DRAFT", duration_minutes: null, randomize_delivery_order: false, result_release_mode: "IMMEDIATE", results_released_at: null,
+      answer_review_policy: "IMMEDIATE", total_points: 1, created_at: "2026-11-14T00:00:00Z", updated_at: "2026-11-14T00:00:00Z",
+      questions: [{ id: 41, question_type: "MCQ", prompt: "Which?", position: 1, points: 1, explanation: "",
+        choices: [{ id: 51, text: "Yes", position: 1, is_correct: true }, { id: 52, text: "No", position: 2, is_correct: false }],
+        accepted_answer_groups: [], rubric_criteria: [], skills: [] }],
+    };
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(payload, { status: 201 }));
+    try {
+      const user = userEvent.setup();
+      render(<AssessmentList />);
+      await screen.findByText("Published quiz");
+      await openMoreActions(user, "Published quiz");
+      await user.click(screen.getByRole("menuitem", { name: /duplicate assessment published quiz/i }));
+      await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/workspace/assessments/230/edit"));
+      expect(screen.queryByText("We could not duplicate this assessment. Please try again.")).not.toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(mocks.duplicateAssessment).toHaveBeenCalledTimes(1);
+      expect(await mocks.duplicateAssessment.mock.results[0].value).toEqual({ ok: true, status: 201, data: payload });
+    } finally { fetch.mockRestore(); }
+  });
+
   it("suppresses duplicate dispatch and opens the new draft rather than the source", async () => {
     const user = userEvent.setup();
     let resolveDuplicate:

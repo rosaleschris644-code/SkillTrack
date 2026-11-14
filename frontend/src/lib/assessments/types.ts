@@ -2763,6 +2763,7 @@ const DUPLICATE_QUESTION_KEYS = [
   "explanation",
   "choices",
   "accepted_answer_groups",
+  "rubric_criteria",
   "skills",
 ] as const;
 const DUPLICATE_CHOICE_KEYS = ["id", "text", "position", "is_correct"] as const;
@@ -2808,6 +2809,7 @@ function hasExactDuplicateQuestionShape(value: unknown): boolean {
         isRecord(choice) && hasExactKeys(choice, DUPLICATE_CHOICE_KEYS),
     ) &&
     parseAcceptedAnswerGroups(value.accepted_answer_groups) !== null &&
+    parseRubricCriteria(value.rubric_criteria) !== null &&
     Array.isArray(value.skills) &&
     value.skills.every(
       (skill) => isRecord(skill) && hasExactKeys(skill, DUPLICATE_SKILL_KEYS),
