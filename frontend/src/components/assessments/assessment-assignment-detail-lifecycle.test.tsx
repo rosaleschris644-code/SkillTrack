@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadStudentPicker: vi.fn(),
@@ -76,6 +76,45 @@ beforeEach(() => {
 });
 
 describe("AssessmentAssignmentDetailPage lifecycle controls", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([true, false])("sends the real individual assignment request with a schedule: %s", async (scheduled) => {
+    const actual = await vi.importActual<typeof import("@/lib/assessments/client")>("@/lib/assessments/client");
+    mocks.assignStudentToAssessment.mockImplementationOnce(actual.assignStudentToAssessment);
+    mocks.loadAssignableAssessments.mockResolvedValue({ ok: true, status: 200, data: [
+      { id: 7, title: "Scheduled quiz", subject: "Science", assigned_student_count: 0 },
+    ] });
+    mocks.loadTeacherAssignments.mockResolvedValue({ ok: true, status: 200, data: [] });
+    mocks.loadStudentPicker.mockResolvedValue({ ok: true, status: 200, data: [
+      { id: 31, username: "student-one", first_name: "Student", last_name: "One" },
+    ] });
+    const opens = new Date(2026, 10, 15, 9).toISOString();
+    const deadline = new Date(2026, 10, 16, 9).toISOString();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ ...assignment,
+      available_from: scheduled ? opens : null, due_at: scheduled ? deadline : null,
+    }, { status: 201 }));
+    const user = userEvent.setup();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />);
+    await user.selectOptions(await screen.findByLabelText("Student"), "31");
+    if (scheduled) {
+      fireEvent.change(screen.getByLabelText("Opens at (optional)"), { target: { value: "2026-11-15T09:00" } });
+      fireEvent.change(screen.getByLabelText("Deadline (optional)"), { target: { value: "2026-11-16T09:00" } });
+    }
+    await user.click(screen.getByRole("button", { name: "Assign student" }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toBe("/api/assessments/7/assignments");
+    expect(options?.method).toBe("POST");
+    expect(JSON.parse(options?.body as string)).toEqual({ student_id: 31,
+      ...(scheduled ? { available_from: opens, due_at: deadline } : {}),
+    });
+    // Run with TZ=Asia/Manila to verify the production QA timezone explicitly.
+    if (process.env.TZ === "Asia/Manila") expect(new Date(2026, 10, 15, 9).getTimezoneOffset()).toBe(-480);
+    if (scheduled && new Date(2026, 10, 15, 9).getTimezoneOffset() === -480) {
+      expect(opens).toBe("2026-11-15T01:00:00.000Z");
+      expect(deadline).toBe("2026-11-16T01:00:00.000Z");
+    }
+  });
   it("keeps Unassign available for a published assessment", async () => {
     mocks.loadAssignableAssessments.mockResolvedValue({
       ok: true,

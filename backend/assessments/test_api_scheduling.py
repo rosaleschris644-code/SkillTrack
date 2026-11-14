@@ -77,16 +77,16 @@ class AssignmentSchedulingAPITests(StudentDeliveryAPITestCase):
 
     def test_create_accepts_an_optional_valid_schedule_and_lists_it(self):
         assessment = self.make_assessment()
-        available_from = SCHEDULE_NOW + timedelta(hours=1)
-        due_at = SCHEDULE_NOW + timedelta(hours=2)
+        available_from = datetime(2026, 11, 15, 1, 0, tzinfo=UTC)
+        due_at = datetime(2026, 11, 16, 1, 0, tzinfo=UTC)
         self.authenticate(self.teacher)
 
         created = self.client.post(
             self.assignment_list_url(assessment),
             {
                 "student_id": self.student.pk,
-                "available_from": available_from.isoformat(),
-                "due_at": due_at.isoformat(),
+                "available_from": "2026-11-15T09:00:00+08:00",
+                "due_at": "2026-11-16T09:00:00+08:00",
             },
             format="json",
         )
@@ -94,6 +94,14 @@ class AssignmentSchedulingAPITests(StudentDeliveryAPITestCase):
         self.assertEqual(created.status_code, status.HTTP_201_CREATED)
         self.assertEqual(parse_datetime(created.data["available_from"]), available_from)
         self.assertEqual(parse_datetime(created.data["due_at"]), due_at)
+        assignment = StudentAssessmentAssignment.objects.get(pk=created.data["id"])
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.assessment_id, assessment.pk)
+        self.assertEqual(assignment.student_id, self.student.pk)
+        self.assertEqual(assignment.available_from, available_from)
+        self.assertEqual(assignment.due_at, due_at)
+        self.assertEqual(assignment.available_from.astimezone(UTC).isoformat(), "2026-11-15T01:00:00+00:00")
+        self.assertEqual(assignment.due_at.astimezone(UTC).isoformat(), "2026-11-16T01:00:00+00:00")
         teacher_list = self.client.get(self.assignment_list_url(assessment))
         self.assertEqual(
             parse_datetime(teacher_list.data[0]["available_from"]),

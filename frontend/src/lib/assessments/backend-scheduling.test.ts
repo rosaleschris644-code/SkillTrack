@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/cookies", () => ({
 }));
 
 import { requestAssessmentBackend } from "@/lib/assessments/backend";
+import { POST as assignStudent } from "@/app/api/assessments/[assessmentId]/assignments/route";
 import {
   parseAssignmentSchedulingApiError,
   parseStudentAssessmentStartApiError,
@@ -33,6 +34,23 @@ beforeEach(() => {
 });
 
 describe("scheduling error BFF boundary", () => {
+  it.each([true, false])("preserves individual schedule fields through the real BFF route: %s", async (scheduled) => {
+    const schedule = { available_from: "2026-11-15T01:00:00.000Z", due_at: "2026-11-16T01:00:00.000Z" };
+    const body = { student_id: 31, ...(scheduled ? schedule : {}) };
+    const assignment = { id: 60, student_id: 31, student_username: "synthetic", student_first_name: "", student_last_name: "",
+      available_from: scheduled ? schedule.available_from : null, due_at: scheduled ? schedule.due_at : null,
+      assigned_at: "2026-11-14T01:00:00Z", is_submitted: false, has_submission_history: false,
+      current_attempt_number: 1, current_attempt_status: "READY", can_grant_retake: false };
+    mocks.requestDjango.mockResolvedValueOnce({ ok: true, status: 201, data: assignment });
+    const response = await assignStudent(new Request("http://localhost:3000/api/assessments/225/assignments", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }), { params: Promise.resolve({ assessmentId: "225" }) });
+    expect(mocks.requestDjango).toHaveBeenCalledWith("/api/assessments/225/assignments/", {
+      method: "POST", body, accessToken: "server-access",
+    });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(assignment);
+  });
   const timing = {
     status: "ACTIVE",
     availability_code: null,
