@@ -39,7 +39,7 @@ const quickActions = [
   },
   {
     label: "Curriculum Configuration",
-    detail: "Manage offerings, grade levels, and Skills.",
+    detail: "Manage subjects by grade, grade levels, and Skills.",
     href: "/workspace/curriculum",
     icon: GraduationCap,
     primary: false,
@@ -167,8 +167,8 @@ function buildAttentionItems(summary: AdminDashboardSummary): AttentionItem[] {
     summary.curriculum.effective_active_offerings_total === 0
   ) {
     items.push({
-      title: "No active curriculum offerings",
-      detail: "Configure effective curriculum offerings for this school setup.",
+      title: "No active subjects by grade",
+      detail: "Configure effective subjects by grade for this school setup.",
       href: "/workspace/curriculum",
       linkLabel: "Review Curriculum",
     });
@@ -210,8 +210,8 @@ function buildAttentionItems(summary: AdminDashboardSummary): AttentionItem[] {
     summary.curriculum.active_year_grade_levels_without_offerings;
   if (gradeLevelsWithoutOfferings !== null && gradeLevelsWithoutOfferings > 0) {
     items.push({
-      title: "Grade levels without curriculum offerings",
-      detail: `${gradeLevelsWithoutOfferings} active-year section ${gradeLevelsWithoutOfferings === 1 ? "grade level has" : "grade levels have"} no effective offering.`,
+      title: "Grade levels without subjects by grade",
+      detail: `${gradeLevelsWithoutOfferings} active-year section ${gradeLevelsWithoutOfferings === 1 ? "grade level has" : "grade levels have"} no effective subject by grade.`,
       href: "/workspace/curriculum",
       linkLabel: "Review Curriculum",
     });
@@ -221,8 +221,8 @@ function buildAttentionItems(summary: AdminDashboardSummary): AttentionItem[] {
     summary.curriculum.effective_active_offerings_without_active_skills;
   if (offeringsWithoutSkills > 0) {
     items.push({
-      title: "Curriculum offerings without active Skills",
-      detail: `${offeringsWithoutSkills} effective ${offeringsWithoutSkills === 1 ? "offering needs" : "offerings need"} active Skill coverage.`,
+      title: "Subjects by Grade without active Skills",
+      detail: `${offeringsWithoutSkills} effective ${offeringsWithoutSkills === 1 ? "subject by grade needs" : "subjects by grade need"} active Skill coverage.`,
       href: "/workspace/curriculum",
       linkLabel: "Review Curriculum",
     });
@@ -451,21 +451,21 @@ function Readiness({ summary }: { summary: AdminDashboardSummary }) {
         Global curriculum and account metrics remain available independently of
         academic-year readiness.
       </p>
-      <Coverage label="Active offerings with Skill coverage" total={summary.curriculum.effective_active_offerings_total} missing={summary.curriculum.effective_active_offerings_without_active_skills} />
+      <Coverage label="Active subjects by grade with Skill coverage" total={summary.curriculum.effective_active_offerings_total} missing={summary.curriculum.effective_active_offerings_without_active_skills} />
       <dl className="mt-4">
         <Metric
-          label="Effective active offerings"
+          label="Effective active subjects by grade"
           value={summary.curriculum.effective_active_offerings_total}
         />
         <Metric
-          label="Offerings without active Skills"
+          label="Subjects by Grade without active Skills"
           value={
             summary.curriculum
               .effective_active_offerings_without_active_skills
           }
         />
         <Metric
-          label="Active-year grade levels without offerings"
+          label="Active-year grade levels without subjects by grade"
           value={
             summary.curriculum.active_year_grade_levels_without_offerings
           }

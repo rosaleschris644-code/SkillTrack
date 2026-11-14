@@ -115,7 +115,7 @@ describe("AdminDashboardSummaryPanel", () => {
     expect(screen.getByText("6 / 8 — 75%")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Operational classes with Primary Teachers" })).toHaveAttribute("aria-valuetext", "6 of 7; 85% coverage");
     expect(screen.getByRole("progressbar", { name: "Active students with relevant enrollment" })).toHaveAttribute("aria-valuetext", "87 of 90; 96% coverage");
-    expect(screen.getByRole("progressbar", { name: "Active offerings with Skill coverage" })).toHaveAttribute("aria-valuetext", "16 of 18; 88% coverage");
+    expect(screen.getByRole("progressbar", { name: "Active subjects by grade with Skill coverage" })).toHaveAttribute("aria-valuetext", "16 of 18; 88% coverage");
   });
 
   it.each(["CURRENT", "UPCOMING"] as const)("shows full coverage for a populated %s year", async (state) => {
@@ -144,7 +144,7 @@ describe("AdminDashboardSummaryPanel", () => {
   it.each(["ENDED" as const, null])("keeps global curriculum coverage with unavailable %s year data", async (state) => {
     resolveSummary(unavailableYearSummary(state));
     render(<AdminDashboardSummaryPanel />);
-    const bar = await screen.findByRole("progressbar", { name: "Active offerings with Skill coverage" });
+    const bar = await screen.findByRole("progressbar", { name: "Active subjects by grade with Skill coverage" });
     expect(bar).toHaveAttribute("aria-valuetext", "18 of 18; 100% coverage");
     expect(screen.getAllByRole("progressbar")).toHaveLength(1);
     expect(screen.queryByText(/90 \/ 90/)).not.toBeInTheDocument();
@@ -179,8 +179,8 @@ describe("AdminDashboardSummaryPanel", () => {
     expect(
       screen.getByRole("heading", { name: "Students without relevant enrollment" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Grade levels without curriculum offerings")).toBeInTheDocument();
-    expect(screen.getByText("Curriculum offerings without active Skills")).toBeInTheDocument();
+    expect(screen.getByText("Grade levels without subjects by grade")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Subjects by Grade without active Skills" })).toBeInTheDocument();
     expect(screen.getByText("Accounts awaiting password setup")).toBeInTheDocument();
     expect(screen.getByText(/readiness reference date: 2026-10-12/i)).toBeInTheDocument();
   });
@@ -257,7 +257,7 @@ describe("AdminDashboardSummaryPanel", () => {
       expectAttentionLink("No sections configured", "/workspace/school-setup");
       expectAttentionLink("No active Student accounts", "/workspace/users");
       expectAttentionLink(
-        "No active curriculum offerings",
+        "No active subjects by grade",
         "/workspace/curriculum",
       );
       expect(
@@ -284,7 +284,7 @@ describe("AdminDashboardSummaryPanel", () => {
     ],
     [
       "offerings",
-      "No active curriculum offerings",
+      "No active subjects by grade",
       "/workspace/curriculum",
     ],
   ] as const)(
@@ -329,7 +329,7 @@ describe("AdminDashboardSummaryPanel", () => {
       ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("heading", {
-          name: "No active curriculum offerings",
+          name: "No active subjects by grade",
         }),
       ).not.toBeInTheDocument();
       expect(

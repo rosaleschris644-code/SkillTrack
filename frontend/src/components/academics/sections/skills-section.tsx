@@ -63,7 +63,7 @@ type SortField = "name" | "offerings" | "status";
 type SortValue = `${SortField}:${"asc" | "desc"}`;
 const SORT_COLUMNS: { field: SortField; label: string }[] = [
   { field: "name", label: "Skill" },
-  { field: "offerings", label: "Linked offerings" },
+  { field: "offerings", label: "Linked subjects by grade" },
   { field: "status", label: "Status" },
 ];
 const TEXT_ORDER = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -185,7 +185,7 @@ export function SkillsSection() {
         resultNoun="skill"
       >
         <div className="min-w-0 flex-1 sm:min-w-64">
-          <Label htmlFor="skills-offering-filter">Curriculum Offering</Label>
+          <Label htmlFor="skills-offering-filter">Subject by Grade</Label>
           <Select
             id="skills-offering-filter"
             className="mt-1.5"
@@ -193,7 +193,7 @@ export function SkillsSection() {
             disabled={offeringOptions.state.status !== "loaded"}
             onChange={(event) => setOfferingId(event.target.value)}
           >
-            <option value="">All curriculum offerings</option>
+            <option value="">All subjects by grade</option>
             {offeringOptions.state.status === "loaded"
               ? offeringOptions.state.data.map((offering) => (
                   <option key={offering.id} value={offering.id}>
@@ -208,7 +208,7 @@ export function SkillsSection() {
 
       {offeringOptions.state.status === "error" ? (
         <Alert variant="destructive" aria-live="assertive">
-          <AlertTitle>Curriculum Offering filters could not be loaded.</AlertTitle>
+          <AlertTitle>Subject by Grade filters could not be loaded.</AlertTitle>
           <AlertDescription>
             <p>{offeringOptions.state.message}</p>
             <Button
@@ -296,11 +296,11 @@ export function SkillsSection() {
                   <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{skill.name}</th>
                   <td className="px-3 py-3 text-muted-foreground [overflow-wrap:anywhere]">{skill.curriculum_subjects.length === 0 ? (
                       <p className="mt-2 text-sm text-muted-foreground">
-                        No linked curriculum offerings.
+                        No linked subjects by grade.
                       </p>
                     ) : (
                       <ul
-                        aria-label={`Curriculum Offerings linked to ${skill.name}`}
+                        aria-label={`Subjects by Grade linked to ${skill.name}`}
                         className="flex flex-wrap gap-2"
                       >
                         {skill.curriculum_subjects.map((offering) => (

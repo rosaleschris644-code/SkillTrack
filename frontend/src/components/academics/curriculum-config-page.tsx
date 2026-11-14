@@ -17,8 +17,8 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 const SECTIONS = [
   { value: "grade-levels", label: "Grade Levels", icon: GraduationCap },
   { value: "subjects", label: "Subjects", icon: BookOpen },
-  { value: "frameworks", label: "Frameworks", icon: Layers },
-  { value: "curriculum-offerings", label: "Curriculum Offerings", icon: ListTree },
+  { value: "frameworks", label: "Curriculum Programs", icon: Layers },
+  { value: "curriculum-offerings", label: "Subjects by Grade", icon: ListTree },
   { value: "skills", label: "Skills", icon: Lightbulb },
 ] as const;
 

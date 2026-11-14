@@ -348,7 +348,7 @@ export function CurriculumDeletionConfirmDialog({
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                 {previewData.dependencies.map((dependency) => (
                   <li key={dependency.code} className="break-words">
-                    {dependency.label} ({dependency.count})
+                    {dependency.code === "curriculum_subject_offerings" ? "Subjects by Grade" : dependency.label} ({dependency.count})
                   </li>
                 ))}
               </ul>

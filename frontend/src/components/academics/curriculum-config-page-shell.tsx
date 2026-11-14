@@ -22,8 +22,7 @@ export function CurriculumConfigPageShell({
             Curriculum Configuration
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-            Configure the grade levels, subjects, frameworks, curriculum
-            offerings, and skills available in SkillTrack. Records are
+            Configure the grade levels, subjects, curriculum programs, subjects by grade, and skills available in SkillTrack. Records are
             administrator-defined rather than tied to a school or preset
             curriculum.
           </p>

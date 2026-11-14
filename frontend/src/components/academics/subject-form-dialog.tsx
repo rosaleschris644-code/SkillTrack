@@ -297,7 +297,7 @@ export function SubjectFormDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "Define a new subject available across curriculum offerings."
+              ? "Define a new subject available across subjects by grade."
               : `Update the details for "${subject?.name}".`}
           </DialogDescription>
         </DialogHeader>

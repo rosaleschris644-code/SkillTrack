@@ -45,7 +45,7 @@ function statusChangeErrorMessage(status: number): string {
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
-  return "We could not update this framework. Please try again.";
+  return "We could not update this curriculum program. Please try again.";
 }
 
 const PAGE_SIZE = 10;
@@ -131,7 +131,7 @@ export function FrameworksSection() {
       if (result.ok) {
         reload();
         setSuccessMessage(
-          `Framework ${result.data.is_active ? "activated" : "deactivated"}.`,
+          `Curriculum program ${result.data.is_active ? "activated" : "deactivated"}.`,
         );
         return { ok: true, errorMessage: null };
       }
@@ -148,7 +148,7 @@ export function FrameworksSection() {
   return (
     <section aria-labelledby="frameworks-heading" className="min-w-0 max-w-full space-y-4">
       <h2 id="frameworks-heading" className="sr-only">
-        Curriculum frameworks
+        Curriculum Programs
       </h2>
 
       {successMessage ? (
@@ -158,25 +158,25 @@ export function FrameworksSection() {
       <div className="flex justify-end">
         <CurriculumPrimaryButton type="button" onClick={() => setCreateOpen(true)}>
           <Plus aria-hidden="true" className="size-4" />
-          Add framework
+          Add curriculum program
         </CurriculumPrimaryButton>
       </div>
 
       <CurriculumListToolbar
         idPrefix="frameworks"
-        searchLabel="Search frameworks"
+        searchLabel="Search curriculum programs"
         searchPlaceholder="Search by code or name…"
         searchValue={search}
         onSearchChange={setSearch}
         includeInactive={includeInactive}
         onIncludeInactiveChange={setIncludeInactive}
         resultCount={state.status === "loaded" ? pageRows.length : null}
-        resultNoun="framework"
+        resultNoun="curriculum program"
       />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <Label htmlFor="frameworks-sort">Sort frameworks</Label>
+          <Label htmlFor="frameworks-sort">Sort curriculum programs</Label>
           <Select id="frameworks-sort" className="mt-1.5" value={sort}
             onChange={(event) => setSort(event.target.value as SortValue)}>
             {SORT_COLUMNS.flatMap(({ field, label }) => (["asc", "desc"] as const).map((direction) => (
@@ -194,23 +194,23 @@ export function FrameworksSection() {
       </div>
 
       {state.status === "loading" ? (
-        <CurriculumListSkeleton label="Loading curriculum frameworks." />
+        <CurriculumListSkeleton label="Loading curriculum programs." />
       ) : state.status === "error" ? (
         <CurriculumListErrorState message={state.message} onRetry={reload} />
       ) : visible.length === 0 ? (
         <CurriculumListEmptyState
-          title="No curriculum frameworks found."
+          title="No curriculum programs found."
           description={
             state.data.length === 0
-              ? "No curriculum frameworks have been configured yet."
-              : "No frameworks match your search."
+              ? "No curriculum programs have been configured yet."
+              : "No curriculum programs match your search."
           }
         />
       ) : (
-        <div role="region" aria-label="Curriculum frameworks table" tabIndex={0}
+        <div role="region" aria-label="Curriculum Programs table" tabIndex={0}
           className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
           <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
-            <caption className="sr-only">Curriculum frameworks. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
+            <caption className="sr-only">Curriculum Programs. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
             <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
               <tr>
                 {SORT_COLUMNS.map(({ field, label }) => (
@@ -291,9 +291,9 @@ export function FrameworksSection() {
       )}
 
       {state.status === "loaded" ? (
-        <nav aria-label="Curriculum frameworks pagination" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <nav aria-label="Curriculum Programs pagination" className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p aria-live="polite" aria-atomic="true" className="text-muted-foreground">
-            {firstShown}–{lastShown} of {visible.length} matching frameworks; Page {currentPage} of {totalPages}
+            {firstShown}–{lastShown} of {visible.length} matching curriculum programs; Page {currentPage} of {totalPages}
           </p>
           <div className="flex gap-2">
             <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1}
@@ -310,7 +310,7 @@ export function FrameworksSection() {
         onOpenChange={setCreateOpen}
         onSaved={() => {
           reload();
-          setSuccessMessage("Framework created.");
+          setSuccessMessage("Curriculum program created.");
         }}
       />
 
@@ -325,7 +325,7 @@ export function FrameworksSection() {
           framework={editingRecord}
           onSaved={() => {
             reload();
-            setSuccessMessage("Framework updated.");
+            setSuccessMessage("Curriculum program updated.");
           }}
         />
       ) : null}
@@ -337,7 +337,7 @@ export function FrameworksSection() {
           onOpenChange={(open) => {
             if (!open) setStatusRecord(null);
           }}
-          resourceLabel="framework"
+          resourceLabel="curriculum program"
           recordName={`${statusRecord.code} — ${statusRecord.name}`}
           isCurrentlyActive={statusRecord.is_active}
           onConfirm={() => handleStatusConfirm(statusRecord)}
@@ -351,7 +351,7 @@ export function FrameworksSection() {
           onOpenChange={(open) => {
             if (!open) setDeletionRecord(null);
           }}
-          resourceLabel="curriculum framework"
+          resourceLabel="curriculum program"
           recordName={`${deletionRecord.code} — ${deletionRecord.name}`}
           previewDeletion={(signal) =>
             previewFrameworkDeletion(deletionRecord.id, signal)
@@ -360,7 +360,7 @@ export function FrameworksSection() {
           onDeleted={() => {
             setDeletionRecord(null);
             reload();
-            setSuccessMessage("Curriculum framework deleted permanently.");
+            setSuccessMessage("Curriculum program deleted permanently.");
           }}
         />
       ) : null}

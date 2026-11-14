@@ -87,7 +87,7 @@ describe("SkillFormDialog", () => {
         expect.any(AbortSignal),
       );
     });
-    expect(within(dialog).getByRole("group", { name: /curriculum offering links/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: /subject by grade links/i })).toBeInTheDocument();
     expect(
       await within(dialog).findByRole("checkbox", {
         name: /K12 — Grade 7 — Science/,
@@ -134,7 +134,7 @@ describe("SkillFormDialog", () => {
       fieldErrors: {
         name: "A Skill with this name already exists.",
         is_active: "This status is unavailable.",
-        curriculum_subjects: "Select only existing Curriculum Offerings.",
+        curriculum_subjects: "Select only existing Subjects by Grade.",
       },
       nonFieldError: "The Skill could not be configured.",
     });
@@ -148,7 +148,7 @@ describe("SkillFormDialog", () => {
     await user.click(screen.getByRole("button", { name: /create skill/i }));
 
     expect(await screen.findByText("A Skill with this name already exists.")).toBeInTheDocument();
-    expect(screen.getByText("Select only existing Curriculum Offerings.")).toBeInTheDocument();
+    expect(screen.getByText("Select only existing Subjects by Grade.")).toBeInTheDocument();
     expect(screen.getByText("This status is unavailable.")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Active" })).toHaveAttribute(
       "aria-describedby",

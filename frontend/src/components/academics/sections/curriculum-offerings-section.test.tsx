@@ -196,7 +196,7 @@ describe("CurriculumOfferingsSection", () => {
     ]);
     within(table).getAllByRole("columnheader").forEach((header) => expect(header).toHaveAttribute("scope", "col"));
     within(table).getAllByRole("rowheader").forEach((header) => expect(header).toHaveAttribute("scope", "row"));
-    const region = screen.getByRole("region", { name: "Curriculum offerings table" });
+    const region = screen.getByRole("region", { name: "Subjects by Grade table" });
     expect(region).toHaveClass("max-w-full", "overflow-x-auto");
     expect(region).toHaveAttribute("tabindex", "0");
     expect(table).toHaveClass("min-w-[70rem]", "table-fixed");
@@ -206,7 +206,7 @@ describe("CurriculumOfferingsSection", () => {
     expect(subjectSort).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(subjectSort.closest("th")).toHaveAttribute("aria-sort", "descending");
-    expect(screen.getByLabelText("Sort offerings")).toHaveValue("subject:desc");
+    expect(screen.getByLabelText("Sort subjects by grade")).toHaveValue("subject:desc");
     expect(mockOfferings).toHaveBeenCalledTimes(1);
   });
 
@@ -218,7 +218,7 @@ describe("CurriculumOfferingsSection", () => {
     expect(offeringRows()).toHaveLength(10);
     expect(shownSubjects()).toEqual(records.slice(0, 10).map((record) => record.subject.name));
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("23 offerings match the current search and filters (23 loaded); 1–10 shown");
+    expect(screen.getByRole("status")).toHaveTextContent("23 subjects by grade match the current search and filters (23 loaded); 1–10 shown");
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(shownSubjects()).toEqual(records.slice(10, 20).map((record) => record.subject.name));
@@ -229,7 +229,7 @@ describe("CurriculumOfferingsSection", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Previous" }));
     expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Sort offerings"), "subject:desc");
+    await user.selectOptions(screen.getByLabelText("Sort subjects by grade"), "subject:desc");
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
     expect(shownSubjects()).toEqual(records.slice(13).reverse().map((record) => record.subject.name));
     expect(mockOfferings).toHaveBeenCalledTimes(1);
@@ -263,7 +263,7 @@ describe("CurriculumOfferingsSection", () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: records });
     const user = userEvent.setup();
     await renderReady();
-    await user.selectOptions(screen.getByLabelText("Sort offerings"), sort as string);
+    await user.selectOptions(screen.getByLabelText("Sort subjects by grade"), sort as string);
     expect(shownSubjects()).toEqual(expected);
     expect(JSON.stringify(records)).toBe(original);
     expect(mockOfferings).toHaveBeenCalledTimes(1);
@@ -275,7 +275,7 @@ describe("CurriculumOfferingsSection", () => {
     ] });
     const user = userEvent.setup();
     await renderReady();
-    await user.selectOptions(screen.getByLabelText("Sort offerings"), sort);
+    await user.selectOptions(screen.getByLabelText("Sort subjects by grade"), sort);
     expect(offeringRows().map((row) => within(row).getByText(/^ID /).textContent)).toEqual([
       "Strand / Specialization: ID two", "Strand / Specialization: ID ten",
     ]);
@@ -286,14 +286,14 @@ describe("CurriculumOfferingsSection", () => {
     const user = userEvent.setup();
     await renderReady();
     await user.click(screen.getByRole("button", { name: "Next" }));
-    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "subject 2" } });
+    fireEvent.change(screen.getByLabelText("Search subjects by grade"), { target: { value: "subject 2" } });
     expect(screen.getByText("Page 1 of 1")).toBeInTheDocument();
     expect(shownSubjects()).toEqual(["Subject 20", "Subject 21", "Subject 22", "Subject 23"]);
-    await user.selectOptions(screen.getByLabelText("Sort offerings"), "subject:desc");
+    await user.selectOptions(screen.getByLabelText("Sort subjects by grade"), "subject:desc");
     expect(shownSubjects()).toEqual(["Subject 23", "Subject 22", "Subject 21", "Subject 20"]);
-    expect(screen.getByRole("status")).toHaveTextContent("4 offerings match the current search and filters (23 loaded); 1–4 shown");
-    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "missing" } });
-    expect(screen.getByText("No offerings match your search or filters.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("4 subjects by grade match the current search and filters (23 loaded); 1–4 shown");
+    fireEvent.change(screen.getByLabelText("Search subjects by grade"), { target: { value: "missing" } });
+    expect(screen.getByText("No subjects by grade match your search or filters.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
@@ -336,7 +336,7 @@ describe("CurriculumOfferingsSection", () => {
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(within(dialog).getByRole("button", { name: /permanently delete/i })).toBeEnabled());
     await user.click(within(dialog).getByRole("button", { name: /permanently delete/i }));
-    await screen.findByText("Curriculum offering deleted permanently.");
+    await screen.findByText("Subject by grade deleted permanently.");
     await waitFor(() => expect(screen.getByText("Page 1 of 1")).toBeInTheDocument());
     expect(offeringRows()).toHaveLength(10);
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
@@ -354,10 +354,10 @@ describe("CurriculumOfferingsSection", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.selectOptions(screen.getByLabelText("Curriculum"), "10");
     await screen.findByText("Page 1 of 2");
-    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "subject 1" } });
-    await user.selectOptions(screen.getByLabelText("Sort offerings"), "subject:desc");
+    fireEvent.change(screen.getByLabelText("Search subjects by grade"), { target: { value: "subject 1" } });
+    await user.selectOptions(screen.getByLabelText("Sort subjects by grade"), "subject:desc");
     expect(shownSubjects()).toEqual(["Subject 15", "Subject 14", "Subject 13", "Subject 12", "Subject 11", "Subject 10"]);
-    expect(screen.getByRole("status")).toHaveTextContent("6 offerings match the current search and filters (15 loaded); 1–6 shown");
+    expect(screen.getByRole("status")).toHaveTextContent("6 subjects by grade match the current search and filters (15 loaded); 1–6 shown");
     expect(mockOfferings).toHaveBeenCalledTimes(2);
   });
 
@@ -369,7 +369,7 @@ describe("CurriculumOfferingsSection", () => {
     await user.click(screen.getByRole("checkbox", { name: /include inactive/i }));
     await screen.findByText("Page 1 of 3");
     expect(mockOfferings.mock.calls[1][0]).toMatchObject({ includeInactive: true });
-    fireEvent.change(screen.getByLabelText("Search offerings"), { target: { value: "missing" } });
+    fireEvent.change(screen.getByLabelText("Search subjects by grade"), { target: { value: "missing" } });
     await user.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /include inactive/i })).toHaveAttribute("data-checked");
@@ -380,10 +380,10 @@ describe("CurriculumOfferingsSection", () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [] });
     const user = userEvent.setup();
     await renderReady();
-    expect(screen.getByText("No curriculum offerings have been configured yet.")).toBeInTheDocument();
+    expect(screen.getByText("No subjects by grade have been configured yet.")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Curriculum"), "10");
-    await screen.findByText("No offerings match your search or filters.");
-    expect(screen.getByRole("status")).toHaveTextContent("0 offerings match the current search and filters (0 loaded); 0–0 shown");
+    await screen.findByText("No subjects by grade match your search or filters.");
+    expect(screen.getByRole("status")).toHaveTextContent("0 subjects by grade match the current search and filters (0 loaded); 0–0 shown");
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
   });
@@ -571,7 +571,7 @@ describe("CurriculumOfferingsSection", () => {
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(3));
 
     await user.type(
-      screen.getByLabelText("Search offerings"),
+      screen.getByLabelText("Search subjects by grade"),
       "Cluster One",
     );
 
@@ -583,7 +583,7 @@ describe("CurriculumOfferingsSection", () => {
       framework: undefined,
     });
     expect(screen.getByLabelText("Curriculum")).toHaveValue("");
-    expect(screen.getByLabelText("Search offerings")).toHaveValue("");
+    expect(screen.getByLabelText("Search subjects by grade")).toHaveValue("");
     expect(
       screen.getByRole("checkbox", { name: /include inactive records/i }),
     ).toHaveAttribute("data-checked");
@@ -595,7 +595,7 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.type(
-      screen.getByLabelText("Search offerings"),
+      screen.getByLabelText("Search subjects by grade"),
       "Cluster One",
     );
 
@@ -679,7 +679,7 @@ describe("CurriculumOfferingsSection", () => {
     mockOfferings.mockReturnValue(new Promise(() => {}));
     render(<CurriculumOfferingsSection />);
     expect(
-      screen.getByText("Loading curriculum offerings."),
+      screen.getByText("Loading subjects by grade."),
     ).toBeInTheDocument();
   });
 
@@ -687,7 +687,7 @@ describe("CurriculumOfferingsSection", () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [] });
     render(<CurriculumOfferingsSection />);
     expect(
-      await screen.findByText("No curriculum offerings have been configured yet."),
+      await screen.findByText("No subjects by grade have been configured yet."),
     ).toBeInTheDocument();
   });
 
@@ -713,26 +713,26 @@ describe("CurriculumOfferingsSection", () => {
     expect(within(findOfferingRow("Cluster One")).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
-  it("shows an Add curriculum offering action", async () => {
+  it("shows an Add subject by grade action", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     await renderReady();
     expect(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     ).toBeInTheDocument();
   });
 
-  it("opens the create form when Add curriculum offering is clicked", async () => {
+  it("opens the create form when Add subject by grade is clicked", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     const user = userEvent.setup();
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Add curriculum offering")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/^framework/i)).toBeInTheDocument();
+    expect(within(dialog).getByText("Add subject by grade")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^curriculum program/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^grade level/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^subject/i)).toBeInTheDocument();
   });
@@ -746,7 +746,7 @@ describe("CurriculumOfferingsSection", () => {
     mockSubjectOptions.mockClear();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
 
     await waitFor(() => expect(mockFrameworkOptions).toHaveBeenCalledTimes(1));
@@ -761,11 +761,11 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
 
-    const frameworkSelect = within(dialog).getByLabelText(/^framework/i);
+    const frameworkSelect = within(dialog).getByLabelText(/^curriculum program/i);
     expect(
       await within(frameworkSelect).findByRole("option", {
         name: "FW-B — Framework Beta — Inactive",
@@ -794,18 +794,18 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
 
     expect(
-      within(dialog).getByRole("button", { name: /create offering/i }),
+      within(dialog).getByRole("button", { name: /create subject by grade/i }),
     ).toBeDisabled();
 
     resolveFrameworks({ ok: true, status: 200, data: FRAMEWORK_OPTIONS });
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
   });
@@ -825,13 +825,13 @@ describe("CurriculumOfferingsSection", () => {
     });
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
 
     expect(
       await within(dialog).findByText(
-        "We could not load framework, grade level, or subject options.",
+        "We could not load curriculum program, grade level, or subject options.",
       ),
     ).toBeInTheDocument();
 
@@ -839,7 +839,7 @@ describe("CurriculumOfferingsSection", () => {
 
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
   });
@@ -850,19 +850,19 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
     await user.click(
-      within(dialog).getByRole("button", { name: /create offering/i }),
+      within(dialog).getByRole("button", { name: /create subject by grade/i }),
     );
 
-    expect(within(dialog).getByText("Select a framework.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Select a curriculum program.")).toBeInTheDocument();
     expect(within(dialog).getByText("Select a grade level.")).toBeInTheDocument();
     expect(within(dialog).getByText("Select a subject.")).toBeInTheDocument();
     expect(mockCreate).not.toHaveBeenCalled();
@@ -874,12 +874,12 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
 
@@ -900,12 +900,12 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
 
@@ -926,12 +926,12 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
 
@@ -952,15 +952,15 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
-    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^curriculum program/i), "10");
     await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
     await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
     await user.selectOptions(
@@ -968,7 +968,7 @@ describe("CurriculumOfferingsSection", () => {
       "ACADEMIC_ELECTIVE",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: /create offering/i }),
+      within(dialog).getByRole("button", { name: /create subject by grade/i }),
     );
 
     expect(
@@ -977,7 +977,7 @@ describe("CurriculumOfferingsSection", () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it("creates a curriculum offering and refreshes the list on success", async () => {
+  it("creates a subject by grade and refreshes the list on success", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     mockCreate.mockResolvedValue({ ok: true, status: 201, data: OFFERING_CORE });
     const user = userEvent.setup();
@@ -985,15 +985,15 @@ describe("CurriculumOfferingsSection", () => {
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(1));
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
-    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^curriculum program/i), "10");
     await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
     await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
     await user.selectOptions(
@@ -1001,7 +1001,7 @@ describe("CurriculumOfferingsSection", () => {
       "CORE",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: /create offering/i }),
+      within(dialog).getByRole("button", { name: /create subject by grade/i }),
     );
 
     await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
@@ -1016,7 +1016,7 @@ describe("CurriculumOfferingsSection", () => {
     });
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
     expect(
-      await screen.findByText("Curriculum offering created."),
+      await screen.findByText("Subject by grade created."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -1034,19 +1034,19 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
-    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^curriculum program/i), "10");
     await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
     await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
     await user.click(
-      within(dialog).getByRole("button", { name: /create offering/i }),
+      within(dialog).getByRole("button", { name: /create subject by grade/i }),
     );
 
     expect(
@@ -1064,7 +1064,7 @@ describe("CurriculumOfferingsSection", () => {
     await user.click(await screen.findByRole("button", { name: /edit/i }));
 
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^curriculum program/i)).toHaveValue("10"));
     expect(within(dialog).getByLabelText(/^grade level/i)).toHaveValue("30");
     expect(within(dialog).getByLabelText(/^subject/i)).toHaveValue("20");
     expect(within(dialog).getByLabelText(/^course type/i)).toHaveValue("CORE");
@@ -1083,7 +1083,7 @@ describe("CurriculumOfferingsSection", () => {
 
     await user.click(await screen.findByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^curriculum program/i)).toHaveValue("10"));
 
     await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "31");
     await user.click(
@@ -1116,7 +1116,7 @@ describe("CurriculumOfferingsSection", () => {
 
     await user.click(await screen.findByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^curriculum program/i)).toHaveValue("10"));
 
     await user.selectOptions(
       within(dialog).getByLabelText(/^course type/i),
@@ -1152,7 +1152,7 @@ describe("CurriculumOfferingsSection", () => {
 
     await user.click(await screen.findByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^curriculum program/i)).toHaveValue("10"));
 
     await user.selectOptions(
       within(dialog).getByLabelText(/^course type/i),
@@ -1187,7 +1187,7 @@ describe("CurriculumOfferingsSection", () => {
 
     await user.click(await screen.findByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^curriculum program/i)).toHaveValue("10"));
 
     await user.selectOptions(
       within(dialog).getByLabelText(/^course type/i),
@@ -1214,7 +1214,7 @@ describe("CurriculumOfferingsSection", () => {
 
     await user.click(await screen.findByRole("button", { name: /edit/i }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByLabelText(/^framework/i)).toHaveValue("10"));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^curriculum program/i)).toHaveValue("10"));
 
     expect(
       within(dialog).getByRole("button", { name: /save changes/i }),
@@ -1228,19 +1228,19 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
-    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^curriculum program/i), "10");
     await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
     await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
     await user.click(
-      within(dialog).getByRole("button", { name: /create offering/i }),
+      within(dialog).getByRole("button", { name: /create subject by grade/i }),
     );
 
     expect(within(dialog).getByRole("button", { name: /close/i })).toBeDisabled();
@@ -1248,7 +1248,7 @@ describe("CurriculumOfferingsSection", () => {
     expect(
       within(dialog).getByRole("button", { name: /creating…/i }),
     ).toBeDisabled();
-    expect(within(dialog).getByLabelText(/^framework/i)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/^curriculum program/i)).toBeDisabled();
   });
 
   it("prevents a duplicate submission while a request is pending", async () => {
@@ -1267,19 +1267,19 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     await user.click(
-      screen.getByRole("button", { name: /add curriculum offering/i }),
+      screen.getByRole("button", { name: /add subject by grade/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: /create offering/i }),
+        within(dialog).getByRole("button", { name: /create subject by grade/i }),
       ).not.toBeDisabled(),
     );
-    await user.selectOptions(within(dialog).getByLabelText(/^framework/i), "10");
+    await user.selectOptions(within(dialog).getByLabelText(/^curriculum program/i), "10");
     await user.selectOptions(within(dialog).getByLabelText(/^grade level/i), "30");
     await user.selectOptions(within(dialog).getByLabelText(/^subject/i), "20");
     const submitButton = within(dialog).getByRole("button", {
-      name: /create offering/i,
+      name: /create subject by grade/i,
     });
     await user.click(submitButton);
     await user.click(submitButton);
@@ -1309,7 +1309,7 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
     const inactiveRow = findOfferingRow("Level B");
     await user.click(within(inactiveRow).getByRole("button", { name: /delete/i }));
-    const dialog = await screen.findByRole("dialog", { name: /permanently delete curriculum offering/i });
+    const dialog = await screen.findByRole("dialog", { name: /permanently delete subject by grade/i });
     expect(within(dialog).getByText(/FW-B.*Subject Two.*Level B/)).toBeInTheDocument();
     await waitFor(() => expect(mockPreviewDeletion).toHaveBeenCalledTimes(1));
     expect(mockPreviewDeletion.mock.calls[0][0]).toBe(2);
@@ -1346,20 +1346,20 @@ describe("CurriculumOfferingsSection", () => {
     expect(mockDelete.mock.calls[0][0]).toBe(2);
     expect(mockDelete.mock.calls[0][1]).toBeInstanceOf(AbortSignal);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(await screen.findByText("Curriculum offering deleted permanently.")).toBeInTheDocument();
+    expect(await screen.findByText("Subject by grade deleted permanently.")).toBeInTheDocument();
     await waitFor(() => expect(mockOfferings).toHaveBeenCalledTimes(2));
   });
 
   it("keeps the offering and dialog when deletion fails", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: [OFFERING_BLANK] });
     mockPreviewDeletion.mockResolvedValue({ ok: true, status: 200, data: ALLOWED_DELETION_PREVIEW });
-    mockDelete.mockResolvedValue({ ok: false, status: 500, error: { status: 500, code: null, detail: "We could not delete the curriculum offering. Please try again.", blocker_count: null, dependencies: [] } });
+    mockDelete.mockResolvedValue({ ok: false, status: 500, error: { status: 500, code: null, detail: "We could not delete the subject by grade. Please try again.", blocker_count: null, dependencies: [] } });
     const user = userEvent.setup();
     await renderReady();
     await user.click(within(findOfferingRow("Level B")).getByRole("button", { name: /delete/i }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /permanently delete/i }));
-    await within(dialog).findByText("We could not delete the curriculum offering. Please try again.");
+    await within(dialog).findByText("We could not delete the subject by grade. Please try again.");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByText(/FW-B.*Subject Two.*Level B/)).toBeInTheDocument();
     expect(mockOfferings).toHaveBeenCalledTimes(1);
@@ -1380,7 +1380,7 @@ describe("CurriculumOfferingsSection", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText(/deactivate curriculum offering/i),
+      within(dialog).getByText(/deactivate subject by grade/i),
     ).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
@@ -1408,7 +1408,7 @@ describe("CurriculumOfferingsSection", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText(/activate curriculum offering/i),
+      within(dialog).getByText(/activate subject by grade/i),
     ).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Activate" }));
@@ -1440,7 +1440,7 @@ describe("CurriculumOfferingsSection", () => {
     await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
 
     await within(dialog).findByText(
-      "We could not update this curriculum offering. Please try again.",
+      "We could not update this subject by grade. Please try again.",
     );
     expect(mockOfferings).toHaveBeenCalledTimes(1);
     expect(within(row).getByText("Active")).toBeInTheDocument();

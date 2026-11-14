@@ -79,10 +79,10 @@ function buildPatch(
 function validate(values: FormValues) {
   const errors: Partial<Record<CurriculumFrameworkField, string>> = {};
   if (!values.code.trim()) {
-    errors.code = "Enter a framework code.";
+    errors.code = "Enter a curriculum program code.";
   }
   if (!values.name.trim()) {
-    errors.name = "Enter a framework name.";
+    errors.name = "Enter a curriculum program name.";
   }
   return errors;
 }
@@ -96,8 +96,8 @@ function mutationErrorMessage(status: number, mode: "create" | "edit"): string {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
   return mode === "create"
-    ? "We could not create the curriculum framework. Please try again."
-    : "We could not save the curriculum framework. Please try again.";
+    ? "We could not create the curriculum program. Please try again."
+    : "We could not save the curriculum program. Please try again.";
 }
 
 interface FrameworkFormDialogProps {
@@ -260,7 +260,7 @@ export function FrameworkFormDialog({
     }
   }
 
-  const title = mode === "create" ? "Add framework" : "Edit framework";
+  const title = mode === "create" ? "Add curriculum program" : "Edit curriculum program";
 
   return (
     <Dialog
@@ -278,7 +278,7 @@ export function FrameworkFormDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "Define a new curriculum framework available for offerings."
+              ? "Define a new curriculum program available for subjects by grade."
               : `Update the details for "${framework?.name}".`}
           </DialogDescription>
         </DialogHeader>
@@ -405,7 +405,7 @@ export function FrameworkFormDialog({
                   ? "Creating…"
                   : "Saving…"
                 : mode === "create"
-                  ? "Create framework"
+                  ? "Create curriculum program"
                   : "Save changes"}
             </CurriculumPrimaryButton>
           </DialogFooter>

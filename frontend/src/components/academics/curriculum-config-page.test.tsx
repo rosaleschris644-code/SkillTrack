@@ -56,10 +56,10 @@ describe("CurriculumConfigPage structure", () => {
   it("renders five accessible tabs for the five resource sections", () => {
     render(<CurriculumConfigPage />);
     expect(screen.getByRole("tab", { name: /grade levels/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /subjects/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /frameworks/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^subjects$/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /curriculum programs/i })).toBeInTheDocument();
     expect(
-      screen.getByRole("tab", { name: /curriculum offerings/i }),
+      screen.getByRole("tab", { name: /subjects by grade/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /^skills$/i })).toBeInTheDocument();
     expect(screen.getAllByRole("tab")).toHaveLength(5);
@@ -78,13 +78,26 @@ describe("CurriculumConfigPage structure", () => {
     });
   });
 
+  it.each([
+    ["Curriculum Programs", "No curriculum programs have been configured yet."],
+    ["Subjects by Grade", "No subjects by grade have been configured yet."],
+  ])("opens the renamed %s section", async (name, emptyMessage) => {
+    const user = userEvent.setup();
+    render(<CurriculumConfigPage />);
+    const tab = screen.getByRole("tab", { name });
+    await user.click(tab);
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText(emptyMessage)).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /frameworks|curriculum offerings/i })).not.toBeInTheDocument();
+  });
+
   it("switches sections on user interaction", async () => {
     const user = userEvent.setup();
     render(<CurriculumConfigPage />);
 
-    await user.click(screen.getByRole("tab", { name: /subjects/i }));
+    await user.click(screen.getByRole("tab", { name: /^subjects$/i }));
 
-    expect(screen.getByRole("tab", { name: /subjects/i })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: /^subjects$/i })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -119,7 +132,7 @@ describe("CurriculumConfigPage structure", () => {
     await user.keyboard("{ArrowRight}{Enter}");
 
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: /subjects/i })).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: /^subjects$/i })).toHaveAttribute(
         "aria-selected",
         "true",
       );

@@ -90,7 +90,7 @@ describe("mutation form accessibility", () => {
     await user.type(within(dialog).getByLabelText(/^name/i), "Framework Alpha");
     await user.type(within(dialog).getByLabelText("Version (optional)"), "2024");
     fireEvent.change(within(dialog).getByLabelText("Effective from (optional)"), { target: { value: "2024-06-01" } });
-    await user.click(within(dialog).getByRole("button", { name: /create framework/i }));
+    await user.click(within(dialog).getByRole("button", { name: /create curriculum program/i }));
     expect(mockCreateFramework).toHaveBeenCalledWith({ code: "FW-A", name: "Framework Alpha", is_active: true,
       version: "2024", effective_from: "2024-06-01" }, expect.any(AbortSignal));
     mockCreateFramework.mockClear();
@@ -131,7 +131,7 @@ describe("mutation form accessibility", () => {
     ).toBeInTheDocument();
   });
 
-  it("associates every Curriculum Offering field with an accessible label", async () => {
+  it("associates every Subject by Grade field with an accessible label", async () => {
     render(
       <CurriculumOfferingFormDialog
         mode="create"
@@ -142,7 +142,7 @@ describe("mutation form accessibility", () => {
     );
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByLabelText(/^framework/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^curriculum program/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^grade level/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^subject/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^course type/i)).toBeInTheDocument();
@@ -406,7 +406,7 @@ describe("visible Cancel action", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders a Cancel action in the curriculum offering create dialog", async () => {
+  it("renders a Cancel action in the subject by grade create dialog", async () => {
     render(
       <CurriculumOfferingFormDialog
         mode="create"
@@ -422,7 +422,7 @@ describe("visible Cancel action", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders a Cancel action in the curriculum offering edit dialog", async () => {
+  it("renders a Cancel action in the subject by grade edit dialog", async () => {
     render(
       <CurriculumOfferingFormDialog
         mode="edit"
@@ -500,7 +500,7 @@ describe("visible Cancel action", () => {
     await user.type(within(dialog).getByLabelText(/^code/i), "FW-A");
     await user.type(within(dialog).getByLabelText(/^name/i), "Framework Alpha");
     await user.click(
-      within(dialog).getByRole("button", { name: /create framework/i }),
+      within(dialog).getByRole("button", { name: /create curriculum program/i }),
     );
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(SAMPLE_FRAMEWORK, "create"));
@@ -571,7 +571,7 @@ describe("visible Cancel action", () => {
     expect(submit.querySelector("svg.lucide-save")).not.toBeNull();
   });
 
-  it("renders a Plus icon (not the Save icon) on the curriculum offering create-mode primary action", async () => {
+  it("renders a Plus icon (not the Save icon) on the subject by grade create-mode primary action", async () => {
     render(
       <CurriculumOfferingFormDialog
         mode="create"
@@ -582,12 +582,12 @@ describe("visible Cancel action", () => {
     );
 
     await screen.findByRole("dialog");
-    const submit = screen.getByRole("button", { name: /create offering/i });
+    const submit = screen.getByRole("button", { name: /create subject by grade/i });
     expect(submit.querySelector("svg.lucide-plus")).not.toBeNull();
     expect(submit.querySelector("svg.lucide-save")).toBeNull();
   });
 
-  it("renders \"Save changes\" with a Save icon on the curriculum offering edit-mode primary action", async () => {
+  it("renders \"Save changes\" with a Save icon on the subject by grade edit-mode primary action", async () => {
     render(
       <CurriculumOfferingFormDialog
         mode="edit"

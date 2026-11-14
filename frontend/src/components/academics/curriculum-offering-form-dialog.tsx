@@ -139,7 +139,7 @@ function buildPatch(
 
 function validate(values: FormValues): Partial<Record<CurriculumSubjectField, string>> {
   const errors: Partial<Record<CurriculumSubjectField, string>> = {};
-  if (!values.frameworkId) errors.framework = "Select a framework.";
+  if (!values.frameworkId) errors.framework = "Select a curriculum program.";
   if (!values.gradeLevelId) errors.grade_level = "Select a grade level.";
   if (!values.subjectId) errors.subject = "Select a subject.";
   if (isElectiveCourseType(values.courseType) && !values.cluster.trim()) {
@@ -157,8 +157,8 @@ function mutationErrorMessage(status: number, mode: "create" | "edit"): string {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
   return mode === "create"
-    ? "We could not create the curriculum offering. Please try again."
-    : "We could not save the curriculum offering. Please try again.";
+    ? "We could not create the subject by grade. Please try again."
+    : "We could not save the subject by grade. Please try again.";
 }
 
 type LookupStatus = "loading" | "error" | "ready";
@@ -418,7 +418,7 @@ export function CurriculumOfferingFormDialog({
     }
   }
 
-  const title = mode === "create" ? "Add curriculum offering" : "Edit curriculum offering";
+  const title = mode === "create" ? "Add subject by grade" : "Edit subject by grade";
   const fieldsDisabled = isPending || !lookupsReady;
 
   return (
@@ -437,8 +437,8 @@ export function CurriculumOfferingFormDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "Define a new curriculum offering across framework, subject, and grade level."
-              : "Update the details for this curriculum offering."}
+              ? "Define a new subject by grade across curriculum program, subject, and grade level."
+              : "Update the details for this subject by grade."}
           </DialogDescription>
         </DialogHeader>
 
@@ -461,7 +461,7 @@ export function CurriculumOfferingFormDialog({
             {lookupsFailed ? (
               <Alert variant="destructive" aria-live="assertive">
                 <AlertTitle>
-                  We could not load framework, grade level, or subject options.
+                  We could not load curriculum program, grade level, or subject options.
                 </AlertTitle>
                 <AlertDescription>
                   <p>Please try again.</p>
@@ -478,13 +478,13 @@ export function CurriculumOfferingFormDialog({
               </Alert>
             ) : !lookupsReady ? (
               <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-                Loading framework, grade level, and subject options…
+                Loading curriculum program, grade level, and subject options…
               </p>
             ) : null}
 
             <div>
               <Label htmlFor="offering-framework" className="text-foreground">
-                Framework
+                Curriculum Program
                 <RequiredMark />
               </Label>
               <Select
@@ -500,7 +500,7 @@ export function CurriculumOfferingFormDialog({
                 }
                 className="mt-1.5 h-10 rounded-xl px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20"
               >
-                <option value="">Select framework</option>
+                <option value="">Select curriculum program</option>
                 {frameworks.data.map((framework) => (
                   <option key={framework.id} value={framework.id}>
                     {framework.code} — {framework.name}
@@ -663,7 +663,7 @@ export function CurriculumOfferingFormDialog({
                   className="mt-1.5 text-sm text-muted-foreground"
                 >
                   Identifies the elective cluster or specialization grouping
-                  for this offering.
+                  for this subject by grade.
                 </p>
                 {fieldErrors.cluster ? (
                   <p
@@ -717,7 +717,7 @@ export function CurriculumOfferingFormDialog({
                   ? "Creating…"
                   : "Saving…"
                 : mode === "create"
-                  ? "Create offering"
+                  ? "Create subject by grade"
                   : "Save changes"}
             </CurriculumPrimaryButton>
           </DialogFooter>

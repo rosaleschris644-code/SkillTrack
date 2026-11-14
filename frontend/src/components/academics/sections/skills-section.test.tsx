@@ -140,7 +140,7 @@ describe("SkillsSection compact table", () => {
     const user = userEvent.setup();
     render(<SkillsSection />);
     const table = await screen.findByRole("table");
-    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.replace(/[↑↓↕]/g, ""))).toEqual(["Skill","Linked offerings","Status","Actions"]);
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.replace(/[↑↓↕]/g, ""))).toEqual(["Skill","Linked subjects by grade","Status","Actions"]);
     expect(within(table).getAllByRole("rowheader")).toHaveLength(2);
     const region = screen.getByRole("region", { name: "Skills table" });
     expect(region).toHaveAttribute("tabindex", "0");
@@ -307,7 +307,7 @@ describe("SkillsSection", () => {
     ).toBeInTheDocument();
     const inactiveRow = screen.getByText("Legacy skill").closest("tr")!;
     expect(within(inactiveRow).getByText("Inactive")).toBeInTheDocument();
-    expect(within(inactiveRow).getByText("No linked curriculum offerings.")).toBeInTheDocument();
+    expect(within(inactiveRow).getByText("No linked subjects by grade.")).toBeInTheDocument();
   });
 
   it("combines server-side search, inactive, and numeric offering filters", async () => {
@@ -319,7 +319,7 @@ describe("SkillsSection", () => {
 
     await user.type(screen.getByLabelText("Search skills"), " evidence ");
     await user.click(screen.getByRole("checkbox", { name: /include inactive/i }));
-    await user.selectOptions(screen.getByLabelText("Curriculum Offering"), "12");
+    await user.selectOptions(screen.getByLabelText("Subject by Grade"), "12");
 
     await waitFor(() => {
       expect(mockLoadSkills).toHaveBeenLastCalledWith(
@@ -340,11 +340,11 @@ describe("SkillsSection", () => {
     await screen.findByText("No skills have been configured yet.");
     await user.type(screen.getByLabelText("Search skills"), "evidence");
     await user.click(screen.getByRole("checkbox", { name: /include inactive/i }));
-    await user.selectOptions(screen.getByLabelText("Curriculum Offering"), "12");
+    await user.selectOptions(screen.getByLabelText("Subject by Grade"), "12");
     await user.click(screen.getByRole("button", { name: /reset filters/i }));
     expect(screen.getByLabelText("Search skills")).toHaveValue("");
     expect(screen.getByRole("checkbox", { name: /include inactive/i })).not.toBeChecked();
-    expect(screen.getByLabelText("Curriculum Offering")).toHaveValue("");
+    expect(screen.getByLabelText("Subject by Grade")).toHaveValue("");
   });
 
   it("keeps Skill records usable when offering-filter lookup fails and retries independently", async () => {
@@ -355,13 +355,13 @@ describe("SkillsSection", () => {
     const user = userEvent.setup();
     render(<SkillsSection />);
     expect(await screen.findByText("Analyze evidence")).toBeInTheDocument();
-    expect(screen.getByLabelText("Curriculum Offering")).toBeDisabled();
+    expect(screen.getByLabelText("Subject by Grade")).toBeDisabled();
     const lookupAlert = screen
       .getByText(/filters could not be loaded/i)
       .closest("[role=alert]") as HTMLElement;
     await user.click(within(lookupAlert).getByRole("button", { name: /try again/i }));
     await waitFor(() => expect(mockLoadOfferings).toHaveBeenCalledTimes(2));
-    expect(screen.getByLabelText("Curriculum Offering")).toBeEnabled();
+    expect(screen.getByLabelText("Subject by Grade")).toBeEnabled();
     expect(screen.getByText("Analyze evidence")).toBeInTheDocument();
   });
 

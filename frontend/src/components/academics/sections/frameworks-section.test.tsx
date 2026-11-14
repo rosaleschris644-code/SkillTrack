@@ -68,7 +68,7 @@ describe("FrameworksSection compact table", () => {
     const table = await screen.findByRole("table");
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.replace(/[↑↓↕]/g, ""))).toEqual(["Curriculum name","Code","Status","Actions"]);
     expect(within(table).getAllByRole("rowheader")).toHaveLength(2);
-    const region = screen.getByRole("region", { name: "Curriculum frameworks table" });
+    const region = screen.getByRole("region", { name: "Curriculum Programs table" });
     expect(region).toHaveAttribute("tabindex", "0");
     expect(region).toHaveClass("overflow-x-auto", "max-w-full");
     expect(table).toHaveClass("table-fixed");
@@ -76,7 +76,7 @@ describe("FrameworksSection compact table", () => {
     await user.tab();
     expect(screen.getByRole("button", { name: "Sort by Curriculum name" })).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(screen.getByLabelText("Sort frameworks")).toHaveValue("name:desc");
+    expect(screen.getByLabelText("Sort curriculum programs")).toHaveValue("name:desc");
     expect(screen.getByRole("button", { name: "Sort by Curriculum name" }).closest("th")).toHaveAttribute("aria-sort", "descending");
   });
 
@@ -89,7 +89,7 @@ describe("FrameworksSection compact table", () => {
     render(<FrameworksSection />);
     await screen.findByRole("table");
     expect(displayedRecordNames()).toEqual(data.slice(0, 10).map((record) => record.name));
-    expect(screen.getByRole("status")).toHaveTextContent("10 frameworks shown");
+    expect(screen.getByRole("status")).toHaveTextContent("10 curriculum programs shown");
     expect(screen.getByText(/1–10 of 23/)).toHaveTextContent("Page 1 of 3");
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Next" }));
@@ -116,7 +116,7 @@ describe("FrameworksSection compact table", () => {
     const user = userEvent.setup();
     render(<FrameworksSection />);
     await screen.findByRole("table");
-    await user.selectOptions(screen.getByLabelText("Sort frameworks"), sort);
+    await user.selectOptions(screen.getByLabelText("Sort curriculum programs"), sort);
     expect(displayedRecordNames()).toEqual(expected);
     expect(data.map((record) => record.id)).toEqual([10, 2, 3]);
     expect(mockLoad).toHaveBeenCalledTimes(1);
@@ -130,7 +130,7 @@ describe("FrameworksSection compact table", () => {
     const user = userEvent.setup();
     render(<FrameworksSection />);
     await screen.findByRole("table");
-    await user.selectOptions(screen.getByLabelText("Sort frameworks"), sort);
+    await user.selectOptions(screen.getByLabelText("Sort curriculum programs"), sort);
     expect(displayedRecordNames()).toEqual(["Second input", "First input"]);
   });
 
@@ -140,11 +140,11 @@ describe("FrameworksSection compact table", () => {
     const user = userEvent.setup();
     render(<FrameworksSection />);
     await screen.findByRole("table");
-    await user.selectOptions(screen.getByLabelText("Sort frameworks"), "name:desc");
+    await user.selectOptions(screen.getByLabelText("Sort curriculum programs"), "name:desc");
     expect(displayedRecordNames()[0]).toBe("Record 23");
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(displayedRecordNames()[0]).toBe("Record 13");
-    await user.type(screen.getByLabelText("Search frameworks"), "Record 02");
+    await user.type(screen.getByLabelText("Search curriculum programs"), "Record 02");
     await waitFor(() => expect(displayedRecordNames()).toEqual(["Record 02"]));
     expect(screen.getByText(/1–1 of 1/)).toHaveTextContent("Page 1 of 1");
     await user.click(screen.getByRole("button", { name: "Reset filters" }));
@@ -198,7 +198,7 @@ describe("FrameworksSection", () => {
   it("shows a loading state before data resolves", () => {
     mockLoad.mockReturnValue(new Promise(() => {}));
     render(<FrameworksSection />);
-    expect(screen.getByText("Loading curriculum frameworks.")).toBeInTheDocument();
+    expect(screen.getByText("Loading curriculum programs.")).toBeInTheDocument();
   });
 
   it("renders compact semantic framework records with code, name, and actions", async () => {
@@ -233,7 +233,7 @@ describe("FrameworksSection", () => {
     render(<FrameworksSection />);
     await screen.findByText("Framework Alpha");
 
-    await user.type(screen.getByLabelText("Search frameworks"), "FW-B");
+    await user.type(screen.getByLabelText("Search curriculum programs"), "FW-B");
 
     expect(screen.queryByText("Framework Alpha")).not.toBeInTheDocument();
     expect(screen.getByText("Framework Beta")).toBeInTheDocument();
@@ -245,7 +245,7 @@ describe("FrameworksSection", () => {
     render(<FrameworksSection />);
     await screen.findByText("Framework Alpha");
 
-    await user.type(screen.getByLabelText("Search frameworks"), "Beta");
+    await user.type(screen.getByLabelText("Search curriculum programs"), "Beta");
 
     expect(screen.queryByText("Framework Alpha")).not.toBeInTheDocument();
     expect(screen.getByText("Framework Beta")).toBeInTheDocument();
@@ -271,7 +271,7 @@ describe("FrameworksSection", () => {
     render(<FrameworksSection />);
 
     expect(
-      await screen.findByText("No curriculum frameworks have been configured yet."),
+      await screen.findByText("No curriculum programs have been configured yet."),
     ).toBeInTheDocument();
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
   });
@@ -329,7 +329,7 @@ describe("FrameworksSection", () => {
     );
 
     const dialog = await screen.findByRole("dialog", {
-      name: /permanently delete curriculum framework/i,
+      name: /permanently delete curriculum program/i,
     });
     expect(within(dialog).getByText(/FW-B — Framework Beta/)).toBeInTheDocument();
     await waitFor(() => expect(mockPreviewDeletion).toHaveBeenCalledTimes(1));
@@ -337,7 +337,7 @@ describe("FrameworksSection", () => {
     expect(mockPreviewDeletion.mock.calls[0][1]).toBeInstanceOf(AbortSignal);
   });
 
-  it("prevents deletion when the preview reports dependent curriculum offerings", async () => {
+  it("prevents deletion when the preview reports dependent subjects by grade", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
     mockPreviewDeletion.mockResolvedValue({
       ok: true,
@@ -365,7 +365,7 @@ describe("FrameworksSection", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(
-      await within(dialog).findByText("Curriculum offerings (3)"),
+      await within(dialog).findByText("Subjects by Grade (3)"),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", { name: /permanently delete/i }),
@@ -398,7 +398,7 @@ describe("FrameworksSection", () => {
     expect(mockDelete.mock.calls[0][0]).toBe(2);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      await screen.findByText("Curriculum framework deleted permanently."),
+      await screen.findByText("Curriculum program deleted permanently."),
     ).toBeInTheDocument();
     await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
   });
@@ -417,7 +417,7 @@ describe("FrameworksSection", () => {
         status: 500,
         code: null,
         detail:
-          "We could not delete the curriculum framework. Please try again.",
+          "We could not delete the curriculum program. Please try again.",
         blocker_count: null,
         dependencies: [],
       },
@@ -435,25 +435,25 @@ describe("FrameworksSection", () => {
     );
 
     await screen.findByText(
-      "We could not delete the curriculum framework. Please try again.",
+      "We could not delete the curriculum program. Please try again.",
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Framework Beta")).toBeInTheDocument();
     expect(mockLoad).toHaveBeenCalledTimes(1);
   });
 
-  it("shows an Add framework action and opens the create form", async () => {
+  it("shows an Add curriculum program action and opens the create form", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: FRAMEWORKS });
     const user = userEvent.setup();
     render(<FrameworksSection />);
 
     const addButton = await screen.findByRole("button", {
-      name: /add framework/i,
+      name: /add curriculum program/i,
     });
     await user.click(addButton);
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Add framework")).toBeInTheDocument();
+    expect(within(dialog).getByText("Add curriculum program")).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^code/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^name/i)).toBeInTheDocument();
   });
@@ -470,13 +470,13 @@ describe("FrameworksSection", () => {
     await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
 
     await user.click(
-      await screen.findByRole("button", { name: /add framework/i }),
+      await screen.findByRole("button", { name: /add curriculum program/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/^code/i), "FW-C");
     await user.type(within(dialog).getByLabelText(/^name/i), "Framework Gamma");
     await user.click(
-      within(dialog).getByRole("button", { name: /create framework/i }),
+      within(dialog).getByRole("button", { name: /create curriculum program/i }),
     );
 
     await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
@@ -486,7 +486,7 @@ describe("FrameworksSection", () => {
       is_active: true,
     });
     await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("Framework created.")).toBeInTheDocument();
+    expect(await screen.findByText("Curriculum program created.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -496,15 +496,15 @@ describe("FrameworksSection", () => {
     render(<FrameworksSection />);
 
     await user.click(
-      await screen.findByRole("button", { name: /add framework/i }),
+      await screen.findByRole("button", { name: /add curriculum program/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(
-      within(dialog).getByRole("button", { name: /create framework/i }),
+      within(dialog).getByRole("button", { name: /create curriculum program/i }),
     );
 
-    expect(within(dialog).getByText("Enter a framework code.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Enter a framework name.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Enter a curriculum program code.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Enter a curriculum program name.")).toBeInTheDocument();
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
@@ -523,13 +523,13 @@ describe("FrameworksSection", () => {
     render(<FrameworksSection />);
 
     await user.click(
-      await screen.findByRole("button", { name: /add framework/i }),
+      await screen.findByRole("button", { name: /add curriculum program/i }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/^code/i), "FW-A");
     await user.type(within(dialog).getByLabelText(/^name/i), "Framework Alpha");
     await user.click(
-      within(dialog).getByRole("button", { name: /create framework/i }),
+      within(dialog).getByRole("button", { name: /create curriculum program/i }),
     );
 
     expect(
@@ -610,7 +610,7 @@ describe("FrameworksSection", () => {
     await user.click(within(row).getByRole("button", { name: /deactivate/i }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/deactivate framework/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/deactivate curriculum program/i)).toBeInTheDocument();
 
     await user.click(
       within(dialog).getByRole("button", { name: "Deactivate" }),
@@ -644,7 +644,7 @@ describe("FrameworksSection", () => {
     );
 
     await within(dialog).findByText(
-      "We could not update this framework. Please try again.",
+      "We could not update this curriculum program. Please try again.",
     );
     expect(mockLoad).toHaveBeenCalledTimes(1);
     expect(within(row).getByText("Active")).toBeInTheDocument();
@@ -656,7 +656,7 @@ describe("FrameworksSection", () => {
     render(<FrameworksSection />);
 
     await user.click(
-      await screen.findByRole("button", { name: /add framework/i }),
+      await screen.findByRole("button", { name: /add curriculum program/i }),
     );
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText(/^code/i)).toHaveValue("");

@@ -386,7 +386,7 @@ describe("SubjectsSection", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(
-      await within(dialog).findByText("Curriculum offerings (2)"),
+      await within(dialog).findByText("Subjects by Grade (2)"),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", { name: /permanently delete/i }),

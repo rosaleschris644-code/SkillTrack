@@ -295,7 +295,7 @@ export function SkillFormDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "Define a Skill and optionally link it to configured Curriculum Offerings."
+              ? "Define a Skill and optionally link it to configured Subjects by Grade."
               : `Update the details for "${skill?.name}".`}
           </DialogDescription>
         </DialogHeader>
@@ -379,16 +379,16 @@ export function SkillFormDialog({
               className="space-y-3"
             >
               <legend className="text-sm font-medium text-foreground">
-                Curriculum Offering links
+                Subject by Grade links
               </legend>
               {lookup.status === "loading" ? (
                 <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-                  Loading Curriculum Offerings…
+                  Loading Subjects by Grade…
                 </p>
               ) : null}
               {lookup.status === "error" ? (
                 <Alert variant="destructive" aria-live="assertive">
-                  <AlertTitle>Curriculum Offering choices could not be loaded.</AlertTitle>
+                  <AlertTitle>Subject by Grade choices could not be loaded.</AlertTitle>
                   <AlertDescription>
                     <p>
                       {mode === "edit"
@@ -414,7 +414,7 @@ export function SkillFormDialog({
 
               {lookup.data.length === 0 && lookup.status === "ready" ? (
                 <p className="text-sm text-muted-foreground">
-                  No Curriculum Offerings are configured. This Skill can remain unlinked.
+                  No Subjects by Grade are configured. This Skill can remain unlinked.
                 </p>
               ) : (
                 <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl border border-border p-3">

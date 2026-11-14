@@ -54,7 +54,7 @@ function statusChangeErrorMessage(status: number): string {
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
-  return "We could not update this curriculum offering. Please try again.";
+  return "We could not update this subject by grade. Please try again.";
 }
 
 function offeringLabel(offering: CurriculumSubjectRecord): string {
@@ -237,7 +237,7 @@ export function CurriculumOfferingsSection() {
       if (result.ok) {
         reload();
         setSuccessMessage(
-          `Curriculum offering ${result.data.is_active ? "activated" : "deactivated"}.`,
+          `Subject by grade ${result.data.is_active ? "activated" : "deactivated"}.`,
         );
         return { ok: true, errorMessage: null };
       }
@@ -275,7 +275,7 @@ export function CurriculumOfferingsSection() {
   return (
     <section aria-labelledby="curriculum-offerings-heading" className="min-w-0 max-w-full space-y-4">
       <h2 id="curriculum-offerings-heading" className="sr-only">
-        Curriculum offerings
+        Subjects by Grade
       </h2>
 
       {successMessage ? (
@@ -285,7 +285,7 @@ export function CurriculumOfferingsSection() {
       <div className="flex justify-end">
         <CurriculumPrimaryButton type="button" onClick={() => setCreateOpen(true)}>
           <Plus aria-hidden="true" className="size-4" />
-          Add curriculum offering
+          Add subject by grade
         </CurriculumPrimaryButton>
       </div>
 
@@ -293,7 +293,7 @@ export function CurriculumOfferingsSection() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <Label htmlFor="curriculum-offerings-search">
-              Search offerings
+              Search subjects by grade
             </Label>
             <div className="relative mt-1.5">
               <Search
@@ -434,7 +434,7 @@ export function CurriculumOfferingsSection() {
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <Label htmlFor="curriculum-offerings-sort">Sort offerings</Label>
+            <Label htmlFor="curriculum-offerings-sort">Sort subjects by grade</Label>
             <Select id="curriculum-offerings-sort" value={sort} className="mt-1.5"
               onChange={(event) => setSort(event.target.value as SortValue)}>
               {SORT_COLUMNS.flatMap(({ field, label }) => (["asc", "desc"] as const).map((direction) => (
@@ -471,29 +471,29 @@ export function CurriculumOfferingsSection() {
 
         <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
           {state.status === "loaded"
-            ? `${visible.length} ${visible.length === 1 ? "offering matches" : "offerings match"} the current search and filters (${state.data.length} loaded); ${firstShown}–${lastShown} shown`
-            : state.status === "error" ? "Offerings unavailable." : "Loading…"}
+            ? `${visible.length} ${visible.length === 1 ? "subject by grade matches" : "subjects by grade match"} the current search and filters (${state.data.length} loaded); ${firstShown}–${lastShown} shown`
+            : state.status === "error" ? "Subjects by grade unavailable." : "Loading…"}
         </p>
       </div>
 
       {state.status === "loading" ? (
-        <CurriculumListSkeleton label="Loading curriculum offerings." />
+        <CurriculumListSkeleton label="Loading subjects by grade." />
       ) : state.status === "error" ? (
         <CurriculumListErrorState message={state.message} onRetry={reload} />
       ) : visible.length === 0 ? (
         <CurriculumListEmptyState
-          title="No curriculum offerings found."
+          title="No subjects by grade found."
           description={
             state.data.length === 0 && !hasActiveFilters
-              ? "No curriculum offerings have been configured yet."
-              : "No offerings match your search or filters."
+              ? "No subjects by grade have been configured yet."
+              : "No subjects by grade match your search or filters."
           }
         />
       ) : (
-        <div role="region" aria-label="Curriculum offerings table" tabIndex={0}
+        <div role="region" aria-label="Subjects by Grade table" tabIndex={0}
           className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
           <table className="w-full min-w-[70rem] table-fixed text-left text-sm">
-            <caption className="sr-only">Curriculum offerings. Ten offerings per page. Use the column buttons or Sort offerings control to change ordering.</caption>
+            <caption className="sr-only">Subjects by Grade. Ten subjects by grade per page. Use the column buttons or Sort subjects by grade control to change ordering.</caption>
             <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
               <tr>
                 {SORT_COLUMNS.map(({ field, label, width }) => (
@@ -564,7 +564,7 @@ export function CurriculumOfferingsSection() {
       )}
 
       {state.status === "loaded" ? (
-        <nav aria-label="Offering pages" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <nav aria-label="Subjects by Grade pages" className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p aria-live="polite" aria-atomic="true">Page {currentPage} of {totalPages}</p>
           <div className="flex gap-2">
             <Button type="button" variant="outline" className="min-h-10" disabled={currentPage <= 1}
@@ -581,7 +581,7 @@ export function CurriculumOfferingsSection() {
         onOpenChange={setCreateOpen}
         onSaved={() => {
           reload();
-          setSuccessMessage("Curriculum offering created.");
+          setSuccessMessage("Subject by grade created.");
         }}
       />
 
@@ -596,7 +596,7 @@ export function CurriculumOfferingsSection() {
           offering={editingRecord}
           onSaved={() => {
             reload();
-            setSuccessMessage("Curriculum offering updated.");
+            setSuccessMessage("Subject by grade updated.");
           }}
         />
       ) : null}
@@ -608,7 +608,7 @@ export function CurriculumOfferingsSection() {
           onOpenChange={(open) => {
             if (!open) setStatusRecord(null);
           }}
-          resourceLabel="curriculum offering"
+          resourceLabel="subject by grade"
           recordName={offeringLabel(statusRecord)}
           isCurrentlyActive={statusRecord.is_active}
           onConfirm={() => handleStatusConfirm(statusRecord)}
@@ -622,7 +622,7 @@ export function CurriculumOfferingsSection() {
           onOpenChange={(open) => {
             if (!open) setDeletionRecord(null);
           }}
-          resourceLabel="curriculum offering"
+          resourceLabel="subject by grade"
           recordName={offeringLabel(deletionRecord)}
           previewDeletion={(signal) =>
             previewCurriculumSubjectDeletion(deletionRecord.id, signal)
@@ -633,7 +633,7 @@ export function CurriculumOfferingsSection() {
           onDeleted={() => {
             setDeletionRecord(null);
             reload();
-            setSuccessMessage("Curriculum offering deleted permanently.");
+            setSuccessMessage("Subject by grade deleted permanently.");
           }}
         />
       ) : null}

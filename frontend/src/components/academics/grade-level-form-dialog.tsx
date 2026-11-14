@@ -272,7 +272,7 @@ export function GradeLevelFormDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {mode === "create"
-              ? "Define a new grade level available across curriculum offerings."
+              ? "Define a new grade level available across subjects by grade."
               : `Update the details for "${gradeLevel?.name}".`}
           </DialogDescription>
         </DialogHeader>

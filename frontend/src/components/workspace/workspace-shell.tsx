@@ -92,7 +92,7 @@ const WORKSPACE_TOOLS: Record<SafeUser["role"], readonly WorkspaceTool[]> = {
       icon: GraduationCap,
       title: "Curriculum configuration",
       description:
-        "Manage frameworks, grade levels, subjects, and curriculum offerings.",
+        "Manage curriculum programs, grade levels, subjects, and subjects by grade.",
       ctaLabel: "Manage curriculum",
       href: "/workspace/curriculum",
     },
