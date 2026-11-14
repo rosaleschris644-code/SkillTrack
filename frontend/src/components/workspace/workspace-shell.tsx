@@ -27,6 +27,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { NotificationCenter } from "@/components/notifications/notification-center";
 import { ROLE_WORKSPACE_CONFIG } from "@/components/workspace/role-workspace-config";
 import { AdminDashboardSummaryPanel } from "@/components/workspace/admin-dashboard-summary";
+import { AdminRecentActivity } from "@/components/workspace/admin-recent-activity";
 import { ParentDashboardSummaryPanel } from "@/components/workspace/parent-dashboard-summary";
 import { StudentDashboardSummaryPanel } from "@/components/workspace/student-dashboard-summary";
 import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
@@ -734,7 +735,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             ) : null}
 
             {user.role === "ADMIN" ? (
-              <AdminDashboardSummaryPanel />
+              <>
+                <AdminDashboardSummaryPanel />
+                <AdminRecentActivity />
+              </>
             ) : null}
 
             {user.role === "STUDENT" ? (

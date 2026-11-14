@@ -9,6 +9,8 @@ import { ThemeProvider } from "next-themes";
 const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
 const parentMocks = vi.hoisted(() => ({ loadParentDashboardSummary: vi.fn(), loadLinkedStudents: vi.fn() }));
 const studentMocks = vi.hoisted(() => ({ loadStudentDashboardSummary: vi.fn() }));
+const auditMocks = vi.hoisted(() => ({ loadAuditLogs: vi.fn() }));
+vi.mock("@/lib/audit-logs/client", () => auditMocks);
 vi.mock("@/lib/assessments/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/assessments/client")>(),
   loadStudentDashboardSummary: studentMocks.loadStudentDashboardSummary,
@@ -37,6 +39,7 @@ import type { StudentDashboardSummary } from "@/lib/assessments/types";
 import { validStudentDashboardSummary } from "@/lib/assessments/student-dashboard-summary.test-fixtures";
 
 beforeEach(() => {
+  auditMocks.loadAuditLogs.mockReset().mockResolvedValue({ ok: false, status: 503 });
   navigationMocks.pathname = "/workspace";
   parentMocks.loadParentDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
   parentMocks.loadLinkedStudents.mockReset().mockResolvedValue({ ok: true, status: 200, data: [] });
@@ -44,6 +47,18 @@ beforeEach(() => {
 });
 
 describe("Workspace notification entry", () => {
+  it("keeps the Admin operational dashboard visible when activity fails", async () => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
+    expect(await screen.findByText("Recent activity could not be loaded. No records are shown.")).toBeInTheDocument();
+    expect(screen.getByText("Admin operational dashboard")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View audit logs" })).toHaveAttribute("href", "/workspace/audit-logs");
+  });
+
+  it.each(["TEACHER", "STUDENT", "PARENT"] as const)("does not mount Admin activity for %s", (role) => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS[role] });
+    expect(screen.queryByRole("heading", { name: /^Recent Activity$/ })).not.toBeInTheDocument();
+    expect(auditMocks.loadAuditLogs).not.toHaveBeenCalled();
+  });
   it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)("provides one top-bar notification trigger for %s", (role) => {
     renderWithAuth(<WorkspaceShell><p>Workspace content</p></WorkspaceShell>, { user: MOCK_USERS[role] });
     expect(screen.getAllByRole("button", { name: "Open notifications" })).toHaveLength(1);
