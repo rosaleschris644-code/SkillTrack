@@ -945,6 +945,12 @@ class StudentQuestionSerializer(serializers.ModelSerializer):
 
 
 class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
+    duration_minutes = serializers.SerializerMethodField()
+
+    def get_duration_minutes(self, obj):
+        from .assignment_overrides import effective_duration_minutes
+        attempt = self.context.get("attempt")
+        return effective_duration_minutes(attempt.assignment) if attempt else obj.duration_minutes
     total_points = serializers.SerializerMethodField()
     questions = serializers.SerializerMethodField()
 
@@ -1023,6 +1029,7 @@ class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
 
 
 class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
+    due_at = serializers.DateTimeField(source="effective_due_at", read_only=True, allow_null=True)
     attempt_expires_at = serializers.DateTimeField(read_only=True, allow_null=True)
     assessment_id = serializers.IntegerField(read_only=True)
     assessment_title = serializers.CharField(
@@ -1112,6 +1119,7 @@ class StudentDashboardSummarySerializer(serializers.Serializer):
 
 
 class StudentPreStartSerializer(serializers.Serializer):
+    attempt_limit_override = serializers.IntegerField(read_only=True, required=False)
     title = serializers.CharField(read_only=True)
     question_count = serializers.IntegerField(read_only=True)
     total_points = serializers.IntegerField(read_only=True)
@@ -1159,6 +1167,11 @@ class AssignableAssessmentSerializer(serializers.ModelSerializer):
 
 
 class TeacherAssignmentListItemSerializer(serializers.ModelSerializer):
+    due_at = serializers.DateTimeField(source="effective_due_at", read_only=True, allow_null=True)
+    overrides = serializers.SerializerMethodField()
+
+    def get_overrides(self, obj):
+        return {key: getattr(obj, key) for key in ("due_at_override", "duration_minutes_override", "attempt_limit_override")}
     student_id = serializers.IntegerField(read_only=True)
     student_username = serializers.CharField(
         source="student.username",
@@ -1197,6 +1210,7 @@ class TeacherAssignmentListItemSerializer(serializers.ModelSerializer):
             "current_attempt_number",
             "current_attempt_status",
             "can_grant_retake",
+            "overrides",
         )
         read_only_fields = fields
 
@@ -1232,6 +1246,21 @@ class ExplicitTimezoneDateTimeField(serializers.DateTimeField):
         if timezone.is_naive(result):
             self.fail("timezone_aware")
         return result
+
+
+class AssignmentOverrideInputSerializer(serializers.Serializer):
+    due_at_override = ExplicitTimezoneDateTimeField(required=False, allow_null=True)
+    duration_minutes_override = serializers.IntegerField(min_value=1, max_value=600, required=False, allow_null=True)
+    attempt_limit_override = serializers.IntegerField(min_value=1, max_value=2, required=False, allow_null=True)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or not data or set(data) - set(self.fields):
+            raise serializers.ValidationError("Provide only override fields; null clears an override.")
+        if data.get("due_at_override") is not None and not isinstance(data["due_at_override"], (str, datetime)):
+            raise serializers.ValidationError("Provide a timezone-aware deadline or null.")
+        if any(value is not None and type(value) is not int for key, value in data.items() if key != "due_at_override"):
+            raise serializers.ValidationError("Override limits must be integers or null.")
+        return super().to_internal_value(data)
 
 
 class AssignStudentInputSerializer(serializers.Serializer):

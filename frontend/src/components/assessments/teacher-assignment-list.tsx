@@ -12,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { TeacherAssignmentListItem } from "@/lib/assessments/types";
+import type { AssignmentOverrides } from "@/lib/assessments/types";
+import { AssignmentOverridesForm } from "./assignment-overrides-form";
 
 function formatLocalDateTime(value: string): string {
   const date = new Date(value);
@@ -61,6 +63,7 @@ function retakeStatusDescription(
 }
 
 interface TeacherAssignmentListProps {
+  onSaveOverrides?: (assignment: TeacherAssignmentListItem, value: AssignmentOverrides) => Promise<boolean>;
   assignments: TeacherAssignmentListItem[];
   pendingUnassignId: number | null;
   pendingRetakeId: number | null;
@@ -74,6 +77,7 @@ interface TeacherAssignmentListProps {
 }
 
 export function TeacherAssignmentList({
+  onSaveOverrides,
   assignments,
   pendingUnassignId,
   pendingRetakeId,
@@ -285,6 +289,10 @@ export function TeacherAssignmentList({
                     </div>
                   </div>
                 ) : null}
+                {onSaveOverrides ? <AssignmentOverridesForm
+                  key={JSON.stringify(assignment.overrides)} value={assignment.overrides}
+                  disabled={controlsDisabled || !assignmentAllowed}
+                  onSave={(value) => onSaveOverrides(assignment, value)} /> : null}
               </CardContent>
             </Card>
           );

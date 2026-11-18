@@ -714,6 +714,14 @@ class AssessmentClassAssignment(models.Model):
 
 
 class StudentAssessmentAssignment(models.Model):
+    @property
+    def effective_due_at(self):
+        from .assignment_overrides import effective_due_at
+        return effective_due_at(self)
+
+    due_at_override = models.DateTimeField(null=True, blank=True)
+    duration_minutes_override = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(600)])
+    attempt_limit_override = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(2)])
     assessment = models.ForeignKey(
         Assessment,
         on_delete=models.PROTECT,
@@ -745,6 +753,9 @@ class StudentAssessmentAssignment(models.Model):
                 fields=("assessment", "student"),
                 name="studentassessmentassignment_assessment_student_uniq",
             ),
+            models.CheckConstraint(condition=Q(duration_minutes_override__isnull=True) | Q(duration_minutes_override__gte=1, duration_minutes_override__lte=600), name="student_override_duration_range"),
+            models.CheckConstraint(condition=Q(attempt_limit_override__isnull=True) | Q(attempt_limit_override__in=(1, 2)), name="student_override_attempt_range"),
+            models.CheckConstraint(condition=Q(due_at_override__isnull=True) | Q(available_from__isnull=True) | Q(due_at_override__gt=models.F("available_from")), name="student_override_schedule_order"),
             models.CheckConstraint(
                 condition=(
                     Q(available_from__isnull=True)

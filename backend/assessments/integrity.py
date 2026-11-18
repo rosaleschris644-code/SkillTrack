@@ -96,11 +96,12 @@ def _reason(assessment, assignment, attempt, *, submitted, at):
         if exc.code not in ERRORS:
             raise
         return exc.code
-    if assessment.duration_minutes is not None:
+    from .assignment_overrides import effective_due_at, effective_duration_minutes
+    if effective_duration_minutes(assignment) is not None:
         if (attempt.status != StudentAssessmentAttempt.Status.ACTIVE or attempt.started_at is None
                 or attempt.expires_at is None or attempt.started_at > at):
             return "assignment.not_started"
-        cutoff = calculate_effective_assignment_cutoff(due_at=assignment.due_at, expires_at=attempt.expires_at, allow_late_submissions=assignment.allow_late_submissions)
+        cutoff = calculate_effective_assignment_cutoff(due_at=effective_due_at(assignment), expires_at=attempt.expires_at, allow_late_submissions=assignment.allow_late_submissions)
         if at >= cutoff:
             return "assignment.expired"
     return None

@@ -495,6 +495,7 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
         <div><dt className="font-semibold">Total points</dt><dd>{summary.total_points}</dd></div>
         <div><dt className="font-semibold">Time limit</dt><dd>{summary.duration_minutes} minutes</dd></div>
         <div><dt className="font-semibold">Attempts currently allowed</dt><dd>{summary.attempts_allowed}</dd></div>
+        {summary.attempt_limit_override ? <div><dt className="font-semibold">Attempt limit</dt><dd>{summary.attempt_limit_override} total. A second attempt requires an explicit Teacher grant.</dd></div> : null}
       </dl>
       {summary.instructions ? <div><h3 className="font-semibold">Instructions</h3><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{summary.instructions}</p></div> : null}
       {summary.track_focus_changes ? <p>Your Teacher enabled page-visibility recording. Normal browser behavior may generate signals. These contextual signals are not proof of cheating, do not affect scores and do not automatically submit your work. Recording begins only while you are answering; delivery is best-effort.</p> : null}

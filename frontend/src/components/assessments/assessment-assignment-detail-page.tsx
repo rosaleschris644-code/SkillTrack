@@ -2,7 +2,9 @@
 
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { AuthContext } from "@/components/auth/auth-provider";
+import type { AssignmentOverrides } from "@/lib/assessments/types";
 
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { AssignStudentForm } from "@/components/assessments/assign-student-form";
@@ -131,6 +133,8 @@ function AssessmentAssignmentDetail({
   assessmentId: rawAssessmentId,
 }: AssessmentAssignmentDetailPageProps) {
   const assessmentId = parseAssessmentRouteId(rawAssessmentId);
+  const auth = useContext(AuthContext);
+  const [pendingOverrides, setPendingOverrides] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [metadataState, setMetadataState] = useState<MetadataState>({
     kind: "loading",
@@ -159,7 +163,7 @@ function AssessmentAssignmentDetail({
   const focusClassSuccess = useRef(false);
 
   const mutationPending =
-    pendingClasses || pendingAssign || pendingUnassignId !== null || pendingRetakeId !== null;
+    pendingOverrides || pendingClasses || pendingAssign || pendingUnassignId !== null || pendingRetakeId !== null;
 
   useEffect(() => {
     if (mutationPending || !focusClassSuccess.current) return;
@@ -309,6 +313,31 @@ function AssessmentAssignmentDetail({
     const controller = new AbortController();
     mutationRef.current = controller;
     return controller;
+  }
+
+  async function saveOverrides(assignment: TeacherAssignmentListItem, value: AssignmentOverrides): Promise<boolean> {
+    if (auth?.user?.role !== "TEACHER") return false;
+    const controller = beginMutation();
+    if (!controller) return false;
+    setPendingOverrides(true); setActionError(null); setRetakeConfirmationId(null);
+    try {
+      const response = await fetch(`/api/assessments/${assessmentId}/assignments/${assignment.id}`, {
+        method: "PATCH", credentials: "same-origin", cache: "no-store", signal: controller.signal,
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
+      });
+      if (controller.signal.aborted || !mountedRef.current) return false;
+      if (!response.ok) return false;
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || !("updated" in payload) || payload.updated !== true) return false;
+      const refreshed = await refreshAssignments(controller, true);
+      if (controller.signal.aborted || !mountedRef.current) return false;
+      setActionMessage(refreshed?.kind === "success" ? "Student exceptions saved." : "Student exceptions saved; refresh the assignment list to confirm the displayed rules.");
+      return refreshed?.kind === "success";
+    } catch { return false; }
+    finally {
+      if (mutationRef.current === controller) mutationRef.current = null;
+      if (mountedRef.current) setPendingOverrides(false);
+    }
   }
 
   async function handleAssignClasses(input: ClassAssignmentInput) {
@@ -681,6 +710,7 @@ function AssessmentAssignmentDetail({
         />
 
         <TeacherAssignmentList
+          onSaveOverrides={auth?.user?.role === "TEACHER" ? saveOverrides : undefined}
           assignments={phase.assignments}
           pendingUnassignId={pendingUnassignId}
           pendingRetakeId={pendingRetakeId}

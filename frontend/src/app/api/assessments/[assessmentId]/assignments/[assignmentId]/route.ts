@@ -2,6 +2,15 @@ import { requestAssessmentBackend } from "@/lib/assessments/backend";
 import { parsePositiveResourceId } from "@/lib/assessments/validation";
 import { apiError } from "@/lib/auth/responses";
 import { validateMutationOrigin } from "@/lib/auth/origin";
+import { handleAssessmentMutation } from "@/lib/assessments/handlers";
+
+export async function PATCH(request: Request, context: AssignmentDetailRouteContext) {
+  const { assessmentId, assignmentId } = await context.params;
+  const assessment = parsePositiveResourceId(assessmentId), assignment = parsePositiveResourceId(assignmentId);
+  if (!assessment || !assignment) return apiError("Not found.", 404);
+  return handleAssessmentMutation(request, `/api/assessments/${assessment}/assignments/${assignment}/`,
+    "PATCH", (value: unknown) => value && typeof value === "object" && "updated" in value && value.updated === true ? { updated: true } : null);
+}
 
 interface AssignmentDetailRouteContext {
   params: Promise<{ assessmentId: string; assignmentId: string }>;

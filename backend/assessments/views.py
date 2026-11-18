@@ -1010,6 +1010,19 @@ class TeacherClassAssignmentCreateView(APIView):
 class TeacherAssignmentDetailView(APIView):
     permission_classes = (IsAuthenticated, IsTeacherOrAdmin)
 
+    def patch(self, request, assessment_id, assignment_id):
+        from .serializers import AssignmentOverrideInputSerializer
+        from .assignment_overrides import update_assignment_overrides
+        if request.user.role != "TEACHER" or not request.user.is_active:
+            return Response({"detail": "Only the owning Teacher may configure overrides."}, status=403)
+        serializer = AssignmentOverrideInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            update_assignment_overrides(assessment_id, assignment_id, request.user, serializer.validated_data)
+        except DjangoValidationError as exc:
+            return Response({"detail": exc.messages[0]}, status=400)
+        return Response({"updated": True}, headers={"Cache-Control": "private, no-store"})
+
     def delete(self, request, assessment_id, assignment_id):
         try:
             unassign_student(assessment_id, request.user, assignment_id)

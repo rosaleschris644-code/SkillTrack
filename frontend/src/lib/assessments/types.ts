@@ -580,6 +580,7 @@ export interface AssignableAssessmentListItem {
 }
 
 export interface TeacherAssignmentListItem {
+  overrides?: AssignmentOverrides;
   allow_late_submissions?: boolean;
   id: number;
   student_id: number;
@@ -602,6 +603,22 @@ export type AssessmentAttemptStatus =
   | "COMPLETED"
   | "EXPIRED"
   | "CANCELLED";
+
+export interface AssignmentOverrides {
+  due_at_override: string | null;
+  duration_minutes_override: number | null;
+  attempt_limit_override: 1 | 2 | null;
+}
+
+function parseAssignmentOverrides(value: unknown): AssignmentOverrides | null {
+  if (!isRecord(value) || Object.keys(value).length !== 3) return null;
+  const due = parseNullableIsoDateTime(value.due_at_override);
+  if (due === false || (value.duration_minutes_override !== null &&
+      (!isSafeIntegerAtLeast(value.duration_minutes_override, 1) || value.duration_minutes_override > 600)) ||
+      (value.attempt_limit_override !== null && value.attempt_limit_override !== 1 && value.attempt_limit_override !== 2)) return null;
+  return { due_at_override: due, duration_minutes_override: value.duration_minutes_override as number | null,
+    attempt_limit_override: value.attempt_limit_override as 1 | 2 | null };
+}
 
 export interface RetakeGrantRecord {
   id: number;
@@ -856,7 +873,7 @@ export type StudentAssessmentTimingStatus =
 export interface StudentAssessmentTiming {
   allow_late_submissions?: boolean;
   pre_start?: { title: string; question_count: number; total_points: number; duration_minutes: number;
-    attempts_allowed: number; instructions: string; track_focus_changes: boolean } | null;
+    attempts_allowed: number; attempt_limit_override?: 1 | 2 | null; instructions: string; track_focus_changes: boolean } | null;
   status: StudentAssessmentTimingStatus;
   availability_code: AssignmentSchedulingErrorCode | null;
   available_from: string | null;
@@ -1494,6 +1511,8 @@ export function parseAssignableAssessmentList(
 export function parseTeacherAssignmentListItem(
   value: unknown,
 ): TeacherAssignmentListItem | null {
+  const overrides = isRecord(value) && Object.hasOwn(value, "overrides") ? parseAssignmentOverrides(value.overrides) : undefined;
+  if (overrides === null) return null;
   if (!isRecord(value) || (Object.hasOwn(value, "allow_late_submissions") && typeof value.allow_late_submissions !== "boolean")) {
     return null;
   }
@@ -1549,6 +1568,7 @@ export function parseTeacherAssignmentListItem(
     current_attempt_number,
     current_attempt_status,
     can_grant_retake,
+    ...(overrides ? { overrides } : {}),
   };
 }
 
@@ -2448,7 +2468,9 @@ export function parseStudentAssessmentTiming(
 
   const summary = value.pre_start;
   if (summary !== undefined && summary !== null && (
-    !isRecord(summary) || !hasExactKeys(summary, ["title", "question_count", "total_points", "duration_minutes", "attempts_allowed", "instructions", "track_focus_changes"])
+    !isRecord(summary) || !hasExactKeys(summary, ["title", "question_count", "total_points", "duration_minutes", "attempts_allowed", "instructions", "track_focus_changes",
+      ...(Object.hasOwn(summary, "attempt_limit_override") ? ["attempt_limit_override"] : [])])
+    || (summary.attempt_limit_override !== undefined && summary.attempt_limit_override !== null && summary.attempt_limit_override !== 1 && summary.attempt_limit_override !== 2)
     || value.status !== "NOT_STARTED" || value.availability_code !== null
     || typeof summary.title !== "string" || typeof summary.instructions !== "string"
     || typeof summary.track_focus_changes !== "boolean"
