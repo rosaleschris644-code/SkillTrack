@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent } from "@testing-library/react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -14,6 +15,7 @@ vi.mock("@/lib/parent-portal/client", () => ({
 }));
 
 import { ParentReportDetailPage } from "@/components/parent-portal/parent-report-detail-page";
+import { parseApprovedParentReport } from "@/lib/parent-portal/types";
 
 const STUDENT = {
   id: 2,
@@ -38,6 +40,7 @@ function approvedDetail() {
     status: "APPROVED",
     reviewed_at: "2026-01-03T00:00:00Z",
     report: {
+      approved_at: "2026-01-03T08:00:00+08:00" as string | null,
       learner: STUDENT,
       assessment_title: "Fractions Quiz",
       submitted_at: "2026-01-01T00:00:00Z",
@@ -85,6 +88,40 @@ beforeEach(() => {
 });
 
 describe("ParentReportDetailPage", () => {
+  it("prints only approved web content and shows the shared approval date in UTC", async () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: approvedDetail() });
+    const view = render(<ParentReportDetailPage requestId="41" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Print" }));
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("2026-01-03 00:00 UTC")).toHaveAttribute("dateTime", "2026-01-03T08:00:00+08:00");
+    const report = screen.getByRole("article", { name: "Approved learner report" });
+    expect(report).toHaveTextContent("Fractions Quiz");
+    expect(report).toHaveTextContent("Solid performance overall.");
+    expect(report.querySelector("[data-report-controls]")).toContainElement(screen.getByRole("button", { name: "Print" }));
+    expect(view.container.querySelector("style")?.textContent).toContain("@media print");
+    expect(view.container.querySelector("style")?.textContent).toContain("display: none !important");
+    expect(mockDownloadPdf).not.toHaveBeenCalled();
+  });
+
+  it.each(["PENDING", "REJECTED"])("has no Print or approved projection for %s even with supplied report data", async (status) => {
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: { ...approvedDetail(), status } });
+    render(<ParentReportDetailPage requestId="41" />);
+    await screen.findByText(status === "PENDING" ? "Waiting for teacher review" : "Report not available");
+    expect(screen.queryByRole("button", { name: "Print" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it("retains legacy missing approval date and absent recommendation without inventing content", async () => {
+    const detail = { ...approvedDetail(), report: { ...approvedDetail().report, approved_at: null, recommendation: null } };
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+    render(<ParentReportDetailPage requestId="41" />);
+    expect(await screen.findByText(/Approval date unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Print" })).toBeEnabled();
+    expect(screen.queryByText("Teacher recommendation")).not.toBeInTheDocument();
+    expect(parseApprovedParentReport(detail.report)?.approved_at).toBeNull();
+    expect(parseApprovedParentReport({ ...detail.report, approved_at: "invalid" })).toBeNull();
+  });
   it("shows one visible guide below approved valid skills without changing the supplied levels", async () => {
     const detail = approvedDetail();
     const longName = "LongUnbrokenSkillName".repeat(20);
@@ -108,7 +145,7 @@ describe("ParentReportDetailPage", () => {
   it.each(["PENDING", "REJECTED"])("never exposes the guide or protected skills for %s, even if report data is supplied", async (status) => {
     mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: { ...approvedDetail(), status } });
     render(<ParentReportDetailPage requestId="41" />);
-    await screen.findByText(status === "PENDING" ? "Pending" : "Rejected");
+    await screen.findByText(status === "PENDING" ? "Waiting for teacher review" : "Report not available");
     expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
     expect(screen.queryByText("Fractions")).not.toBeInTheDocument();
     expect(screen.queryByText("80%")).not.toBeInTheDocument();
@@ -132,7 +169,7 @@ describe("ParentReportDetailPage", () => {
     await screen.findByRole("region", { name: "Skill level guide" });
     view.rerender(<ParentReportDetailPage requestId="42" />);
     expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
-    await screen.findByText("Pending");
+    await screen.findByText("Waiting for teacher review");
     expect(screen.queryByRole("region", { name: "Skill level guide" })).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
@@ -146,7 +183,7 @@ describe("ParentReportDetailPage", () => {
 
     render(<ParentReportDetailPage requestId="41" />);
 
-    expect(await screen.findByText("Pending")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for teacher review")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Download PDF" }),
     ).not.toBeInTheDocument();
@@ -168,7 +205,7 @@ describe("ParentReportDetailPage", () => {
 
     render(<ParentReportDetailPage requestId="41" />);
 
-    expect(await screen.findByText("Rejected")).toBeInTheDocument();
+    expect(await screen.findByText("Report not available")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Download PDF" }),
     ).not.toBeInTheDocument();

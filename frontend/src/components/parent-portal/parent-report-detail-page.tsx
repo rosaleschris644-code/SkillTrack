@@ -297,7 +297,7 @@ export function ParentReportDetailPage({
               : "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
           }`}
         >
-          {isPending ? "Pending" : "Rejected"}
+          {isPending ? "Waiting for teacher review" : "Report not available"}
         </span>
         <p className="mt-4 text-sm leading-6 text-muted-foreground">
           {isPending
@@ -312,7 +312,16 @@ export function ParentReportDetailPage({
       isValidSkillChartEntry,
     );
     content = (
-      <div>
+      <article data-parent-approved-report aria-label="Approved learner report">
+        <style>{`
+          @media print {
+            body:has([data-parent-approved-report]) *:not(:has([data-parent-approved-report])):not([data-parent-approved-report]):not([data-parent-approved-report] *) { display: none !important; }
+            body:has([data-parent-approved-report]) *:has([data-parent-approved-report]) { display: block !important; padding: 0 !important; margin: 0 !important; width: auto !important; max-width: none !important; min-height: 0 !important; overflow: visible !important; }
+            [data-parent-approved-report] { width: 100%; background: white !important; }
+            [data-parent-approved-report] * { color: black !important; box-shadow: none !important; }
+            [data-parent-approved-report] [data-report-controls] { display: none !important; }
+          }
+        `}</style>
         <div className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
           <p className="text-sm text-muted-foreground">
             {report.learner.first_name} {report.learner.last_name}
@@ -323,8 +332,12 @@ export function ParentReportDetailPage({
           <p className="mt-1 text-sm text-muted-foreground">
             Submitted {formatDate(report.submitted_at)}
           </p>
+          <p className="mt-1 text-sm text-muted-foreground">Report approved: {report.approved_at
+            ? <time dateTime={report.approved_at}>{new Date(report.approved_at).toISOString().slice(0, 16).replace("T", " ")} UTC</time>
+            : "Approval date unavailable"}</p>
 
-          <div className="mt-5 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+          <div data-report-controls className="mt-5 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+            <Button type="button" size="lg" variant="outline" onClick={() => window.print()}>Print</Button>
             <Button
               type="button"
               size="lg"
@@ -513,7 +526,7 @@ export function ParentReportDetailPage({
             </Card>
           </section>
         ) : null}
-      </div>
+      </article>
     );
   }
 

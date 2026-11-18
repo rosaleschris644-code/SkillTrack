@@ -31,7 +31,7 @@ function describeError(status: number): string {
 const STATUS_LABEL: Record<ParentReportRequestStatus, string> = {
   PENDING: "Waiting for Teacher review",
   APPROVED: "Report ready",
-  REJECTED: "Report not approved",
+  REJECTED: "Report not available",
 };
 
 const STATUS_ACTION: Record<ParentReportRequestStatus, string> = {

@@ -108,7 +108,7 @@ describe("Parent report compact table and pagination", () => {
     const headers = within(table).getAllByRole("rowheader");
     expect(headers.map((header) => header.textContent)).toEqual(Array(4).fill("Fractions Quiz"));
     const rows = headers.map((header) => header.closest("tr")!);
-    const labels = ["Not requested", "Waiting for Teacher review", "Report ready", "Report not approved"];
+    const labels = ["Not requested", "Waiting for Teacher review", "Report ready", "Report not available"];
     rows.forEach((row, index) => {
       expect(headers[index]).toHaveAttribute("scope", "row");
       expect(within(row).getByText(labels[index])).toHaveAttribute("data-slot", "badge");
@@ -367,7 +367,7 @@ describe("ParentReportsListPage", () => {
   it.each([
     ["PENDING", "Waiting for Teacher review", "View request"],
     ["APPROVED", "Report ready", "View report"],
-    ["REJECTED", "Report not approved", "View request"],
+    ["REJECTED", "Report not available", "View request"],
   ])("uses the reconciled %s state after a lost creation response", async (status, label, action) => {
     loadInitialResult();
     mockLoadReportableResults.mockResolvedValueOnce({
@@ -617,7 +617,7 @@ describe("ParentReportsListPage", () => {
   });
 
   it.each([
-    ["Report not approved", "View request", RESULT_REJECTED, "/workspace/reports/42"],
+    ["Report not available", "View request", RESULT_REJECTED, "/workspace/reports/42"],
     ["Report ready", "View report", RESULT_APPROVED, "/workspace/reports/43"],
   ])(
     "renders the %s request link without protected scores",

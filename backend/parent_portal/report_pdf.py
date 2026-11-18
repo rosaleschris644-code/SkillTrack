@@ -1,5 +1,7 @@
 import logging
 import re
+from datetime import timezone
+from django.utils.dateparse import parse_datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -19,6 +21,16 @@ from reportlab.platypus import TableStyle
 
 
 logger = logging.getLogger(__name__)
+
+
+def format_report_approval_date(value):
+    try:
+        moment = parse_datetime(value) if isinstance(value, str) else None
+        if moment is None or moment.tzinfo is None:
+            return "Approval date unavailable"
+        return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (ValueError, TypeError, OverflowError):
+        return "Approval date unavailable"
 
 # This endpoint renders only one already-bounded assessment result. These
 # backstops prevent unexpectedly large historical data from consuming
@@ -183,6 +195,7 @@ def _build_report_pdf(report):
 
     summary_rows = [
         ["Learner", Paragraph(_safe_paragraph_text(learner_name), styles["Cell"])],
+        ["Report approved", format_report_approval_date(report.get("approved_at"))],
         [
             "Submitted",
             Paragraph(_safe_paragraph_text(report["submitted_at"]), styles["Cell"]),

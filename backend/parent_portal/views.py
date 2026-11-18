@@ -17,6 +17,7 @@ from assessments.services import compute_skill_breakdown
 from assessments.services import official_submission_for_assignment
 
 from .models import ParentReportRequest
+from rest_framework import serializers
 from .report_pdf import ParentReportPdfRenderError
 from .report_pdf import render_parent_report_pdf
 from .serializers import ParentReportableSubmissionSerializer
@@ -172,6 +173,7 @@ def _approved_report_payload(report_request):
         recommendation = None
     return {
         "learner": UserIdentitySerializer(submission.assignment.student).data,
+        "approved_at": serializers.DateTimeField().to_representation(report_request.reviewed_at) if report_request.reviewed_at else None,
         "assessment_title": result_data["assessment_title"],
         "submitted_at": result_data["submitted_at"],
         "earned_points": result_data["earned_points"],

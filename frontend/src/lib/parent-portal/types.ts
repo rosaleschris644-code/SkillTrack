@@ -360,6 +360,7 @@ export function parseParentReportRequestSummaryList(
 }
 
 export interface ApprovedParentReport {
+  approved_at?: string | null;
   learner: UserIdentity;
   assessment_title: string;
   submitted_at: string;
@@ -376,6 +377,7 @@ export function parseApprovedParentReport(
   if (!isRecord(value)) {
     return null;
   }
+  if (value.approved_at !== undefined && value.approved_at !== null && !isDashboardTimestamp(value.approved_at)) return null;
   const {
     learner,
     assessment_title,
@@ -414,6 +416,7 @@ export function parseApprovedParentReport(
 
   return {
     learner: parsedLearner,
+    ...(Object.hasOwn(value, "approved_at") ? { approved_at: value.approved_at as string | null } : {}),
     assessment_title,
     submitted_at,
     earned_points,
