@@ -793,7 +793,7 @@ export const RECOMMENDATION_STATUSES = [
 
 export type RecommendationStatus = (typeof RECOMMENDATION_STATUSES)[number];
 
-export const RECOMMENDATION_SOURCES = ["GEMINI", "GROQ", "CEREBRAS", "RULE_BASED"] as const;
+export const RECOMMENDATION_SOURCES = ["GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE", "RULE_BASED"] as const;
 
 export type RecommendationSource = (typeof RECOMMENDATION_SOURCES)[number];
 
@@ -3732,7 +3732,7 @@ export const AI_QUESTION_DRAFT_DIFFICULTIES = ["easy", "medium", "hard"] as cons
 export type AiQuestionDraftDifficulty =
   (typeof AI_QUESTION_DRAFT_DIFFICULTIES)[number];
 
-export const AI_QUESTION_DRAFT_SOURCES = ["GEMINI", "GROQ", "CEREBRAS", "RULE_BASED"] as const;
+export const AI_QUESTION_DRAFT_SOURCES = ["GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE", "RULE_BASED"] as const;
 
 export type AiQuestionDraftSource = (typeof AI_QUESTION_DRAFT_SOURCES)[number];
 

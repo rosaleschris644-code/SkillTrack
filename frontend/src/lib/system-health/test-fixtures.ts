@@ -5,6 +5,6 @@ export function validHealth(): SystemHealth {
     question_generation: { mode: "MULTI_PROVIDER", scope: "WORKER_LOCAL", providers: [
       { provider: "GEMINI", status: "TEMPORARILY_PAUSED", observation_age_seconds: 4, cooldown_remaining_seconds: 56 },
       { provider: "GROQ", status: "RECENT_SUCCESS", observation_age_seconds: 2, cooldown_remaining_seconds: 0 },
-      { provider: "CEREBRAS", status: "CONFIGURED_UNKNOWN", observation_age_seconds: null, cooldown_remaining_seconds: 0 },
+      { provider: "CLOUDFLARE", status: "CONFIGURED_UNKNOWN", observation_age_seconds: null, cooldown_remaining_seconds: 0 },
     ] } };
 }

@@ -1222,6 +1222,7 @@ class ResultRecommendation(models.Model):
         GEMINI = "GEMINI", "Gemini"
         GROQ = "GROQ", "Groq"
         CEREBRAS = "CEREBRAS", "Cerebras"
+        CLOUDFLARE = "CLOUDFLARE", "Cloudflare"
         RULE_BASED = "RULE_BASED", "Rule-based"
 
     submission = models.OneToOneField(

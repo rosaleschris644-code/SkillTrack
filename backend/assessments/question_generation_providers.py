@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from urllib.parse import quote
@@ -20,6 +21,10 @@ class Provider(str, Enum):
     GEMINI = "GEMINI"
     GROQ = "GROQ"
     CEREBRAS = "CEREBRAS"
+    CLOUDFLARE = "CLOUDFLARE"
+
+
+ACTIVE_PROVIDERS = (Provider.GEMINI, Provider.GROQ, Provider.CLOUDFLARE)
 
 
 class FailureReason(str, Enum):
@@ -60,6 +65,7 @@ class ProviderConfig:
     api_key: str = field(repr=False)
     model: str = field(repr=False)
     timeout_seconds: float = 6
+    account_id: str = field(default="", repr=False)
 
     def __post_init__(self):
         if not isinstance(self.provider, Provider):
@@ -70,10 +76,14 @@ class ProviderConfig:
             ):
                 raise ValueError("Invalid question generation configuration.")
         bounded_number(self.timeout_seconds, minimum=0.01, maximum=30)
+        if not isinstance(self.account_id, str) or (self.account_id and not re.fullmatch(r"[a-fA-F0-9]{32}", self.account_id)):
+            raise ValueError("Invalid Cloudflare account configuration.")
 
     @property
     def configured(self):
-        return bool(self.api_key and self.model)
+        return bool(self.api_key and self.model and (
+            self.provider is not Provider.CLOUDFLARE or self.account_id
+        ))
 
 
 @dataclass(frozen=True)
@@ -194,6 +204,10 @@ class QuestionProviderAdapter:
             url = {
                 Provider.GROQ: "https://api.groq.com/openai/v1/chat/completions",
                 Provider.CEREBRAS: "https://api.cerebras.ai/v1/chat/completions",
+                Provider.CLOUDFLARE: (
+                    f"https://api.cloudflare.com/client/v4/accounts/{config.account_id}"
+                    "/ai/v1/chat/completions"
+                ),
             }[config.provider]
             headers["Authorization"] = f"Bearer {config.api_key}"
             body = {
@@ -203,6 +217,9 @@ class QuestionProviderAdapter:
                 "max_completion_tokens": limits.max_output_tokens,
                 "stream": False,
             }
+            if config.provider is Provider.CLOUDFLARE:
+                body["max_tokens"] = body.pop("max_completion_tokens")
+                body["reasoning_effort"] = "low"
         return url, headers, body
 
     async def generate(self, *, prompt, limits, timeout_seconds):

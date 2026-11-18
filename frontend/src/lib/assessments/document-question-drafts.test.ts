@@ -30,7 +30,7 @@ const validResult = {
 };
 
 describe("document question draft contracts", () => {
-  it.each(["GEMINI", "GROQ", "CEREBRAS"])("accepts truthful %s sources for topic and document drafts", (source) => {
+  it.each(["GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE"])("accepts truthful %s sources for topic and document drafts", (source) => {
     const value = { ...validResult, source };
     expect(parseAiQuestionDraftGenerateResult(value)).toEqual(value);
     expect(parseDocumentQuestionDraftGenerateResult(value, expected)).toEqual(value);

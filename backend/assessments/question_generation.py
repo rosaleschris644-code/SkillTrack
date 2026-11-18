@@ -24,6 +24,7 @@ from .ai_question_draft_content import validate_question_draft_batch
 from .question_generation_providers import FailureReason
 from .question_generation_providers import GenerationLimits
 from .question_generation_providers import Provider
+from .question_generation_providers import ACTIVE_PROVIDERS
 from .question_generation_providers import ProviderConfig
 from .question_generation_providers import ProviderFailure
 from .question_generation_providers import QuestionProviderAdapter
@@ -71,16 +72,18 @@ class QuestionGenerationUnavailable(Exception):
         super().__init__("Question generation is temporarily unavailable.")
 
 
-def _configuration():
-    configs = tuple(
-        ProviderConfig(
+def provider_configuration(provider):
+    return ProviderConfig(
             provider,
-            getattr(settings, f"{provider.value}_API_KEY", ""),
-            getattr(settings, f"{provider.value}_MODEL", ""),
+            getattr(settings, "CLOUDFLARE_API_TOKEN" if provider is Provider.CLOUDFLARE else f"{provider.value}_API_KEY", ""),
+            getattr(settings, "CLOUDFLARE_AI_MODEL" if provider is Provider.CLOUDFLARE else f"{provider.value}_MODEL", ""),
             getattr(settings, f"AI_QUESTION_{provider.value}_TIMEOUT_SECONDS", 6),
+            account_id=getattr(settings, "CLOUDFLARE_ACCOUNT_ID", "") if provider is Provider.CLOUDFLARE else "",
         )
-        for provider in Provider
-    )
+
+
+def _configuration():
+    configs = tuple(provider_configuration(provider) for provider in ACTIVE_PROVIDERS)
     limits = GenerationLimits(
         overall_seconds=getattr(settings, "AI_QUESTION_GENERATION_DEADLINE_SECONDS", 20),
         max_output_tokens=getattr(settings, "AI_QUESTION_MAX_OUTPUT_TOKENS", 4096),
@@ -90,7 +93,7 @@ def _configuration():
 
 
 async def generate_question_batch(request: GenerationRequest) -> GeneratedQuestionBatch:
-    """Try Gemini, Groq, Cerebras once each, sequentially, within one budget.
+    """Try Gemini, Groq, Cloudflare once each, sequentially, within one budget.
 
     Only ProviderFailure and authoritative output-schema errors trigger failover.
     Caller validation/permission errors and programming errors propagate: they

@@ -10,7 +10,9 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsAdminRole
 from assessments import question_generation_safeguards as safeguards
-from assessments.question_generation_providers import Provider, ProviderConfig
+from assessments.question_generation_providers import Provider
+from assessments.question_generation_providers import ACTIVE_PROVIDERS
+from assessments.question_generation import provider_configuration
 
 
 PROVIDER_STATUSES = (
@@ -43,16 +45,11 @@ def provider_diagnostics():
     multi = safeguards.enabled()
     evidence = safeguards.diagnostic_snapshot() if multi else {}
     rows = []
-    for provider in Provider:
+    for provider in ACTIVE_PROVIDERS:
         row = {"provider": provider.value, "status": "UNKNOWN",
                "observation_age_seconds": None, "cooldown_remaining_seconds": 0}
         try:
-            config = ProviderConfig(
-                provider,
-                getattr(settings, f"{provider.value}_API_KEY", ""),
-                getattr(settings, f"{provider.value}_MODEL", ""),
-                getattr(settings, f"AI_QUESTION_{provider.value}_TIMEOUT_SECONDS", 6),
-            )
+            config = provider_configuration(provider)
         except ValueError:
             pass  # Invalid configuration: never serialize its values or error.
         else:

@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { loadSystemHealth } from "@/lib/system-health/client";
 import type { ProviderDiagnostic, SystemHealth } from "@/lib/system-health/types";
 
-const labels = { GEMINI: "Gemini", GROQ: "Groq", CEREBRAS: "Cerebras" };
+const labels = { GEMINI: "Gemini", GROQ: "Groq", CLOUDFLARE: "Cloudflare" };
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 
 function providerText(row: ProviderDiagnostic, legacy: boolean): [string, string] {

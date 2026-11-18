@@ -81,7 +81,7 @@ beforeEach(() => {
 });
 
 describe("TeacherRecommendationPanel review semantics", () => {
-  it.each([ ["GROQ", "Groq"], ["CEREBRAS", "Cerebras"] ] as const)(
+  it.each([ ["GROQ", "Groq"], ["CEREBRAS", "Cerebras"], ["CLOUDFLARE", "Cloudflare"] ] as const)(
     "parses %s and preserves explicit Teacher review with accurate attribution",
     async (source, label) => {
       const recommendation = { ...pendingRecommendation, source };

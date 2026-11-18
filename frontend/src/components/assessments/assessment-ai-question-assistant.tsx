@@ -52,6 +52,7 @@ const GENERATION_SOURCE_LABELS: Record<AiQuestionDraftSource, string> = {
   GEMINI: "Gemini",
   GROQ: "Groq",
   CEREBRAS: "Cerebras",
+  CLOUDFLARE: "Cloudflare",
   RULE_BASED: "Rule-based template fallback",
 };
 const DOCUMENT_MIME_TYPES = {

@@ -24,8 +24,8 @@ INPUT = {"assessment": {"title": "PRIVATE TITLE", "subject": "Science"},
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True,
                    GEMINI_API_KEY="dummy", GEMINI_MODEL="dummy",
                    GROQ_API_KEY="dummy", GROQ_MODEL="dummy",
-                   CEREBRAS_API_KEY="dummy", CEREBRAS_MODEL="dummy",
-                   AI_QUESTION_PROVIDER_COOLDOWN_SECONDS=0)
+                   CLOUDFLARE_API_TOKEN="dummy", CLOUDFLARE_AI_MODEL="dummy",
+                   CLOUDFLARE_ACCOUNT_ID="a" * 32, AI_QUESTION_PROVIDER_COOLDOWN_SECONDS=0)
 class MultiProviderRecommendationTests(SimpleTestCase):
     def setUp(self):
         self.submission = SimpleNamespace(assignment=SimpleNamespace(
@@ -56,8 +56,8 @@ class MultiProviderRecommendationTests(SimpleTestCase):
 
         with patch("assessments.question_generation.QuestionProviderAdapter.generate", generate):
             content, source = generate_recommendation_content(self.submission)
-        self.assertEqual(providers, ["GEMINI", "GROQ", "CEREBRAS"])
-        self.assertEqual((content, source), (CONTENT, "CEREBRAS"))
+        self.assertEqual(providers, ["GEMINI", "GROQ", "CLOUDFLARE"])
+        self.assertEqual((content, source), (CONTENT, "CLOUDFLARE"))
 
     def test_groq_success_and_minimal_private_context(self):
         (content, source), transport = self.run_outputs([
@@ -76,7 +76,7 @@ class MultiProviderRecommendationTests(SimpleTestCase):
         self.assertEqual(source, "RULE_BASED")
         self.assertEqual(transport.call_count, 3)
 
-    @override_settings(GROQ_API_KEY="", CEREBRAS_API_KEY="")
+    @override_settings(GROQ_API_KEY="", CLOUDFLARE_API_TOKEN="")
     def test_unconfigured_backups_skipped(self):
         (_, source), transport = self.run_outputs([ProviderFailure(FailureReason.UNAVAILABLE)])
         self.assertEqual(source, "RULE_BASED")
@@ -106,7 +106,7 @@ class MultiProviderRecommendationTests(SimpleTestCase):
 
     def test_sources_and_teacher_review_default(self):
         field = ResultRecommendation._meta.get_field("source")
-        for source in ("GEMINI", "GROQ", "CEREBRAS", "RULE_BASED"):
+        for source in ("GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE", "RULE_BASED"):
             field.validate(source, None)
             recommendation = ResultRecommendation(source=source, generated_content=CONTENT)
             self.assertEqual(recommendation.status, "PENDING_TEACHER_REVIEW")

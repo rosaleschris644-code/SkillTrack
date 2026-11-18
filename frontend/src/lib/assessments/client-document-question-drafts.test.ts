@@ -26,7 +26,7 @@ const validResult = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("document question draft browser client", () => {
-  it.each(["GEMINI", "GROQ", "CEREBRAS"])("preserves %s through both browser loaders", async (source) => {
+  it.each(["GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE"])("preserves %s through both browser loaders", async (source) => {
     const data = { ...validResult, source };
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(Response.json(data))));
     const signal = new AbortController().signal;

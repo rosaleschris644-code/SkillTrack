@@ -25,7 +25,7 @@ describe("Admin System Health", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading health information.");
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     await act(async () => resolve({ ok: true, data: validHealth() }));
-    expect(screen.getAllByRole("term").map((item) => item.textContent)).toEqual(["Application/API", "Database", "Gemini", "Groq", "Cerebras"]);
+    expect(screen.getAllByRole("term").map((item) => item.textContent)).toEqual(["Application/API", "Database", "Gemini", "Groq", "Cloudflare"]);
     expect(screen.getByText("Temporarily paused")).toBeInTheDocument();
     expect(screen.getByText("Recent success")).toBeInTheDocument();
     expect(screen.getByText("Configured · not checked")).toBeInTheDocument();

@@ -16,6 +16,7 @@ from .document_question_drafts import DocumentQuestionDraftGenerationError, gene
 from .models import Assessment
 from .question_generation import GenerationRequest, generate_question_batch
 from .question_generation_providers import FailureReason, Provider, ProviderFailure, QuestionProviderAdapter
+from .question_generation_providers import ACTIVE_PROVIDERS
 from .test_ai_question_draft_provider import VALID_BATCH
 from .test_question_generation import CONFIG
 
@@ -225,7 +226,7 @@ class SafeguardTests(StateFixture, SimpleTestCase):
         counts = self.state.snapshot()
         self.assertEqual(counts["topic_template_fallbacks"], 1)
         self.assertEqual(counts["document_generation_failures"], 1)
-        for provider in Provider:
+        for provider in ACTIVE_PROVIDERS:
             self.assertEqual(counts[f"{provider.value}.attempts"], 1)
             self.assertEqual(counts[f"{provider.value}.failure.network"], 1)
             self.assertEqual(counts[f"{provider.value}.cooldown_skips"], 1)
@@ -240,7 +241,7 @@ class SafeguardTests(StateFixture, SimpleTestCase):
     def test_invalid_output_never_counts_as_validated_success(self):
         with patch.object(QuestionProviderAdapter, "generate", AsyncMock(return_value='{"drafts":[]}')):
             self.assertEqual(generate_question_drafts(**integration.TOPIC)[1], "RULE_BASED")
-        for provider in Provider:
+        for provider in ACTIVE_PROVIDERS:
             self.assertEqual(self.state.snapshot()[f"{provider.value}.validated_successes"], 0)
             self.assertEqual(self.state.snapshot()[f"{provider.value}.failure.invalid_schema"], 1)
 

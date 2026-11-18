@@ -1,4 +1,4 @@
-export const PROVIDERS = ["GEMINI", "GROQ", "CEREBRAS"] as const;
+export const PROVIDERS = ["GEMINI", "GROQ", "CLOUDFLARE"] as const;
 export type ProviderName = typeof PROVIDERS[number];
 export type ProviderStatus = "NOT_CONFIGURED" | "CONFIGURED_UNKNOWN" | "RECENT_SUCCESS"
   | "RECENT_FAILURE" | "TEMPORARILY_PAUSED" | "UNKNOWN";

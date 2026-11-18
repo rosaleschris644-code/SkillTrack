@@ -120,7 +120,7 @@ beforeEach(() => {
 });
 
 describe("document question draft backend boundary", () => {
-  it.each(["GEMINI", "GROQ", "CEREBRAS"])("preserves truthful %s metadata through topic and document BFF boundaries", async (source) => {
+  it.each(["GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE"])("preserves truthful %s metadata through topic and document BFF boundaries", async (source) => {
     const data = { ...validResult, source };
     mocks.requestDjango.mockResolvedValue({ ok: true, status: 200, data });
     const document = await documentRequest();

@@ -2143,7 +2143,7 @@ class AiQuestionDraftItemSerializer(serializers.Serializer):
 
 
 class AiQuestionDraftGenerateResponseSerializer(serializers.Serializer):
-    source = serializers.ChoiceField(choices=("GEMINI", "GROQ", "CEREBRAS", "RULE_BASED"))
+    source = serializers.ChoiceField(choices=("GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE", "RULE_BASED"))
     fallback_reason = serializers.CharField(allow_null=True)
     drafts = AiQuestionDraftItemSerializer(many=True)
 

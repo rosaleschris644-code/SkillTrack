@@ -1,3 +1,4 @@
+from assessments.question_generation_providers import ACTIVE_PROVIDERS
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -18,8 +19,10 @@ from assessments.test_ai_question_draft_provider import VALID_BATCH
 from config.system_health import provider_diagnostics
 
 
-CONFIG = {"AI_QUESTION_MULTI_PROVIDER_ENABLED": True}
-for provider in Provider:
+CONFIG = {"AI_QUESTION_MULTI_PROVIDER_ENABLED": True,
+          "CLOUDFLARE_ACCOUNT_ID": "a" * 32,
+          "CLOUDFLARE_API_TOKEN": "synthetic-secret", "CLOUDFLARE_AI_MODEL": "synthetic-model"}
+for provider in ACTIVE_PROVIDERS:
     CONFIG[f"{provider.value}_API_KEY"] = "synthetic-secret"
     CONFIG[f"{provider.value}_MODEL"] = "synthetic-model"
 
@@ -35,7 +38,7 @@ class DiagnosticStateTests(SimpleTestCase):
 
     def test_configured_is_unknown_without_any_request(self):
         rows = provider_diagnostics()["providers"]
-        self.assertEqual([row["provider"] for row in rows], [p.value for p in Provider])
+        self.assertEqual([row["provider"] for row in rows], [p.value for p in ACTIVE_PROVIDERS])
         self.assertTrue(all(row["status"] == "CONFIGURED_UNKNOWN" for row in rows))
 
     def test_missing_and_invalid_configuration_never_expose_values(self):
@@ -100,10 +103,10 @@ class DiagnosticStateTests(SimpleTestCase):
                 self.state.record("validated_successes", Provider.GEMINI)
             else:
                 self.state.provider_failed(Provider.GEMINI, FailureReason.NETWORK, 60)
-            self.assertEqual(len(self.state.diagnostic_snapshot()), 3)
+            self.assertEqual(len(self.state.diagnostic_snapshot()), len(Provider))
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(update, range(40)))
-        self.assertEqual(len(self.state._observations), 3)
+        self.assertEqual(len(self.state._observations), len(Provider))
         self.assertEqual(self.state.diagnostic_snapshot()[Provider.GEMINI]["status"], "TEMPORARILY_PAUSED")
         self.assertEqual(self.state.snapshot()["GEMINI.validated_successes"], 20)
 

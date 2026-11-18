@@ -1,5 +1,6 @@
 """Offline Area 15A contracts. All provider HTTP calls use MockTransport."""
 
+from assessments.question_generation_providers import ACTIVE_PROVIDERS
 import asyncio
 import copy
 import json
@@ -26,13 +27,14 @@ from .test_ai_question_draft_provider import DUPLICATED_OPTIONS_DRAFT, VALID_BAT
 CONFIG = {
     # Failover contracts test each failure independently of cooldown history.
     "AI_QUESTION_PROVIDER_COOLDOWN_SECONDS": 0,
+    "CLOUDFLARE_ACCOUNT_ID": "a" * 32,
     "GEMINI_API_KEY": "secret-gemini", "GEMINI_MODEL": "test-gemini",
     "GROQ_API_KEY": "secret-groq", "GROQ_MODEL": "test-qwen",
-    "CEREBRAS_API_KEY": "secret-cerebras", "CEREBRAS_MODEL": "test-oss",
+    "CLOUDFLARE_API_TOKEN": "secret-cerebras", "CLOUDFLARE_AI_MODEL": "test-oss",
     "AI_QUESTION_GENERATION_DEADLINE_SECONDS": 20,
     "AI_QUESTION_GEMINI_TIMEOUT_SECONDS": 6,
     "AI_QUESTION_GROQ_TIMEOUT_SECONDS": 6,
-    "AI_QUESTION_CEREBRAS_TIMEOUT_SECONDS": 6,
+    "AI_QUESTION_CLOUDFLARE_TIMEOUT_SECONDS": 6,
     "AI_QUESTION_MAX_OUTPUT_TOKENS": 4096,
     "AI_QUESTION_MAX_RESPONSE_BYTES": 131_072,
 }
@@ -60,6 +62,12 @@ def response(payload=None, *, status=200, raw=None, headers=None):
 
 
 class ConfigurationTests(SimpleTestCase):
+    def test_cloudflare_account_is_required_and_cannot_redirect_requests(self):
+        self.assertFalse(ProviderConfig(Provider.CLOUDFLARE, "dummy", "@cf/openai/gpt-oss-120b").configured)
+        for account in ("../other", "a/b", "https://example.com", "x" * 32):
+            with self.subTest(account=account), self.assertRaises(ValueError):
+                ProviderConfig(Provider.CLOUDFLARE, "dummy", "model", account_id=account)
+
     def test_invalid_input_rejected_before_provider_work(self):
         for prompt, count in (("", 1), ("a" * 64_001, 1), (None, 1), ("ok", True), ("ok", 0), ("ok", 4)):
             with self.subTest(prompt_length=len(prompt or ""), count=count):
@@ -99,7 +107,7 @@ class ConfigurationTests(SimpleTestCase):
 @override_settings(**CONFIG)
 class CoordinatorTests(SimpleTestCase):
     async def test_embedded_option_block_fails_over_with_truthful_backup_source(self):
-        for successful in (Provider.GROQ, Provider.CEREBRAS):
+        for successful in (Provider.GROQ, Provider.CLOUDFLARE):
             hosts = []
 
             def handler(request):
@@ -107,7 +115,7 @@ class CoordinatorTests(SimpleTestCase):
                 provider = {
                     "generativelanguage.googleapis.com": Provider.GEMINI,
                     "api.groq.com": Provider.GROQ,
-                    "api.cerebras.ai": Provider.CEREBRAS,
+                    "api.cloudflare.com": Provider.CLOUDFLARE,
                 }[request.url.host]
                 raw = None if provider is successful else json.dumps({"drafts": [DUPLICATED_OPTIONS_DRAFT]})
                 return response(envelope(provider, text=raw))
@@ -120,8 +128,8 @@ class CoordinatorTests(SimpleTestCase):
                 self.assertIs(result.source, successful)
                 self.assertEqual(result.drafts, VALID_BATCH["drafts"])
                 expected = ["generativelanguage.googleapis.com", "api.groq.com"]
-                if successful is Provider.CEREBRAS:
-                    expected.append("api.cerebras.ai")
+                if successful is Provider.CLOUDFLARE:
+                    expected.append("api.cloudflare.com")
                 self.assertEqual(hosts, expected)
 
     async def test_exact_order_and_one_attempt_each(self):
@@ -134,12 +142,12 @@ class CoordinatorTests(SimpleTestCase):
         with patch.object(QuestionProviderAdapter, "generate", failed):
             with self.assertRaises(QuestionGenerationUnavailable) as raised:
                 await generate_question_batch(REQUEST)
-        self.assertEqual(calls, list(Provider))
+        self.assertEqual(calls, list(ACTIVE_PROVIDERS))
         self.assertEqual(len(raised.exception.failures), 3)
         self.assertFalse(raised.exception.deadline_exhausted)
 
     async def test_success_at_each_provider_short_circuits_with_truthful_source(self):
-        for successful in Provider:
+        for successful in ACTIVE_PROVIDERS:
             calls = []
 
             async def attempt(adapter, **kwargs):
@@ -152,16 +160,16 @@ class CoordinatorTests(SimpleTestCase):
                 result = await generate_question_batch(REQUEST)
                 self.assertIs(result.source, successful)
                 self.assertEqual(result.drafts, VALID_BATCH["drafts"])
-                self.assertEqual(calls, list(Provider)[:list(Provider).index(successful) + 1])
+                self.assertEqual(calls, list(ACTIVE_PROVIDERS)[:list(ACTIVE_PROVIDERS).index(successful) + 1])
 
     @override_settings(GEMINI_API_KEY="", GROQ_MODEL="")
     async def test_unconfigured_providers_skipped(self):
         with patch.object(QuestionProviderAdapter, "generate", AsyncMock(return_value=json.dumps(VALID_BATCH))) as call:
             result = await generate_question_batch(REQUEST)
-        self.assertIs(result.source, Provider.CEREBRAS)
+        self.assertIs(result.source, Provider.CLOUDFLARE)
         call.assert_awaited_once()
 
-    @override_settings(GEMINI_API_KEY="", GROQ_API_KEY="", CEREBRAS_API_KEY="")
+    @override_settings(GEMINI_API_KEY="", GROQ_API_KEY="", CLOUDFLARE_API_TOKEN="")
     async def test_all_unconfigured_no_provider_calls_or_templates(self):
         with patch.object(QuestionProviderAdapter, "generate", AsyncMock()) as call:
             with self.assertRaises(QuestionGenerationUnavailable) as raised:
@@ -328,7 +336,7 @@ class CoordinatorTests(SimpleTestCase):
 
 class AdapterTests(SimpleTestCase):
     def adapter(self, provider=Provider.GEMINI):
-        return QuestionProviderAdapter(ProviderConfig(provider, "private-api-key", "configured-model"))
+        return QuestionProviderAdapter(ProviderConfig(provider, "private-api-key", "configured-model", account_id="a" * 32))
 
     async def invoke(self, provider, handler, *, limits=None):
         transport = httpx.MockTransport(handler)
@@ -340,7 +348,7 @@ class AdapterTests(SimpleTestCase):
         return result
 
     async def test_request_contracts_fixed_endpoints_headers_and_limits(self):
-        for provider in Provider:
+        for provider in ACTIVE_PROVIDERS:
             requests = []
 
             def handler(request):
@@ -354,12 +362,16 @@ class AdapterTests(SimpleTestCase):
                     self.assertEqual(body["contents"], [{"role": "user", "parts": [{"text": REQUEST.prompt}]}])
                     self.assertEqual(body["generationConfig"]["maxOutputTokens"], 4096)
                 else:
-                    self.assertEqual(request.url.host, "api.groq.com" if provider is Provider.GROQ else "api.cerebras.ai")
+                    self.assertEqual(request.url.host, "api.groq.com" if provider is Provider.GROQ else "api.cloudflare.com")
                     self.assertEqual(request.headers["Authorization"], "Bearer private-api-key")
                     self.assertEqual(body["model"], "configured-model")
                     self.assertEqual(body["messages"], [{"role": "user", "content": REQUEST.prompt}])
                     self.assertEqual(body["response_format"], {"type": "json_object"})
-                    self.assertEqual(body["max_completion_tokens"], 4096)
+                    token_key = "max_tokens" if provider is Provider.CLOUDFLARE else "max_completion_tokens"
+                    self.assertEqual(body[token_key], 4096)
+                    if provider is Provider.CLOUDFLARE:
+                        self.assertEqual(request.url.path, "/client/v4/accounts/" + "a" * 32 + "/ai/v1/chat/completions")
+                        self.assertEqual(body["reasoning_effort"], "low")
                     self.assertFalse(body["stream"])
                 return response(envelope(provider))
 
@@ -406,7 +418,7 @@ class AdapterTests(SimpleTestCase):
             self.assertIs(raised.exception.reason, reason)
 
     async def test_refused_truncated_and_malformed_envelopes_are_rejected(self):
-        for provider in Provider:
+        for provider in ACTIVE_PROVIDERS:
             cases = [None, {}, {"candidates": "bad", "choices": "bad"}]
             cases += [envelope(provider, finish=finish) for finish in ("MAX_TOKENS", "length", "content_filter", "SAFETY")]
             empty = envelope(provider, text=" ")
@@ -447,15 +459,15 @@ class TransportIntegrationTests(SimpleTestCase):
                 return response(status=429, raw=b"private error")
             if request.url.host == "api.groq.com":
                 return response(envelope(Provider.GROQ, text="not JSON"))
-            return response(envelope(Provider.CEREBRAS))
+            return response(envelope(Provider.CLOUDFLARE))
 
         with patch(
             "assessments.question_generation_providers.httpx.AsyncHTTPTransport",
             side_effect=lambda **kwargs: httpx.MockTransport(handler),
         ):
             result = await generate_question_batch(REQUEST)
-        self.assertEqual(hosts, ["generativelanguage.googleapis.com", "api.groq.com", "api.cerebras.ai"])
-        self.assertIs(result.source, Provider.CEREBRAS)
+        self.assertEqual(hosts, ["generativelanguage.googleapis.com", "api.groq.com", "api.cloudflare.com"])
+        self.assertIs(result.source, Provider.CLOUDFLARE)
         self.assertEqual(result.drafts, VALID_BATCH["drafts"])
 
     @override_settings(AI_QUESTION_GENERATION_DEADLINE_SECONDS=0.01)
