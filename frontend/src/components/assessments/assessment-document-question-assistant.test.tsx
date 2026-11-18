@@ -115,6 +115,58 @@ beforeEach(() => {
 });
 
 describe("AssessmentAiQuestionAssistant document workflow", () => {
+  it("requires explicit review and confirms an Essay batch with its rubric", async () => {
+    const questionData = { question_type: "ESSAY" as const, rubric_criteria: [{ title: "Accuracy", description: "Uses source evidence.", max_points: 1 }] };
+    const typedDraft = { ...draft("essay-1", "Explain the source."), choices: [], question_data: questionData, source_quote: "Cells form tissue." };
+    const question = { id: 19, question_type: "ESSAY" as const, prompt: typedDraft.prompt, points: 1, position: 1,
+      explanation: "", choices: [], skills: [{ id: 7, name: "Cells", is_active: true }], accepted_answer_groups: [],
+      rubric_criteria: questionData.rubric_criteria.map((criterion) => ({ ...criterion, id: 1, position: 1 })) };
+    mockGenerateDocument.mockResolvedValue(success(typedDraft));
+    mockBatch.mockImplementation(async (_id, input) => ({ ok: true, status: 201, data: { operation_id: input.operation_id, assessment_id: 4, questions: [question] } }));
+    renderAssistant({ onBatchAdded: vi.fn(async () => [question]) }); openDocumentMode(); upload(pdf());
+    fireEvent.change(screen.getByLabelText("Document question type"), { target: { value: "ESSAY" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+    await screen.findByText("Explain the source.");
+    expect(screen.getByRole("button", { name: "Add All Reviewed to Assessment" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed this question/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add All Reviewed to Assessment" }));
+    expect(mockBatch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm add reviewed questions" }));
+    await waitFor(() => expect(mockBatch).toHaveBeenCalledTimes(1));
+    expect(mockBatch.mock.calls[0][1].drafts[0]).toMatchObject({ question_data: questionData, choices: [] });
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+  it.each(["TRUE_FALSE", "SHORT_ANSWER", "ENUMERATION", "ESSAY"] as const)(
+    "selects, previews, edits and inserts a %s document draft without automatic approval",
+    async (questionType) => {
+      const questionData = questionType === "TRUE_FALSE" ? { question_type: questionType, correct_answer: true }
+        : questionType === "ESSAY" ? { question_type: questionType, rubric_criteria: [{ title: "Accuracy", description: "Uses source evidence.", max_points: 1 }] }
+        : { question_type: questionType, accepted_answer_groups: [{ alternatives: ["cells"] }] };
+      const typedDraft = { ...draft("typed-1", "Source-grounded question"), choices: [],
+        question_data: questionData, source_quote: "Cells form tissue." };
+      mockGenerateDocument.mockResolvedValue(success(typedDraft));
+      mockApprove.mockResolvedValue({ ok: true, status: 201, data: {
+        id: 9, question_type: questionType, prompt: typedDraft.prompt, points: 1, position: 1,
+        explanation: "", choices: [], skills: [{ id: 7, name: "Cells", is_active: true }],
+        accepted_answer_groups: [], rubric_criteria: [],
+      } });
+      renderAssistant(); openDocumentMode(); upload(pdf());
+      fireEvent.change(screen.getByLabelText("Document question type"), { target: { value: questionType } });
+      fireEvent.click(screen.getByRole("button", { name: "Generate questions" }));
+      await screen.findByText("Source-grounded question");
+      expect(mockGenerateDocument.mock.calls[0][1]).toMatchObject({ questionType });
+      expect(screen.getByText(/Source evidence: Cells form tissue/)).toBeInTheDocument();
+      expect(mockApprove).not.toHaveBeenCalled();
+      expect(mockBatch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Edit and add" }));
+      const details = screen.getByLabelText(questionType === "TRUE_FALSE" ? "Correct answer" : questionType === "ESSAY" ? "Rubric title 1" : "Accepted answers 1");
+      expect(details).toBeEnabled();
+      fireEvent.change(details, { target: { value: questionType === "TRUE_FALSE" ? "true" : questionType === "ESSAY" ? "Accuracy" : "cells" } });
+      fireEvent.click(screen.getByRole("button", { name: /Add to Assessment/i }));
+      await waitFor(() => expect(mockApprove).toHaveBeenCalledTimes(1));
+      expect(mockApprove.mock.calls[0][1]).toMatchObject({ choices: [], question_data: questionData });
+    },
+  );
   it("adds reviewed document drafts in one batch and refreshes once", async () => {
     mockGenerateDocument.mockResolvedValue(success(draft("draft-a", "Question A"), draft("draft-b", "Question B")));
     const questions = [1, 2].map((id) => ({ id, question_type: "MCQ" as const, prompt: `Persisted ${id}`,

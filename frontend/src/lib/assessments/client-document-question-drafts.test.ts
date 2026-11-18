@@ -26,6 +26,24 @@ const validResult = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("document question draft browser client", () => {
+  it.each(["TRUE_FALSE", "SHORT_ANSWER", "ENUMERATION", "ESSAY"] as const)(
+    "transmits %s and validates its returned type through the actual client",
+    async (questionType) => {
+      const questionData = questionType === "TRUE_FALSE" ? { question_type: questionType, correct_answer: true }
+        : questionType === "ESSAY" ? { question_type: questionType, rubric_criteria: [{ title: "Accuracy", description: "Uses source.", max_points: 1 }] }
+        : { question_type: questionType, accepted_answer_groups: [{ alternatives: ["cells"] }] };
+      const data = { ...validResult, drafts: [{ ...validResult.drafts[0], choices: [], question_data: questionData, source_quote: "Cells form tissue." }] };
+      const fetchMock = vi.fn().mockResolvedValue(Response.json(data));
+      vi.stubGlobal("fetch", fetchMock);
+      const result = await generateAssessmentQuestionDraftsFromDocument(12, {
+        file: new File(["document"], "lesson.pdf", { type: "application/pdf" }), skillId: 7,
+        difficulty: "medium", count: 1, questionType,
+      }, new AbortController().signal);
+      expect(result).toEqual({ ok: true, status: 200, data });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((fetchMock.mock.calls[0][1].body as FormData).get("question_type")).toBe(questionType);
+    },
+  );
   it.each(["GEMINI", "GROQ", "CEREBRAS", "CLOUDFLARE"])("preserves %s through both browser loaders", async (source) => {
     const data = { ...validResult, source };
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(Response.json(data))));

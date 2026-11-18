@@ -3748,7 +3748,11 @@ export interface AiQuestionDraftGenerateInput {
   count: AiQuestionDraftCount;
 }
 
+import { parseTypedDocumentQuestion, type TypedDocumentQuestion } from "./typed-document-question";
+export type { TypedDocumentQuestion } from "./typed-document-question";
+
 export interface DocumentQuestionDraftGenerateInput {
+  questionType?: QuestionType;
   file: File;
   skillId: number;
   difficulty: AiQuestionDraftDifficulty;
@@ -3756,6 +3760,7 @@ export interface DocumentQuestionDraftGenerateInput {
 }
 
 export interface DocumentQuestionDraftGenerateExpectation {
+  questionType?: QuestionType;
   skillId: number;
   difficulty: AiQuestionDraftDifficulty;
   count: AiQuestionDraftCount;
@@ -3773,6 +3778,8 @@ export interface AiQuestionDraftSkill {
 }
 
 export interface AiQuestionDraft {
+  question_data?: TypedDocumentQuestion;
+  source_quote?: string;
   thinking_level?: ThinkingLevel;
   draft_id: string;
   prompt: string;
@@ -3790,6 +3797,7 @@ export interface AiQuestionDraftGenerateResult {
 }
 
 export interface AiQuestionDraftApproveInput {
+  question_data?: TypedDocumentQuestion;
   draft_id: string;
   prompt: string;
   points: number;
@@ -3833,6 +3841,15 @@ export function parseAiQuestionBatchInput(value: unknown): AiQuestionBatchInput 
       !Array.isArray(value.drafts) || value.drafts.length < 1 || value.drafts.length > 3) return null;
   const drafts: AiQuestionDraftApproveInput[] = [];
   for (const item of value.drafts) {
+    if (isRecord(item) && Object.hasOwn(item, "question_data")) {
+      const questionData = parseTypedDocumentQuestion(item.question_data, item.points);
+      if (!questionData || !batchOwnKeys(item, ["draft_id", "prompt", "points", "skill_id", "choices", "question_data"]) ||
+          !batchText(item.draft_id, 64) || !batchText(item.prompt, 500) || !batchId(item.points) || item.points > 100 ||
+          !batchId(item.skill_id) || !Array.isArray(item.choices) || item.choices.length !== 0) return null;
+      drafts.push({ draft_id: item.draft_id.trim(), prompt: item.prompt.trim(), points: item.points,
+        skill_id: item.skill_id, choices: [], question_data: questionData });
+      continue;
+    }
     if (!batchOwnKeys(item, ["draft_id", "prompt", "points", "skill_id", "choices"]) ||
         !batchText(item.draft_id, 64) || !batchText(item.prompt, 500) ||
         !batchId(item.points) || item.points > 100 || !batchId(item.skill_id) ||
@@ -3867,6 +3884,22 @@ export function parseAiQuestionBatchResult(
       "choices", "accepted_answer_groups", "rubric_criteria", "skills"])) return null;
     const question = parseQuestionRecord(raw);
     const expected = input.drafts[index];
+    if (expected.question_data) {
+      if (!question || !batchId(question.id) || questionIds.has(question.id) ||
+          question.question_type !== expected.question_data.question_type ||
+          question.prompt !== expected.prompt || question.points !== expected.points ||
+          question.skills.length !== 1 || question.skills[0].id !== expected.skill_id ||
+          (index > 0 && question.position !== questions[index - 1].position + 1)) return null;
+      const actual = question.question_type === "TRUE_FALSE"
+        ? { question_type: question.question_type, correct_answer: question.choices.find((choice) => choice.text === "True")?.is_correct }
+        : question.question_type === "ESSAY"
+        ? { question_type: question.question_type, rubric_criteria: question.rubric_criteria.map(({ title, description, max_points }) => ({ title, description, max_points })) }
+        : { question_type: question.question_type, accepted_answer_groups: question.accepted_answer_groups.map((group) => ({ alternatives: group.alternatives.map((answer) => answer.text) })) };
+      if (JSON.stringify(actual) !== JSON.stringify(expected.question_data)) return null;
+      questionIds.add(question.id);
+      questions.push(question);
+      continue;
+    }
     if (!question || !batchId(question.id) || questionIds.has(question.id) ||
         !batchId(question.position) || question.question_type !== "MCQ" ||
         question.prompt !== expected.prompt || question.points !== expected.points ||
@@ -4028,6 +4061,19 @@ const AI_QUESTION_DRAFT_KEYS = [
 ] as const;
 
 export function parseAiQuestionDraft(value: unknown): AiQuestionDraft | null {
+  if (isRecord(value) && Object.hasOwn(value, "question_data")) {
+    const questionData = parseTypedDocumentQuestion(value.question_data, value.points);
+    const { question_data: _data, source_quote: quote, ...base } = value;
+    void _data;
+    if (!questionData || typeof quote !== "string" || !quote.trim() || quote.length > 1000 ||
+        !Array.isArray(value.choices) || value.choices.length !== 0) return null;
+    // Reuse all existing envelope/identity/text checks with an internal MCQ scaffold.
+    const parsed = parseAiQuestionDraft({ ...base, choices: [
+      { text: "a", is_correct: true }, { text: "b", is_correct: false },
+      { text: "c", is_correct: false }, { text: "d", is_correct: false },
+    ] });
+    return parsed ? { ...parsed, choices: [], question_data: questionData, source_quote: quote } : null;
+  }
   if (!isRecord(value)) {
     return null;
   }
@@ -4130,6 +4176,7 @@ export function parseDocumentQuestionDraftGenerateResult(
 
   const draftIds = new Set<string>();
   for (const draft of parsed.drafts) {
+    if ((draft.question_data?.question_type ?? "MCQ") !== (expected.questionType ?? "MCQ")) return null;
     if (
       !DOCUMENT_DRAFT_UUID_PATTERN.test(draft.draft_id) ||
       draftIds.has(draft.draft_id) ||

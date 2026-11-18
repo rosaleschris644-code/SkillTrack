@@ -1948,7 +1948,8 @@ class AiQuestionDraftGenerateRequestSerializer(serializers.Serializer):
 class DocumentQuestionDraftGenerateRequestSerializer(serializers.Serializer):
     """Validated values for the exact multipart document-generation contract."""
 
-    ALLOWED_FIELDS = frozenset({"file", "skill_id", "difficulty", "count"})
+    ALLOWED_FIELDS = frozenset({"file", "skill_id", "difficulty", "count", "question_type"})
+    question_type = serializers.ChoiceField(choices=Question.QuestionType.choices, required=False, default="MCQ")
 
     file = serializers.FileField()
     skill_id = StrictMultipartPositiveIntegerField(
@@ -1996,6 +1997,24 @@ class AiQuestionDraftChoiceInputSerializer(serializers.Serializer):
 
 
 class AiQuestionDraftApproveRequestSerializer(serializers.Serializer):
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and "question_data" in data:
+            from .document_typed_drafts import validate_question_data
+            if set(data) != {"draft_id", "prompt", "points", "skill_id", "choices", "question_data"}:
+                raise serializers.ValidationError("Invalid draft fields.")
+            if data["choices"] != []:
+                raise serializers.ValidationError("Unexpected choices.")
+            if not isinstance(data["draft_id"], str) or not isinstance(data["prompt"], str):
+                raise serializers.ValidationError("Expected text values.")
+            base = {key: data[key] for key in ("draft_id", "prompt", "points", "skill_id")}
+            # Validate ordinary field bounds without MCQ choice validation.
+            result = {key: self.fields[key].run_validation(value) for key, value in base.items()}
+            if type(data["points"]) is not int or type(data["skill_id"]) is not int:
+                raise serializers.ValidationError("Expected integer values.")
+            result["choices"] = []
+            result["question_data"] = validate_question_data(data["question_data"], points=result["points"])
+            return result
+        return super().to_internal_value(data)
     """Shape guard for the AI question-draft approval request body.
 
     ``draft_id`` is accepted for safe client correlation only — it is never
@@ -2038,7 +2057,7 @@ class AiQuestionDraftApproveRequestSerializer(serializers.Serializer):
         return value
 
     def validate(self, attrs):
-        unknown = set(self.initial_data.keys()) - self.ALLOWED_FIELDS
+        unknown = set(self.initial_data.keys()) - (self.ALLOWED_FIELDS | {"question_data"})
         if unknown:
             raise serializers.ValidationError("This request has unknown fields.")
         return attrs
@@ -2059,6 +2078,8 @@ class AiQuestionBatchDraftSerializer(AiQuestionDraftApproveRequestSerializer):
     choices = AiQuestionBatchChoiceSerializer(many=True, min_length=4, max_length=4)
 
     def to_internal_value(self, data):
+        if isinstance(data, dict) and "question_data" in data:
+            return super().to_internal_value(data)
         if not isinstance(data, dict) or set(data) != self.ALLOWED_FIELDS:
             raise serializers.ValidationError({"detail": "Invalid draft fields."})
         # JSON integers only; do not normalize floats or booleans into scores/IDs.
@@ -2125,6 +2146,8 @@ class AiQuestionDraftChoiceOutputSerializer(serializers.Serializer):
 
 
 class AiQuestionDraftItemSerializer(serializers.Serializer):
+    question_data = serializers.JSONField(required=False)
+    source_quote = serializers.CharField(required=False)
     """One ephemeral generated question draft, as returned to the teacher.
 
     Never backed by a model: ``draft_id`` is a temporary, non-persisted

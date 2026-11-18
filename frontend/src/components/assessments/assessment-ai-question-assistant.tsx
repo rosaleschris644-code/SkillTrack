@@ -215,7 +215,11 @@ function validateDocumentFile(file: File): string | null {
   return null;
 }
 
+import { DocumentQuestionDraftFields } from "./document-question-draft-fields";
+
 interface DraftForm {
+  questionData?: import("@/lib/assessments/types").TypedDocumentQuestion;
+  sourceQuote?: string;
   thinkingLevel?: ThinkingLevel;
   thinkingSuggested: boolean;
   source: AiQuestionDraftSource;
@@ -234,6 +238,8 @@ interface DraftForm {
 function toDraftForm(draft: AiQuestionDraft, source: AiQuestionDraftSource): DraftForm {
   const thinking = source === "RULE_BASED" ? undefined : normalizeThinkingLevel(draft.thinking_level);
   return {
+    questionData: draft.question_data,
+    sourceQuote: draft.source_quote,
     thinkingLevel: thinking,
     thinkingSuggested: thinking !== undefined,
     source,
@@ -251,6 +257,9 @@ function toDraftForm(draft: AiQuestionDraft, source: AiQuestionDraftSource): Dra
 }
 
 function canSubmitDraft(draft: DraftForm): boolean {
+  if (draft.questionData) return parseAiQuestionBatchInput({
+    operation_id: "00000000-0000-4000-8000-000000000000", drafts: [draftPayload(draft)],
+  }) !== null;
   if (!draft.prompt.trim()) return false;
   if (!Number.isInteger(draft.points) || draft.points < 1 || draft.points > 100) {
     return false;
@@ -263,7 +272,8 @@ function canSubmitDraft(draft: DraftForm): boolean {
 }
 
 function draftPayload(draft: DraftForm) {
-  return { draft_id: draft.draftId, prompt: draft.prompt.trim(), points: draft.points,
+  return { ...(draft.questionData ? { question_data: draft.questionData } : {}),
+    draft_id: draft.draftId, prompt: draft.prompt.trim(), points: draft.points,
     skill_id: draft.skillId, choices: draft.choices.map((choice) => ({
       text: choice.text.trim(), is_correct: choice.is_correct,
     })) };
@@ -347,6 +357,7 @@ export function AssessmentAiQuestionAssistant({
   const [difficulty, setDifficulty] = useState<AiQuestionDraftDifficulty>("medium");
   const [count, setCount] = useState<AiQuestionDraftCount>(1);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentType, setDocumentType] = useState<"MCQ" | "TRUE_FALSE" | "SHORT_ANSWER" | "ENUMERATION" | "ESSAY">("MCQ");
   const [documentFileError, setDocumentFileError] = useState<string | null>(null);
   const [documentResetMessage, setDocumentResetMessage] = useState<string | null>(
     null,
@@ -680,6 +691,7 @@ export function AssessmentAiQuestionAssistant({
         assessmentId,
         {
           file: documentFile,
+          ...(documentType !== "MCQ" ? { questionType: documentType } : {}),
           skillId: parsedSkillId,
           difficulty,
           count,
@@ -764,6 +776,7 @@ export function AssessmentAiQuestionAssistant({
           file: documentFile,
           skillId: parsedSkillId,
           difficulty: target.difficulty,
+          ...(target.questionData ? { questionType: target.questionData.question_type } : {}),
           count: 1,
         },
         controller.signal,
@@ -865,6 +878,7 @@ export function AssessmentAiQuestionAssistant({
         assessmentId,
         {
           draft_id: draft.draftId,
+          ...(draft.questionData ? { question_data: draft.questionData } : {}),
           prompt: draft.prompt.trim(),
           points: draft.points,
           skill_id: draft.skillId,
@@ -1400,6 +1414,17 @@ export function AssessmentAiQuestionAssistant({
           }}
         >
           <div className="sm:col-span-2">
+            <label className="mb-3 block text-sm">Question type
+              <select aria-label="Document question type" value={documentType} disabled={documentControlsDisabled}
+                className={SELECT_CLASS} onChange={(event) => {
+                  resetDocumentContext("Question type changed. Generate a new batch.");
+                  setDocumentType(event.target.value as typeof documentType);
+                }}>
+                <option value="MCQ">Multiple Choice</option><option value="TRUE_FALSE">True or False</option>
+                <option value="SHORT_ANSWER">Short Answer</option><option value="ENUMERATION">Enumeration</option>
+                <option value="ESSAY">Essay (Teacher-graded rubric)</option>
+              </select>
+            </label>
             <Label htmlFor="document-draft-file">Learning material</Label>
             <p className="mt-1 text-sm text-muted-foreground">
               Choose one DOCX or text-based PDF up to 4 MB. The document is used
@@ -1675,6 +1700,7 @@ export function AssessmentAiQuestionAssistant({
           {drafts.map((draft) => (
             <li key={draft.draftId}>
               <DraftCard
+                onChangeQuestionData={(questionData) => updateDraft(draft.draftId, { questionData })}
                 draft={draft}
                 source={draft.source}
                 pending={
@@ -1755,7 +1781,9 @@ export function AssessmentAiQuestionAssistant({
                     {candidate.error}
                   </p>
                 ) : null}
-                {candidate.state === "saved" ? (
+                {candidate.question.question_type !== "MCQ" ? (
+                  <p className="mt-3 text-sm text-muted-foreground">Added to assessment. Question Bank reuse currently supports Multiple Choice only.</p>
+                ) : candidate.state === "saved" ? (
                   <p role="status" className="mt-3 flex items-center gap-2 text-sm font-medium text-emerald-800 dark:text-emerald-300">
                     <CircleCheck aria-hidden="true" className="size-4" />
                     Saved to Question Bank
@@ -1789,6 +1817,7 @@ export function AssessmentAiQuestionAssistant({
 }
 
 interface DraftCardProps {
+  onChangeQuestionData: (value: import("@/lib/assessments/types").TypedDocumentQuestion) => void;
   draft: DraftForm;
   source: AiQuestionDraftSource | null;
   pending: boolean;
@@ -1812,6 +1841,7 @@ interface DraftCardProps {
 }
 
 function DraftCard({
+  onChangeQuestionData,
   draft,
   source,
   pending,
@@ -1840,6 +1870,13 @@ function DraftCard({
   const requiresReviewBeforeAdd = source === "RULE_BASED";
   return (
     <div className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+      {draft.questionData ? <div className="mb-3 space-y-2">
+        <p className="text-sm font-medium">{draft.questionData.question_type.replaceAll("_", " ")}</p>
+        {draft.sourceQuote ? <blockquote className="border-l-2 pl-3 text-sm">Source evidence: {draft.sourceQuote}</blockquote> : null}
+        <DocumentQuestionDraftFields value={draft.questionData}
+          disabled={disabled || pending || regenerating || !draft.editing} onChange={onChangeQuestionData} />
+        {draft.questionData.question_type === "ESSAY" ? <p className="text-sm">Teacher grading required. This is a grading rubric, not an AI score.</p> : null}
+      </div> : null}
       <details className="mb-3 text-sm text-muted-foreground">
         <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-sky-500">Thinking Level (optional)</summary>
         <label className="mt-2 block">Thinking Level
@@ -1897,7 +1934,7 @@ function DraftCard({
             />
           </div>
 
-          <fieldset>
+          {!draft.questionData ? <fieldset>
             <legend className="text-sm font-medium text-foreground">
               Choices (select the correct answer)
             </legend>
@@ -1923,7 +1960,7 @@ function DraftCard({
                 </div>
               ))}
             </div>
-          </fieldset>
+          </fieldset> : null}
 
           <ExplanationNote explanation={draft.explanation} />
 
@@ -1958,7 +1995,7 @@ function DraftCard({
           <p className="break-words text-xs font-medium leading-5 text-muted-foreground [overflow-wrap:anywhere]">
             {draft.points} point{draft.points === 1 ? "" : "s"} • {draft.skillName}
           </p>
-          <ul aria-label="Answer choices" className="divide-y divide-border border-y border-border text-sm text-foreground">
+          {!draft.questionData ? <ul aria-label="Answer choices" className="divide-y divide-border border-y border-border text-sm text-foreground">
             {draft.choices.map((choice, index) => (
               <li key={index} className="flex min-w-0 items-start gap-2 py-2.5 leading-6">
                 {choice.is_correct ? (
@@ -1972,7 +2009,7 @@ function DraftCard({
                 </span>
               </li>
             ))}
-          </ul>
+          </ul> : null}
 
           <ExplanationNote explanation={draft.explanation} />
 

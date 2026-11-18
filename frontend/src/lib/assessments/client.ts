@@ -1543,6 +1543,7 @@ export async function generateAssessmentQuestionDraftsFromDocument(
   body.set("skill_id", String(input.skillId));
   body.set("difficulty", input.difficulty);
   body.set("count", String(input.count));
+  if (input.questionType) body.set("question_type", input.questionType);
 
   const response = await fetch(
     `/api/assessments/${assessmentId}/ai-question-drafts/generate-from-document`,
@@ -1579,6 +1580,7 @@ export async function generateAssessmentQuestionDraftsFromDocument(
   }
 
   const data = parseDocumentQuestionDraftGenerateResult(value, {
+    questionType: input.questionType,
     skillId: input.skillId,
     difficulty: input.difficulty,
     count: input.count,

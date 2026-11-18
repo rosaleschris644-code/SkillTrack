@@ -4231,6 +4231,7 @@ def approve_ai_question_draft(
     points,
     skill_id,
     choices,
+    question_data=None,
 ) -> Question:
     """Persist one Teacher-reviewed AI (or hand-edited) MCQ draft.
 
@@ -4276,6 +4277,16 @@ def approve_ai_question_draft(
         next_position = (
             assessment.questions.aggregate(latest=Max("position"))["latest"] or 0
         ) + 1
+
+        if question_data is not None:
+            from .document_typed_drafts import insert_typed_question
+            try:
+                return insert_typed_question(assessment, {
+                    "prompt": prompt, "points": points, "skill_id": skill_id,
+                    "question_data": question_data,
+                }, next_position)
+            except IntegrityError as exc:
+                raise ValidationError(AI_DRAFT_CONFLICT_MESSAGE, code=AI_DRAFT_CONFLICT_CODE) from exc
 
         try:
             question = Question.objects.create(
@@ -4387,6 +4398,11 @@ def approve_ai_question_batch(assessment_id, actor, *, operation_id, drafts):
             next_position = (assessment.questions.aggregate(latest=Max("position"))["latest"] or 0) + 1
             questions = []
             for position, item in enumerate(data["drafts"], start=next_position):
+                if "question_data" in item:
+                    from .document_typed_drafts import insert_typed_question
+                    question = insert_typed_question(assessment, item, position)
+                    questions.append(question.pk)
+                    continue
                 question = Question.objects.create(
                     assessment=assessment, prompt=item["prompt"], points=item["points"],
                     position=position,

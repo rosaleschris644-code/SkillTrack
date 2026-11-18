@@ -157,9 +157,12 @@ class DocumentQuestionDraftServiceTests(SimpleTestCase):
             curriculum_context={"framework_code": "QA"},
         )
         expected_prompt = build_document_generation_prompt(source_context=document.text, **options)
-        for enabled, provider in ((False, Provider.GEMINI), *((True, item) for item in Provider)):
+        from .question_generation_providers import ACTIVE_PROVIDERS
+        for enabled, provider in ((False, Provider.GEMINI), *((True, item) for item in ACTIVE_PROVIDERS)):
             config = {f"{item.value}_{field}": "" for item in Provider for field in ("API_KEY", "MODEL")}
             config.update({f"{provider.value}_API_KEY": "test-key", f"{provider.value}_MODEL": "test-model"})
+            config.update(CLOUDFLARE_API_TOKEN="test-key" if provider is Provider.CLOUDFLARE else "",
+                          CLOUDFLARE_AI_MODEL="test-model", CLOUDFLARE_ACCOUNT_ID="a" * 32)
             client = MagicMock()
             client.models.generate_content.return_value.text = json.dumps({"drafts": [VALID_DRAFT]})
             with self.subTest(enabled=enabled, provider=provider), override_settings(

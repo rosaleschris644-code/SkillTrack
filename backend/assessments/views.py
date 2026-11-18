@@ -2204,7 +2204,7 @@ def _document_multipart_payload(request):
         )
 
     scalar_values = {}
-    for field in ("skill_id", "difficulty", "count"):
+    for field in ("skill_id", "difficulty", "count", "question_type"):
         if field in request.FILES:
             return None, _document_generation_error(
                 DOCUMENT_DRAFT_INVALID_REQUEST_CODE,
@@ -2445,6 +2445,7 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
             with generation_request_guard(request.user.pk, assessment.pk, "document"):
                 batch = generate_document_question_draft_batch(
                     document,
+                    **({"question_type": data["question_type"]} if data["question_type"] != "MCQ" else {}),
                     skill_name=skill.name,
                     skill_code=skill_code,
                     difficulty=data["difficulty"],
@@ -2489,6 +2490,9 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
                 for draft in batch.drafts
             ],
         }
+        for rendered, draft in zip(response_payload["drafts"], batch.drafts):
+            if "question_data" in draft:
+                rendered.update(question_data=draft["question_data"], source_quote=draft["source_quote"])
         return Response(
             AiQuestionDraftGenerateResponseSerializer(response_payload).data
         )
@@ -2517,6 +2521,7 @@ class AiQuestionDraftApproveView(AiQuestionDraftAPIView):
                 points=data["points"],
                 skill_id=data["skill_id"],
                 choices=data["choices"],
+                **({"question_data": data["question_data"]} if "question_data" in data else {}),
             )
         except DjangoValidationError as exc:
             return _ai_draft_error_response(exc)

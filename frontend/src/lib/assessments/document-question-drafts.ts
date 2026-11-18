@@ -14,7 +14,7 @@ import { validateMutationOrigin } from "@/lib/auth/origin";
 import { authJsonResponse } from "@/lib/auth/responses";
 
 const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
-const DOCUMENT_FIELDS = new Set(["file", "skill_id", "difficulty", "count"]);
+const DOCUMENT_FIELDS = new Set(["file", "skill_id", "difficulty", "count", "question_type"]);
 const DOCUMENT_ERROR_STATUSES = new Set([400, 409, 429, 502, 503]);
 const DOCUMENT_SUCCESS_STATUSES = new Set([200]);
 
@@ -29,6 +29,7 @@ const DOCUMENT_MIME_TYPES = {
 type DocumentExtension = keyof typeof DOCUMENT_MIME_TYPES;
 
 interface ParsedDocumentForm {
+  questionType?: import("./types").QuestionType;
   body: FormData;
   skillId: number;
   difficulty: AiQuestionDraftDifficulty;
@@ -182,6 +183,11 @@ async function parseDocumentForm(request: Request): Promise<DocumentFormResult> 
   const count = parsedCount as AiQuestionDraftCount;
 
   const body = new FormData();
+  const questionType = values.get("question_type");
+  if (questionType !== undefined) {
+    if (typeof questionType !== "string" || !["MCQ", "TRUE_FALSE", "SHORT_ANSWER", "ENUMERATION", "ESSAY"].includes(questionType)) return invalidRequest();
+    body.set("question_type", questionType);
+  }
   body.set("file", file, file.name);
   body.set("skill_id", String(skillId));
   body.set("difficulty", parsedDifficulty);
@@ -189,7 +195,8 @@ async function parseDocumentForm(request: Request): Promise<DocumentFormResult> 
 
   return {
     ok: true,
-    value: { body, skillId, difficulty: parsedDifficulty, count },
+    value: { body, skillId, difficulty: parsedDifficulty, count,
+      ...(questionType ? { questionType: questionType as import("./types").QuestionType } : {}) },
   };
 }
 
@@ -214,6 +221,7 @@ export async function handleDocumentQuestionDraftGeneration(
     body,
     parseSuccess: (value) =>
       parseDocumentQuestionDraftGenerateResult(value, {
+        questionType: parsed.value.questionType,
         skillId,
         difficulty,
         count,
