@@ -39,6 +39,8 @@ type ScheduleAvailability =
   | "upcoming"
   | "available"
   | "due-soon"
+  | "late"
+  | "timer-expired"
   | "deadline-passed";
 
 function scheduleAvailability(
@@ -54,7 +56,8 @@ function scheduleAvailability(
     return "upcoming";
   }
   if (assignment.due_at && now >= Date.parse(assignment.due_at)) {
-    return "deadline-passed";
+    if (assignment.allow_late_submissions && assignment.attempt_expires_at && now >= Date.parse(assignment.attempt_expires_at)) return "timer-expired";
+    return assignment.allow_late_submissions ? "late" : "deadline-passed";
   }
   const dueAt = assignment.due_at ? Date.parse(assignment.due_at) : NaN;
   if (Number.isFinite(dueAt) && dueAt > now && dueAt - now <= DUE_SOON_WINDOW_MS) {
@@ -93,6 +96,13 @@ function AssignmentStatusBadge({
     dataStatus = "CLOSED";
     className =
       "border-slate-300 bg-slate-100 font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200";
+  } else if (assessmentStatus === "PUBLISHED" && availability === "timer-expired") {
+    label = "Time limit reached";
+    dataStatus = "EXPIRED";
+  } else if (assessmentStatus === "PUBLISHED" && availability === "late") {
+    label = "Late";
+    dataStatus = "LATE";
+    className = "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200";
   } else if (assessmentStatus === "PUBLISHED" && availability === "upcoming") {
     label = "Upcoming";
     dataStatus = "UPCOMING";
@@ -160,7 +170,7 @@ function StudentAssignmentRecord({
   const canStart =
     !assignment.is_submitted &&
     assignment.assessment_status === "PUBLISHED" &&
-    (availability === "unscheduled" || availability === "available" || availability === "due-soon");
+    (availability === "unscheduled" || availability === "available" || availability === "due-soon" || availability === "late");
   const actionLabel = assignment.is_submitted
     ? assignment.result_available ? "View result" : "View details"
     : canStart ? "Start assessment" : "View details";
@@ -305,7 +315,8 @@ export function StudentAssignmentList() {
           continue; // Upcoming wins; no warning transition before opening.
         }
         const dueAt = assignment.due_at ? Date.parse(assignment.due_at) : NaN;
-        for (const boundary of [dueAt - DUE_SOON_WINDOW_MS, dueAt]) {
+        const attemptExpiry = assignment.allow_late_submissions && assignment.attempt_expires_at ? Date.parse(assignment.attempt_expires_at) : NaN;
+        for (const boundary of [dueAt - DUE_SOON_WINDOW_MS, dueAt, attemptExpiry]) {
           if (Number.isFinite(boundary) && boundary > now) next = Math.min(next, boundary);
         }
       }

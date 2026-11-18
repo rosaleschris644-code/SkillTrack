@@ -70,6 +70,7 @@ export function AssignStudentForm({
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [availableFrom, setAvailableFrom] = useState("");
   const [dueAt, setDueAt] = useState("");
+  const [allowLate, setAllowLate] = useState(false);
   const [availableFromError, setAvailableFromError] = useState<string | null>(
     null,
   );
@@ -160,6 +161,7 @@ export function AssignStudentForm({
 
             onAssign({
               student_id: studentId,
+              ...(allowLate ? { allow_late_submissions: true } : {}),
               ...(parsedAvailableFrom
                 ? { available_from: parsedAvailableFrom.toISOString() }
                 : {}),
@@ -187,6 +189,7 @@ export function AssignStudentForm({
               ))}
             </select>
           </div>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allowLate} disabled={controlsDisabled} onChange={(event) => setAllowLate(event.target.checked)} />Allow Late Submissions</label>
           <div>
             <p id={timezoneHelpId} className="text-sm text-muted-foreground">
               Schedule times use your current local timezone.

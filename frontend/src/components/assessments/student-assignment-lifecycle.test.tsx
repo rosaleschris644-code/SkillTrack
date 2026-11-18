@@ -41,6 +41,34 @@ beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(NOW);
 });
 
+it.each(["PUBLISHED", "CLOSED", "ARCHIVED"] as const)("only offers overdue late work while %s permits it", async (status) => {
+  mocks.loadAssignedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [{
+    ...assignment(1, status, false, { available_from: null, due_at: "2026-10-01T12:00:00Z" }),
+    allow_late_submissions: true,
+  }] });
+  render(<StudentAssignmentList />);
+  if (status === "PUBLISHED") {
+    expect(await screen.findByText("Late")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Start assessment/i })).toBeInTheDocument();
+  } else {
+    // An unsubmitted archived assignment may be intentionally hidden.
+    await act(async () => {});
+    expect(screen.queryByRole("link", { name: /Start assessment/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Late")).not.toBeInTheDocument();
+  }
+});
+
+it("does not advertise late submission after the current attempt timer expires", async () => {
+  mocks.loadAssignedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [{
+    ...assignment(1, "PUBLISHED", false, { available_from: null, due_at: "2026-10-01T12:00:00Z" }),
+    allow_late_submissions: true, attempt_expires_at: "2026-10-02T11:00:00Z",
+  }] });
+  render(<StudentAssignmentList />);
+  expect(await screen.findByText("Time limit reached")).toBeInTheDocument();
+  expect(screen.queryByText("Late")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Start assessment/i })).not.toBeInTheDocument();
+});
+
 afterEach(() => vi.restoreAllMocks());
 
 function recordContaining(element: HTMLElement): HTMLElement {

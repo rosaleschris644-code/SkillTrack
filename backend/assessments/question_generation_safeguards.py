@@ -132,7 +132,7 @@ class LocalSafeguards:
     def enter(self, teacher_id, assessment_id, operation, *, limit, window):
         if (type(teacher_id) is not int or teacher_id <= 0
                 or type(assessment_id) is not int or assessment_id <= 0
-                or operation not in ("topic", "document")):
+                or operation not in ("topic", "document", "recommendation")):
             raise ValueError("Invalid generation admission context.")
         teacher = hmac.new(self._salt, str(teacher_id).encode(), hashlib.sha256).digest()
         key = (teacher, assessment_id, operation)

@@ -1136,7 +1136,10 @@ export function assignStudentToAssessment(
 ): Promise<TeacherAssignmentResult<TeacherAssignmentListItem>> {
   return requestTeacherAssignment(
     `/api/assessments/${assessmentId}/assignments`,
-    parseTeacherAssignmentListItem,
+    (value) => {
+      const parsed = parseTeacherAssignmentListItem(value);
+      return parsed && (parsed.allow_late_submissions ?? false) === (input.allow_late_submissions ?? false) ? parsed : null;
+    },
     { method: "POST", body: input, signal },
   );
 }

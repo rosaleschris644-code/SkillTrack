@@ -618,6 +618,7 @@ class AssessmentClassAssignment(models.Model):
     roster_reference_date = models.DateField()
     available_from = models.DateTimeField(null=True, blank=True)
     due_at = models.DateTimeField(null=True, blank=True)
+    allow_late_submissions = models.BooleanField(default=False)
     academic_year_id_snapshot = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
     academic_year_name_snapshot = models.CharField(max_length=200)
     section_id_snapshot = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
@@ -629,7 +630,7 @@ class AssessmentClassAssignment(models.Model):
 
     immutable_fields = {
         "assessment", "assessment_id", "teaching_class", "teaching_class_id", "assigned_by", "assigned_by_id",
-        "created_at", "roster_reference_date", "available_from", "due_at",
+        "created_at", "roster_reference_date", "available_from", "due_at", "allow_late_submissions",
         "academic_year_id_snapshot", "academic_year_name_snapshot", "section_id_snapshot", "section_name_snapshot",
         "grade_level_id_snapshot", "grade_level_name_snapshot", "subject_id_snapshot", "subject_name_snapshot",
     }
@@ -729,6 +730,7 @@ class StudentAssessmentAssignment(models.Model):
     )
     available_from = models.DateTimeField(null=True, blank=True)
     due_at = models.DateTimeField(null=True, blank=True)
+    allow_late_submissions = models.BooleanField(default=False)
     started_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     assigned_at = models.DateTimeField(auto_now_add=True)
@@ -1218,6 +1220,8 @@ class ResultRecommendation(models.Model):
 
     class Source(models.TextChoices):
         GEMINI = "GEMINI", "Gemini"
+        GROQ = "GROQ", "Groq"
+        CEREBRAS = "CEREBRAS", "Cerebras"
         RULE_BASED = "RULE_BASED", "Rule-based"
 
     submission = models.OneToOneField(

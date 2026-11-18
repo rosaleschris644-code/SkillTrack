@@ -11,7 +11,7 @@ import { parseClassAssignmentInput, type ClassAssignmentInput } from "@/lib/asse
 
 type ClassesState = { kind: "loading" } | { kind: "error"; message: string }
   | { kind: "ready"; data: TeacherMyClassesPage };
-type Selection = { item: TeacherMyClass; opens: string; deadline: string };
+type Selection = { item: TeacherMyClass; opens: string; deadline: string; allowLate: boolean };
 
 function loadError(status: number) {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -96,19 +96,19 @@ export function AssignClassesForm({ assignmentDisabled, disabledReason, controls
     setConfirmation(null); setSelectionError(null);
     setSelected((entries) => entries.some((entry) => entry.item.id === item.id)
       ? entries.filter((entry) => entry.item.id !== item.id)
-      : entries.length < 50 ? [...entries, { item, opens: "", deadline: "" }] : entries);
+      : entries.length < 50 ? [...entries, { item, opens: "", deadline: "", allowLate: false }] : entries);
   }
   function buildInput(): ClassAssignmentInput | null {
     if (controlsDisabled || assignmentDisabled || state.kind !== "ready" || !metadataReady.current) return null;
     if (selected.length < 1 || selected.length > 50) { setSelectionError("Select between 1 and 50 classes."); return null; }
     const invalid: Record<number, string> = {};
-    const classes = selected.map(({ item, opens, deadline }) => {
+    const classes = selected.map(({ item, opens, deadline, allowLate }) => {
       const start = opens ? parseLocalDateTime(opens) : null;
       const end = deadline ? parseLocalDateTime(deadline) : null;
       if (item.teacher_assignment.status !== "CURRENT" || !item.roster_available) invalid[item.id] = "This class is currently unavailable. Remove it from the selection.";
       else if ((opens && !start) || (deadline && !end)) invalid[item.id] = "Enter a valid local date and time.";
       else if (start && end && start >= end) invalid[item.id] = "The deadline must be after the opening time.";
-      return { teaching_class_id: item.id, available_from: start?.toISOString() ?? null, due_at: end?.toISOString() ?? null };
+      return { teaching_class_id: item.id, available_from: start?.toISOString() ?? null, due_at: end?.toISOString() ?? null, ...(allowLate ? { allow_late_submissions: true } : {}) };
     });
     setErrors(invalid);
     if (Object.keys(invalid).length) return null;
@@ -175,12 +175,13 @@ export function AssignClassesForm({ assignmentDisabled, disabledReason, controls
           <p id={`${id}-timezone`} className="text-sm text-muted-foreground">Times use your device&apos;s local timezone. Empty fields add no explicit scheduling restriction.</p>
           <fieldset disabled={controlsDisabled} className="min-w-0 space-y-4">
             <legend className="sr-only">Selected class schedules</legend>
-            {selected.map(({ item, opens, deadline }) => <div key={item.id} className="min-w-0 rounded-xl border border-border p-4">
+            {selected.map(({ item, opens, deadline, allowLate }) => <div key={item.id} className="min-w-0 rounded-xl border border-border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="min-w-0 break-words font-semibold">{item.section.name} — {item.subject.name}</h3><Button type="button" variant="outline" onClick={() => select(item)} aria-label={`Remove ${item.section.name} from selection`}>Remove</Button></div>
               <div className="mt-3 grid min-w-0 gap-4 sm:grid-cols-2">
                 <div className="min-w-0"><Label htmlFor={`${id}-${item.id}-opens`}>Opens at — {item.section.name} (optional)</Label><Input id={`${id}-${item.id}-opens`} type="datetime-local" step="1" value={opens} className="mt-2 w-full min-w-0" aria-describedby={`${id}-timezone${errors[item.id] ? ` ${id}-${item.id}-error` : ""}`} aria-invalid={!!errors[item.id]} onChange={(event) => updateSchedule(item.id, "opens", event.target.value)} /></div>
                 <div className="min-w-0"><Label htmlFor={`${id}-${item.id}-deadline`}>Deadline — {item.section.name} (optional)</Label><Input id={`${id}-${item.id}-deadline`} type="datetime-local" step="1" value={deadline} className="mt-2 w-full min-w-0" aria-describedby={`${id}-timezone${errors[item.id] ? ` ${id}-${item.id}-error` : ""}`} aria-invalid={!!errors[item.id]} onChange={(event) => updateSchedule(item.id, "deadline", event.target.value)} /></div>
               </div>
+              <label className="mt-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allowLate} aria-label={`Allow Late Submissions — ${item.section.name}`} onChange={(event) => { setSelected((entries) => entries.map((entry) => entry.item.id === item.id ? { ...entry, allowLate: event.target.checked } : entry)); setConfirmation(null); }} />Allow Late Submissions</label>
               {errors[item.id] ? <p id={`${id}-${item.id}-error`} role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{errors[item.id]}</p> : null}
             </div>)}
           </fieldset>

@@ -770,7 +770,7 @@ def close_assessment(assessment_id, actor) -> Assessment:
                     for_update=True,
                 )
                 effective_cutoff = calculate_effective_assignment_cutoff(
-                    due_at=assignment.due_at,
+                    due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions,
                     expires_at=attempt.expires_at,
                 )
                 if (
@@ -1408,6 +1408,7 @@ class StudentAssessmentTimingSnapshot:
     effective_cutoff: datetime | None
     server_now: datetime
     pre_start: dict | None = None
+    allow_late_submissions: bool = False
 
 
 def enforce_assignment_availability(assignment, *, at=None) -> None:
@@ -1418,7 +1419,7 @@ def enforce_assignment_availability(assignment, *, at=None) -> None:
             ASSIGNMENT_NOT_OPEN_MESSAGE,
             code=ASSIGNMENT_NOT_OPEN_CODE,
         )
-    if assignment.due_at and current_time >= assignment.due_at:
+    if assignment.due_at and not assignment.allow_late_submissions and current_time >= assignment.due_at:
         raise ValidationError(
             ASSIGNMENT_DEADLINE_PASSED_MESSAGE,
             code=ASSIGNMENT_DEADLINE_PASSED_CODE,
@@ -1432,9 +1433,9 @@ def calculate_duration_expiry(started_at, duration_minutes):
     return started_at + timedelta(minutes=duration_minutes)
 
 
-def calculate_effective_assignment_cutoff(*, due_at=None, expires_at=None):
+def calculate_effective_assignment_cutoff(*, due_at=None, expires_at=None, allow_late_submissions=False):
     """Return the earliest configured assignment cutoff, if one exists."""
-    cutoffs = [value for value in (due_at, expires_at) if value is not None]
+    cutoffs = [value for value in (None if allow_late_submissions else due_at, expires_at) if value is not None]
     return min(cutoffs) if cutoffs else None
 
 
@@ -1442,7 +1443,7 @@ def _initial_attempt_status(assignment, *, at=None):
     """Return attempt 1's compatibility state from authoritative legacy data."""
     current_time = at
     effective_cutoff = calculate_effective_assignment_cutoff(
-        due_at=assignment.due_at,
+        due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions,
         expires_at=assignment.expires_at,
     )
     if (
@@ -1727,7 +1728,7 @@ def enforce_assignment_access(assignment, *, at=None) -> None:
         )
 
     effective_cutoff = calculate_effective_assignment_cutoff(
-        due_at=assignment.due_at,
+        due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions,
         expires_at=assignment.expires_at,
     )
     if effective_cutoff and current_time >= effective_cutoff:
@@ -1746,7 +1747,7 @@ def build_student_assessment_timing_snapshot(
     """Describe one assignment's timing using an authoritative server time."""
     server_now = at or timezone.now()
     effective_cutoff = calculate_effective_assignment_cutoff(
-        due_at=assignment.due_at,
+        due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions,
         expires_at=assignment.expires_at,
     )
 
@@ -1754,7 +1755,7 @@ def build_student_assessment_timing_snapshot(
     if not is_submitted:
         if assignment.available_from and server_now < assignment.available_from:
             availability_code = ASSIGNMENT_NOT_OPEN_CODE
-        elif assignment.due_at and server_now >= assignment.due_at:
+        elif assignment.due_at and not assignment.allow_late_submissions and server_now >= assignment.due_at:
             availability_code = ASSIGNMENT_DEADLINE_PASSED_CODE
 
     if is_submitted:
@@ -1780,6 +1781,7 @@ def build_student_assessment_timing_snapshot(
         expires_at=assignment.expires_at,
         effective_cutoff=effective_cutoff,
         server_now=server_now,
+        allow_late_submissions=assignment.allow_late_submissions,
     )
 
 
@@ -1964,7 +1966,7 @@ def finalize_expired_assessment_attempt(assignment_id, student) -> Submission:
             )
 
         effective_cutoff = calculate_effective_assignment_cutoff(
-            due_at=assignment.due_at,
+            due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions,
             expires_at=attempt.expires_at,
         )
         if effective_cutoff is None or timezone.now() < effective_cutoff:
@@ -2481,7 +2483,7 @@ def _owned_assessment(assessment_id, actor, *, for_update=False):
 def _effective_attempt_status(assignment, attempt, *, at=None):
     current_time = at or timezone.now()
     effective_cutoff = calculate_effective_assignment_cutoff(
-        due_at=assignment.due_at,
+        due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions,
         expires_at=attempt.expires_at,
     )
     if (
@@ -2704,6 +2706,7 @@ def assign_student(
     *,
     available_from=None,
     due_at=None,
+    allow_late_submissions=False,
 ) -> StudentAssessmentAssignment:
     """Assign one active, eligible student to one of the actor's own assessments.
 
@@ -2755,6 +2758,7 @@ def assign_student(
             student=student,
             available_from=available_from,
             due_at=due_at,
+            allow_late_submissions=allow_late_submissions,
         )
         try:
             assignment.full_clean()
@@ -2789,12 +2793,14 @@ def _class_assignment_request(classes):
         raise invalid
     seen = set()
     for item in classes:
-        if not isinstance(item, dict) or set(item) - {"teaching_class_id", "available_from", "due_at"}:
+        if not isinstance(item, dict) or set(item) - {"teaching_class_id", "available_from", "due_at", "allow_late_submissions"}:
             raise invalid
         pk = item.get("teaching_class_id")
         if type(pk) is not int or not 1 <= pk <= 9007199254740991 or pk in seen:
             raise invalid
         seen.add(pk)
+        if type(item.get("allow_late_submissions", False)) is not bool:
+            raise ClassAssignmentError("class_assignment.invalid_request", "Provide a valid late submission policy.", 400)
         for key in ("available_from", "due_at"):
             value = item.get(key)
             if value is not None and (not isinstance(value, datetime) or timezone.is_naive(value)):
@@ -2904,16 +2910,18 @@ def assign_assessment_classes(assessment_id, actor, classes):
                 context = AssessmentClassAssignment.objects.create(
                     assessment=assessment, teaching_class=item, assigned_by=teacher,
                     roster_reference_date=as_of, available_from=schedule.get("available_from"), due_at=schedule.get("due_at"),
+                    allow_late_submissions=schedule.get("allow_late_submissions", False),
                 )
                 for student_id in recipients[item.pk]:
                     recipient = StudentAssessmentAssignment.objects.create(
                         assessment=assessment, student_id=student_id, class_assignment=context,
                         available_from=context.available_from, due_at=context.due_at,
+                        allow_late_submissions=context.allow_late_submissions,
                     )
                     attempt = ensure_initial_assessment_attempt(recipient)
                     notification_sources.append((recipient, attempt, True))
                 created.append({"class_assignment_id": context.pk, "teaching_class_id": item.pk,
-                                "recipient_count": len(recipients[item.pk]), "available_from": context.available_from, "due_at": context.due_at})
+                                "recipient_count": len(recipients[item.pk]), "available_from": context.available_from, "due_at": context.due_at, "allow_late_submissions": context.allow_late_submissions})
             result = {"assessment_id": assessment.pk, "roster_reference_date": as_of,
                       "class_assignments_created": len(created), "student_assignments_created": len(claimed), "classes": created}
     except (IntegrityError, ValidationError):
@@ -3726,6 +3734,7 @@ def _dashboard_result_assignments(assignments, at):
         _submitted=Exists(current_submission),
         _pending=Exists(current_submission.filter(status=Submission.Status.SUBMITTED)),
         _cutoff=Case(
+            When(allow_late_submissions=True, then=F("_expires")),
             When(due_at__isnull=True, then=F("_expires")),
             When(_expires__isnull=True, then=F("due_at")),
             default=Least("due_at", "_expires"),
@@ -3863,7 +3872,7 @@ def get_student_dashboard_summary(student) -> dict:
             or (item.attempt_id is None and current.attempt_number == 1)]
         current_submission = max(current_submissions, key=lambda item: (item.submitted_at, item.pk), default=None)
         cutoff = calculate_effective_assignment_cutoff(
-            due_at=assignment.due_at, expires_at=current.expires_at,
+            due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions, expires_at=current.expires_at,
         )
         if (
             current_submission is None
@@ -3968,7 +3977,7 @@ def _teacher_dashboard_analytics(actor):
             continue
         if official.pk != assignment._official_id:
             continue
-        cutoff = calculate_effective_assignment_cutoff(due_at=assignment.due_at, expires_at=current.expires_at)
+        cutoff = calculate_effective_assignment_cutoff(due_at=assignment.due_at, allow_late_submissions=assignment.allow_late_submissions, expires_at=current.expires_at)
         if (current_submission is None and assignment.assessment.duration_minutes is not None
             and current.started_at is not None and current.expires_at is not None
             and cutoff is not None and at >= cutoff):

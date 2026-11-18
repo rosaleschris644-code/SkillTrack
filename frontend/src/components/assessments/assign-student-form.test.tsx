@@ -31,6 +31,16 @@ function renderForm(onAssign = vi.fn()) {
 }
 
 describe("AssignStudentForm scheduling", () => {
+  it("defaults late submissions off and explicitly sends opt-in", async () => {
+    const user = userEvent.setup();
+    const onAssign = renderForm();
+    const checkbox = screen.getByRole("checkbox", { name: "Allow Late Submissions" });
+    expect(checkbox).not.toBeChecked();
+    await user.selectOptions(screen.getByLabelText("Student"), "31");
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "Assign student" }));
+    expect(onAssign).toHaveBeenCalledWith({ student_id: 31, allow_late_submissions: true });
+  });
   it("rejects malformed and impossible local date-time values", () => {
     expect(parseLocalDateTime("not-a-date")).toBeNull();
     expect(parseLocalDateTime("2026-02-30T09:00")).toBeNull();

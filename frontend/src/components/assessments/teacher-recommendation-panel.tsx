@@ -70,7 +70,7 @@ function actionErrorMessage(
 }
 
 function sourceLabel(source: TeacherRecommendation["source"]): string {
-  return source === "GEMINI" ? "Gemini" : "Rule-based fallback";
+  return { GEMINI: "Gemini", GROQ: "Groq", CEREBRAS: "Cerebras", RULE_BASED: "Rule-based fallback" }[source];
 }
 
 interface EditableContent {

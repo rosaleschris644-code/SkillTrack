@@ -99,6 +99,23 @@ async def generate_question_batch(request: GenerationRequest) -> GeneratedQuesti
     """
     if not isinstance(request, GenerationRequest):
         raise ValueError("Invalid question generation input.")
+
+    def validate(candidate):
+        try:
+            return validate_question_draft_batch(candidate, expected_count=request.count)
+        except AiQuestionDraftContentError:
+            raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
+
+    source, drafts = await generate_validated_content(request.prompt, validate)
+    return GeneratedQuestionBatch(source=source, drafts=drafts)
+
+
+async def generate_validated_content(prompt, validate):
+    """Shared bounded transport/failover; caller owns domain output validation.
+
+    Validators translate only known untrusted-output errors to ProviderFailure.
+    Input, permission, programming errors and cancellation propagate unchanged.
+    """
     configs, limits = _configuration()
     loop = asyncio.get_running_loop()
     deadline = loop.time() + limits.overall_seconds
@@ -116,19 +133,16 @@ async def generate_question_batch(request: GenerationRequest) -> GeneratedQuesti
             safeguards.record("attempts", config.provider)
             async with asyncio.timeout(min(config.timeout_seconds, remaining)):
                 raw = await QuestionProviderAdapter(config).generate(
-                    prompt=request.prompt, limits=limits,
+                    prompt=prompt, limits=limits,
                     timeout_seconds=min(config.timeout_seconds, remaining),
                 )
             candidate = parse_provider_json(raw)
-            try:
-                drafts = validate_question_draft_batch(candidate, expected_count=request.count)
-            except AiQuestionDraftContentError:
-                raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
+            content = validate(candidate)
             # Include parsing/validation in the acceptance deadline too.
             if loop.time() >= deadline:
                 raise QuestionGenerationUnavailable(failures, deadline_exhausted=True)
             safeguards.record("validated_successes", config.provider)
-            return GeneratedQuestionBatch(source=config.provider, drafts=drafts)
+            return config.provider, content
         except TimeoutError:
             reason = FailureReason.TIMEOUT
         except ProviderFailure as exc:

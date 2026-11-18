@@ -100,7 +100,7 @@ def _reason(assessment, assignment, attempt, *, submitted, at):
         if (attempt.status != StudentAssessmentAttempt.Status.ACTIVE or attempt.started_at is None
                 or attempt.expires_at is None or attempt.started_at > at):
             return "assignment.not_started"
-        cutoff = calculate_effective_assignment_cutoff(due_at=assignment.due_at, expires_at=attempt.expires_at)
+        cutoff = calculate_effective_assignment_cutoff(due_at=assignment.due_at, expires_at=attempt.expires_at, allow_late_submissions=assignment.allow_late_submissions)
         if at >= cutoff:
             return "assignment.expired"
     return None

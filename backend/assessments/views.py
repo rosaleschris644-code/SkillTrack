@@ -973,6 +973,7 @@ class TeacherAssignmentListCreateView(APIView):
                 serializer.validated_data["student_id"],
                 available_from=serializer.validated_data.get("available_from"),
                 due_at=serializer.validated_data.get("due_at"),
+                allow_late_submissions=serializer.validated_data.get("allow_late_submissions", False),
             )
         except DjangoValidationError as exc:
             return _assignment_error_response(exc)
@@ -1830,6 +1831,7 @@ class StudentAssignedAssessmentListView(StudentDeliveryAPIView):
                 if attempts
                 else current_assessment_attempt(assignment)
             )
+            assignment.attempt_expires_at = attempt.expires_at
             submission = current_submission_for_assignment(
                 assignment,
                 attempt=attempt,

@@ -20,6 +20,10 @@ from .recommendation_content import validate_generated_recommendation_content
 from .recommendation_content import validate_recommendation_content
 from .services import _percentage_for
 from .services import compute_skill_breakdown
+from .question_generation import generate_validated_content, QuestionGenerationUnavailable
+from .question_generation_providers import FailureReason, ProviderFailure
+from .question_generation_runtime import run_generation_sync, GenerationCapacityUnavailable
+from . import question_generation_safeguards as safeguards
 
 logger = logging.getLogger(__name__)
 
@@ -219,13 +223,38 @@ def generate_with_gemini(generation_input):
 def generate_recommendation_content(submission):
     """Generate recommendation content for one submission.
 
-    Tries Gemini exactly once when configured; falls back to the
-    deterministic rule-based provider on any failure. Returns
+    With AI_QUESTION_MULTI_PROVIDER_ENABLED, share bounded sequential providers
+    and process-local safeguards with question generation. Otherwise preserve
+    the legacy Gemini path. Provider exhaustion uses deterministic templates.
+    Returns
     ``(content, source)`` where ``source`` is a
     ``ResultRecommendation.Source`` value that always honestly reflects
     which path actually produced the returned content.
     """
     generation_input = build_generation_input(submission)
+
+    if safeguards.enabled():
+        # No assessment title, learner/parent identity, answers or request data.
+        context = {key: generation_input[key] for key in ("overall_result", "skills")}
+        prompt = f"{GEMINI_PROMPT_INSTRUCTIONS}\n\nResult data:\n{json.dumps(context)}"
+        assessment = submission.assignment.assessment
+        try:
+            with safeguards.generation_request_guard(
+                assessment.created_by_id, assessment.pk, "recommendation",
+            ):
+                try:
+                    source, content = run_generation_sync(_generate_multi_provider, prompt)
+                    return content, ResultRecommendation.Source(source.value)
+                except (QuestionGenerationUnavailable, GenerationCapacityUnavailable):
+                    pass  # Only known provider exhaustion/capacity uses templates.
+        except safeguards.GenerationRequestRejected as exc:
+            from rest_framework.exceptions import Throttled
+
+            raise Throttled(
+                wait=exc.retry_after,
+                detail="Recommendation generation is busy. Please try again later.",
+            ) from None
+        return generate_rule_based(generation_input), ResultRecommendation.Source.RULE_BASED
 
     gemini_content = generate_with_gemini(generation_input)
     if gemini_content is not None:
@@ -235,3 +264,13 @@ def generate_recommendation_content(submission):
         generate_rule_based(generation_input),
         ResultRecommendation.Source.RULE_BASED,
     )
+
+
+async def _generate_multi_provider(prompt):
+    def validate(candidate):
+        try:
+            return validate_generated_recommendation_content(candidate)
+        except RecommendationContentError:
+            raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
+
+    return await generate_validated_content(prompt, validate)

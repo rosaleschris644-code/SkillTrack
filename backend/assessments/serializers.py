@@ -1023,6 +1023,7 @@ class StudentAssessmentDetailSerializer(serializers.ModelSerializer):
 
 
 class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
+    attempt_expires_at = serializers.DateTimeField(read_only=True, allow_null=True)
     assessment_id = serializers.IntegerField(read_only=True)
     assessment_title = serializers.CharField(
         source="assessment.title",
@@ -1047,6 +1048,8 @@ class StudentAssignmentListItemSerializer(serializers.ModelSerializer):
             "assessment_status",
             "available_from",
             "due_at",
+            "allow_late_submissions",
+            "attempt_expires_at",
             "assigned_at",
             "is_submitted",
             "submitted_at",
@@ -1119,8 +1122,16 @@ class StudentPreStartSerializer(serializers.Serializer):
 
 
 class StudentAssessmentTimingSerializer(serializers.Serializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Preserve the strict legacy timing contract while the policy is OFF.
+        if not data.get("allow_late_submissions", False):
+            data.pop("allow_late_submissions", None)
+        return data
+
     pre_start = StudentPreStartSerializer(read_only=True, allow_null=True)
     status = serializers.CharField(read_only=True)
+    allow_late_submissions = serializers.BooleanField(read_only=True)
     availability_code = serializers.CharField(
         allow_null=True,
         read_only=True,
@@ -1179,6 +1190,7 @@ class TeacherAssignmentListItemSerializer(serializers.ModelSerializer):
             "student_last_name",
             "available_from",
             "due_at",
+            "allow_late_submissions",
             "assigned_at",
             "is_submitted",
             "has_submission_history",
@@ -1223,6 +1235,7 @@ class ExplicitTimezoneDateTimeField(serializers.DateTimeField):
 
 
 class AssignStudentInputSerializer(serializers.Serializer):
+    allow_late_submissions = StrictBooleanField(required=False, default=False)
     student_id = serializers.IntegerField(min_value=1)
     available_from = ExplicitTimezoneDateTimeField(
         required=False,
@@ -1244,6 +1257,7 @@ class AssignStudentInputSerializer(serializers.Serializer):
 
 
 class ClassAssignmentScheduleInputSerializer(ExactFieldsSerializer):
+    allow_late_submissions = StrictBooleanField(required=False, default=False)
     teaching_class_id = StrictPositiveIntegerField(max_value=9007199254740991)
     available_from = ExplicitTimezoneDateTimeField(required=False, allow_null=True)
     due_at = ExplicitTimezoneDateTimeField(required=False, allow_null=True)
@@ -1265,6 +1279,14 @@ class ClassAssignmentInputSerializer(ExactFieldsSerializer):
 
 
 class CreatedClassAssignmentSerializer(serializers.Serializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Old clients require the exact default-OFF class receipt shape.
+        if not data.get("allow_late_submissions", False):
+            data.pop("allow_late_submissions", None)
+        return data
+
+    allow_late_submissions = serializers.BooleanField(read_only=True)
     class_assignment_id = serializers.IntegerField(read_only=True)
     teaching_class_id = serializers.IntegerField(read_only=True)
     recipient_count = serializers.IntegerField(read_only=True)

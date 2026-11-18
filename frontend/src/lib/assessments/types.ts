@@ -297,6 +297,8 @@ export interface AssessmentDetail {
 }
 
 export interface StudentAssignmentListItem {
+  attempt_expires_at?: string | null;
+  allow_late_submissions?: boolean;
   id: number;
   assessment_id: number;
   assessment_title: string;
@@ -578,6 +580,7 @@ export interface AssignableAssessmentListItem {
 }
 
 export interface TeacherAssignmentListItem {
+  allow_late_submissions?: boolean;
   id: number;
   student_id: number;
   student_username: string;
@@ -790,7 +793,7 @@ export const RECOMMENDATION_STATUSES = [
 
 export type RecommendationStatus = (typeof RECOMMENDATION_STATUSES)[number];
 
-export const RECOMMENDATION_SOURCES = ["GEMINI", "RULE_BASED"] as const;
+export const RECOMMENDATION_SOURCES = ["GEMINI", "GROQ", "CEREBRAS", "RULE_BASED"] as const;
 
 export type RecommendationSource = (typeof RECOMMENDATION_SOURCES)[number];
 
@@ -824,6 +827,7 @@ export interface RecommendationApiError {
 }
 
 export interface AssignStudentInput {
+  allow_late_submissions?: boolean;
   student_id: number;
   available_from?: string | null;
   due_at?: string | null;
@@ -850,6 +854,7 @@ export type StudentAssessmentTimingStatus =
   (typeof STUDENT_ASSESSMENT_TIMING_STATUSES)[number];
 
 export interface StudentAssessmentTiming {
+  allow_late_submissions?: boolean;
   pre_start?: { title: string; question_count: number; total_points: number; duration_minutes: number;
     attempts_allowed: number; instructions: string; track_focus_changes: boolean } | null;
   status: StudentAssessmentTimingStatus;
@@ -1489,7 +1494,7 @@ export function parseAssignableAssessmentList(
 export function parseTeacherAssignmentListItem(
   value: unknown,
 ): TeacherAssignmentListItem | null {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || (Object.hasOwn(value, "allow_late_submissions") && typeof value.allow_late_submissions !== "boolean")) {
     return null;
   }
 
@@ -1530,6 +1535,7 @@ export function parseTeacherAssignmentListItem(
   }
 
   return {
+    ...(Object.hasOwn(value, "allow_late_submissions") ? { allow_late_submissions: value.allow_late_submissions as boolean } : {}),
     id,
     student_id,
     student_username,
@@ -2433,8 +2439,10 @@ function isStudentAssessmentTimingStatus(
 export function parseStudentAssessmentTiming(
   value: unknown,
 ): StudentAssessmentTiming | null {
-  if (!isRecord(value) || !hasExactKeys(value, Object.hasOwn(value, "pre_start")
-    ? [...STUDENT_ASSESSMENT_TIMING_KEYS, "pre_start"] : STUDENT_ASSESSMENT_TIMING_KEYS)) {
+  if (!isRecord(value) || (Object.hasOwn(value, "allow_late_submissions") && typeof value.allow_late_submissions !== "boolean")
+    || !hasExactKeys(value, [...STUDENT_ASSESSMENT_TIMING_KEYS,
+      ...(Object.hasOwn(value, "pre_start") ? ["pre_start"] : []),
+      ...(Object.hasOwn(value, "allow_late_submissions") ? ["allow_late_submissions"] : [])])) {
     return null;
   }
 
@@ -2477,6 +2485,7 @@ export function parseStudentAssessmentTiming(
   }
 
   return {
+    ...(Object.hasOwn(value, "allow_late_submissions") ? { allow_late_submissions: value.allow_late_submissions as boolean } : {}),
     status: value.status,
     availability_code: availabilityCode,
     ...(summary !== undefined ? { pre_start: summary as StudentAssessmentTiming["pre_start"] } : {}),
@@ -2852,7 +2861,7 @@ export function parseAssessmentDuplicateResult(
 export function parseStudentAssignmentListItem(
   value: unknown,
 ): StudentAssignmentListItem | null {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || (Object.hasOwn(value, "allow_late_submissions") && typeof value.allow_late_submissions !== "boolean")) {
     return null;
   }
 
@@ -2870,6 +2879,7 @@ export function parseStudentAssignmentListItem(
   } = value;
   const parsedAvailableFrom = parseNullableIsoDateTime(available_from);
   const parsedDueAt = parseNullableIsoDateTime(due_at);
+  const parsedAttemptExpiry = Object.hasOwn(value, "attempt_expires_at") ? parseNullableIsoDateTime(value.attempt_expires_at) : undefined;
   const parsedSubmittedAt = parseNullableIsoDateTime(submitted_at);
   if (
     !isIntegerAtLeast(id, 1) ||
@@ -2878,6 +2888,7 @@ export function parseStudentAssignmentListItem(
     !isAssessmentStatus(assessment_status) ||
     parsedAvailableFrom === false ||
     parsedDueAt === false ||
+    parsedAttemptExpiry === false ||
     parsedSubmittedAt === false ||
     !hasValidScheduleOrder(parsedAvailableFrom, parsedDueAt) ||
     !isNonEmptyString(assigned_at) ||
@@ -2890,6 +2901,8 @@ export function parseStudentAssignmentListItem(
   }
 
   return {
+    ...(parsedAttemptExpiry !== undefined ? { attempt_expires_at: parsedAttemptExpiry } : {}),
+    ...(Object.hasOwn(value, "allow_late_submissions") ? { allow_late_submissions: value.allow_late_submissions as boolean } : {}),
     id,
     assessment_id,
     assessment_title,
@@ -4289,6 +4302,7 @@ export function parseAiQuestionDraftApiError(
   return { code, detail };
 }
 export interface ClassAssignmentScheduleInput {
+  allow_late_submissions?: boolean;
   teaching_class_id: number;
   available_from?: string | null;
   due_at?: string | null;
@@ -4299,6 +4313,7 @@ export interface ClassAssignmentInput {
 }
 
 export interface CreatedClassAssignment {
+  allow_late_submissions?: boolean;
   class_assignment_id: number;
   teaching_class_id: number;
   recipient_count: number;
@@ -4366,15 +4381,17 @@ export function parseClassAssignmentInput(value: unknown): ClassAssignmentInput 
   const classes: ClassAssignmentScheduleInput[] = [];
   for (const item of value.classes) {
     if (!isRecord(item) || !classAssignmentId(item.teaching_class_id)
-      || Object.keys(item).some((key) => !["teaching_class_id", "available_from", "due_at"].includes(key))
+      || Object.keys(item).some((key) => !["teaching_class_id", "available_from", "due_at", "allow_late_submissions"].includes(key))
       || ids.has(item.teaching_class_id)
       || ("available_from" in item && item.available_from === undefined)
       || ("due_at" in item && item.due_at === undefined)
+      || (Object.hasOwn(item, "allow_late_submissions") && typeof item.allow_late_submissions !== "boolean")
       || !validClassSchedule(item.available_from, item.due_at)) return null;
     ids.add(item.teaching_class_id);
     classes.push({ teaching_class_id: item.teaching_class_id,
       ...("available_from" in item ? { available_from: item.available_from as string | null } : {}),
       ...("due_at" in item ? { due_at: item.due_at as string | null } : {}),
+      ...("allow_late_submissions" in item ? { allow_late_submissions: item.allow_late_submissions as boolean } : {}),
     });
   }
   return { classes };
@@ -4399,15 +4416,16 @@ export function parseClassAssignmentSummary(
   const classes: CreatedClassAssignment[] = [];
   for (const item of value.classes) {
     if (!isRecord(item) || !hasExactKeys(item, ["class_assignment_id", "teaching_class_id",
-      "recipient_count", "available_from", "due_at"])
+      "recipient_count", "available_from", "due_at", ...(Object.hasOwn(item, "allow_late_submissions") ? ["allow_late_submissions"] : [])])
       || !classAssignmentId(item.class_assignment_id) || !classAssignmentId(item.teaching_class_id)
       || !classAssignmentId(item.recipient_count) || item.recipient_count > 2000
       || ids.has(item.teaching_class_id) || contexts.has(item.class_assignment_id)
       || item.available_from === undefined || item.due_at === undefined
+      || (Object.hasOwn(item, "allow_late_submissions") && typeof item.allow_late_submissions !== "boolean")
       || !validClassSchedule(item.available_from, item.due_at)) return null;
     if (input) {
       const requested = input.classes.find((entry) => entry.teaching_class_id === item.teaching_class_id);
-      if (!requested || ["available_from", "due_at"].some((key) => {
+      if (!requested || (item.allow_late_submissions ?? false) !== (requested.allow_late_submissions ?? false) || ["available_from", "due_at"].some((key) => {
         const field = key as "available_from" | "due_at";
         const expected = requested[field] ?? null;
         return expected === null ? item[field] !== null

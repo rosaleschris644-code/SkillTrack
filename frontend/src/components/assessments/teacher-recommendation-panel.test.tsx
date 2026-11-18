@@ -36,6 +36,7 @@ vi.mock("@/lib/assessments/client", () => ({
 
 import { TeacherRecommendationPanel } from "@/components/assessments/teacher-recommendation-panel";
 import type { TeacherRecommendation } from "@/lib/assessments/types";
+import { parseTeacherRecommendation } from "@/lib/assessments/types";
 
 const content = {
   summary: "Practise identifying evidence.",
@@ -80,6 +81,20 @@ beforeEach(() => {
 });
 
 describe("TeacherRecommendationPanel review semantics", () => {
+  it.each([ ["GROQ", "Groq"], ["CEREBRAS", "Cerebras"] ] as const)(
+    "parses %s and preserves explicit Teacher review with accurate attribution",
+    async (source, label) => {
+      const recommendation = { ...pendingRecommendation, source };
+      expect(parseTeacherRecommendation(recommendation)).toEqual(recommendation);
+      mocks.loadTeacherRecommendation.mockResolvedValue({ ok: true, status: 200, data: recommendation });
+      renderPanel();
+      expect(await screen.findByText(new RegExp(`Generated with ${label}`))).toBeInTheDocument();
+      expect(screen.getByText("Needs teacher review")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+      expect(mocks.approveRecommendation).not.toHaveBeenCalled();
+      expect(mocks.approveRecommendationWithEdits).not.toHaveBeenCalled();
+    },
+  );
   it("uses clear review wording and preserves generated content for review", async () => {
     renderPanel();
 

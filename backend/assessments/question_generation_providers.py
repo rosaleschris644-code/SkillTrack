@@ -1,4 +1,4 @@
-"""Thin, bounded REST adapters for question drafts, not grades or recommendations.
+"""Thin, bounded REST adapters for question drafts and recommendation text, not grades.
 
 No models, users, database lookups, prompt rewriting, retries, tools, or uploads.
 Only a prebuilt minimal-context prompt reaches a fixed HTTPS provider endpoint.
