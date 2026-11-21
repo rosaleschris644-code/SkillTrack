@@ -38,12 +38,15 @@ const generatedDraft = {
     { text: "Cell wall", is_correct: false },
   ],
 };
-const persistedQuestion = {
+const persistedQuestion: QuestionRecord = {
   id: 19,
+  question_type: "MCQ",
   prompt: generatedDraft.prompt,
   position: 1,
   points: 1,
   explanation: "",
+  accepted_answer_groups: [],
+  rubric_criteria: [],
   choices: generatedDraft.choices.map((choice, index) => ({
     id: 30 + index,
     position: index + 1,
@@ -613,6 +616,47 @@ describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
     expect(screen.queryByRole("button", { name: "Save to Question Bank" }))
       .not.toBeInTheDocument();
   });
+
+  it.each(["TRUE_FALSE", "SHORT_ANSWER", "ENUMERATION", "ESSAY"] as const)(
+    "uses persisted %s eligibility rather than draft metadata for Question Bank reuse",
+    async (question_type) => {
+      const question: QuestionRecord = {
+        ...persistedQuestion,
+        question_type,
+        choices: question_type === "TRUE_FALSE"
+          ? ["True", "False"].map((text, index) => ({
+              id: 30 + index, position: index + 1, text, is_correct: index === 0,
+            }))
+          : [],
+        accepted_answer_groups: question_type === "SHORT_ANSWER" || question_type === "ENUMERATION"
+          ? Array.from({ length: question_type === "ENUMERATION" ? 2 : 1 }, (_, index) => ({
+              id: 40 + index, position: index + 1,
+              alternatives: [{ id: 50 + index, text: `Expected answer ${index + 1}` }],
+            }))
+          : [],
+        rubric_criteria: question_type === "ESSAY"
+          ? [{ id: 60, position: 1, title: "Accuracy", description: "Explains the concept correctly.", max_points: 1 }]
+          : [],
+      };
+      mockGenerate.mockResolvedValue({
+        ok: true, status: 200,
+        data: { source: "GEMINI", fallback_reason: null, drafts: [generatedDraft] },
+      });
+      mockApprove.mockResolvedValue({ ok: true, status: 201, data: question });
+      const onQuestionAdded = vi.fn();
+      renderAssistant({ onQuestionAdded });
+
+      fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cell structure" } });
+      fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add to assessment" }));
+
+      await waitFor(() => expect(onQuestionAdded).toHaveBeenCalledWith(question));
+      expect(await screen.findByText(/Question Bank reuse currently supports Multiple Choice only/))
+        .toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save to Question Bank" })).not.toBeInTheDocument();
+      expect(mockSaveToBank).not.toHaveBeenCalled();
+    },
+  );
 
   it("retries a failed logical save with the same creation request id", async () => {
     mockGenerate.mockResolvedValue({
