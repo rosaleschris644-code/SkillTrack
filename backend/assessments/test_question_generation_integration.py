@@ -168,7 +168,7 @@ class GenerationServiceIntegrationTests(SimpleTestCase):
 
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
     def test_each_provider_can_succeed_using_existing_prompts(self):
-        for index, source in enumerate(("GEMINI", "GROQ", "CEREBRAS")):
+        for index, source in enumerate(("GEMINI", "GROQ", "CLOUDFLARE")):
             for mode in ("topic", "document"):
                 attempts = [ProviderFailure(FailureReason.TIMEOUT) for _ in range(index)]
                 attempts.append(json.dumps(VALID_BATCH))
@@ -202,10 +202,10 @@ class GenerationServiceIntegrationTests(SimpleTestCase):
     def test_invalid_json_and_schema_are_rejected_before_backup_success(self):
         call = AsyncMock(side_effect=["private malformed JSON", '{"drafts":[]}', json.dumps(VALID_BATCH)])
         with patch.object(QuestionProviderAdapter, "generate", call):
-            self.assertEqual(generate_question_drafts(**TOPIC)[1], "CEREBRAS")
+            self.assertEqual(generate_question_drafts(**TOPIC)[1], "CLOUDFLARE")
         self.assertEqual(call.await_count, 3)
 
-    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, GEMINI_API_KEY="", GROQ_API_KEY="", CEREBRAS_API_KEY="")
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, GEMINI_API_KEY="", GROQ_API_KEY="", CLOUDFLARE_API_TOKEN="")
     def test_unconfigured_exhaustion_has_safe_legacy_category(self):
         self.assertEqual(generate_question_drafts(**TOPIC)[1:], ("RULE_BASED", "provider_not_configured"))
         with self.assertRaises(DocumentQuestionDraftGenerationError) as raised:

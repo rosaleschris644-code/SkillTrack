@@ -1,4 +1,4 @@
-"""Advisory Gemini suggestions for pending Essay rubric grading.
+"""Advisory AI suggestions for pending Essay rubric grading.
 
 This module never writes grading state. The Teacher remains the sole authority
 and must use the existing manual review endpoint to finalize any score.
@@ -18,6 +18,10 @@ from .models import StudentAnswer
 from .models import Submission
 from .services import GRADING_INVALID_TRANSITION_CODE
 from .services import GRADING_INVALID_TRANSITION_MESSAGE
+from .question_generation import generate_validated_content, QuestionGenerationUnavailable
+from .question_generation_providers import FailureReason, ProviderFailure
+from .question_generation_runtime import run_generation_sync, GenerationCapacityUnavailable
+from . import question_generation_safeguards as safeguards
 
 logger = logging.getLogger(__name__)
 
@@ -196,32 +200,8 @@ def _parse_suggestion(raw_text, criteria):
     }
 
 
-def suggest_essay_rubric_grading(
-    assessment_id,
-    submission_id,
-    answer_id,
-    actor,
-):
-    """Return one advisory suggestion without persisting any grading state."""
-    _assessment, answer, criteria = _pending_essay_context(
-        assessment_id,
-        submission_id,
-        answer_id,
-        actor,
-    )
-    signature = (
-        answer.text_response,
-        tuple(
-            (
-                criterion.pk,
-                criterion.position,
-                criterion.title,
-                criterion.description,
-                criterion.max_points,
-            )
-            for criterion in criteria
-        ),
-    )
+def _generate_legacy_suggestion(answer, criteria):
+    """Preserve the existing Gemini-only behavior while rollout is disabled."""
     client, model = _gemini_client()
     if client is None:
         raise EssaySuggestionProviderError(
@@ -261,7 +241,56 @@ def suggest_essay_rubric_grading(
             AI_SUGGESTION_INVALID_RESPONSE_CODE,
             AI_SUGGESTION_INVALID_RESPONSE_MESSAGE,
         )
-    suggestion = _parse_suggestion(raw_text, criteria)
+    return _parse_suggestion(raw_text, criteria)
+
+
+async def _generate_multi_provider(request):
+    prompt, criteria = request
+    def validate(candidate):
+        try:
+            return _parse_suggestion(json.dumps(candidate), criteria)
+        except EssaySuggestionProviderError:
+            raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
+
+    return await generate_validated_content(prompt, validate)
+
+
+def suggest_essay_rubric_grading(assessment_id, submission_id, answer_id, actor):
+    """Advisory only; enabling multi-provider processing requires privacy approval."""
+    assessment, answer, criteria = _pending_essay_context(
+        assessment_id, submission_id, answer_id, actor,
+    )
+    signature = _context_signature(answer, criteria)
+    if safeguards.enabled():
+        try:
+            with safeguards.generation_request_guard(
+                actor.pk, assessment.pk, "essay-suggestion",
+            ):
+                _source, suggestion = run_generation_sync(
+                    _generate_multi_provider, (_build_prompt(answer, criteria), criteria),
+                )
+        except safeguards.GenerationRequestRejected as exc:
+            from rest_framework.exceptions import Throttled
+
+            raise Throttled(
+                wait=exc.retry_after,
+                detail="AI grading suggestions are busy. Please try again later.",
+            ) from None
+        except QuestionGenerationUnavailable as exc:
+            invalid = not exc.deadline_exhausted and bool(exc.failures) and exc.failures[-1].reason in {
+                FailureReason.INVALID_JSON, FailureReason.INVALID_SCHEMA,
+                FailureReason.INVALID_RESPONSE, FailureReason.RESPONSE_TOO_LARGE,
+            }
+            raise EssaySuggestionProviderError(
+                AI_SUGGESTION_INVALID_RESPONSE_CODE if invalid else AI_SUGGESTION_UNAVAILABLE_CODE,
+                AI_SUGGESTION_INVALID_RESPONSE_MESSAGE if invalid else AI_SUGGESTION_UNAVAILABLE_MESSAGE,
+            ) from None
+        except GenerationCapacityUnavailable:
+            raise EssaySuggestionProviderError(
+                AI_SUGGESTION_UNAVAILABLE_CODE, AI_SUGGESTION_UNAVAILABLE_MESSAGE,
+            ) from None
+    else:
+        suggestion = _generate_legacy_suggestion(answer, criteria)
 
     # The provider call intentionally runs without a transaction or row lock.
     # Recheck eligibility afterward so a concurrent finalization/archive never
@@ -272,8 +301,17 @@ def suggest_essay_rubric_grading(
         answer_id,
         actor,
     )
-    current_signature = (
-        current_answer.text_response,
+    if _context_signature(current_answer, current_criteria) != signature:
+        raise ValidationError(
+            GRADING_INVALID_TRANSITION_MESSAGE,
+            code=GRADING_INVALID_TRANSITION_CODE,
+        )
+    return suggestion
+
+
+def _context_signature(answer, criteria):
+    return (
+        answer.text_response,
         tuple(
             (
                 criterion.pk,
@@ -282,12 +320,6 @@ def suggest_essay_rubric_grading(
                 criterion.description,
                 criterion.max_points,
             )
-            for criterion in current_criteria
+            for criterion in criteria
         ),
     )
-    if current_signature != signature:
-        raise ValidationError(
-            GRADING_INVALID_TRANSITION_MESSAGE,
-            code=GRADING_INVALID_TRANSITION_CODE,
-        )
-    return suggestion

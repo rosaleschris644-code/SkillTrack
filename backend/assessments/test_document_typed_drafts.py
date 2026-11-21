@@ -26,6 +26,35 @@ def draft(kind):
 
 
 class TypedDocumentTests(SimpleTestCase):
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True,
+                       GEMINI_API_KEY="dummy", GEMINI_MODEL="dummy",
+                       GROQ_API_KEY="dummy", GROQ_MODEL="dummy",
+                       CLOUDFLARE_API_TOKEN="dummy", CLOUDFLARE_AI_MODEL="dummy",
+                       CLOUDFLARE_ACCOUNT_ID="a" * 32, AI_QUESTION_PROVIDER_COOLDOWN_SECONDS=0)
+    def test_all_typed_documents_follow_active_provider_order_and_grounding(self):
+        from .question_generation_providers import FailureReason, ProviderFailure
+        for kind in DATA:
+            for index, expected in enumerate(("GEMINI", "GROQ", "CLOUDFLARE")):
+                providers = []
+
+                async def generate(adapter, **kwargs):
+                    providers.append(adapter.config.provider.value)
+                    self.assertIn(SOURCE, kwargs["prompt"])
+                    if len(providers) <= index:
+                        raise ProviderFailure(FailureReason.TIMEOUT)
+                    return json.dumps({"drafts": [draft(kind)]})
+
+                with self.subTest(kind=kind, provider=expected), patch(
+                    "assessments.question_generation.QuestionProviderAdapter.generate", generate,
+                ):
+                    result = generate_document_question_draft_batch(
+                        SimpleNamespace(text=SOURCE, segments=[]), skill_name="Cells", skill_code="CELLS",
+                        difficulty="medium", count=1, subject="Science", grade_level="9", question_type=kind,
+                    )
+                    self.assertEqual(result.source, expected)
+                    self.assertEqual(result.drafts[0]["question_data"], DATA[kind])
+                    self.assertEqual(providers, ["GEMINI", "GROQ", "CLOUDFLARE"][:index + 1])
+
     def test_document_request_selection_and_legacy_default(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from .serializers import DocumentQuestionDraftGenerateRequestSerializer
