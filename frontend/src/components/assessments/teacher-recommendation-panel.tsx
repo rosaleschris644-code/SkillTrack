@@ -114,12 +114,14 @@ type Phase =
 type MutationKind = "generate" | "approve" | "approve-edit" | "reject";
 
 interface TeacherRecommendationPanelProps {
+  mutationsAllowed: boolean;
   assessmentId: number;
   assignmentId?: number;
   submissionId?: number;
 }
 
 export function TeacherRecommendationPanel({
+  mutationsAllowed,
   assessmentId,
   assignmentId,
   submissionId,
@@ -228,7 +230,7 @@ export function TeacherRecommendationPanel({
   }, [assessmentId, assignmentId, submissionId]);
 
   async function handleGenerate() {
-    if (mutationPending) return;
+    if (!mutationsAllowed || mutationPending) return;
     setMutationPending("generate");
     setActionError(null);
     const controller = new AbortController();
@@ -268,7 +270,7 @@ export function TeacherRecommendationPanel({
   }
 
   async function handleApprove(content: RecommendationContent | null) {
-    if (mutationPending) return;
+    if (!mutationsAllowed || mutationPending) return;
     setMutationPending(content ? "approve-edit" : "approve");
     setActionError(null);
     const controller = new AbortController();
@@ -322,7 +324,7 @@ export function TeacherRecommendationPanel({
   }
 
   async function handleReject() {
-    if (mutationPending) return;
+    if (!mutationsAllowed || mutationPending) return;
     setMutationPending("reject");
     setActionError(null);
     const controller = new AbortController();
@@ -455,7 +457,7 @@ export function TeacherRecommendationPanel({
             Generating one does not make it visible to the student — you
             must review and approve it first.
           </p>
-          <Button
+          {mutationsAllowed ? <Button
             type="button"
             size="lg"
             disabled={mutating}
@@ -470,13 +472,14 @@ export function TeacherRecommendationPanel({
             {mutationPending === "generate"
               ? "Generating..."
               : "Generate recommendation"}
-          </Button>
+          </Button> : null}
         </div>
       ) : null}
 
       {phase.kind === "ready" ? (
         <RecommendationReview
           key={phase.recommendation.id}
+          mutationsAllowed={mutationsAllowed}
           recommendation={phase.recommendation}
           mutating={mutating}
           mutationPending={mutationPending}
@@ -490,6 +493,7 @@ export function TeacherRecommendationPanel({
 }
 
 interface RecommendationReviewProps {
+  mutationsAllowed: boolean;
   recommendation: TeacherRecommendation;
   mutating: boolean;
   mutationPending: MutationKind | null;
@@ -504,6 +508,7 @@ interface RecommendationReviewProps {
  * needing an effect to reset state derived from a prop.
  */
 function RecommendationReview({
+  mutationsAllowed,
   recommendation,
   mutating,
   mutationPending,
@@ -572,7 +577,7 @@ function RecommendationReview({
         approving; it is not visible to the student yet.
       </p>
 
-      {!isEditing ? (
+      {!mutationsAllowed ? <ContentSummary content={content} /> : !isEditing ? (
         <>
           <ContentSummary content={content} />
           <div

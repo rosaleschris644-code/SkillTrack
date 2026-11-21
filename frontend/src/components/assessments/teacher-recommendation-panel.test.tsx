@@ -60,6 +60,7 @@ const pendingRecommendation: TeacherRecommendation = {
 function renderPanel({ submissionId }: { submissionId?: number } = {}) {
   return render(
     <TeacherRecommendationPanel
+      mutationsAllowed
       assessmentId={2}
       {...(submissionId ? { submissionId } : { assignmentId: 3 })}
     />,
@@ -81,6 +82,19 @@ beforeEach(() => {
 });
 
 describe("TeacherRecommendationPanel review semantics", () => {
+  it.each(["edit", "reject"])("removes an open %s workflow when lifecycle permission is revoked", async (mode) => {
+    const view = renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: mode === "edit" ? "Edit before approving" : "Reject" }));
+    expect(screen.getByRole("button", { name: mode === "edit" ? "Save edits and approve" : "Confirm reject" })).toBeInTheDocument();
+
+    view.rerender(<TeacherRecommendationPanel assessmentId={2} assignmentId={3} mutationsAllowed={false} />);
+
+    expect(screen.getByText(content.summary)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve|reject|edit/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Summary")).not.toBeInTheDocument();
+    expect(mocks.approveRecommendationWithEdits).not.toHaveBeenCalled();
+    expect(mocks.rejectRecommendation).not.toHaveBeenCalled();
+  });
   it.each([ ["GROQ", "Groq"], ["CEREBRAS", "Cerebras"], ["CLOUDFLARE", "Cloudflare"] ] as const)(
     "parses %s and preserves explicit Teacher review with accurate attribution",
     async (source, label) => {

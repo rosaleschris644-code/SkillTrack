@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  loadAssessment: vi.fn(),
   loadTeacherResultDetail: vi.fn(),
   loadTeacherSubmissionResultDetail: vi.fn(),
 }));
@@ -12,6 +13,7 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/assessments/client")>();
   return {
     ...actual,
+    loadAssessment: (...args: unknown[]) => mocks.loadAssessment(...args),
     loadTeacherResultDetail: (...args: unknown[]) =>
       mocks.loadTeacherResultDetail(...args),
     loadTeacherSubmissionResultDetail: (...args: unknown[]) =>
@@ -33,15 +35,17 @@ vi.mock("@/components/assessments/teacher-recommendation-panel", () => ({
   TeacherRecommendationPanel: ({
     assignmentId,
     submissionId,
+    mutationsAllowed,
   }: {
     assignmentId?: number;
     submissionId?: number;
+    mutationsAllowed: boolean;
   }) => (
     <section data-testid="recommendation-panel">
       <p>assignment={assignmentId ?? "none"}; submission={submissionId ?? "none"}</p>
-      <button type="button">
+      {mutationsAllowed ? <button type="button">
         Approve recommendation for submission {submissionId ?? "official"}
-      </button>
+      </button> : null}
     </section>
   ),
 }));
@@ -101,6 +105,8 @@ function ResultRouteSelection({ submissionId }: { submissionId: string }) {
 }
 
 beforeEach(() => {
+  mocks.loadAssessment.mockReset();
+  mocks.loadAssessment.mockResolvedValue({ ok: true, status: 200, data: { id: 7, status: "PUBLISHED" } });
   mocks.loadTeacherResultDetail.mockReset();
   mocks.loadTeacherSubmissionResultDetail.mockReset();
   mocks.loadTeacherResultDetail.mockResolvedValue({ ok: true, status: 200, data: result });
@@ -227,6 +233,18 @@ describe("AssessmentResultDetailPage result identity", () => {
     expect(screen.queryByText("Result 99")).not.toBeInTheDocument();
     expect(screen.queryByTestId("recommendation-panel")).not.toBeInTheDocument();
   });
+
+  it.each([{ assessment_id: 8, id: 99 }, { assessment_id: 7, id: 100 }])(
+    "rejects a response for a different assessment or attempt: %j",
+    async (identity) => {
+      mocks.loadTeacherSubmissionResultDetail.mockResolvedValueOnce({
+        ok: true, status: 200, data: { ...result, ...identity },
+      });
+      render(<AssessmentResultDetailPage assessmentId="7" assignmentId="42" submissionId="99" />);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Result unavailable");
+      expect(screen.queryByTestId("recommendation-panel")).not.toBeInTheDocument();
+    },
+  );
 
   it("does not treat a legacy assignment id as another learner's submission id", async () => {
     render(<AssessmentResultDetailPage assessmentId="7" assignmentId="42" />);
