@@ -33,7 +33,18 @@ GEMINI_PROMPT_INSTRUCTIONS = (
     "You are an academic assistant helping a teacher review one student's "
     "assessment result. Using only the structured result data below, write "
     "a short, cautious, encouraging academic recommendation about the "
-    "assessed skills only. Do not diagnose, and do not make any claim "
+    "assessed skills only. Ground observations in the supplied earned and "
+    "possible points, percentages and skill-performance labels; preserve "
+    "those values and labels. Describe performance on this assessment only. "
+    "Do not infer broader understanding, mastery, consistency or progress "
+    "from aggregate scores alone, or invent item-level evidence. When "
+    "positive skill evidence is insufficient, return strengths: [] rather "
+    "than inventing student achievements. If no scored skill evidence is "
+    "supplied, state that it is insufficient for skill-specific conclusions; "
+    "do not treat missing evidence as failure. Recommend specific, constructive, "
+    "actionable practice activities tied to the assessed skills, framed as "
+    "next steps rather than achievements. Teacher review remains required. "
+    "Do not diagnose, and do not make any claim "
     "about disability, medical conditions, behavior, motivation, or "
     "personality. Never describe the student as lazy, unintelligent, "
     "unmotivated, or incapable. Respond with strict JSON and nothing else, "
@@ -103,7 +114,7 @@ def _rule_based_content(generation_input):
         f"({overall['percentage']}%)."
     )
 
-    strengths = [f"Consistently accurate on {name}." for name in proficient[:3]]
+    strengths = [f"Assessment: {name} — Proficient." for name in proficient[:3]]
     focus_areas = [f"Needs more practice on {name}." for name in needs_work[:3]]
 
     if needs_work:
