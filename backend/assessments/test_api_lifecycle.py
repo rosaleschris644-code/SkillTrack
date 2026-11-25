@@ -496,7 +496,7 @@ class AssessmentCloseConcurrencyTests(TransactionTestCase):
                 actor = get_user_model().objects.get(pk=self.teacher.pk)
                 barrier.wait()
                 closed = close_assessment(self.assessment.pk, actor)
-                return closed.status
+                return closed.status, closed.updated_at
             finally:
                 close_old_connections()
 
@@ -504,8 +504,8 @@ class AssessmentCloseConcurrencyTests(TransactionTestCase):
             outcomes = list(executor.map(lambda _: close_in_thread(), range(2)))
 
         self.assessment.refresh_from_db()
-        self.assertEqual(outcomes, [Assessment.Status.CLOSED, Assessment.Status.CLOSED])
         self.assertEqual(self.assessment.status, Assessment.Status.CLOSED)
+        self.assertEqual(outcomes, [(Assessment.Status.CLOSED, self.assessment.updated_at)] * 2)
 
 
 class AssessmentArchiveConcurrencyTests(TransactionTestCase):
@@ -526,12 +526,13 @@ class AssessmentArchiveConcurrencyTests(TransactionTestCase):
             try:
                 actor = get_user_model().objects.get(pk=self.teacher.pk)
                 barrier.wait()
-                return archive_assessment(self.assessment.pk, actor).status
+                archived = archive_assessment(self.assessment.pk, actor)
+                return archived.status, archived.updated_at
             finally:
                 close_old_connections()
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             outcomes = list(executor.map(lambda _: archive_in_thread(), range(2)))
         self.assessment.refresh_from_db()
-        self.assertEqual(outcomes, [Assessment.Status.ARCHIVED, Assessment.Status.ARCHIVED])
         self.assertEqual(self.assessment.status, Assessment.Status.ARCHIVED)
+        self.assertEqual(outcomes, [(Assessment.Status.ARCHIVED, self.assessment.updated_at)] * 2)

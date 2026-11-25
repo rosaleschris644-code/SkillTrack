@@ -24,6 +24,7 @@ from .models import StudentAnswer
 from .models import StudentAssessmentAssignment
 from .models import StudentAssessmentAttempt
 from .models import Submission
+from .services import archive_assessment, compute_skill_breakdown
 
 SAMPLE_CONTENT = {
     "summary": "Solid performance overall.",
@@ -338,6 +339,12 @@ class TeacherRecommendationAPITests(APITestCase):
             kwargs={"assessment_id": assessment_id, "submission_id": submission_id},
         )
 
+    def submission_generate_url(self, assessment_id, submission_id):
+        return reverse(
+            "assessments:submission-recommendation-generate",
+            kwargs={"assessment_id": assessment_id, "submission_id": submission_id},
+        )
+
     def pending_recommendation(self, submission):
         return ResultRecommendation.objects.create(
             submission=submission,
@@ -430,27 +437,66 @@ class TeacherRecommendationAPITests(APITestCase):
 
     def test_archived_assessment_recommendation_mutations_are_read_only(self):
         assessment = self.make_assessment(status=Assessment.Status.ARCHIVED)
-        assignment, _submission = self.submit(assessment, self.student)
+        assignment, submission = self.submit(assessment, self.student)
         self.authenticate(self.teacher)
 
-        generated = self.generate(assessment.pk, assignment.pk)
-        self.assertEqual(generated.status_code, status.HTTP_409_CONFLICT)
-        self.assertEqual(generated.data, {"code": "assessment.archived", "detail": "Archived assessments are read-only."})
-
-        recommendation = ResultRecommendation.objects.create(
-            submission=_submission,
-            status=ResultRecommendation.Status.PENDING_TEACHER_REVIEW,
-            source=ResultRecommendation.Source.RULE_BASED,
-            generated_content=SAMPLE_CONTENT,
+        archived_error = {"code": "assessment.archived", "detail": "Archived assessments are read-only."}
+        generate_urls = (
+            self.generate_url(assessment.pk, assignment.pk),
+            self.submission_generate_url(assessment.pk, submission.pk),
         )
-        for action in ("approve", "reject"):
-            with self.subTest(action=action):
-                response = self.client.patch(self.detail_url(assessment.pk, assignment.pk), {"action": action}, format="json")
-                self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
-                self.assertEqual(response.data, {"code": "assessment.archived", "detail": "Archived assessments are read-only."})
-        self.assertEqual(self.client.get(self.detail_url(assessment.pk, assignment.pk)).status_code, status.HTTP_200_OK)
-        recommendation.refresh_from_db()
-        self.assertEqual(recommendation.status, ResultRecommendation.Status.PENDING_TEACHER_REVIEW)
+        with patch("assessments.recommendations.generate_recommendation_content") as generator:
+            for url in generate_urls:
+                with self.subTest(url=url):
+                    generated = self.client.post(url)
+                    self.assertEqual(generated.status_code, status.HTTP_409_CONFLICT)
+                    self.assertEqual(generated.data, archived_error)
+            generator.assert_not_called()
+        rows = ResultRecommendation.objects.filter(submission=submission)
+        self.assertFalse(rows.exists())
+        recommendation = self.pending_recommendation(submission)
+        before = rows.values().get()
+
+        for url in (self.detail_url(assessment.pk, assignment.pk),
+                    self.submission_detail_url(assessment.pk, submission.pk)):
+            for payload in ({"action": "approve"}, {"action": "approve", "content": EDITED_CONTENT},
+                            {"action": "reject"}):
+                with self.subTest(url=url, payload=payload):
+                    response = self.client.patch(url, payload, format="json")
+                    self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+                    self.assertEqual(response.data, archived_error)
+                    self.assertEqual(rows.values().get(), before)
+            detail = self.client.get(url)
+            self.assertEqual(detail.status_code, status.HTTP_200_OK)
+            self.assertEqual(detail.data["id"], recommendation.pk)
+            self.assertEqual(detail.data["status"], "PENDING_TEACHER_REVIEW")
+            self.assertEqual(detail.data["generated_content"], SAMPLE_CONTENT)
+        result = self.client.get(reverse(
+            "assessments:teacher-submission-result-detail",
+            kwargs={"assessment_id": assessment.pk, "submission_id": submission.pk},
+        ))
+        self.assertEqual(result.status_code, status.HTTP_200_OK)
+        self.assertEqual(result.data["id"], submission.pk)
+
+    def test_archive_after_generation_begins_prevents_recommendation_persistence(self):
+        assessment = self.make_assessment(status=Assessment.Status.CLOSED)
+        assignment, submission = self.submit(assessment, self.student)
+        self.authenticate(self.teacher)
+
+        def archive_during_generation(eligible_submission):
+            self.assertEqual(eligible_submission.pk, submission.pk)
+            archive_assessment(assessment.pk, self.teacher)
+            return MOCK_GENERATION_RESULT
+
+        with patch("assessments.recommendations.generate_recommendation_content",
+                   side_effect=archive_during_generation) as generator:
+            response = self.client.post(self.generate_url(assessment.pk, assignment.pk))
+        generator.assert_called_once()
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(response.data, {"code": "assessment.archived", "detail": "Archived assessments are read-only."})
+        assessment.refresh_from_db()
+        self.assertEqual(assessment.status, Assessment.Status.ARCHIVED)
+        self.assertFalse(ResultRecommendation.objects.filter(submission=submission).exists())
 
     def test_missing_assessment_generate_is_404(self):
         self.authenticate(self.teacher)
@@ -542,6 +588,66 @@ class TeacherRecommendationAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
     # --- approve / edit-approve / reject ---
+
+    def test_closed_owner_can_generate_and_review_without_changing_result(self):
+        for payload, expected_status, expected_content in (
+            ({"action": "approve"}, "APPROVED", SAMPLE_CONTENT),
+            ({"action": "approve", "content": EDITED_CONTENT}, "APPROVED", EDITED_CONTENT),
+            ({"action": "reject"}, "REJECTED", None),
+        ):
+            with self.subTest(payload=payload):
+                assessment = self.make_assessment(status=Assessment.Status.CLOSED)
+                assignment, submission = self.submit(assessment, self.student)
+                submissions = Submission.objects.filter(pk=submission.pk)
+                answers = StudentAnswer.objects.filter(submission=submission).order_by("pk")
+                score_before = submissions.values().get()
+                answers_before = list(answers.values())
+                skills_before = compute_skill_breakdown(submission)
+                self.assertTrue(skills_before)
+                self.authenticate(self.teacher)
+                url = self.detail_url(assessment.pk, assignment.pk)
+                self.assertEqual(self.client.get(url).status_code, status.HTTP_404_NOT_FOUND)
+                generated = self.generate(assessment.pk, assignment.pk)
+                self.assertEqual(generated.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(generated.data["status"], "PENDING_TEACHER_REVIEW")
+                self.assertIsNone(generated.data["final_content"])
+                self.assertEqual(self.client.get(url).data["status"], "PENDING_TEACHER_REVIEW")
+                reviewed = self.client.patch(url, payload, format="json")
+                self.assertEqual(reviewed.status_code, status.HTTP_200_OK)
+                self.assertEqual(reviewed.data["status"], expected_status)
+                self.assertEqual(reviewed.data["final_content"], expected_content)
+                recommendation = ResultRecommendation.objects.get(submission=submission)
+                self.assertEqual(recommendation.status, expected_status)
+                self.assertEqual(recommendation.final_content, expected_content)
+                self.assertEqual(recommendation.generated_content, SAMPLE_CONTENT)
+                self.assertEqual(recommendation.reviewed_by_id, self.teacher.pk)
+                self.assertEqual(submissions.values().get(), score_before)
+                self.assertEqual(list(answers.values()), answers_before)
+                submission.refresh_from_db()
+                self.assertEqual(compute_skill_breakdown(submission), skills_before)
+
+    def test_pending_review_patch_denies_nonowners_and_other_roles_on_both_routes(self):
+        assessment = self.make_assessment(status=Assessment.Status.CLOSED)
+        assignment, submission = self.submit(assessment, self.student)
+        self.pending_recommendation(submission)
+        rows = ResultRecommendation.objects.filter(submission=submission)
+        before = rows.values().get()
+        for url in (self.detail_url(assessment.pk, assignment.pk),
+                    self.submission_detail_url(assessment.pk, submission.pk)):
+            for actor, expected in (
+                (self.other_teacher, status.HTTP_404_NOT_FOUND),
+                (self.admin_user, status.HTTP_404_NOT_FOUND),
+                (self.student, status.HTTP_403_FORBIDDEN),
+                (self.parent, status.HTTP_403_FORBIDDEN),
+                (None, status.HTTP_401_UNAUTHORIZED),
+            ):
+                self.client.force_authenticate(user=actor)
+                for payload in ({"action": "approve", "content": EDITED_CONTENT}, {"action": "reject"}):
+                    with self.subTest(url=url, actor=actor, action=payload["action"]):
+                        response = self.client.patch(url, payload, format="json")
+                        self.assertEqual(response.status_code, expected)
+                        self.assertEqual(set(response.data), {"detail"})
+                        self.assertEqual(rows.values().get(), before)
 
     def test_submission_specific_approve_without_edits_supports_nullable_attempt(self):
         assessment = self.make_assessment()
