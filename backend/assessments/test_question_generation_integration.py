@@ -31,7 +31,7 @@ from .question_generation import AttemptFailure, QuestionGenerationUnavailable
 from . import question_generation_runtime as runtime
 from . import question_generation_safeguards as safeguards
 from .serializers import AiQuestionDraftGenerateResponseSerializer
-from .test_ai_question_draft_provider import VALID_BATCH
+from .test_ai_question_draft_provider import VALID_BATCH, mock_topic_pilot_policy
 from .test_api_document_question_drafts import _upload
 from .test_question_generation import CONFIG, envelope, response
 
@@ -89,6 +89,7 @@ def _assert_generation_capacity_available(test):
 
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
+@mock_topic_pilot_policy()
 class DNSWorkerStartupFailureTests(SimpleTestCase):
     def test_topic_startup_failure_returns_templates_and_capacity_recovers(self):
         for _ in range(runtime.MAX_DNS_RESOLVERS + 1):
@@ -141,6 +142,7 @@ class DNSWorkerStartupFailureTests(SimpleTestCase):
 @override_settings(**{**CONFIG, "AI_QUESTION_MULTI_PROVIDER_ENABLED": True,
                       "AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY": '{"topic":["GEMINI","GROQ"]}'})
 class RolloutGateTests(SimpleTestCase):
+    @override_settings(AI_TOPIC_PILOT_TEACHER_IDS="[7]")
     def test_topic_pilot_orders_eligible_providers_and_preserves_fallback(self):
         for failures, expected_source, expected_calls in (
             ([], "GEMINI", [Provider.GEMINI]),
@@ -159,7 +161,7 @@ class RolloutGateTests(SimpleTestCase):
             with self.subTest(source=expected_source), patch.object(
                 QuestionProviderAdapter, "generate", generate,
             ):
-                drafts, source, reason = generate_question_drafts(**TOPIC)
+                drafts, source, reason = generate_question_drafts(**TOPIC, teacher_id=7)
                 self.assertEqual((source, calls), (expected_source, expected_calls))
                 self.assertEqual(len(drafts), 1)
                 if source == "RULE_BASED":
@@ -167,6 +169,7 @@ class RolloutGateTests(SimpleTestCase):
                 else:
                     self.assertEqual((drafts, reason), (VALID_BATCH["drafts"], None))
 
+    @override_settings(AI_TOPIC_PILOT_TEACHER_IDS="[7]")
     def test_disabled_empty_invalid_and_topic_only_route_excluded_flows_to_legacy(self):
         from contextlib import ExitStack
         from types import SimpleNamespace
@@ -180,6 +183,7 @@ class RolloutGateTests(SimpleTestCase):
             (True, '{"topic":["GEMINI","GROQ","UNKNOWN"]}'),
             (True, '{"topic":["GEMINI","GROQ"],"topic":["GEMINI","CLOUDFLARE"]}'),
             (True, '{"topic":["GROQ","GEMINI"]}'),
+            (True, '{"topic":["GEMINI","GROQ","CLOUDFLARE"]}'),
             (True, '{broken'),
         ):
             with self.subTest(master=master, eligibility=eligibility), ExitStack() as stack:
@@ -212,7 +216,7 @@ class RolloutGateTests(SimpleTestCase):
                 legacy_essay = mock("assessments.essay_grading_suggestions._generate_legacy_suggestion",
                                     return_value={"suggested_total": 1})
                 if not (master and eligibility == pilot):
-                    self.assertEqual(generate_question_drafts(**TOPIC)[1], "GEMINI")
+                    self.assertEqual(generate_question_drafts(**TOPIC, teacher_id=7)[1], "GEMINI")
                     topic.assert_called_once()
                 self.assertEqual(generate_document_question_draft_batch(
                     DOCUMENT, **DOCUMENT_OPTIONS).source, Provider.GEMINI)
@@ -229,8 +233,30 @@ class RolloutGateTests(SimpleTestCase):
                 coordinator.assert_not_called()
                 typed_coordinator.assert_not_called()
 
+    def test_allowlist_rejects_entire_invalid_configuration(self):
+        self.assertFalse(safeguards.topic_pilot_enabled(7))  # Default empty.
+        for raw in ("", "[]", "{}", "[7,", "[7,7]", '[7,"8"]', "[7,8.0]", "[7,true]",
+                    "[7,0]", "[7,-1]", "[7,9223372036854775808]",
+                    json.dumps(list(range(1, 130))), "[7]" + " " * 4096):
+            with self.subTest(raw=raw[:30]), override_settings(AI_TOPIC_PILOT_TEACHER_IDS=raw):
+                self.assertFalse(safeguards.topic_pilot_enabled(7))
+        with override_settings(AI_TOPIC_PILOT_TEACHER_IDS="[7]"):
+            self.assertTrue(safeguards.topic_pilot_enabled(7))
+            self.assertFalse(safeguards.topic_pilot_enabled(None))
+            self.assertFalse(safeguards.topic_pilot_enabled(8))
+
+    @override_settings(AI_TOPIC_PILOT_TEACHER_IDS="[7]")
+    def test_coordinator_without_identity_does_not_dispatch(self):
+        from .question_generation import GenerationRequest, QuestionGenerationUnavailable, generate_question_batch
+
+        with patch.object(QuestionProviderAdapter, "generate") as adapter:
+            with self.assertRaises(QuestionGenerationUnavailable):
+                asyncio.run(generate_question_batch(GenerationRequest("Synthetic topic", 1)))
+        adapter.assert_not_called()
+
 
 @override_settings(**CONFIG)
+@mock_topic_pilot_policy()
 class GenerationServiceIntegrationTests(SimpleTestCase):
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
     def test_optional_thinking_level_flows_through_topic_and_document_services(self):
@@ -336,6 +362,7 @@ class GenerationServiceIntegrationTests(SimpleTestCase):
        "AI_QUESTION_GENERATION_DEADLINE_SECONDS": 0.05,
        "AI_QUESTION_GEMINI_TIMEOUT_SECONDS": 0.05},
 )
+@mock_topic_pilot_policy()
 class SynchronousDNSTimeoutTests(SimpleTestCase):
     @contextmanager
     def blocked_dns(self):
@@ -543,6 +570,50 @@ class GenerationAPIIntegrationTests(APITestCase):
             payload["question_type"] = question_type
         return self.client.post(url, payload, format="multipart")
 
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ"]}',
+                       AI_QUESTION_REQUESTS_PER_WINDOW=3)
+    def test_restricted_topic_pilot_dispatch_and_legacy_routing(self):
+        own_draft = Assessment.objects.create(created_by=self.other, title="Other draft",
+                                               subject="Science", curriculum_subject=self.offering)
+        with override_settings(AI_TOPIC_PILOT_TEACHER_IDS=json.dumps([self.teacher.pk])):
+            self.client.force_authenticate(self.teacher)
+            for failures, source, expected in (
+                (0, "GEMINI", ["GEMINI"]), (1, "GROQ", ["GEMINI", "GROQ"]),
+                (2, "RULE_BASED", ["GEMINI", "GROQ"]),
+            ):
+                calls = []
+
+                async def generate(adapter, **kwargs):
+                    calls.append(adapter.config.provider.value)
+                    if len(calls) <= failures:
+                        raise ProviderFailure(FailureReason.TIMEOUT)
+                    return json.dumps(VALID_BATCH)
+
+                with self.subTest(source=source), patch.object(QuestionProviderAdapter, "generate", generate):
+                    response = self.request("topic")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.data["source"], source)
+                    self.assertEqual(response.data["fallback_reason"],
+                                     "provider_request_failed" if failures == 2 else None)
+                    self.assertEqual(calls, expected)
+            self.client.force_authenticate(self.other)
+            with patch("assessments.ai_question_drafts.generate_with_gemini",
+                       return_value=(None, "provider_request_failed")) as legacy, patch.object(
+                QuestionProviderAdapter, "generate",
+            ) as adapter:
+                for _ in range(4):
+                    response = self.request("topic", assessment=own_draft)
+                    self.assertEqual((response.status_code, response.data["source"]), (200, "RULE_BASED"))
+                self.assertEqual(legacy.call_count, 4)
+                adapter.assert_not_called()
+            self.teacher.is_active = False
+            self.client.force_authenticate(self.teacher)
+            with patch("assessments.views.generate_question_drafts") as generate:
+                self.assertEqual(self.request("topic").status_code, 403)
+                generate.assert_not_called()
+            self.assertEqual(Question.objects.count(), 0)
+
+    @mock_topic_pilot_policy()
     def test_each_source_reaches_authorized_api_without_persistence(self):
         self.client.force_authenticate(self.teacher)
         for index, source in enumerate(("GEMINI", "GROQ", "CLOUDFLARE")):
@@ -584,6 +655,7 @@ class GenerationAPIIntegrationTests(APITestCase):
         coordinator.assert_not_called()
 
     @override_settings(DEBUG=False)
+    @mock_topic_pilot_policy()
     def test_dns_worker_start_failure_has_safe_json_contracts_and_recovers(self):
         self.client.force_authenticate(self.teacher)
         for mode in ("topic", "document"):
@@ -617,6 +689,10 @@ class GenerationAPIIntegrationTests(APITestCase):
             self.assertEqual(Question.objects.count(), 0)
 
     def test_all_authorization_input_and_skill_failures_precede_any_provider(self):
+        self.enterContext(override_settings(
+            AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ"]}',
+            AI_TOPIC_PILOT_TEACHER_IDS=json.dumps([self.teacher.pk]),
+        ))
         with patch.object(QuestionProviderAdapter, "generate", AsyncMock()) as provider:
             for mode in ("topic", "document"):
                 for user, expected in ((None, 401), (self.student, 403), (self.parent, 403), (self.admin, 403), (self.other, 404)):
@@ -630,6 +706,7 @@ class GenerationAPIIntegrationTests(APITestCase):
                     self.assertEqual(self.request(mode, assessment=target).status_code, 404)
             provider.assert_not_called()
 
+    @mock_topic_pilot_policy()
     def test_exhaustion_preserves_topic_fallback_and_safe_document_errors(self):
         self.client.force_authenticate(self.teacher)
         for raw, status, code in (("private malformed response", 502, "document_generation.invalid_response"), (ProviderFailure(FailureReason.TIMEOUT), 503, "ai_draft.generation_unavailable")):

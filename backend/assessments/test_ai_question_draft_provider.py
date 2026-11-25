@@ -4,6 +4,8 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import httpx
+
+from . import question_generation_safeguards
 from django.test import SimpleTestCase
 from django.test import override_settings
 from google.genai import errors as genai_errors
@@ -21,6 +23,12 @@ from .ai_question_drafts import generate_question_drafts
 from .ai_question_drafts import generate_rule_based
 from .ai_question_drafts import generate_with_gemini
 from .ai_question_drafts import skill_code_for
+
+def mock_topic_pilot_policy():
+    """Exercise generic three-provider mechanics independently of Topic pilot policy."""
+    return patch.object(question_generation_safeguards, "topic_pilot_enabled",
+                        new=lambda _: question_generation_safeguards.enabled("topic"))
+
 
 VALID_DRAFT = {
     "prompt": "Which of these is a prime number?",
@@ -288,6 +296,7 @@ class BuildGenerationPromptTests(SimpleTestCase):
         multi.assert_not_called()
 
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
+    @mock_topic_pilot_policy()
     def test_same_skill_directed_prompt_reaches_each_configured_provider(self):
         from .question_generation_providers import ACTIVE_PROVIDERS, QuestionProviderAdapter
         from .question_generation_safeguards import LocalSafeguards
@@ -829,6 +838,7 @@ class GenerateWithGeminiTests(SimpleTestCase):
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ","CLOUDFLARE"]}')
+@mock_topic_pilot_policy()
 class GenerateQuestionDraftsOrchestrationTests(SimpleTestCase):
     def test_embedded_options_use_validated_topic_fallback_for_both_flags(self):
         from .question_generation_providers import Provider, QuestionProviderAdapter

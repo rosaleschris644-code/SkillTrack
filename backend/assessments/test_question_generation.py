@@ -22,6 +22,7 @@ from .question_generation_providers import ProviderConfig
 from .question_generation_providers import ProviderFailure
 from .question_generation_providers import QuestionProviderAdapter
 from .test_ai_question_draft_provider import DUPLICATED_OPTIONS_DRAFT, VALID_BATCH
+from .test_ai_question_draft_provider import mock_topic_pilot_policy
 
 
 CONFIG = {
@@ -107,6 +108,7 @@ class ConfigurationTests(SimpleTestCase):
 
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
+@mock_topic_pilot_policy()
 class CoordinatorTests(SimpleTestCase):
     async def test_embedded_option_block_fails_over_with_truthful_backup_source(self):
         for successful in (Provider.GROQ, Provider.CLOUDFLARE):
@@ -451,6 +453,7 @@ class AdapterTests(SimpleTestCase):
 
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
+@mock_topic_pilot_policy()
 class TransportIntegrationTests(SimpleTestCase):
     async def test_real_adapters_failover_and_validate_candidate_end_to_end(self):
         hosts = []

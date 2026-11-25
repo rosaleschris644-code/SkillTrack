@@ -19,6 +19,7 @@ from .question_generation_providers import FailureReason, Provider, ProviderFail
 from .question_generation_providers import ACTIVE_PROVIDERS
 from .test_ai_question_draft_provider import VALID_BATCH
 from .test_question_generation import CONFIG
+from .test_ai_question_draft_provider import mock_topic_pilot_policy
 
 
 SETTINGS = {**CONFIG, "AI_QUESTION_MULTI_PROVIDER_ENABLED": True,
@@ -35,6 +36,7 @@ class StateFixture:
 
 
 @override_settings(**SETTINGS)
+@mock_topic_pilot_policy()
 class SafeguardTests(StateFixture, SimpleTestCase):
     def test_eligible_failures_activate_cooldown_and_expire(self):
         for reason in guards.COOLDOWN_FAILURES:
@@ -254,6 +256,7 @@ class SafeguardTests(StateFixture, SimpleTestCase):
 
 
 @override_settings(**SETTINGS)
+@mock_topic_pilot_policy()
 class SafeguardAPITests(StateFixture, APITestCase):
     @classmethod
     def setUpTestData(cls):

@@ -15,7 +15,7 @@ from assessments import question_generation_safeguards as guards
 from assessments.question_generation_providers import FailureReason, Provider
 from assessments.question_generation_providers import ProviderFailure, QuestionProviderAdapter
 from assessments.question_generation import GenerationRequest, generate_question_batch
-from assessments.test_ai_question_draft_provider import VALID_BATCH
+from assessments.test_ai_question_draft_provider import VALID_BATCH, mock_topic_pilot_policy
 from config.system_health import QuestionGenerationDiagnosticSerializer, provider_diagnostics
 
 
@@ -43,6 +43,7 @@ class DiagnosticStateTests(SimpleTestCase):
         self.assertTrue(all(row["status"] == "CONFIGURED_UNKNOWN" for row in rows))
 
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ"]}')
+    @override_settings(AI_TOPIC_PILOT_TEACHER_IDS='[987654321]')
     def test_topic_pilot_does_not_report_excluded_provider_activity(self):
         self.state.record("validated_successes", Provider.CLOUDFLARE)
         with patch.object(QuestionProviderAdapter, "generate") as transport:
@@ -51,6 +52,7 @@ class DiagnosticStateTests(SimpleTestCase):
         self.assertEqual(data["eligible_flows"], {"topic": ["GEMINI", "GROQ"]})
         self.assertEqual(QuestionGenerationDiagnosticSerializer(data).data["eligible_flows"],
                          {"topic": ["GEMINI", "GROQ"]})
+        self.assertNotIn("987654321", json.dumps(QuestionGenerationDiagnosticSerializer(data).data))
         self.assertEqual([row["status"] for row in data["providers"]],
                          ["CONFIGURED_UNKNOWN", "CONFIGURED_UNKNOWN", "UNKNOWN"])
         self.assertIsNone(data["providers"][-1]["observation_age_seconds"])
@@ -75,6 +77,7 @@ class DiagnosticStateTests(SimpleTestCase):
         row = provider_diagnostics()["providers"][0]
         self.assertEqual((row["status"], row["observation_age_seconds"]), ("RECENT_SUCCESS", 2))
 
+    @mock_topic_pilot_policy()
     def test_real_coordinator_hooks_observe_primary_failure_and_validated_backup(self):
         provider = AsyncMock(side_effect=[ProviderFailure(FailureReason.NETWORK), json.dumps(VALID_BATCH)])
         with patch.object(QuestionProviderAdapter, "generate", provider):

@@ -17,6 +17,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import ParseError
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import MultiPartParser
 from rest_framework.parsers import JSONParser
 from rest_framework.throttling import SimpleRateThrottle
@@ -2320,6 +2321,8 @@ class AiQuestionDraftAPIView(AuthoringAPIView):
 
 class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
     def post(self, request, assessment_id):
+        if not request.user.is_active:
+            raise PermissionDenied()
         # Owned-DRAFT scoping happens first, the same order every other
         # authoring endpoint already uses.
         assessment = self.get_assessment(assessment_id)
@@ -2360,6 +2363,7 @@ class AiQuestionDraftGenerateView(AiQuestionDraftAPIView):
                     difficulty=data["difficulty"],
                     count=data["count"],
                     curriculum_context=curriculum_context,
+                    teacher_id=request.user.pk,
                 )
         except GenerationRequestRejected as exc:
             return _generation_admission_error(exc)

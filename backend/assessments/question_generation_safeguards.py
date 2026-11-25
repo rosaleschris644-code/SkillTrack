@@ -82,6 +82,26 @@ def enabled(flow=None):
     return bool(rollout) if flow is None else flow in rollout
 
 
+def topic_pilot_enabled(teacher_id):
+    if type(teacher_id) is not int or teacher_id <= 0 or rollout_eligibility().get("topic") != (
+        Provider.GEMINI, Provider.GROQ,
+    ):
+        return False
+    raw = getattr(settings, "AI_TOPIC_PILOT_TEACHER_IDS", "")
+    if not isinstance(raw, str) or not 0 < len(raw) <= 4096:
+        return False
+    try:
+        ids = json.loads(raw)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 128 or any(
+        type(pk) is not int or not 0 < pk <= 2**63 - 1 for pk in ids
+    ):
+        return False
+    unique = set(ids)
+    return len(unique) == len(ids) and teacher_id in unique
+
+
 class GenerationRequestRejected(Exception):
     def __init__(self, *, duplicate=False, retry_after=1):
         self.status = 409 if duplicate else 429
@@ -231,7 +251,8 @@ def provider_failed(provider, reason):
 
 @contextmanager
 def generation_request_guard(teacher_id, assessment_id, operation, *, flow=None):
-    if not enabled(operation if flow is None else flow):
+    flow = operation if flow is None else flow
+    if not (topic_pilot_enabled(teacher_id) if flow == "topic" else enabled(flow)):
         yield
         return
     limit = getattr(settings, "AI_QUESTION_REQUESTS_PER_WINDOW", 6)

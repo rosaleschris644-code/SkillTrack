@@ -24,7 +24,7 @@ from .question_generation_providers import FailureReason
 from .question_generation_runtime import GenerationCapacityUnavailable
 from .question_generation_runtime import run_generation_sync
 from .question_generation_safeguards import record as record_generation_usage
-from .question_generation_safeguards import enabled as rollout_enabled
+from . import question_generation_safeguards as safeguards
 
 logger = logging.getLogger(__name__)
 
@@ -291,7 +291,7 @@ def generate_with_gemini(
     return generate_validated_batch_with_gemini(prompt=prompt, count=count)
 
 
-def generate_with_configured_providers(*, prompt, count, flow="topic"):
+def generate_with_configured_providers(*, prompt, count, flow="topic", teacher_id=None):
     """Bridge the reviewed async coordinator into synchronous authoring services.
 
     Callers validate authorization/input first. Only provider exhaustion or
@@ -299,7 +299,7 @@ def generate_with_configured_providers(*, prompt, count, flow="topic"):
     programming errors are not swallowed or used to request another provider.
     """
     try:
-        batch = run_generation_sync(generate_question_batch, GenerationRequest(prompt, count, flow))
+        batch = run_generation_sync(generate_question_batch, GenerationRequest(prompt, count, flow, teacher_id))
     except GenerationCapacityUnavailable:
         return None, None, FALLBACK_REASON_REQUEST_FAILED
     except QuestionGenerationUnavailable as exc:
@@ -369,7 +369,7 @@ def generate_rule_based(*, topic, learner_level, skill_name, difficulty, count):
 
 def generate_question_drafts(
     *, topic, learner_level, skill_name, skill_code, difficulty, count,
-    curriculum_context=None,
+    curriculum_context=None, teacher_id=None,
 ):
     """Generate ``count`` question drafts for one teacher-supplied topic/skill.
 
@@ -380,14 +380,14 @@ def generate_question_drafts(
     reflects which path produced the returned content and
     ``fallback_reason`` is ``None`` unless ``source`` is ``"RULE_BASED"``.
     """
-    if rollout_enabled("topic"):
+    if safeguards.topic_pilot_enabled(teacher_id):
         prompt = build_generation_prompt(
             topic=topic, learner_level=learner_level, skill_name=skill_name,
             skill_code=skill_code, difficulty=difficulty, count=count,
             curriculum_context=curriculum_context,
         )
         drafts, source, fallback_reason = generate_with_configured_providers(
-            prompt=prompt, count=count,
+            prompt=prompt, count=count, teacher_id=teacher_id,
         )
     else:
         drafts, fallback_reason = generate_with_gemini(

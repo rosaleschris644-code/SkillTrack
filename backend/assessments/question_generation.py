@@ -39,6 +39,7 @@ class GenerationRequest:
     prompt: str = field(repr=False)
     count: int
     flow: str = "topic"
+    teacher_id: int | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if (
@@ -82,9 +83,11 @@ def provider_configuration(provider):
         )
 
 
-def _configuration(flow):
-    configs = tuple(provider_configuration(provider)
-                    for provider in safeguards.rollout_eligibility().get(flow, ()))
+def _configuration(flow, teacher_id):
+    providers = safeguards.rollout_eligibility().get(flow, ())
+    if flow == "topic" and not safeguards.topic_pilot_enabled(teacher_id):
+        providers = ()
+    configs = tuple(provider_configuration(provider) for provider in providers)
     limits = GenerationLimits(
         overall_seconds=getattr(settings, "AI_QUESTION_GENERATION_DEADLINE_SECONDS", 20),
         max_output_tokens=getattr(settings, "AI_QUESTION_MAX_OUTPUT_TOKENS", 4096),
@@ -110,17 +113,19 @@ async def generate_question_batch(request: GenerationRequest) -> GeneratedQuesti
         except AiQuestionDraftContentError:
             raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
 
-    source, drafts = await generate_validated_content(request.prompt, validate, flow=request.flow)
+    source, drafts = await generate_validated_content(
+        request.prompt, validate, flow=request.flow, teacher_id=request.teacher_id,
+    )
     return GeneratedQuestionBatch(source=source, drafts=drafts)
 
 
-async def generate_validated_content(prompt, validate, *, flow):
+async def generate_validated_content(prompt, validate, *, flow, teacher_id=None):
     """Shared bounded transport/failover; caller owns domain output validation.
 
     Validators translate only known untrusted-output errors to ProviderFailure.
     Input, permission, programming errors and cancellation propagate unchanged.
     """
-    configs, limits = _configuration(flow)
+    configs, limits = _configuration(flow, teacher_id)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + limits.overall_seconds
     failures = []
