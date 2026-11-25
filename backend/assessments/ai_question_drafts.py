@@ -24,6 +24,7 @@ from .question_generation_providers import FailureReason
 from .question_generation_runtime import GenerationCapacityUnavailable
 from .question_generation_runtime import run_generation_sync
 from .question_generation_safeguards import record as record_generation_usage
+from .question_generation_safeguards import enabled as rollout_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -290,7 +291,7 @@ def generate_with_gemini(
     return generate_validated_batch_with_gemini(prompt=prompt, count=count)
 
 
-def generate_with_configured_providers(*, prompt, count):
+def generate_with_configured_providers(*, prompt, count, flow="topic"):
     """Bridge the reviewed async coordinator into synchronous authoring services.
 
     Callers validate authorization/input first. Only provider exhaustion or
@@ -298,7 +299,7 @@ def generate_with_configured_providers(*, prompt, count):
     programming errors are not swallowed or used to request another provider.
     """
     try:
-        batch = run_generation_sync(generate_question_batch, GenerationRequest(prompt, count))
+        batch = run_generation_sync(generate_question_batch, GenerationRequest(prompt, count, flow))
     except GenerationCapacityUnavailable:
         return None, None, FALLBACK_REASON_REQUEST_FAILED
     except QuestionGenerationUnavailable as exc:
@@ -379,7 +380,7 @@ def generate_question_drafts(
     reflects which path produced the returned content and
     ``fallback_reason`` is ``None`` unless ``source`` is ``"RULE_BASED"``.
     """
-    if getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ENABLED", False):
+    if rollout_enabled("topic"):
         prompt = build_generation_prompt(
             topic=topic, learner_level=learner_level, skill_name=skill_name,
             skill_code=skill_code, difficulty=difficulty, count=count,

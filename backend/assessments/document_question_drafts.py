@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import re
 
-from django.conf import settings
 
 from .ai_question_drafts import FALLBACK_REASON_INVALID_JSON
 from .ai_question_drafts import FALLBACK_REASON_INVALID_SCHEMA
@@ -19,6 +18,7 @@ from .ai_question_drafts import generate_with_configured_providers
 from .question_generation import GeneratedQuestionBatch
 from .question_generation_providers import Provider
 from .question_generation_safeguards import record as record_generation_usage
+from .question_generation_safeguards import enabled as rollout_enabled
 
 
 MAX_DOCUMENT_SOURCE_CONTEXT_CHARACTERS = 24_000
@@ -232,9 +232,9 @@ def generate_document_question_draft_batch(
     )
     if question_type != "MCQ":
         return _generate_typed_document_batch(prompt, source_context, question_type, count)
-    if getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ENABLED", False):
+    if rollout_enabled("document"):
         drafts, source, failure_reason = generate_with_configured_providers(
-            prompt=prompt, count=count,
+            prompt=prompt, count=count, flow="document",
         )
     else:
         drafts, failure_reason = generate_validated_batch_with_gemini(
@@ -291,7 +291,7 @@ def _generate_typed_document_batch(prompt, source, kind, count):
 
     async def generate(request):
         # With the rollout gate off, only the configured Gemini adapter is used.
-        if not getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ENABLED", False):
+        if not rollout_enabled("typed-document"):
             from .question_generation import provider_configuration
             from .question_generation_providers import QuestionProviderAdapter, GenerationLimits, parse_provider_json
             import asyncio
@@ -300,7 +300,7 @@ def _generate_typed_document_batch(prompt, source, kind, count):
                 raw = await QuestionProviderAdapter(config).generate(
                     prompt=request, limits=GenerationLimits(), timeout_seconds=config.timeout_seconds)
             return Provider.GEMINI, validate(parse_provider_json(raw))
-        return await generate_validated_content(request, validate)
+        return await generate_validated_content(request, validate, flow="typed-document")
     try:
         provider, drafts = run_generation_sync(generate, instructions + context)
     except QuestionGenerationUnavailable as exc:

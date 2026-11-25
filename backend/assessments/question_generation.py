@@ -24,7 +24,6 @@ from .ai_question_draft_content import validate_question_draft_batch
 from .question_generation_providers import FailureReason
 from .question_generation_providers import GenerationLimits
 from .question_generation_providers import Provider
-from .question_generation_providers import ACTIVE_PROVIDERS
 from .question_generation_providers import ProviderConfig
 from .question_generation_providers import ProviderFailure
 from .question_generation_providers import QuestionProviderAdapter
@@ -39,6 +38,7 @@ logger = logging.getLogger(__name__)
 class GenerationRequest:
     prompt: str = field(repr=False)
     count: int
+    flow: str = "topic"
 
     def __post_init__(self):
         if (
@@ -82,8 +82,9 @@ def provider_configuration(provider):
         )
 
 
-def _configuration():
-    configs = tuple(provider_configuration(provider) for provider in ACTIVE_PROVIDERS)
+def _configuration(flow):
+    configs = tuple(provider_configuration(provider)
+                    for provider in safeguards.rollout_eligibility().get(flow, ()))
     limits = GenerationLimits(
         overall_seconds=getattr(settings, "AI_QUESTION_GENERATION_DEADLINE_SECONDS", 20),
         max_output_tokens=getattr(settings, "AI_QUESTION_MAX_OUTPUT_TOKENS", 4096),
@@ -109,17 +110,17 @@ async def generate_question_batch(request: GenerationRequest) -> GeneratedQuesti
         except AiQuestionDraftContentError:
             raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
 
-    source, drafts = await generate_validated_content(request.prompt, validate)
+    source, drafts = await generate_validated_content(request.prompt, validate, flow=request.flow)
     return GeneratedQuestionBatch(source=source, drafts=drafts)
 
 
-async def generate_validated_content(prompt, validate):
+async def generate_validated_content(prompt, validate, *, flow):
     """Shared bounded transport/failover; caller owns domain output validation.
 
     Validators translate only known untrusted-output errors to ProviderFailure.
     Input, permission, programming errors and cancellation propagate unchanged.
     """
-    configs, limits = _configuration()
+    configs, limits = _configuration(flow)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + limits.overall_seconds
     failures = []

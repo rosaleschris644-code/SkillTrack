@@ -229,6 +229,7 @@ class SkillCodeForTests(SimpleTestCase):
         self.assertEqual(skill_code_for("   "), "SKILL")
 
 
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ","CLOUDFLARE"]}')
 class BuildGenerationPromptTests(SimpleTestCase):
     def test_prompt_requires_stem_only_and_separate_choices_and_explanation(self):
         prompt = build_generation_prompt(
@@ -288,7 +289,7 @@ class BuildGenerationPromptTests(SimpleTestCase):
 
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
     def test_same_skill_directed_prompt_reaches_each_configured_provider(self):
-        from .question_generation_providers import Provider, QuestionProviderAdapter
+        from .question_generation_providers import ACTIVE_PROVIDERS, QuestionProviderAdapter
         from .question_generation_safeguards import LocalSafeguards
 
         options = dict(
@@ -296,9 +297,13 @@ class BuildGenerationPromptTests(SimpleTestCase):
             skill_code="IDENTIFY_PRIMES", difficulty="medium", count=1,
             curriculum_context={"framework_code": "QA", "subject": "Mathematics"},
         )
-        for provider in Provider:
-            config = {f"{item.value}_{field}": "" for item in Provider for field in ("API_KEY", "MODEL")}
+        for provider in ACTIVE_PROVIDERS:
+            config = {f"{item.value}_{field}": "" for item in ACTIVE_PROVIDERS for field in ("API_KEY", "MODEL")}
+            config.update(CLOUDFLARE_ACCOUNT_ID="", CLOUDFLARE_API_TOKEN="", CLOUDFLARE_AI_MODEL="")
             config.update({f"{provider.value}_API_KEY": "test-key", f"{provider.value}_MODEL": "test-model"})
+            if provider.value == "CLOUDFLARE":
+                config.update(CLOUDFLARE_ACCOUNT_ID="a" * 32, CLOUDFLARE_API_TOKEN="test-key",
+                              CLOUDFLARE_AI_MODEL="test-model")
             with self.subTest(provider=provider), override_settings(**config), patch(
                 "assessments.question_generation_safeguards._state", LocalSafeguards(),
             ), patch.object(QuestionProviderAdapter, "generate", AsyncMock(return_value=json.dumps(VALID_BATCH))) as call:
@@ -823,6 +828,7 @@ class GenerateWithGeminiTests(SimpleTestCase):
 
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ","CLOUDFLARE"]}')
 class GenerateQuestionDraftsOrchestrationTests(SimpleTestCase):
     def test_embedded_options_use_validated_topic_fallback_for_both_flags(self):
         from .question_generation_providers import Provider, QuestionProviderAdapter

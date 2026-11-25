@@ -252,7 +252,7 @@ async def _generate_multi_provider(request):
         except EssaySuggestionProviderError:
             raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
 
-    return await generate_validated_content(prompt, validate)
+    return await generate_validated_content(prompt, validate, flow="essay-suggestion")
 
 
 def suggest_essay_rubric_grading(assessment_id, submission_id, answer_id, actor):
@@ -261,7 +261,7 @@ def suggest_essay_rubric_grading(assessment_id, submission_id, answer_id, actor)
         assessment_id, submission_id, answer_id, actor,
     )
     signature = _context_signature(answer, criteria)
-    if safeguards.enabled():
+    if safeguards.enabled("essay-suggestion"):
         try:
             with safeguards.generation_request_guard(
                 actor.pk, assessment.pk, "essay-suggestion",

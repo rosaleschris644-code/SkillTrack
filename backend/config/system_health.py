@@ -32,6 +32,10 @@ class QuestionGenerationDiagnosticSerializer(serializers.Serializer):
     mode = serializers.ChoiceField(choices=("MULTI_PROVIDER", "GEMINI_ONLY"), read_only=True)
     scope = serializers.ChoiceField(choices=("WORKER_LOCAL",), read_only=True)
     providers = ProviderDiagnosticSerializer(many=True, read_only=True)
+    eligible_flows = serializers.DictField(
+        child=serializers.ListField(child=serializers.ChoiceField(choices=tuple(Provider))),
+        read_only=True,
+    )
 
 
 class SystemHealthSerializer(serializers.Serializer):
@@ -42,12 +46,17 @@ class SystemHealthSerializer(serializers.Serializer):
 
 
 def provider_diagnostics():
-    multi = safeguards.enabled()
+    rollout = safeguards.rollout_eligibility()
+    multi = bool(rollout)
+    eligible = {provider for providers in rollout.values() for provider in providers}
     evidence = safeguards.diagnostic_snapshot() if multi else {}
     rows = []
     for provider in ACTIVE_PROVIDERS:
         row = {"provider": provider.value, "status": "UNKNOWN",
                "observation_age_seconds": None, "cooldown_remaining_seconds": 0}
+        if multi and provider not in eligible:
+            rows.append(row)
+            continue
         try:
             config = provider_configuration(provider)
         except ValueError:
@@ -59,10 +68,13 @@ def provider_diagnostics():
                 row.update(evidence[provider])
             elif provider is Provider.GEMINI:
                 row["status"] = "CONFIGURED_UNKNOWN"
-            # Configured backups are inactive when the multi-provider gate is off.
         rows.append(row)
-    return {"mode": "MULTI_PROVIDER" if multi else "GEMINI_ONLY",
+    data = {"mode": "MULTI_PROVIDER" if multi else "GEMINI_ONLY",
             "scope": "WORKER_LOCAL", "providers": rows}
+    if multi:
+        data["eligible_flows"] = {flow: [provider.value for provider in providers]
+                                  for flow, providers in rollout.items()}
+    return data
 
 
 class SystemHealthView(APIView):

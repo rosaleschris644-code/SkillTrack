@@ -138,6 +138,98 @@ class DNSWorkerStartupFailureTests(SimpleTestCase):
                 _assert_generation_capacity_available(self)
 
 
+@override_settings(**{**CONFIG, "AI_QUESTION_MULTI_PROVIDER_ENABLED": True,
+                      "AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY": '{"topic":["GEMINI","GROQ"]}'})
+class RolloutGateTests(SimpleTestCase):
+    def test_topic_pilot_orders_eligible_providers_and_preserves_fallback(self):
+        for failures, expected_source, expected_calls in (
+            ([], "GEMINI", [Provider.GEMINI]),
+            ([FailureReason.TIMEOUT], "GROQ", [Provider.GEMINI, Provider.GROQ]),
+            ([FailureReason.TIMEOUT, FailureReason.TIMEOUT], "RULE_BASED",
+             [Provider.GEMINI, Provider.GROQ]),
+        ):
+            calls = []
+
+            async def generate(adapter, **kwargs):
+                calls.append(adapter.config.provider)
+                if len(calls) <= len(failures):
+                    raise ProviderFailure(failures[len(calls) - 1])
+                return json.dumps(VALID_BATCH)
+
+            with self.subTest(source=expected_source), patch.object(
+                QuestionProviderAdapter, "generate", generate,
+            ):
+                drafts, source, reason = generate_question_drafts(**TOPIC)
+                self.assertEqual((source, calls), (expected_source, expected_calls))
+                self.assertEqual(len(drafts), 1)
+                if source == "RULE_BASED":
+                    self.assertEqual(reason, "provider_request_failed")
+                else:
+                    self.assertEqual((drafts, reason), (VALID_BATCH["drafts"], None))
+
+    def test_disabled_empty_invalid_and_topic_only_route_excluded_flows_to_legacy(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from . import recommendations, essay_grading_suggestions as essay
+        from .test_document_typed_drafts import SOURCE, draft
+
+        pilot = '{"topic":["GEMINI","GROQ"]}'
+        for master, eligibility in (
+            (False, pilot), (True, ""), (True, "{}"), (True, pilot),
+            (True, '{"topic":["GEMINI","GROQ"],"unknown":["GEMINI","GROQ"]}'),
+            (True, '{"topic":["GEMINI","GROQ","UNKNOWN"]}'),
+            (True, '{"topic":["GEMINI","GROQ"],"topic":["GEMINI","CLOUDFLARE"]}'),
+            (True, '{"topic":["GROQ","GEMINI"]}'),
+            (True, '{broken'),
+        ):
+            with self.subTest(master=master, eligibility=eligibility), ExitStack() as stack:
+                stack.enter_context(override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=master,
+                    AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY=eligibility))
+                def mock(target, **kwargs):
+                    return stack.enter_context(patch(target, **kwargs))
+
+                topic = mock("assessments.ai_question_drafts.generate_with_gemini",
+                             return_value=(VALID_BATCH["drafts"], None))
+                document = mock("assessments.document_question_drafts.generate_validated_batch_with_gemini",
+                                return_value=(VALID_BATCH["drafts"], None))
+                coordinator = mock("assessments.ai_question_drafts.generate_question_batch")
+                typed_calls = []
+
+                async def typed(adapter, **kwargs):
+                    typed_calls.append(adapter.config.provider)
+                    return json.dumps({"drafts": [draft("TRUE_FALSE")]})
+
+                stack.enter_context(patch.object(QuestionProviderAdapter, "generate", typed))
+                typed_coordinator = mock("assessments.question_generation.generate_validated_content",
+                                         side_effect=AssertionError("Unexpected coordinator"))
+                mock("assessments.recommendations.build_generation_input", return_value={})
+                recommendation = mock("assessments.recommendations.generate_with_gemini",
+                                      return_value={"summary": "synthetic"})
+                answer = SimpleNamespace()
+                mock("assessments.essay_grading_suggestions._pending_essay_context",
+                     return_value=(None, answer, ()))
+                mock("assessments.essay_grading_suggestions._context_signature", return_value="unchanged")
+                legacy_essay = mock("assessments.essay_grading_suggestions._generate_legacy_suggestion",
+                                    return_value={"suggested_total": 1})
+                if not (master and eligibility == pilot):
+                    self.assertEqual(generate_question_drafts(**TOPIC)[1], "GEMINI")
+                    topic.assert_called_once()
+                self.assertEqual(generate_document_question_draft_batch(
+                    DOCUMENT, **DOCUMENT_OPTIONS).source, Provider.GEMINI)
+                typed_doc = SimpleNamespace(text=SOURCE, segments=[])
+                self.assertEqual(generate_document_question_draft_batch(
+                    typed_doc, **DOCUMENT_OPTIONS, question_type="TRUE_FALSE").source, Provider.GEMINI)
+                self.assertEqual(typed_calls, [Provider.GEMINI])
+                self.assertEqual(recommendations.generate_recommendation_content(object())[1], "GEMINI")
+                self.assertEqual(essay.suggest_essay_rubric_grading(1, 2, 3, object()),
+                                 {"suggested_total": 1})
+                document.assert_called_once()
+                recommendation.assert_called_once()
+                legacy_essay.assert_called_once()
+                coordinator.assert_not_called()
+                typed_coordinator.assert_not_called()
+
+
 @override_settings(**CONFIG)
 class GenerationServiceIntegrationTests(SimpleTestCase):
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True)
@@ -437,7 +529,7 @@ class GenerationAPIIntegrationTests(APITestCase):
         cls.incompatible = Skill.objects.create(name="Incompatible")
         cls.assessment = Assessment.objects.create(created_by=cls.teacher, title="Draft", subject="Science", curriculum_subject=cls.offering)
 
-    def request(self, mode, *, assessment=None, skill=None, invalid=False):
+    def request(self, mode, *, assessment=None, skill=None, invalid=False, question_type=None):
         target = assessment or self.assessment
         kind = "generate" if mode == "topic" else "generate-from-document"
         url = reverse(f"assessments:ai-question-draft-{kind}", kwargs={"assessment_id": target.pk})
@@ -447,11 +539,13 @@ class GenerationAPIIntegrationTests(APITestCase):
                 payload["count"] = 4
             return self.client.post(url, payload, format="json")
         payload = {"file": _upload(), "skill_id": str((skill or self.skill).pk), "difficulty": "medium", "count": "4" if invalid else "1"}
+        if question_type is not None:
+            payload["question_type"] = question_type
         return self.client.post(url, payload, format="multipart")
 
     def test_each_source_reaches_authorized_api_without_persistence(self):
         self.client.force_authenticate(self.teacher)
-        for index, source in enumerate(("GEMINI", "GROQ", "CEREBRAS")):
+        for index, source in enumerate(("GEMINI", "GROQ", "CLOUDFLARE")):
             for mode in ("topic", "document"):
                 call = AsyncMock(side_effect=[ProviderFailure(FailureReason.TIMEOUT)] * index + [json.dumps(VALID_BATCH)])
                 with self.subTest(source=source, mode=mode), patch.object(QuestionProviderAdapter, "generate", call):
@@ -463,6 +557,31 @@ class GenerationAPIIntegrationTests(APITestCase):
                     self.assertEqual(result.data["drafts"][0]["skill"]["id"], self.skill.pk)
                     self.assertEqual(call.await_count, index + 1)
                     self.assertEqual(Question.objects.count(), 0)
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ"]}')
+    def test_typed_document_uses_legacy_gemini_during_topic_pilot(self):
+        from .test_document_typed_drafts import draft
+
+        self.client.force_authenticate(self.teacher)
+        calls = []
+
+        async def generate(adapter, **kwargs):
+            calls.append(adapter.config.provider)
+            self.assertEqual(adapter.config.provider, Provider.GEMINI)
+            candidate = draft("TRUE_FALSE")
+            candidate["prompt"] = "Photosynthesis uses light energy to make glucose."
+            candidate["source_quote"] = candidate["prompt"]
+            return json.dumps({"drafts": [candidate]})
+
+        with patch.object(QuestionProviderAdapter, "generate", generate), patch(
+            "assessments.question_generation.generate_validated_content",
+            side_effect=AssertionError("Typed documents must bypass the coordinator"),
+        ) as coordinator:
+            result = self.request("document", question_type="TRUE_FALSE")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["source"], "GEMINI")
+        self.assertEqual(calls, [Provider.GEMINI])
+        coordinator.assert_not_called()
 
     @override_settings(DEBUG=False)
     def test_dns_worker_start_failure_has_safe_json_contracts_and_recovers(self):

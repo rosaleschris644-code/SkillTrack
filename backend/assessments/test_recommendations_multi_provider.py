@@ -28,6 +28,7 @@ INPUT = {"assessment": {"title": "PRIVATE TITLE", "subject": "Science"},
                    GROQ_API_KEY="dummy", GROQ_MODEL="dummy",
                    CLOUDFLARE_API_TOKEN="dummy", CLOUDFLARE_AI_MODEL="dummy",
                    CLOUDFLARE_ACCOUNT_ID="a" * 32, AI_QUESTION_PROVIDER_COOLDOWN_SECONDS=0)
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"recommendation":["GEMINI","GROQ","CLOUDFLARE"]}')
 class MultiProviderRecommendationTests(SimpleTestCase):
     def setUp(self):
         self.submission = SimpleNamespace(assignment=SimpleNamespace(
@@ -119,6 +120,7 @@ class MultiProviderRecommendationTests(SimpleTestCase):
 @override_settings(GEMINI_API_KEY="dummy", GEMINI_MODEL="dummy",
                    GROQ_API_KEY="", CLOUDFLARE_API_TOKEN="",
                    AI_QUESTION_PROVIDER_COOLDOWN_SECONDS=0)
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"recommendation":["GEMINI","GROQ","CLOUDFLARE"]}')
 class RecommendationEvidenceTests(SimpleTestCase):
     """Check instructions and contracts, not real-model educational compliance."""
 

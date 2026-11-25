@@ -13,6 +13,15 @@ beforeEach(() => mocks.load.mockReset());
 const renderPage = () => renderWithAuth(<SystemHealthPage />, { user: MOCK_USERS.ADMIN });
 
 describe("Admin System Health", () => {
+  it("labels the pilot flow and identifies an excluded provider", async () => {
+    const data = validHealth();
+    data.question_generation.eligible_flows = { topic: ["GEMINI", "GROQ"] };
+    data.question_generation.providers[2].status = "UNKNOWN";
+    mocks.load.mockResolvedValue({ ok: true, data });
+    renderPage();
+    await screen.findByText("Not eligible");
+    expect(screen.getAllByText(/Eligible flows: Topic MCQ/)).toHaveLength(2);
+  });
   it.each([null, MOCK_USERS.TEACHER, MOCK_USERS.STUDENT, MOCK_USERS.PARENT])("does not fetch diagnostics for unauthorized identities: %s", (user) => {
     renderWithAuth(<SystemHealthPage />, { user });
     expect(screen.getByRole("alert")).toHaveTextContent("only to administrators");

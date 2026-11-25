@@ -25,6 +25,7 @@ def draft(kind):
             "source_quote": SOURCE, "question_data": deepcopy(DATA[kind])}
 
 
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"typed-document":["GEMINI","GROQ","CLOUDFLARE"]}')
 class TypedDocumentTests(SimpleTestCase):
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True,
                        GEMINI_API_KEY="dummy", GEMINI_MODEL="dummy",

@@ -16,10 +16,11 @@ from assessments.question_generation_providers import FailureReason, Provider
 from assessments.question_generation_providers import ProviderFailure, QuestionProviderAdapter
 from assessments.question_generation import GenerationRequest, generate_question_batch
 from assessments.test_ai_question_draft_provider import VALID_BATCH
-from config.system_health import provider_diagnostics
+from config.system_health import QuestionGenerationDiagnosticSerializer, provider_diagnostics
 
 
 CONFIG = {"AI_QUESTION_MULTI_PROVIDER_ENABLED": True,
+          "AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY": '{"topic":["GEMINI","GROQ","CLOUDFLARE"]}',
           "CLOUDFLARE_ACCOUNT_ID": "a" * 32,
           "CLOUDFLARE_API_TOKEN": "synthetic-secret", "CLOUDFLARE_AI_MODEL": "synthetic-model"}
 for provider in ACTIVE_PROVIDERS:
@@ -40,6 +41,25 @@ class DiagnosticStateTests(SimpleTestCase):
         rows = provider_diagnostics()["providers"]
         self.assertEqual([row["provider"] for row in rows], [p.value for p in ACTIVE_PROVIDERS])
         self.assertTrue(all(row["status"] == "CONFIGURED_UNKNOWN" for row in rows))
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ"]}')
+    def test_topic_pilot_does_not_report_excluded_provider_activity(self):
+        self.state.record("validated_successes", Provider.CLOUDFLARE)
+        with patch.object(QuestionProviderAdapter, "generate") as transport:
+            data = provider_diagnostics()
+        transport.assert_not_called()
+        self.assertEqual(data["eligible_flows"], {"topic": ["GEMINI", "GROQ"]})
+        self.assertEqual(QuestionGenerationDiagnosticSerializer(data).data["eligible_flows"],
+                         {"topic": ["GEMINI", "GROQ"]})
+        self.assertEqual([row["status"] for row in data["providers"]],
+                         ["CONFIGURED_UNKNOWN", "CONFIGURED_UNKNOWN", "UNKNOWN"])
+        self.assertIsNone(data["providers"][-1]["observation_age_seconds"])
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"unknown":["GEMINI","GROQ"]}')
+    def test_invalid_eligibility_reports_legacy_mode(self):
+        data = provider_diagnostics()
+        self.assertEqual(data["mode"], "GEMINI_ONLY")
+        self.assertNotIn("eligible_flows", QuestionGenerationDiagnosticSerializer(data).data)
 
     def test_missing_and_invalid_configuration_never_expose_values(self):
         with override_settings(GEMINI_API_KEY="", GROQ_MODEL="bad\nsecret"):
@@ -143,7 +163,7 @@ class SystemHealthAPITests(APITestCase):
         self.assertEqual(len(queries), 1)
         self.assertEqual(queries[0]["sql"], "SELECT 1")
         generation = response.data["question_generation"]
-        self.assertEqual(set(generation), {"mode", "scope", "providers"})
+        self.assertEqual(set(generation), {"mode", "scope", "providers", "eligible_flows"})
         self.assertEqual(generation["scope"], "WORKER_LOCAL")
         for row in generation["providers"]:
             self.assertEqual(set(row), {"provider", "status", "observation_age_seconds", "cooldown_remaining_seconds"})

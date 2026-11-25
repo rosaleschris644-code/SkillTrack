@@ -2455,7 +2455,10 @@ class DocumentQuestionDraftGenerateView(AiQuestionDraftAPIView):
         )
         skill_code = skill_code_for(skill.name)
         try:
-            with generation_request_guard(request.user.pk, assessment.pk, "document"):
+            with generation_request_guard(
+                request.user.pk, assessment.pk, "document",
+                flow="document" if data["question_type"] == "MCQ" else "typed-document",
+            ):
                 batch = generate_document_question_draft_batch(
                     document,
                     **({"question_type": data["question_type"]} if data["question_type"] != "MCQ" else {}),

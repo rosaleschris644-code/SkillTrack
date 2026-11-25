@@ -8,6 +8,8 @@ import { loadSystemHealth } from "@/lib/system-health/client";
 import type { ProviderDiagnostic, SystemHealth } from "@/lib/system-health/types";
 
 const labels = { GEMINI: "Gemini", GROQ: "Groq", CLOUDFLARE: "Cloudflare" };
+const flowLabels = { topic: "Topic MCQ", document: "Document MCQ", "typed-document": "Typed Document",
+  recommendation: "Teacher Recommendations", "essay-suggestion": "Essay Suggestions" };
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
 
 function providerText(row: ProviderDiagnostic, legacy: boolean): [string, string] {
@@ -56,6 +58,16 @@ function HealthPanel() {
     { name: "Database", status: data.database === "AVAILABLE" ? "Available" : "Unavailable",
       detail: data.database === "AVAILABLE" ? "A read-only connectivity check succeeded." : "The connectivity check failed; no connection details are disclosed." },
     ...data.question_generation.providers.map((row) => {
+      const rollout = data.question_generation.eligible_flows;
+      if (rollout && data.question_generation.mode === "MULTI_PROVIDER") {
+        const flows = Object.entries(rollout).filter(([, names]) => names.includes(row.provider))
+          .map(([flow]) => flowLabels[flow as keyof typeof flowLabels]);
+        if (!flows.length) return { name: labels[row.provider], status: "Not eligible",
+          detail: "This provider is excluded from the multi-provider rollout." };
+        const [status, detail] = providerText(row, false);
+        return { name: labels[row.provider], status, detail: `${detail} Eligible flows: ${flows.join(", ")}.`,
+          age: row.observation_age_seconds };
+      }
       const [status, detail] = providerText(row, data.question_generation.mode === "GEMINI_ONLY");
       return { name: labels[row.provider], status, detail, age: row.observation_age_seconds };
     }),
@@ -63,7 +75,7 @@ function HealthPanel() {
   return <section aria-labelledby="system-health-heading" className="min-w-0">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div><h1 id="system-health-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">System Health</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">A diagnostic snapshot, not an uptime guarantee. AI observations cover question generation only.</p></div>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">A diagnostic snapshot, not an uptime guarantee. AI observations are passive and reflect eligible provider activity.</p></div>
       <Button type="button" disabled={loading} onClick={() => {
         if (pending.current) return;
         pending.current = true;

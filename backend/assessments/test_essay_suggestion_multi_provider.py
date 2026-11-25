@@ -24,6 +24,7 @@ PAYLOAD = {"criterion_suggestions": [
                    GROQ_API_KEY="synthetic", GROQ_MODEL="synthetic",
                    CLOUDFLARE_API_TOKEN="synthetic", CLOUDFLARE_AI_MODEL="synthetic",
                    CLOUDFLARE_ACCOUNT_ID="a" * 32, AI_QUESTION_PROVIDER_COOLDOWN_SECONDS=0)
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"essay-suggestion":["GEMINI","GROQ","CLOUDFLARE"]}')
 class EssayMultiProviderTests(SimpleTestCase):
     def setUp(self):
         self.actor = SimpleNamespace(pk=7, username="PRIVATE_USER")

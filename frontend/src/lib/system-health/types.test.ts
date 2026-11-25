@@ -3,6 +3,15 @@ import { parseSystemHealth } from "./types";
 import { validHealth } from "./test-fixtures";
 
 describe("System Health strict contract", () => {
+  it("accepts restricted rollout eligibility and rejects observations for excluded providers", () => {
+    const data = validHealth();
+    data.question_generation.eligible_flows = { topic: ["GEMINI", "GROQ"] };
+    expect(parseSystemHealth(data)).toBeNull();
+    data.question_generation.providers[2].status = "UNKNOWN";
+    expect(parseSystemHealth(data)).toEqual(data);
+    data.question_generation.eligible_flows.topic = ["GROQ", "GEMINI"];
+    expect(parseSystemHealth(data)).toBeNull();
+  });
   it("preserves real snapshot values, including database unavailability", () => {
     expect(parseSystemHealth(validHealth())).toEqual(validHealth());
     expect(parseSystemHealth({ ...validHealth(), database: "UNAVAILABLE" })?.database).toBe("UNAVAILABLE");

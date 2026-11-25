@@ -96,6 +96,7 @@ def _upload(name="lesson.docx", content=None, content_type=None):
 
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"document":["GEMINI","GROQ","CLOUDFLARE"]}')
 class DocumentQuestionDraftServiceTests(SimpleTestCase):
     def test_document_prompt_keeps_choices_and_explanation_outside_stem(self):
         prompt = build_document_generation_prompt(
@@ -292,6 +293,7 @@ class DocumentQuestionDraftServiceTests(SimpleTestCase):
         self.assertIn("Plate tectonics", prompt)
 
 
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"document":["GEMINI","GROQ","CLOUDFLARE"]}')
 class DocumentQuestionDraftAPIViewTests(APITestCase):
     def test_embedded_options_reject_entire_document_batch_without_fallback_or_writes(self):
         from .question_generation_providers import QuestionProviderAdapter

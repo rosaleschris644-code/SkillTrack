@@ -25,6 +25,8 @@ from .test_ai_question_draft_provider import DUPLICATED_OPTIONS_DRAFT, VALID_BAT
 
 
 CONFIG = {
+    "AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY": '{"topic":["GEMINI","GROQ","CLOUDFLARE"],'
+                                               '"document":["GEMINI","GROQ","CLOUDFLARE"]}',
     # Failover contracts test each failure independently of cooldown history.
     "AI_QUESTION_PROVIDER_COOLDOWN_SECONDS": 0,
     "CLOUDFLARE_ACCOUNT_ID": "a" * 32,
@@ -104,7 +106,7 @@ class ConfigurationTests(SimpleTestCase):
         self.assertEqual(GenerationRequest(prompt, 3).prompt, prompt)
 
 
-@override_settings(**CONFIG)
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
 class CoordinatorTests(SimpleTestCase):
     async def test_embedded_option_block_fails_over_with_truthful_backup_source(self):
         for successful in (Provider.GROQ, Provider.CLOUDFLARE):
@@ -448,7 +450,7 @@ class AdapterTests(SimpleTestCase):
         self.assertIs(raised.exception.reason, FailureReason.NOT_CONFIGURED)
 
 
-@override_settings(**CONFIG)
+@override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True, **CONFIG)
 class TransportIntegrationTests(SimpleTestCase):
     async def test_real_adapters_failover_and_validate_candidate_end_to_end(self):
         hosts = []

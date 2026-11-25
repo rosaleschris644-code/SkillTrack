@@ -11,6 +11,7 @@ No prompts, documents, drafts, credentials, or learner identities are stored.
 
 import hashlib
 import hmac
+import json
 import math
 import secrets
 import threading
@@ -20,7 +21,7 @@ from contextlib import contextmanager
 
 from django.conf import settings
 
-from .question_generation_providers import FailureReason, Provider, bounded_number
+from .question_generation_providers import ACTIVE_PROVIDERS, FailureReason, Provider, bounded_number
 
 
 RATE_CODE = "ai_draft.rate_limited"
@@ -41,8 +42,44 @@ REQUEST_COUNTERS = frozenset({
 })
 
 
-def enabled():
-    return getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ENABLED", False)
+GENERATION_FLOWS = ("topic", "document", "typed-document", "recommendation", "essay-suggestion")
+
+
+def rollout_eligibility():
+    """Explicit per-flow provider lists; any invalid entry disables the whole rollout."""
+    if getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ENABLED", False) is not True:
+        return {}
+    raw = getattr(settings, "AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY", "")
+    if not isinstance(raw, str) or not 0 < len(raw) <= 1024:
+        return {}
+
+    def unique_pairs(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate rollout key.")
+        return result
+
+    try:
+        config = json.loads(raw, object_pairs_hook=unique_pairs)
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(config, dict):
+        return {}
+    rollout = {}
+    for flow, names in config.items():
+        if (flow not in GENERATION_FLOWS or not isinstance(names, list)
+                or len(names) < 2 or names[0] != Provider.GEMINI.value):
+            return {}
+        providers = tuple(provider for provider in ACTIVE_PROVIDERS if provider.value in names)
+        if names != [provider.value for provider in providers]:
+            return {}
+        rollout[flow] = providers
+    return rollout
+
+
+def enabled(flow=None):
+    rollout = rollout_eligibility()
+    return bool(rollout) if flow is None else flow in rollout
 
 
 class GenerationRequestRejected(Exception):
@@ -193,8 +230,8 @@ def provider_failed(provider, reason):
 
 
 @contextmanager
-def generation_request_guard(teacher_id, assessment_id, operation):
-    if not enabled():
+def generation_request_guard(teacher_id, assessment_id, operation, *, flow=None):
+    if not enabled(operation if flow is None else flow):
         yield
         return
     limit = getattr(settings, "AI_QUESTION_REQUESTS_PER_WINDOW", 6)

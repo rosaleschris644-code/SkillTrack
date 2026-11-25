@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db.migrations.operations.models import CreateModel
 from django.db.models.deletion import ProtectedError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -407,6 +407,23 @@ class TeacherRecommendationAPITests(APITestCase):
         self.assertTrue(
             ResultRecommendation.objects.filter(submission=submission).exists(),
         )
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True,
+                       AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ"]}')
+    def test_topic_pilot_recommendation_stays_legacy_and_pending(self):
+        assessment = self.make_assessment()
+        assignment, submission = self.submit(assessment, self.student)
+        self.authenticate(self.teacher)
+        with patch("assessments.recommendations.generate_with_gemini", return_value=SAMPLE_CONTENT) as legacy, patch(
+            "assessments.question_generation.QuestionProviderAdapter.generate",
+        ) as backup:
+            response = self.client.post(self.generate_url(assessment.pk, assignment.pk))
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertEqual((response.data["source"], response.data["status"]),
+                         ("GEMINI", "PENDING_TEACHER_REVIEW"))
+        self.assertEqual(ResultRecommendation.objects.get(submission=submission).generated_content, SAMPLE_CONTENT)
+        legacy.assert_called_once()
+        backup.assert_not_called()
 
     def test_admin_generates_for_own_assessment(self):
         assessment = self.make_assessment(owner=self.admin_user)

@@ -247,7 +247,7 @@ def generate_recommendation_content(submission):
     """
     generation_input = build_generation_input(submission)
 
-    if safeguards.enabled():
+    if safeguards.enabled("recommendation"):
         # No assessment title, learner/parent identity, answers or request data.
         context = {key: generation_input[key] for key in ("overall_result", "skills")}
         prompt = f"{GEMINI_PROMPT_INSTRUCTIONS}\n\nResult data:\n{json.dumps(context)}"
@@ -287,4 +287,4 @@ async def _generate_multi_provider(prompt):
         except RecommendationContentError:
             raise ProviderFailure(FailureReason.INVALID_SCHEMA) from None
 
-    return await generate_validated_content(prompt, validate)
+    return await generate_validated_content(prompt, validate, flow="recommendation")

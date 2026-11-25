@@ -15,6 +15,7 @@ from . import question_generation_safeguards as safeguards
 
 
 @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=True,
+                   AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"essay-suggestion":["GEMINI","GROQ","CLOUDFLARE"]}',
                    GEMINI_API_KEY="synthetic", GEMINI_MODEL="synthetic",
                    GROQ_API_KEY="synthetic", GROQ_MODEL="synthetic",
                    CLOUDFLARE_API_TOKEN="synthetic", CLOUDFLARE_AI_MODEL="synthetic",
@@ -126,12 +127,21 @@ class EssaySuggestionMultiProviderAPITests(EssayFixtureMixin, APITestCase):
 
     @override_settings(AI_QUESTION_MULTI_PROVIDER_ENABLED=False)
     def test_flag_off_legacy_remains_advisory(self):
+        self.assert_legacy_suggestion()
+
+    @override_settings(AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY='{"topic":["GEMINI","GROQ"]}')
+    def test_topic_pilot_legacy_remains_advisory(self):
+        self.assert_legacy_suggestion()
+
+    def assert_legacy_suggestion(self):
         from types import SimpleNamespace
         before = self.snapshot()
         client = SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kwargs: SimpleNamespace(text=json.dumps(self.payload))))
-        with patch("assessments.essay_grading_suggestions._gemini_client", return_value=(client, "synthetic")), patch("assessments.essay_grading_suggestions.run_generation_sync") as multi:
+        with patch("assessments.essay_grading_suggestions._gemini_client", return_value=(client, "synthetic")) as legacy, patch("assessments.essay_grading_suggestions.run_generation_sync") as multi, patch("assessments.question_generation.QuestionProviderAdapter.generate") as backup:
             response = self.post()
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.data, dict(self.payload, suggested_total=2))
             multi.assert_not_called()
+            legacy.assert_called_once()
+            backup.assert_not_called()
             self.assertEqual(self.snapshot(), before)
