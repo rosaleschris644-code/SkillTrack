@@ -154,7 +154,11 @@ class RecommendationEvidenceTests(SimpleTestCase):
                 for instruction in (
                     "earned and possible points, percentages and skill-performance labels",
                     "Do not infer broader understanding, mastery, consistency or progress",
-                    "or invent item-level evidence", "return strengths: []",
+                    "without supplied evidence, or invent item-level evidence",
+                    "Never infer how many assessment items or questions there were from "
+                    "earned or possible points; describe item counts only if explicitly supplied.",
+                    "Do not infer the number of attempts or assessment history.",
+                    "return strengths: []",
                     "do not treat missing evidence as failure",
                     "actionable practice activities tied to the assessed skills",
                     "Teacher review remains required",
