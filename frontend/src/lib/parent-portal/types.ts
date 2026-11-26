@@ -106,6 +106,12 @@ export interface ParentPerformanceTrend {
   results: ParentPerformanceResult[];
 }
 
+export interface ParentLearnerDashboard extends ParentPerformanceTrend, Omit<ParentDashboardSummary, "verified_learners" | "verified_learners_total"> {
+  student_id: number;
+  skill_progress: SkillBreakdownEntry[];
+  recommendation: { request_id: number; assessment_title: string; summary: string } | null;
+}
+
 export function parseParentPerformanceTrend(value: unknown): ParentPerformanceTrend | null {
   if (!isRecord(value) || !hasDashboardKeys(value, ["results"])
     || !Array.isArray(value.results) || value.results.length > 6) return null;
@@ -207,6 +213,32 @@ export function parseParentDashboardSummary(value: unknown): ParentDashboardSumm
     pending_requests_total: value.pending_requests_total,
     approved_reports_total: value.approved_reports_total,
     verified_learners: learners, pending_requests: pending, recent_approved_reports: approved,
+  };
+}
+
+export function parseParentLearnerDashboard(value: unknown, studentId: number): ParentLearnerDashboard | null {
+  if (!isRecord(value) || !hasDashboardKeys(value, [
+    "student_id", "results", "skill_progress", "recommendation", "pending_requests_total",
+    "approved_reports_total", "pending_requests", "recent_approved_reports",
+  ]) || value.student_id !== studentId || !isDashboardInteger(value.pending_requests_total, 0)
+    || !isDashboardInteger(value.approved_reports_total, 0)) return null;
+  const trend = parseParentPerformanceTrend({ results: value.results });
+  const skills = parseArray(value.skill_progress, parseSkillBreakdownEntry);
+  const pending = parseDashboardPreview(value.pending_requests, parseDashboardPendingRequest, (item) => item.request_id);
+  const approved = parseDashboardPreview(value.recent_approved_reports, parseDashboardApprovedReport, (item) => item.request_id);
+  if (!trend || !skills || !pending || !approved || [...pending, ...approved].some((item) => item.learner.id !== studentId)) return null;
+  const rec = value.recommendation;
+  let recommendation: ParentLearnerDashboard["recommendation"] = null;
+  if (rec !== null) {
+    if (!isRecord(rec) || !hasDashboardKeys(rec, ["request_id", "assessment_title", "summary"])
+      || !isDashboardInteger(rec.request_id, 1) || !isNonEmptyString(rec.assessment_title) || !isNonEmptyString(rec.summary)) return null;
+    recommendation = { request_id: rec.request_id, assessment_title: rec.assessment_title, summary: rec.summary };
+  }
+  return {
+    student_id: studentId, results: trend.results, skill_progress: skills,
+    pending_requests_total: value.pending_requests_total, approved_reports_total: value.approved_reports_total,
+    pending_requests: pending, recent_approved_reports: approved,
+    recommendation,
   };
 }
 

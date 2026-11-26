@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from assessments.models import StudentAssessmentAttempt, Submission
+from assessments.models import ResultRecommendation, StudentAssessmentAttempt, Submission
 
 from .models import ParentReportRequest
 from .services import get_parent_report_request
@@ -102,6 +102,47 @@ class ParentPerformanceTrendTests(ParentPortalAPITestsMixin, APITestCase):
         self.make_result(request_status="REJECTED")
         self.assertEqual(self.results(), [])
 
+    def test_scoped_dashboard_uses_own_reports_and_approved_final_recommendation(self):
+        self.link(student=self.other_student)
+        own = self.make_result(title="Own assessment")
+        self.make_result(student=self.other_student, title="Other learner assessment")
+        pending = self.make_result(request_status="PENDING", title="Own pending report")
+        self.make_result(student=self.other_student, request_status="PENDING")
+        newer = self.make_result(title="Newer result")
+        hidden = self.make_result(title="Unreleased result", result_release_mode="MANUAL")
+        for report in (own, hidden):
+            ResultRecommendation.objects.create(
+                submission=report.submission, status="APPROVED", source="GEMINI",
+                generated_content={"summary": "Raw draft"}, final_content={"summary": "Teacher final"},
+                reviewed_at=timezone.now(), reviewed_by=self.teacher,
+            )
+        ResultRecommendation.objects.create(
+            submission=newer.submission, status="PENDING_TEACHER_REVIEW", source="GEMINI",
+            generated_content={"summary": "Pending draft"},
+        )
+        response = self.client.get(reverse("parent_portal:dashboard-summary"), {"student_id": self.student.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        data = response.json()
+        self.assertEqual(data["student_id"], self.student.pk)
+        self.assertEqual(data["pending_requests_total"], 1)
+        self.assertEqual(data["approved_reports_total"], 2)
+        self.assertEqual([item["request_id"] for item in data["pending_requests"]], [pending.pk])
+        self.assertEqual({item["request_id"] for item in data["recent_approved_reports"]}, {own.pk, newer.pk})
+        self.assertEqual([item["request_id"] for item in data["results"]], [own.pk, newer.pk])
+        self.assertEqual([(item["skill_name"], item["earned"], item["possible"], item["percentage"], item["level"])
+                          for item in data["skill_progress"]], [("Addition", 2, 2, 100, "Proficient")])
+        self.assertEqual(data["recommendation"], {
+            "request_id": own.pk, "assessment_title": "Own assessment", "summary": "Teacher final",
+        })
+
+    def test_scoped_dashboard_denies_unverified_unrelated_and_ambiguous_ids(self):
+        self.link(student=self.other_student, verified=False)
+        url = reverse("parent_portal:dashboard-summary")
+        for query in (f"student_id={self.other_student.pk}", "student_id=999999", "student_id=0",
+                      f"student_id={self.student.pk}&student_id={self.student.pk}"):
+            with self.subTest(query=query):
+                self.assertEqual(self.client.get(f"{url}?{query}").status_code, 404)
     def test_exact_minimal_contract_and_authoritative_percentage(self):
         request = self.make_result(earned=1, total=8)
         response = self.client.get(self.url)

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from assessments.models import Submission
+from assessments.serializers import SkillBreakdownEntrySerializer
 from .models import ParentReportRequest
 from .models import ParentStudentLink
 
@@ -61,6 +62,21 @@ class ParentPerformanceResultSerializer(serializers.Serializer):
 
 class ParentPerformanceTrendSerializer(serializers.Serializer):
     results = ParentPerformanceResultSerializer(many=True, read_only=True)
+
+
+class ParentDashboardRecommendationSerializer(serializers.Serializer):
+    request_id = serializers.IntegerField(read_only=True)
+    assessment_title = serializers.CharField(read_only=True)
+    summary = serializers.CharField(read_only=True)
+
+
+class ParentLearnerDashboardSerializer(ParentDashboardSummarySerializer):
+    verified_learners_total = None
+    verified_learners = None
+    student_id = serializers.IntegerField(read_only=True)
+    results = ParentPerformanceResultSerializer(many=True, read_only=True)
+    skill_progress = SkillBreakdownEntrySerializer(many=True, read_only=True)
+    recommendation = ParentDashboardRecommendationSerializer(allow_null=True, read_only=True)
 
 
 class AdminLinkUserIdentitySerializer(UserIdentitySerializer):

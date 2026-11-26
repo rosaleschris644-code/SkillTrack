@@ -26,6 +26,7 @@ from .serializers import ParentReportRequestSerializer
 from .serializers import TeacherParentReportRequestSerializer
 from .serializers import UserIdentitySerializer
 from .serializers import ParentDashboardSummarySerializer
+from .serializers import ParentLearnerDashboardSerializer
 from .serializers import ParentPerformanceTrendSerializer
 from .serializers import AdminParentStudentLinkCreateSerializer
 from .serializers import AdminParentStudentLinkSerializer
@@ -194,9 +195,18 @@ class ParentAPIView(APIView):
 
 class ParentDashboardSummaryView(ParentAPIView):
     def get(self, request):
-        return Response(ParentDashboardSummarySerializer(
-            parent_dashboard_summary(request.user),
-        ).data)
+        student_ids = request.query_params.getlist("student_id")
+        if student_ids:
+            raw = student_ids[0]
+            if (len(student_ids) != 1 or not 1 <= len(raw) <= 19 or not raw.isascii()
+                    or not raw.isdecimal() or not 0 < int(raw) <= 2**63 - 1):
+                raise Http404
+            serializer = ParentLearnerDashboardSerializer(
+                parent_dashboard_summary(request.user, int(raw)),
+            )
+        else:
+            serializer = ParentDashboardSummarySerializer(parent_dashboard_summary(request.user))
+        return Response(serializer.data, headers={"Cache-Control": "private, no-store"})
 
 
 class ParentPerformanceTrendView(ParentAPIView):

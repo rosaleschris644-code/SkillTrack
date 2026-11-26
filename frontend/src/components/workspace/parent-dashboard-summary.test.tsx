@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   user: { id: 4, role: "PARENT" } as { id: number; role: string } | null,
-  loadParentDashboardSummary: vi.fn(), loadParentReportRequestDetail: vi.fn(),
+  loadParentLearnerDashboard: vi.fn(), loadParentReportRequestDetail: vi.fn(),
   loadLinkedStudents: vi.fn(), loadReportableResults: vi.fn(), downloadParentReportPdf: vi.fn(),
   loadParentPerformanceTrend: vi.fn(),
   createParentReportRequest: vi.fn(),
@@ -14,13 +14,13 @@ vi.mock("@/components/auth/use-auth", () => ({ useAuth: () => ({ user: mocks.use
 vi.mock("@/lib/parent-portal/client", () => mocks);
 
 import { ParentDashboardSummaryPanel } from "@/components/workspace/parent-dashboard-summary";
-import type { ParentDashboardSummary } from "@/lib/parent-portal/types";
+import type { ParentLearnerDashboard } from "@/lib/parent-portal/types";
 
-function valid(): ParentDashboardSummary {
-  const learner = { id: 7, username: "learner.one", first_name: "Sam", last_name: "Learner" };
+const learner = { id: 7, username: "learner.one", first_name: "Sam", last_name: "Learner" };
+
+function valid(): ParentLearnerDashboard {
   return {
-    verified_learners_total: 8, pending_requests_total: 12, approved_reports_total: 20,
-    verified_learners: [learner],
+    student_id: learner.id, results: [], skill_progress: [], recommendation: null, pending_requests_total: 12, approved_reports_total: 20,
     pending_requests: [{ request_id: 41, learner, assessment_title: "Fractions", created_at: "2026-10-12T08:00:00Z" }],
     recent_approved_reports: [{ request_id: 19, learner, assessment_title: "Historical reading", reviewed_at: "2026-10-11T08:00:00Z" }],
   };
@@ -33,13 +33,13 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-type Success = { ok: true; status: number; data: ParentDashboardSummary };
+type Success = { ok: true; status: number; data: ParentLearnerDashboard };
 
 beforeEach(() => {
   mocks.user = { id: 4, role: "PARENT" };
   Object.values(mocks).forEach((mock) => { if (vi.isMockFunction(mock)) mock.mockReset(); });
-  mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data: valid() });
-  mocks.loadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [] });
+  mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: true, status: 200, data: valid() });
+  mocks.loadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [learner] });
 });
 
 describe("Parent operational dashboard", () => {
@@ -48,9 +48,9 @@ describe("Parent operational dashboard", () => {
     data.pending_requests = Array.from({ length: count }, (_, index) => ({
       ...data.pending_requests[0], request_id: 70 + index,
       assessment_title: `${index + 1} ${"LongAssessmentTitle".repeat(15)}`,
-      learner: { ...data.verified_learners[0], first_name: "LongLearnerName".repeat(15), last_name: "Learner" },
+      learner: { ...learner, first_name: "LongLearnerName".repeat(15), last_name: "Learner" },
     }));
-    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data });
+    mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: true, status: 200, data });
     const user = userEvent.setup();
     render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
@@ -71,16 +71,18 @@ describe("Parent operational dashboard", () => {
       expect(link).toHaveFocus();
     }
     await user.tab();
+    expect(screen.getByRole("link", { name: "View report for Sam Learner: Historical reading" })).toHaveFocus();
+    await user.tab();
     expect(screen.getByRole("link", { name: "View reports" })).toHaveFocus();
     expect(screen.getByRole("region", { name: "Report Access" })).not.toHaveClass("lg:row-span-2");
     expect(screen.getAllByRole("link", { name: "View reports" })).toHaveLength(1);
-    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(mocks.loadParentLearnerDashboard).toHaveBeenCalledTimes(1);
   });
   it("gives overview metrics clear hierarchy and selective pending emphasis", async () => {
     render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
     const overview = screen.getByRole("region", { name: "Report Overview" });
-    expect(overview.querySelector("dl")).toHaveClass("sm:grid-cols-3", "overflow-hidden", "dark:shadow-none");
+    expect(overview.querySelector("dl")).toHaveClass("sm:grid-cols-2", "overflow-hidden", "dark:shadow-none");
     for (const term of within(overview).getAllByRole("term")) {
       expect(term).toHaveClass("font-medium");
       expect(term.nextElementSibling).toHaveClass("text-4xl", "tabular-nums", "break-words", "dark:text-sky-100");
@@ -94,7 +96,7 @@ describe("Parent operational dashboard", () => {
     const data = valid();
     data.pending_requests = [];
     data.pending_requests_total = 0;
-    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data });
+    mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: true, status: 200, data });
     const user = userEvent.setup();
     render(<ParentDashboardSummaryPanel />);
     await screen.findByText("No pending report requests.");
@@ -103,13 +105,13 @@ describe("Parent operational dashboard", () => {
     expect(pending).not.toHaveClass("h-full", "min-h-48");
     expect(screen.getByRole("region", { name: "Report Access" })).toHaveClass("self-start");
     expect(screen.getByRole("region", { name: "Report Access" })).not.toHaveClass("lg:row-span-2");
-    expect(screen.getByRole("region", { name: "Verified Learners" })).toHaveClass("lg:col-span-5");
+    expect(screen.getByRole("region", { name: "Skill Progress" })).toHaveClass("lg:col-span-5");
     expect(screen.getByRole("region", { name: "Recent Approved Reports" })).toHaveClass("lg:col-span-7");
     await user.tab();
-    expect(screen.getByRole("link", { name: "View reports" })).toHaveFocus();
-    await user.tab();
     expect(screen.getByRole("link", { name: "View report for Sam Learner: Historical reading" })).toHaveFocus();
-    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
+    await user.tab();
+    expect(screen.getByRole("link", { name: "View reports" })).toHaveFocus();
+    expect(mocks.loadParentLearnerDashboard).toHaveBeenCalledTimes(1);
   });
 
   it("keeps populated report rows readable with restrained separators and focusable links", async () => {
@@ -121,17 +123,17 @@ describe("Parent operational dashboard", () => {
     expect(reports.querySelector("ul")).toHaveClass("divide-slate-200", "dark:divide-sky-900/60");
     expect(within(reports).getByRole("heading", { name: "Historical reading" })).toHaveClass("text-base", "break-words");
     expect(within(reports).getByRole("link")).toHaveClass("min-h-11", "focus-visible:ring-3", "dark:text-sky-200");
-    expect(screen.getByRole("region", { name: "Verified Learners" })).toHaveClass("bg-slate-50/70", "dark:bg-card");
+    expect(screen.getByRole("region", { name: "Skill Progress" })).toHaveClass("bg-card", "dark:border-sky-900/50");
   });
 
-  it("loads once with a signal, skeletons, and one accessible static action", () => {
-    mocks.loadParentDashboardSummary.mockReturnValue(new Promise(() => {}));
+  it("loads once with a signal, a skeleton, and one accessible static action", async () => {
+    mocks.loadParentLearnerDashboard.mockReturnValue(new Promise(() => {}));
     const { container, unmount } = render(<ParentDashboardSummaryPanel />);
-    expect(screen.getByText("Loading your Parent dashboard.").closest('[role="status"]')).toBeInTheDocument();
-    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(5);
+    expect((await screen.findByText("Loading dashboard for Sam Learner.")).closest('[role="status"]')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: "View reports" })).toHaveLength(1);
-    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
-    const signal = mocks.loadParentDashboardSummary.mock.calls[0][0] as AbortSignal;
+    expect(mocks.loadParentLearnerDashboard).toHaveBeenCalledTimes(1);
+    const signal = mocks.loadParentLearnerDashboard.mock.calls[0][1] as AbortSignal;
     expect(signal).toBeInstanceOf(AbortSignal);
     expect(signal.aborted).toBe(false);
     expect(screen.queryByRole("heading", { name: "Fractions" })).not.toBeInTheDocument();
@@ -143,13 +145,13 @@ describe("Parent operational dashboard", () => {
     mocks.user = role ? { id: 8, role } : null;
     const { container } = render(<ParentDashboardSummaryPanel />);
     expect(container).toBeEmptyDOMElement();
-    expect(mocks.loadParentDashboardSummary).not.toHaveBeenCalled();
+    expect(mocks.loadParentLearnerDashboard).not.toHaveBeenCalled();
   });
 
   it("renders authoritative counts, identity-only metadata and exact historical request links", async () => {
     const { container } = render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
-    for (const [label, count] of [["Verified learners", "8"], ["Pending requests", "12"], ["Approved reports", "20"]]) {
+    for (const [label, count] of [["Pending requests", "12"], ["Approved reports", "20"]]) {
       expect(screen.getByText(label).closest("div")).toHaveTextContent(count);
     }
     const pending = screen.getByRole("region", { name: "Pending Requests" });
@@ -162,43 +164,38 @@ describe("Parent operational dashboard", () => {
     expect(approved.querySelector("time")).toHaveAttribute("datetime", "2026-10-11T08:00:00Z");
     expect(within(approved).getByRole("link", { name: "View report for Sam Learner: Historical reading" })).toHaveAttribute("href", "/workspace/reports/19");
     expect(screen.getByRole("link", { name: "View reports" })).toHaveAttribute("href", "/workspace/reports");
-    expect(screen.getByRole("region", { name: "Verified Learners" })).toHaveTextContent("@learner.one");
+    expect(screen.getByText("Learner: Sam Learner")).toBeInTheDocument();
     expect(container.querySelectorAll('[data-primary-action="true"]')).toHaveLength(1);
     expect(mocks.loadLinkedStudents).toHaveBeenCalledTimes(1);
     for (const mock of [mocks.loadParentReportRequestDetail, mocks.loadReportableResults,
       mocks.downloadParentReportPdf, mocks.createParentReportRequest]) expect(mock).not.toHaveBeenCalled();
-    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(mocks.loadParentLearnerDashboard).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("meter")).not.toBeInTheDocument();
-    expect(screen.queryByText(/\d+%|grade|skill breakdown|recommendation/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+%|grade|skill breakdown/i)).not.toBeInTheDocument();
   });
 
   it("renders bounded previews without replacing totals or leaking extra academic fields", async () => {
     const data = valid();
-    data.verified_learners = Array.from({ length: 5 }, (_, i) => ({ ...data.verified_learners[0], id: i + 1 }));
     data.pending_requests = Array.from({ length: 5 }, (_, i) => ({ ...data.pending_requests[0], request_id: i + 10 }));
     data.recent_approved_reports = Array.from({ length: 5 }, (_, i) => ({ ...data.recent_approved_reports[0], request_id: i + 20 }));
-    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data: { ...data, report: "PRIVATE academic content", percentage: 80 } });
+    mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: true, status: 200, data: { ...data, report: "PRIVATE academic content", percentage: 80 } });
     render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
-    for (const section of ["Verified Learners", "Pending Requests"]) {
+    for (const section of ["Pending Requests"]) {
       expect(within(screen.getByRole("region", { name: section })).getAllByRole("listitem")).toHaveLength(5);
     }
     expect(within(screen.getByRole("region", { name: "Recent Approved Reports" })).getAllByRole("listitem")).toHaveLength(3);
-    expect(screen.getByText("Showing 5 of 8 verified learners.")).toBeInTheDocument();
     expect(screen.getByText("Showing the latest 5 of 12 pending requests.")).toBeInTheDocument();
     expect(screen.getByText("Showing the latest 3 of 20 approved reports.")).toBeInTheDocument();
     expect(screen.queryByText(/PRIVATE|80%/)).not.toBeInTheDocument();
   });
 
   it("shows truthful independent empty states and no academic assumptions", async () => {
-    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data: {
-      verified_learners_total: 0, pending_requests_total: 0, approved_reports_total: 0,
-      verified_learners: [], pending_requests: [], recent_approved_reports: [],
-    } });
+    mocks.loadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [] });
     render(<ParentDashboardSummaryPanel />);
-    await screen.findByText(/No verified linked learner/);
-    expect(screen.getByText("No pending report requests.")).toBeInTheDocument();
-    expect(screen.getByText("No approved reports are available yet.")).toBeInTheDocument();
+    await screen.findByText(/No verified learners/);
+    expect(mocks.loadParentLearnerDashboard).not.toHaveBeenCalled();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByText(/caught up|completed all|0%/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View reports" })).toBeInTheDocument();
   });
@@ -208,14 +205,14 @@ describe("Parent operational dashboard", () => {
     data.recent_approved_reports = Array.from({ length: 5 }, (_, index) => ({
       ...data.recent_approved_reports[0], request_id: 20 + index, assessment_title: `Report ${index + 1}`,
     }));
-    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data });
+    mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: true, status: 200, data });
     const user = userEvent.setup(); render(<ParentDashboardSummaryPanel />);
     const button = await screen.findByRole("button", { name: "Show more reports" });
     const reports = screen.getByRole("region", { name: "Recent Approved Reports" });
     expect(within(reports).getAllByRole("link")).toHaveLength(3);
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(button).toHaveAttribute("aria-controls", "parent-approved-reports");
-    for (let index = 0; index < 6; index++) await user.tab();
+    for (let index = 0; index < 5; index++) await user.tab();
     expect(button).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(button).toHaveAttribute("aria-expanded", "true");
@@ -227,20 +224,21 @@ describe("Parent operational dashboard", () => {
     expect(button).toHaveFocus();
     expect(within(reports).getAllByRole("link")).toHaveLength(3);
     expect(within(reports).queryByText("Report 4")).not.toBeInTheDocument();
-    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(mocks.loadParentLearnerDashboard).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to username for empty names and keeps long text wrap-safe", async () => {
     const data = valid();
-    data.verified_learners[0] = { ...data.verified_learners[0], first_name: "", last_name: "" };
-    data.pending_requests[0].learner = data.verified_learners[0];
+    const unnamed = { ...learner, first_name: "", last_name: "" };
+    mocks.loadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [unnamed] });
+    data.pending_requests[0].learner = unnamed;
     data.pending_requests[0].assessment_title = "LongAssessmentTitle".repeat(30);
-    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: true, status: 200, data });
+    mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: true, status: 200, data });
     const { container } = render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
-    expect(within(screen.getByRole("region", { name: "Verified Learners" })).getByRole("heading", { name: "learner.one" })).toHaveClass("break-words");
+    expect(screen.getByText("Learner: learner.one")).toHaveClass("break-words");
     expect(screen.getByRole("heading", { name: data.pending_requests[0].assessment_title })).toHaveClass("break-words");
-    expect(container.querySelector("[data-parent-operational-dashboard]")).toHaveClass("grid", "items-start", "lg:grid-cols-12");
+    expect(container.querySelector("[data-parent-operational-dashboard]")).toHaveClass("grid", "min-w-0");
     expect(screen.getByRole("region", { name: "Pending Requests" })).toHaveClass("min-w-0");
     expect(screen.getByRole("region", { name: "Report Access" })).toHaveClass("min-w-0");
     expect(container.querySelector('[data-parent-attention-column]')).toHaveClass("lg:col-span-5", "min-w-0");
@@ -254,20 +252,20 @@ describe("Parent operational dashboard", () => {
     const { container } = render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
     expect(Array.from(container.querySelectorAll("[data-parent-operational-dashboard] h2")).map((heading) => heading.textContent)).toEqual([
-      "Report Overview", "Performance Trend", "Pending Requests", "Report Access", "Recent Approved Reports", "Verified Learners",
+      "Report Overview", "Performance Trend", "Pending Requests", "Teacher-Approved Recommendation", "Recent Approved Reports", "Skill Progress", "Report Access",
     ]);
     await user.tab();
     expect(screen.getByRole("link", { name: "View request for Sam Learner: Fractions" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("link", { name: "View reports" })).toHaveFocus();
-    await user.tab();
     expect(screen.getByRole("link", { name: "View report for Sam Learner: Historical reading" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "View reports" })).toHaveFocus();
     expect(screen.getByRole("link", { name: "View reports" })).toHaveClass("min-h-11", "focus-visible:ring-3");
   });
 
   it.each([[401, "Your session has expired. Sign in again."], [403, "This dashboard is available only to parents."],
     [503, "SkillTrack is temporarily unavailable. Please try again."], [502, "We could not load your dashboard summary. Please try again."]])("shows safe HTTP %s feedback and report navigation", async (status, message) => {
-    mocks.loadParentDashboardSummary.mockResolvedValue({ ok: false, status, error: { detail: "PRIVATE" } });
+    mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: false, status, error: { detail: "PRIVATE" } });
     render(<ParentDashboardSummaryPanel />);
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(screen.queryByText(/PRIVATE/)).not.toBeInTheDocument();
@@ -277,7 +275,7 @@ describe("Parent operational dashboard", () => {
   });
 
   it("handles network failure without displaying its message", async () => {
-    mocks.loadParentDashboardSummary.mockRejectedValue(new Error("PRIVATE network information"));
+    mocks.loadParentLearnerDashboard.mockRejectedValue(new Error("PRIVATE network information"));
     render(<ParentDashboardSummaryPanel />);
     expect(await screen.findByRole("alert")).toHaveTextContent("We could not load your dashboard summary");
     expect(screen.queryByText(/PRIVATE/)).not.toBeInTheDocument();
@@ -285,16 +283,16 @@ describe("Parent operational dashboard", () => {
 
   it("retries once with a fresh signal and clears failure state", async () => {
     const retry = deferred<Success>();
-    mocks.loadParentDashboardSummary.mockResolvedValueOnce({ ok: false, status: 503 }).mockReturnValueOnce(retry.promise);
+    mocks.loadParentLearnerDashboard.mockResolvedValueOnce({ ok: false, status: 503 }).mockReturnValueOnce(retry.promise);
     const user = userEvent.setup();
     render(<ParentDashboardSummaryPanel />);
     await screen.findByRole("alert");
-    const previous = mocks.loadParentDashboardSummary.mock.calls[0][0] as AbortSignal;
+    const previous = mocks.loadParentLearnerDashboard.mock.calls[0][1] as AbortSignal;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(screen.getByRole("status")).toBeInTheDocument();
     expect(previous.aborted).toBe(true);
-    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(2);
-    expect(mocks.loadParentDashboardSummary.mock.calls[1][0]).not.toBe(previous);
+    expect(mocks.loadParentLearnerDashboard).toHaveBeenCalledTimes(2);
+    expect(mocks.loadParentLearnerDashboard.mock.calls[1][1]).not.toBe(previous);
     await act(async () => retry.resolve({ ok: true, status: 200, data: valid() }));
     expect(screen.getByRole("heading", { name: "Report Overview" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -302,7 +300,7 @@ describe("Parent operational dashboard", () => {
 
   it.each(["resolve", "reject"] as const)("ignores an old %s after Strict Mode effect cleanup", async (outcome) => {
     const old = deferred<Success>();
-    mocks.loadParentDashboardSummary.mockReturnValueOnce(old.promise);
+    mocks.loadParentLearnerDashboard.mockReturnValueOnce(old.promise);
     render(<StrictMode><ParentDashboardSummaryPanel /></StrictMode>);
     await screen.findByRole("heading", { name: "Report Overview" });
     const oldData = valid();
@@ -311,36 +309,77 @@ describe("Parent operational dashboard", () => {
       if (outcome === "resolve") old.resolve({ ok: true, status: 200, data: oldData });
       else old.reject(new Error("Old failure"));
     });
-    expect(mocks.loadParentDashboardSummary.mock.calls[0][0].aborted).toBe(true);
+    expect(mocks.loadParentLearnerDashboard.mock.calls[0][1].aborted).toBe(true);
     expect(screen.queryByText("Stale private request")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("removes old Parent data on identity change and ignores an outstanding response", async () => {
     const old = deferred<Success>();
-    mocks.loadParentDashboardSummary.mockReturnValueOnce(old.promise);
+    mocks.loadParentLearnerDashboard.mockReturnValueOnce(old.promise);
     const { rerender } = render(<ParentDashboardSummaryPanel />);
+    await screen.findByText("Loading dashboard for Sam Learner.");
     mocks.user = { id: 99, role: "PARENT" };
     rerender(<ParentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Report Overview" });
     const oldData = valid();
     oldData.pending_requests[0].assessment_title = "Previous Parent request";
     await act(async () => old.resolve({ ok: true, status: 200, data: oldData }));
-    expect(mocks.loadParentDashboardSummary.mock.calls[0][0].aborted).toBe(true);
+    expect(mocks.loadParentLearnerDashboard.mock.calls[0][1].aborted).toBe(true);
     expect(screen.queryByText("Previous Parent request")).not.toBeInTheDocument();
     mocks.user = { id: 99, role: "STUDENT" };
     rerender(<ParentDashboardSummaryPanel />);
     expect(screen.queryByRole("region", { name: "Parent operational dashboard" })).not.toBeInTheDocument();
-    expect(mocks.loadParentDashboardSummary).toHaveBeenCalledTimes(2);
+    expect(mocks.loadParentLearnerDashboard).toHaveBeenCalledTimes(2);
   });
 
   it("cleans up an unmounted request and tolerates its later rejection", async () => {
     const request = deferred<Success>();
-    mocks.loadParentDashboardSummary.mockReturnValue(request.promise);
+    mocks.loadParentLearnerDashboard.mockReturnValue(request.promise);
     const { unmount } = render(<ParentDashboardSummaryPanel />);
+    await screen.findByText("Loading dashboard for Sam Learner.");
     unmount();
     await act(async () => request.reject(new Error("Late failure")));
-    expect(mocks.loadParentDashboardSummary.mock.calls[0][0].aborted).toBe(true);
+    expect(mocks.loadParentLearnerDashboard.mock.calls[0][1].aborted).toBe(true);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("clears all panels on a learner switch and ignores a late response", async () => {
+    const second = { ...learner, id: 8, first_name: "Alex", username: "learner.two" };
+    const late = deferred<Success>();
+    const first = valid();
+    first.results = [{ request_id: 19, assessment_title: "Historical reading", submitted_at: "2026-10-11T08:00:00Z", earned_points: 1, total_points: 2, percentage: 50 }];
+    first.skill_progress = [{ skill_id: 3, skill_name: "Reading", earned: 1, possible: 2, percentage: 50, level: "Needs Improvement" }];
+    first.recommendation = { request_id: 19, assessment_title: "Historical reading", summary: "Teacher-approved reading practice." };
+    const other = { ...valid(), student_id: 8, pending_requests: [], recent_approved_reports: [], pending_requests_total: 0, approved_reports_total: 0 };
+    mocks.loadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [learner, second] });
+    mocks.loadParentLearnerDashboard.mockResolvedValueOnce({ ok: true, status: 200, data: first })
+      .mockReturnValueOnce(late.promise).mockResolvedValueOnce({ ok: true, status: 200, data: first });
+    const user = userEvent.setup();
+    render(<ParentDashboardSummaryPanel />);
+    expect(await screen.findByText("Teacher-approved reading practice.")).toBeInTheDocument();
+    expect(screen.getByText("Latest result:")).toBeInTheDocument();
+    expect(screen.getByText("50% · Needs Improvement")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View full report" })).toHaveAttribute("href", "/workspace/reports/19");
+    const picker = screen.getByRole("combobox", { name: "Learner" });
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+    await user.selectOptions(picker, "8");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading dashboard for Alex Learner.");
+    expect(screen.queryByText("Teacher-approved reading practice.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Latest result:")).not.toBeInTheDocument();
+    expect(screen.queryByText("50% · Needs Improvement")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fractions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Historical reading")).not.toBeInTheDocument();
+    await user.selectOptions(picker, "7");
+    expect(await screen.findByText("Teacher-approved reading practice.")).toBeInTheDocument();
+    expect(mocks.loadParentLearnerDashboard.mock.calls[1][1].aborted).toBe(true);
+    await act(async () => late.resolve({ ok: true, status: 200, data: other }));
+    expect(screen.getByText("Teacher-approved reading practice.")).toBeInTheDocument();
+    mocks.loadParentLearnerDashboard.mockResolvedValueOnce({ ok: true, status: 200, data: other });
+    await user.selectOptions(picker, "8");
+    expect(await screen.findByText("No pending report requests.")).toBeInTheDocument();
+    expect(screen.getByText("Not enough scored skill evidence to show progress yet.")).toBeInTheDocument();
+    expect(screen.getByText("No approved reports are available yet.")).toBeInTheDocument();
+    expect(screen.queryByText("Teacher-approved reading practice.")).not.toBeInTheDocument();
   });
 });

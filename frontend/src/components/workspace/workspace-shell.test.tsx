@@ -569,7 +569,8 @@ describe("WorkspaceShell parent workspace overview", () => {
       1,
     );
     expect(container.querySelector("[data-parent-operational-dashboard]")).toBeInTheDocument();
-    expect(parentMocks.loadParentDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(parentMocks.loadLinkedStudents).toHaveBeenCalledTimes(1);
+    expect(parentMocks.loadParentDashboardSummary).not.toHaveBeenCalled();
     expect(screen.getAllByRole("link", { name: /^view reports$/i })).toHaveLength(1);
     expect(screen.queryByRole("region", { name: "Family tools" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Welcome back, Pat." })).toBeInTheDocument();

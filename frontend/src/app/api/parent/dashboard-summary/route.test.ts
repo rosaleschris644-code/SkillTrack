@@ -16,6 +16,8 @@ vi.mock("@/lib/auth/cookies", () => ({
 
 import * as route from "@/app/api/parent/dashboard-summary/route";
 
+const get = () => route.GET(new Request("https://skilltrack.test/api/parent/dashboard-summary"));
+
 const empty = { verified_learners_total: 0, pending_requests_total: 0, approved_reports_total: 0,
   verified_learners: [], pending_requests: [], recent_approved_reports: [] };
 const learner = { id: 2, username: "learner", first_name: "Sam", last_name: "Student" };
@@ -39,7 +41,7 @@ describe("Parent dashboard summary BFF", () => {
 
   it.each([empty, valid])("forwards the exact authenticated path and strictly parsed metadata with no-store", async (data) => {
     mocks.requestDjango.mockResolvedValue({ ok: true, status: 200, data });
-    const response = await route.GET();
+    const response = await get();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(data);
     expect(response.headers.get("Cache-Control")).toContain("no-store");
@@ -48,9 +50,25 @@ describe("Parent dashboard summary BFF", () => {
     });
   });
 
+  it("forwards a selected learner, rejecting mismatched upstream data", async () => {
+    const data = { student_id: 2, results: [], skill_progress: [], recommendation: null,
+      pending_requests_total: 0, approved_reports_total: 0, pending_requests: [], recent_approved_reports: [] };
+    const request = new Request("https://skilltrack.test/api/parent/dashboard-summary?student_id=2");
+    mocks.requestDjango.mockResolvedValueOnce({ ok: true, status: 200, data });
+    const response = await route.GET(request);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    await expect(response.json()).resolves.toEqual(data);
+    expect(mocks.requestDjango).toHaveBeenCalledExactlyOnceWith("/api/parent/dashboard-summary/?student_id=2", {
+      method: "GET", body: undefined, accessToken: "test-access",
+    });
+    mocks.requestDjango.mockResolvedValueOnce({ ok: true, status: 200, data: { ...data, student_id: 3 } });
+    expect((await route.GET(request)).status).toBe(502);
+  });
+
   it("rejects anonymous access without contacting Django", async () => {
     mocks.readAuthCookies.mockResolvedValue({ access: undefined, refresh: undefined });
-    const response = await route.GET();
+    const response = await get();
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({ detail: "Authentication required." });
     expect(mocks.requestDjango).not.toHaveBeenCalled();
@@ -62,14 +80,14 @@ describe("Parent dashboard summary BFF", () => {
     [500, 503, "SkillTrack is temporarily unavailable. Please try again."],
   ])("sanitizes backend %s without altering established errors", async (status, expected, detail) => {
     mocks.requestDjango.mockResolvedValue({ ok: false, status, data: { detail: "PRIVATE provider details", password: "PRIVATE" } });
-    const response = await route.GET();
+    const response = await get();
     expect(response.status).toBe(expected);
     await expect(response.json()).resolves.toEqual({ detail });
   });
 
   it("returns the established safe unavailable response on transport failure", async () => {
     mocks.requestDjango.mockResolvedValue({ ok: false, status: 0, failure: "network", data: null });
-    const response = await route.GET();
+    const response = await get();
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ detail: "SkillTrack is temporarily unavailable. Please try again." });
   });
@@ -82,7 +100,7 @@ describe("Parent dashboard summary BFF", () => {
     { ...valid, report: "PRIVATE" },
   ])("rejects malformed upstream success without disclosing partial metadata", async (data) => {
     mocks.requestDjango.mockResolvedValue({ ok: true, status: 200, data });
-    const response = await route.GET();
+    const response = await get();
     expect(response.status).toBe(502);
     await expect(response.json()).resolves.toEqual({ detail: "SkillTrack returned an invalid response." });
   });
@@ -93,7 +111,7 @@ describe("Parent dashboard summary BFF", () => {
       .mockResolvedValueOnce({ ok: false, status: 401, data: {} })
       .mockResolvedValueOnce({ ok: true, status: 200, data: { access: "renewed", refresh: "renewed-refresh" } })
       .mockResolvedValueOnce({ ok: true, status: 200, data: valid });
-    const response = await route.GET();
+    const response = await get();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(valid);
     expect(mocks.requestDjango).toHaveBeenCalledTimes(3);

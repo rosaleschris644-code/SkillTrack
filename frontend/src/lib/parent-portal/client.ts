@@ -3,6 +3,8 @@ import {
   type ParentPerformanceTrend,
   parseParentDashboardSummary,
   type ParentDashboardSummary,
+  parseParentLearnerDashboard,
+  type ParentLearnerDashboard,
   parseLinkedStudentList,
   parseParentPortalApiError,
   parseParentReportRequestDetail,
@@ -80,6 +82,13 @@ export function loadParentDashboardSummary(
   signal?: AbortSignal,
 ): Promise<ParentPortalResult<ParentDashboardSummary>> {
   return request("/api/parent/dashboard-summary", parseParentDashboardSummary, { signal });
+}
+
+export function loadParentLearnerDashboard(studentId: number, signal: AbortSignal): Promise<ParentPortalResult<ParentLearnerDashboard>> {
+  if (!Number.isSafeInteger(studentId) || studentId <= 0) {
+    return Promise.resolve({ ok: false, status: 404, error: null });
+  }
+  return request(`/api/parent/dashboard-summary?student_id=${studentId}`, (value) => parseParentLearnerDashboard(value, studentId), { signal });
 }
 
 export function loadParentPerformanceTrend(

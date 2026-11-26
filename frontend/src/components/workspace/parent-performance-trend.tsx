@@ -5,7 +5,7 @@ import { useAuth } from "@/components/auth/use-auth";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadLinkedStudents, loadParentPerformanceTrend } from "@/lib/parent-portal/client";
-import type { ParentPerformanceTrend as Trend, UserIdentity } from "@/lib/parent-portal/types";
+import type { ParentPerformanceResult, ParentPerformanceTrend as Trend, UserIdentity } from "@/lib/parent-portal/types";
 
 function learnerName(learner: UserIdentity) {
   return [learner.first_name.trim(), learner.last_name.trim()].filter(Boolean).join(" ") || learner.username;
@@ -28,7 +28,6 @@ type TrendState = { kind: "loading" } | { kind: "error"; status: number } | { ki
 function LearnerTrend({ learner, refreshLearners }: { learner: UserIdentity; refreshLearners: () => void }) {
   const [state, setState] = useState<TrendState>({ kind: "loading" });
   const [version, setVersion] = useState(0);
-  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void loadParentPerformanceTrend(learner.id, controller.signal).then((result) => {
@@ -50,7 +49,11 @@ function LearnerTrend({ learner, refreshLearners }: { learner: UserIdentity; ref
       }}>{state.status === 404 ? "Refresh learners" : "Retry performance"}</Button>
     </div>
   );
-  const results = state.data.results;
+  return <ParentPerformanceChart learner={learner} results={state.data.results} />;
+}
+
+export function ParentPerformanceChart({ learner, results }: { learner: UserIdentity; results: ParentPerformanceResult[] }) {
+  const [expanded, setExpanded] = useState(false);
   const points = results.map((result, index) => ({
     x: 16 + (index / Math.max(1, results.length - 1)) * 568,
     y: 136 - result.percentage * 1.2,
