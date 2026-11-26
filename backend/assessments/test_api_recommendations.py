@@ -659,12 +659,91 @@ class TeacherRecommendationAPITests(APITestCase):
                 (None, status.HTTP_401_UNAUTHORIZED),
             ):
                 self.client.force_authenticate(user=actor)
-                for payload in ({"action": "approve", "content": EDITED_CONTENT}, {"action": "reject"}):
+                for payload in ({"action": "approve", "content": EDITED_CONTENT}, {"action": "reject"},
+                                {"action": "regenerate"}):
                     with self.subTest(url=url, actor=actor, action=payload["action"]):
                         response = self.client.patch(url, payload, format="json")
                         self.assertEqual(response.status_code, expected)
                         self.assertEqual(set(response.data), {"detail"})
                         self.assertEqual(rows.values().get(), before)
+
+    def test_regeneration_replaces_only_pending_content_on_both_routes(self):
+        self.authenticate()
+        for use_submission in (False, True):
+            with self.subTest(use_submission=use_submission):
+                assessment = self.make_assessment(status=Assessment.Status.CLOSED)
+                assignment, submission = self.submit(assessment, self.student)
+                original = self.pending_recommendation(submission)
+                before = Submission.objects.values().get(pk=submission.pk)
+                answers = list(submission.answers.values())
+                skills = compute_skill_breakdown(submission)
+                url = (self.submission_detail_url(assessment.pk, submission.pk) if use_submission
+                       else self.detail_url(assessment.pk, assignment.pk))
+                with patch("assessments.recommendations.generate_recommendation_content",
+                           return_value=(EDITED_CONTENT, ResultRecommendation.Source.GEMINI)) as generate:
+                    response = self.client.patch(url, {"action": "regenerate"}, format="json")
+                generate.assert_called_once_with(submission)
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.data["id"], original.pk)
+                self.assertEqual(response.data["status"], "PENDING_TEACHER_REVIEW")
+                self.assertEqual(response.data["source"], "GEMINI")
+                self.assertEqual(response.data["generated_content"], EDITED_CONTENT)
+                self.assertIsNone(response.data["final_content"])
+                self.assertIsNone(response.data["reviewed_at"])
+                self.assertEqual(ResultRecommendation.objects.filter(submission=submission).count(), 1)
+                self.assertEqual(Submission.objects.values().get(pk=submission.pk), before)
+                self.assertEqual(list(submission.answers.values()), answers)
+                self.assertEqual(compute_skill_breakdown(submission), skills)
+
+    def test_regeneration_keeps_draft_on_invalid_content(self):
+        assessment = self.make_assessment()
+        _, submission = self.submit(assessment, self.student)
+        original = self.pending_recommendation(submission)
+        before = ResultRecommendation.objects.values().get(pk=original.pk)
+        self.authenticate()
+        url = self.submission_detail_url(assessment.pk, submission.pk)
+        with patch("assessments.recommendations.generate_recommendation_content",
+                   return_value=({"summary": "unsafe or incomplete draft"}, ResultRecommendation.Source.GEMINI)):
+            response = self.client.patch(url, {"action": "regenerate"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["code"], "recommendation.regeneration_failed")
+        self.assertEqual(ResultRecommendation.objects.values().get(pk=original.pk), before)
+
+    def test_regeneration_never_overwrites_a_review_or_another_regeneration(self):
+        self.authenticate()
+        for winner in ("approve", "reject", "regenerate", "archive"):
+            with self.subTest(winner=winner):
+                assessment = self.make_assessment(status=Assessment.Status.CLOSED)
+                assignment, submission = self.submit(assessment, self.student)
+                original = self.pending_recommendation(submission)
+                url = self.detail_url(assessment.pk, assignment.pk)
+
+                def generate_after_intervening_change(_submission):
+                    if winner == "archive":
+                        archive_assessment(assessment.pk, self.teacher)
+                    else:
+                        with patch("assessments.recommendations.generate_recommendation_content",
+                                   return_value=(EDITED_CONTENT, ResultRecommendation.Source.RULE_BASED)):
+                            review = self.client.patch(url, {"action": winner}, format="json")
+                        self.assertEqual(review.status_code, 200)
+                    winning_row.update(ResultRecommendation.objects.values().get(pk=original.pk))
+                    return ({**SAMPLE_CONTENT, "summary": "Late replacement"}, ResultRecommendation.Source.GEMINI)
+
+                winning_row = {}
+                with patch("assessments.recommendations.generate_recommendation_content",
+                           side_effect=generate_after_intervening_change):
+                    response = self.client.patch(url, {"action": "regenerate"}, format="json")
+                self.assertEqual(response.status_code, 409, response.data)
+                self.assertEqual(response.data["code"], {
+                    "archive": "assessment.archived",
+                    "regenerate": "recommendation.changed",
+                }.get(winner, "recommendation.invalid_transition"))
+                self.assertEqual(ResultRecommendation.objects.values().get(pk=original.pk), winning_row)
+                if winner != "regenerate":
+                    with patch("assessments.recommendations.generate_recommendation_content") as generator:
+                        blocked = self.client.patch(url, {"action": "regenerate"}, format="json")
+                    self.assertEqual(blocked.status_code, 409)
+                    generator.assert_not_called()
 
     def test_submission_specific_approve_without_edits_supports_nullable_attempt(self):
         assessment = self.make_assessment()

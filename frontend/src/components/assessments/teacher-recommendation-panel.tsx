@@ -21,6 +21,7 @@ import {
   generateSubmissionRecommendation,
   loadTeacherRecommendation,
   loadTeacherSubmissionRecommendation,
+  regenerateTeacherRecommendation,
   rejectRecommendation,
   rejectSubmissionRecommendation,
 } from "@/lib/assessments/client";
@@ -38,6 +39,9 @@ const KNOWN_RECOMMENDATION_ERROR_CODES = new Set([
   "recommendation.invalid_transition",
   "recommendation.invalid_content",
   "recommendation.invalid",
+  "recommendation.changed",
+  "recommendation.regeneration_failed",
+  "assessment.archived",
 ]);
 
 function panelLoadError(status: number): string {
@@ -111,7 +115,7 @@ type Phase =
   | { kind: "none" }
   | { kind: "ready"; recommendation: TeacherRecommendation };
 
-type MutationKind = "generate" | "approve" | "approve-edit" | "reject";
+type MutationKind = "generate" | "regenerate" | "approve" | "approve-edit" | "reject";
 
 interface TeacherRecommendationPanelProps {
   mutationsAllowed: boolean;
@@ -120,7 +124,11 @@ interface TeacherRecommendationPanelProps {
   submissionId?: number;
 }
 
-export function TeacherRecommendationPanel({
+export function TeacherRecommendationPanel(props: TeacherRecommendationPanelProps) {
+  return <RecommendationPanelData key={`${props.assessmentId}:${props.assignmentId}:${props.submissionId}`} {...props} />;
+}
+
+function RecommendationPanelData({
   mutationsAllowed,
   assessmentId,
   assignmentId,
@@ -131,12 +139,15 @@ export function TeacherRecommendationPanel({
     null,
   );
   const [actionError, setActionError] = useState<string | null>(null);
+  const [regenerationNotice, setRegenerationNotice] = useState(false);
   const mountedRef = useRef(true);
+  const activeMutation = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      activeMutation.current?.abort();
     };
   }, []);
 
@@ -229,11 +240,25 @@ export function TeacherRecommendationPanel({
     return () => controller.abort();
   }, [assessmentId, assignmentId, submissionId]);
 
-  async function handleGenerate() {
-    if (!mutationsAllowed || mutationPending) return;
-    setMutationPending("generate");
-    setActionError(null);
+  function beginMutation(kind: MutationKind) {
+    if (!mutationsAllowed || activeMutation.current) return null;
     const controller = new AbortController();
+    activeMutation.current = controller;
+    setMutationPending(kind);
+    setActionError(null);
+    setRegenerationNotice(false);
+    return controller;
+  }
+
+  function finishMutation(controller: AbortController) {
+    if (activeMutation.current !== controller) return;
+    activeMutation.current = null;
+    if (mountedRef.current) setMutationPending(null);
+  }
+
+  async function handleGenerate() {
+    const controller = beginMutation("generate");
+    if (!controller) return;
     try {
       const result = submissionId
         ? await generateSubmissionRecommendation(
@@ -263,17 +288,38 @@ export function TeacherRecommendationPanel({
         setActionError(actionErrorMessage(0, null));
       }
     } finally {
-      if (mountedRef.current) {
-        setMutationPending(null);
+      finishMutation(controller);
+    }
+  }
+
+  async function handleRegenerate() {
+    if (phase.kind !== "ready" || phase.recommendation.status !== "PENDING_TEACHER_REVIEW") return;
+    const controller = beginMutation("regenerate");
+    if (!controller) return;
+    const fallback = "We could not regenerate this recommendation. Your current draft is still shown.";
+    try {
+      const result = await regenerateTeacherRecommendation(
+        assessmentId, submissionId ? { submissionId } : { assignmentId: assignmentId as number }, controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (result.ok && result.data.id === phase.recommendation.id && result.data.status === "PENDING_TEACHER_REVIEW") {
+        setPhase({ kind: "ready", recommendation: result.data });
+        setRegenerationNotice(true);
+      } else {
+        setActionError(!result.ok && (result.error || [401, 403, 404].includes(result.status))
+          ? actionErrorMessage(result.status, result.error)
+          : fallback);
       }
+    } catch {
+      if (!controller.signal.aborted) setActionError(fallback);
+    } finally {
+      finishMutation(controller);
     }
   }
 
   async function handleApprove(content: RecommendationContent | null) {
-    if (!mutationsAllowed || mutationPending) return;
-    setMutationPending(content ? "approve-edit" : "approve");
-    setActionError(null);
-    const controller = new AbortController();
+    const controller = beginMutation(content ? "approve-edit" : "approve");
+    if (!controller) return;
     try {
       const result = submissionId
         ? content
@@ -317,17 +363,13 @@ export function TeacherRecommendationPanel({
         setActionError(actionErrorMessage(0, null));
       }
     } finally {
-      if (mountedRef.current) {
-        setMutationPending(null);
-      }
+      finishMutation(controller);
     }
   }
 
   async function handleReject() {
-    if (!mutationsAllowed || mutationPending) return;
-    setMutationPending("reject");
-    setActionError(null);
-    const controller = new AbortController();
+    const controller = beginMutation("reject");
+    if (!controller) return;
     try {
       const result = submissionId
         ? await rejectSubmissionRecommendation(
@@ -357,9 +399,7 @@ export function TeacherRecommendationPanel({
         setActionError(actionErrorMessage(0, null));
       }
     } finally {
-      if (mountedRef.current) {
-        setMutationPending(null);
-      }
+      finishMutation(controller);
     }
   }
 
@@ -449,6 +489,10 @@ export function TeacherRecommendationPanel({
           {actionError}
         </p>
       ) : null}
+      <p role="status" className={mutationPending === "regenerate" || regenerationNotice ? "mt-3 text-sm text-muted-foreground" : "sr-only"}>
+        {mutationPending === "regenerate" ? "Regenerating recommendation. The current draft is kept until a replacement is ready."
+          : regenerationNotice ? "Recommendation regenerated. Review the new draft before approving it." : null}
+      </p>
 
       {phase.kind === "none" ? (
         <div className="mt-4">
@@ -478,7 +522,7 @@ export function TeacherRecommendationPanel({
 
       {phase.kind === "ready" ? (
         <RecommendationReview
-          key={phase.recommendation.id}
+          key={`${phase.recommendation.id}:${phase.recommendation.updated_at}`}
           mutationsAllowed={mutationsAllowed}
           recommendation={phase.recommendation}
           mutating={mutating}
@@ -486,6 +530,7 @@ export function TeacherRecommendationPanel({
           onApprove={() => void handleApprove(null)}
           onSaveEditsAndApprove={(content) => void handleApprove(content)}
           onReject={() => void handleReject()}
+          onRegenerate={() => void handleRegenerate()}
         />
       ) : null}
     </section>
@@ -500,12 +545,12 @@ interface RecommendationReviewProps {
   onApprove: () => void;
   onSaveEditsAndApprove: (content: RecommendationContent) => void;
   onReject: () => void;
+  onRegenerate: () => void;
 }
 
 /**
- * Given `key={recommendation.id}` by the parent, so its local edit/confirm
- * state always starts fresh for a newly generated recommendation, without
- * needing an effect to reset state derived from a prop.
+ * Keyed to the saved recommendation revision; failed regeneration keeps the
+ * same key and therefore preserves unsaved edits.
  */
 function RecommendationReview({
   mutationsAllowed,
@@ -515,12 +560,14 @@ function RecommendationReview({
   onApprove,
   onSaveEditsAndApprove,
   onReject,
+  onRegenerate,
 }: RecommendationReviewProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<EditableContent>(() =>
     toEditable(recommendation.generated_content),
   );
   const [confirmingReject, setConfirmingReject] = useState(false);
+  const [confirmingRegeneration, setConfirmingRegeneration] = useState(false);
 
   if (recommendation.status === "APPROVED" && recommendation.final_content) {
     const content = recommendation.final_content;
@@ -609,6 +656,10 @@ function RecommendationReview({
             >
               Edit before approving
             </Button>
+            <Button type="button" variant="outline" size="lg" disabled={mutating || confirmingReject} onClick={onRegenerate}>
+              <RotateCw aria-hidden="true" className={mutationPending === "regenerate" ? "size-4 animate-spin" : "size-4"} />
+              Regenerate
+            </Button>
             {!confirmingReject ? (
               <Button
                 type="button"
@@ -657,6 +708,7 @@ function RecommendationReview({
           </div>
         </>
       ) : (
+        <>
         <EditForm
           form={editForm}
           mutating={mutating}
@@ -664,10 +716,31 @@ function RecommendationReview({
           onChange={setEditForm}
           onCancel={() => {
             setIsEditing(false);
+            setConfirmingRegeneration(false);
             setEditForm(toEditable(recommendation.generated_content));
           }}
           onSaveAndApprove={() => onSaveEditsAndApprove(toContent(editForm))}
         />
+        {confirmingRegeneration ? (
+          <div role="group" aria-label="Confirm regeneration" className="mt-4 flex flex-wrap items-center gap-2">
+            <p className="text-sm text-muted-foreground">A new draft will replace your unsaved edits if regeneration succeeds.</p>
+            <Button type="button" variant="outline" disabled={mutating} onClick={() => {
+              setConfirmingRegeneration(false);
+              onRegenerate();
+            }}>Regenerate and replace edits</Button>
+            <Button type="button" variant="ghost" disabled={mutating} onClick={() => setConfirmingRegeneration(false)}>Keep editing</Button>
+          </div>
+        ) : (
+          <Button type="button" variant="outline" className="mt-4" disabled={mutating} onClick={() => {
+            const saved = toEditable(content);
+            if (Object.keys(saved).some((key) => saved[key as keyof EditableContent] !== editForm[key as keyof EditableContent])) {
+              setConfirmingRegeneration(true);
+            } else {
+              onRegenerate();
+            }
+          }}>Regenerate</Button>
+        )}
+        </>
       )}
     </div>
   );

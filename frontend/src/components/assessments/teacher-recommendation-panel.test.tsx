@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   generateSubmissionRecommendation: vi.fn(),
   loadTeacherRecommendation: vi.fn(),
   loadTeacherSubmissionRecommendation: vi.fn(),
+  regenerateTeacherRecommendation: vi.fn(),
   rejectRecommendation: vi.fn(),
   rejectSubmissionRecommendation: vi.fn(),
 }));
@@ -29,6 +30,8 @@ vi.mock("@/lib/assessments/client", () => ({
     mocks.loadTeacherRecommendation(...args),
   loadTeacherSubmissionRecommendation: (...args: unknown[]) =>
     mocks.loadTeacherSubmissionRecommendation(...args),
+  regenerateTeacherRecommendation: (...args: unknown[]) =>
+    mocks.regenerateTeacherRecommendation(...args),
   rejectRecommendation: (...args: unknown[]) => mocks.rejectRecommendation(...args),
   rejectSubmissionRecommendation: (...args: unknown[]) =>
     mocks.rejectSubmissionRecommendation(...args),
@@ -82,6 +85,57 @@ beforeEach(() => {
 });
 
 describe("TeacherRecommendationPanel review semantics", () => {
+  it.each([undefined, 7])("regenerates a pending draft without approving it (submission %s)", async (submissionId) => {
+    const initial = { ok: true, status: 200, data: pendingRecommendation };
+    mocks.loadTeacherSubmissionRecommendation.mockResolvedValue(initial);
+    const replacement = {
+      ...pendingRecommendation, source: "RULE_BASED",
+      updated_at: "2026-01-02T00:00:00Z",
+      generated_content: { ...content, summary: "Review new practice examples." },
+    };
+    let finish!: (value: unknown) => void;
+    mocks.regenerateTeacherRecommendation.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    renderPanel({ submissionId });
+
+    const regenerate = await screen.findByRole("button", { name: "Regenerate" });
+    fireEvent.click(regenerate);
+    fireEvent.click(regenerate);
+    expect(mocks.regenerateTeacherRecommendation).toHaveBeenCalledExactlyOnceWith(
+      2, submissionId ? { submissionId } : { assignmentId: 3 }, expect.any(AbortSignal),
+    );
+    expect(screen.getByText(content.summary)).toBeInTheDocument();
+    expect(screen.getByText(/Regenerating recommendation/)).toBeInTheDocument();
+    for (const name of ["Approve", "Edit before approving", "Reject", "Regenerate"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+
+    await act(async () => finish({ ok: true, status: 200, data: replacement }));
+    expect(screen.getByText(replacement.generated_content.summary)).toBeInTheDocument();
+    expect(screen.getByText(/Recommendation regenerated/)).toBeInTheDocument();
+    expect(screen.getByText(/Generated with Rule-based fallback/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(mocks.approveRecommendation).not.toHaveBeenCalled();
+    expect(mocks.approveSubmissionRecommendation).not.toHaveBeenCalled();
+  });
+
+  it("warns before replacing edits and preserves them when regeneration fails", async () => {
+    mocks.regenerateTeacherRecommendation.mockResolvedValue({ ok: false, status: 503, error: null });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit before approving" }));
+    fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Unsaved teacher edits." } });
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    expect(screen.getByText(/replace your unsaved edits/)).toBeInTheDocument();
+    expect(mocks.regenerateTeacherRecommendation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByLabelText("Summary")).toHaveValue("Unsaved teacher edits.");
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate and replace edits" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your current draft is still shown.");
+    expect(screen.getByLabelText("Summary")).toHaveValue("Unsaved teacher edits.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText(content.summary)).toBeInTheDocument();
+  });
+
   it.each(["edit", "reject"])("removes an open %s workflow when lifecycle permission is revoked", async (mode) => {
     const view = renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: mode === "edit" ? "Edit before approving" : "Reject" }));
@@ -90,7 +144,7 @@ describe("TeacherRecommendationPanel review semantics", () => {
     view.rerender(<TeacherRecommendationPanel assessmentId={2} assignmentId={3} mutationsAllowed={false} />);
 
     expect(screen.getByText(content.summary)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /approve|reject|edit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve|reject|edit|regenerate/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Summary")).not.toBeInTheDocument();
     expect(mocks.approveRecommendationWithEdits).not.toHaveBeenCalled();
     expect(mocks.rejectRecommendation).not.toHaveBeenCalled();

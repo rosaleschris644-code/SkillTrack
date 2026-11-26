@@ -1769,7 +1769,7 @@ class RecommendationActionSerializer(serializers.Serializer):
     reviewer, timestamp, submission, or ID can reach the service layer.
     """
 
-    action = serializers.ChoiceField(choices=("approve", "reject"))
+    action = serializers.ChoiceField(choices=("approve", "reject", "regenerate"))
     content = serializers.JSONField(required=False)
 
     def validate(self, attrs):
@@ -1783,6 +1783,8 @@ class RecommendationActionSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 "A reject action must not include content."
             )
+        if attrs.get("action") == "regenerate" and "content" in attrs:
+            raise serializers.ValidationError("A regenerate action must not include content.")
         return attrs
 
 

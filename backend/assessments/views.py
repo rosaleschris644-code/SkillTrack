@@ -169,6 +169,8 @@ from .services import RECOMMENDATION_ALREADY_EXISTS_CODE
 from .services import RECOMMENDATION_ALREADY_EXISTS_MESSAGE
 from .services import RECOMMENDATION_INVALID_TRANSITION_CODE
 from .services import RECOMMENDATION_INVALID_TRANSITION_MESSAGE
+from .services import RECOMMENDATION_CHANGED_CODE, RECOMMENDATION_CHANGED_MESSAGE
+from .services import RECOMMENDATION_REGENERATION_FAILED_CODE, RECOMMENDATION_REGENERATION_FAILED_MESSAGE
 from .services import GRADING_INVALID_TRANSITION_CODE
 from .services import GRADING_INVALID_TRANSITION_MESSAGE
 from .services import RESULT_NOT_RELEASED_CODE
@@ -209,6 +211,7 @@ from .services import current_submission_for_assignment
 from .services import enforce_assignment_access
 from .services import finalize_expired_assessment_attempt
 from .services import generate_recommendation
+from .services import regenerate_recommendation
 from .services import grant_assessment_retake
 from .services import get_recommendation
 from .services import get_student_assessment_timing_status
@@ -293,11 +296,14 @@ RECOMMENDATION_INVALID_CONTENT_MESSAGE = (
 RECOMMENDATION_ERROR_DETAILS = {
     RECOMMENDATION_ALREADY_EXISTS_CODE: RECOMMENDATION_ALREADY_EXISTS_MESSAGE,
     RECOMMENDATION_INVALID_TRANSITION_CODE: RECOMMENDATION_INVALID_TRANSITION_MESSAGE,
+    RECOMMENDATION_CHANGED_CODE: RECOMMENDATION_CHANGED_MESSAGE,
+    RECOMMENDATION_REGENERATION_FAILED_CODE: RECOMMENDATION_REGENERATION_FAILED_MESSAGE,
     ASSESSMENT_ARCHIVED_CODE: ASSESSMENT_ARCHIVED_MESSAGE,
 }
 RECOMMENDATION_CONFLICT_CODES = {
     RECOMMENDATION_ALREADY_EXISTS_CODE,
     RECOMMENDATION_INVALID_TRANSITION_CODE,
+    RECOMMENDATION_CHANGED_CODE,
     ASSESSMENT_ARCHIVED_CODE,
 }
 
@@ -1265,7 +1271,11 @@ def _update_recommendation(
     serializer.is_valid(raise_exception=True)
     action = serializer.validated_data["action"]
     try:
-        if action == "reject":
+        if action == "regenerate":
+            recommendation = regenerate_recommendation(
+                assessment_id, assignment_id, request.user, submission_id=submission_id,
+            )
+        elif action == "reject":
             recommendation = reject_recommendation(
                 assessment_id,
                 assignment_id,

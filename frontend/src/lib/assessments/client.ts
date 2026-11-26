@@ -1379,6 +1379,21 @@ export function generateSubmissionRecommendation(
   );
 }
 
+export function regenerateTeacherRecommendation(
+  assessmentId: number,
+  target: { assignmentId: number } | { submissionId: number },
+  signal: AbortSignal,
+): Promise<RecommendationResult<TeacherRecommendation>> {
+  const path = "submissionId" in target
+    ? `submissions/${target.submissionId}`
+    : `assignments/${target.assignmentId}`;
+  return requestRecommendation(
+    `/api/assessments/${assessmentId}/${path}/recommendation`,
+    parseTeacherRecommendation,
+    { method: "PATCH", body: { action: "regenerate" }, signal },
+  );
+}
+
 export function approveRecommendation(
   assessmentId: number,
   assignmentId: number,

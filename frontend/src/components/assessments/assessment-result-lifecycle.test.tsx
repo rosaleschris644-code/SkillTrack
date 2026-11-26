@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   loadTeacherSubmissionRecommendation: vi.fn(),
   generateRecommendation: vi.fn(),
   generateSubmissionRecommendation: vi.fn(),
+  regenerateTeacherRecommendation: vi.fn(),
   approveRecommendation: vi.fn(),
   approveSubmissionRecommendation: vi.fn(),
   approveRecommendationWithEdits: vi.fn(),
@@ -50,7 +51,7 @@ function deferred() {
   return { promise, resolve };
 }
 function expectNoMutations() {
-  expect(screen.queryByRole("button", { name: /generate recommendation|approve|reject|edit|accept as correct|mark incorrect|confirm decision|review final grade/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /generate recommendation|regenerate|approve|reject|edit|accept as correct|mark incorrect|confirm decision|review final grade/i })).not.toBeInTheDocument();
   for (const [name, mock] of Object.entries(mocks)) {
     if (!name.startsWith("load")) expect(mock).not.toHaveBeenCalled();
   }
@@ -123,6 +124,7 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     fireEvent.click(await screen.findByRole("button", { name: "Generate recommendation" }));
     expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Regenerate" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Edit before approving" })).toBeEnabled();
     expect(generate).toHaveBeenCalledExactlyOnceWith(7, submissionId ? 88 : 42, expect.any(AbortSignal));
   });

@@ -3337,6 +3337,10 @@ RECOMMENDATION_INVALID_TRANSITION_CODE = "recommendation.invalid_transition"
 RECOMMENDATION_INVALID_TRANSITION_MESSAGE = (
     "This recommendation has already been reviewed."
 )
+RECOMMENDATION_CHANGED_CODE = "recommendation.changed"
+RECOMMENDATION_CHANGED_MESSAGE = "This recommendation changed while regenerating. Reload it before reviewing."
+RECOMMENDATION_REGENERATION_FAILED_CODE = "recommendation.regeneration_failed"
+RECOMMENDATION_REGENERATION_FAILED_MESSAGE = "A valid replacement could not be generated. Your current recommendation was kept."
 
 
 def _locked_owned_assessment_for_recommendation(assessment_id, actor):
@@ -3558,6 +3562,58 @@ def _locked_pending_recommendation(
             code=RECOMMENDATION_INVALID_TRANSITION_CODE,
         )
     return recommendation
+
+
+def regenerate_recommendation(
+    assessment_id, assignment_id, actor, *, submission_id=None,
+) -> ResultRecommendation:
+    """Replace an owned pending draft in place, without locking during generation."""
+    from .recommendation_content import (
+        RecommendationContentError,
+        validate_generated_recommendation_content,
+        validate_recommendation_content,
+    )
+    from .recommendations import generate_recommendation_content
+
+    original = get_recommendation(
+        assessment_id, assignment_id, actor, submission_id=submission_id,
+    )
+    submission = original.submission
+    if submission.assignment.assessment.status == Assessment.Status.ARCHIVED:
+        raise ValidationError(ASSESSMENT_ARCHIVED_MESSAGE, code=ASSESSMENT_ARCHIVED_CODE)
+    if original.status != ResultRecommendation.Status.PENDING_TEACHER_REVIEW:
+        raise ValidationError(
+            RECOMMENDATION_INVALID_TRANSITION_MESSAGE, code=RECOMMENDATION_INVALID_TRANSITION_CODE,
+        )
+
+    try:
+        content, source = generate_recommendation_content(submission)
+        if source not in ResultRecommendation.Source.values:
+            raise RecommendationContentError("Unknown recommendation source.")
+        validator = (
+            validate_recommendation_content if source == ResultRecommendation.Source.RULE_BASED
+            else validate_generated_recommendation_content
+        )
+        content = validator(content)
+    except RecommendationContentError as exc:
+        raise ValidationError(
+            RECOMMENDATION_REGENERATION_FAILED_MESSAGE, code=RECOMMENDATION_REGENERATION_FAILED_CODE,
+        ) from exc
+
+    with transaction.atomic():
+        current = _locked_pending_recommendation(
+            assessment_id, assignment_id, actor, submission_id=submission_id,
+        )
+        if current.pk != original.pk or current.updated_at != original.updated_at:
+            raise ValidationError(RECOMMENDATION_CHANGED_MESSAGE, code=RECOMMENDATION_CHANGED_CODE)
+        # The legacy review lock handles attempt eligibility; also recheck the
+        # explicitly addressed submission is still scored after the provider call.
+        if current.submission.status not in (Submission.Status.SCORED, Submission.Status.RESULT_PUBLISHED):
+            raise Http404
+        current.generated_content = content
+        current.source = source
+        current.save(update_fields=("generated_content", "source", "updated_at"))
+    return current
 
 
 def approve_recommendation(
