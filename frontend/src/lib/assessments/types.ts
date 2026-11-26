@@ -678,17 +678,18 @@ export interface RubricScoreInput {
 }
 
 export type TeacherGradingInput =
-  | { decision: GradingDecision }
+  | { decision: GradingDecision; feedback?: string }
   | { rubric_scores: RubricScoreInput[]; feedback: string };
 
 export function parseTeacherGradingInput(
   value: unknown,
 ): TeacherGradingInput | null {
   if (!isRecord(value)) return null;
-  if (hasExactKeys(value, ["decision"])) {
-    return value.decision === "accept" || value.decision === "reject"
-      ? { decision: value.decision }
-      : null;
+  if (hasExactKeys(value, ["decision"]) || hasExactKeys(value, ["decision", "feedback"])) {
+    if (value.decision !== "accept" && value.decision !== "reject") return null;
+    if (!Object.hasOwn(value, "feedback")) return { decision: value.decision };
+    return isString(value.feedback) && value.feedback.length <= 5000
+      ? { decision: value.decision, feedback: value.feedback } : null;
   }
   const hasRubricFields =
     hasExactKeys(value, ["rubric_scores"]) ||
@@ -734,6 +735,56 @@ export function parseTeacherGradingInput(
 export interface GradingApiError {
   code: "grading.invalid_transition";
   detail: "This answer is no longer awaiting teacher review.";
+}
+
+export interface ConstructedGradingSuggestion {
+  suggested_score: number;
+  reasoning: string;
+  feedback: string;
+  matches: { response_index: number; group_index: number }[];
+  unmatched_response_indices: number[];
+  unmatched_group_indices: number[];
+}
+
+export function parseConstructedGradingSuggestion(value: unknown): ConstructedGradingSuggestion | null {
+  const index = (entry: unknown): entry is number => typeof entry === "number" && Number.isSafeInteger(entry) && entry >= 0;
+  if (!isRecord(value) || !hasExactKeys(value, [
+    "suggested_score", "reasoning", "feedback", "matches", "unmatched_response_indices", "unmatched_group_indices",
+  ]) || !index(value.suggested_score)
+    || !isString(value.reasoning) || !value.reasoning.trim() || value.reasoning.length > 500
+    || !isString(value.feedback) || !value.feedback.trim() || value.feedback.length > 2000
+    || !Array.isArray(value.matches) || value.matches.length > 200
+    || !Array.isArray(value.unmatched_response_indices) || value.unmatched_response_indices.length > 200
+    || !value.unmatched_response_indices.every(index)
+    || !Array.isArray(value.unmatched_group_indices) || value.unmatched_group_indices.length > 200
+    || !value.unmatched_group_indices.every(index)) return null;
+  const responses = new Set<number>(value.unmatched_response_indices);
+  const groups = new Set<number>(value.unmatched_group_indices);
+  if (responses.size !== value.unmatched_response_indices.length || groups.size !== value.unmatched_group_indices.length) return null;
+  const matches: ConstructedGradingSuggestion["matches"] = [];
+  for (const item of value.matches) {
+    if (!isRecord(item) || !hasExactKeys(item, ["response_index", "group_index"])
+      || !index(item.response_index) || !index(item.group_index)
+      || responses.has(item.response_index) || groups.has(item.group_index)) return null;
+    responses.add(item.response_index);
+    groups.add(item.group_index);
+    matches.push({ response_index: item.response_index, group_index: item.group_index });
+  }
+  return {
+    suggested_score: value.suggested_score, reasoning: value.reasoning, feedback: value.feedback, matches,
+    unmatched_response_indices: value.unmatched_response_indices,
+    unmatched_group_indices: value.unmatched_group_indices,
+  };
+}
+
+export function parseConstructedGradingSuggestionError(value: unknown, status: number) {
+  const grading = parseGradingApiError(value, status);
+  if (grading) return grading;
+  if (!isRecord(value) || !hasExactKeys(value, ["code", "detail"])) return null;
+  if (status === 503 && value.code === "constructed_grading.ai_disabled") {
+    return { code: value.code, detail: "AI suggestions are not enabled for these answers. Grade manually." };
+  }
+  return null;
 }
 
 export interface EssayCriterionSuggestion {

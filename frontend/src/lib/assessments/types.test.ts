@@ -718,8 +718,10 @@ describe("official Teacher result parsers", () => {
       }),
     ).toBeNull();
     expect(
-      parseTeacherGradingInput({ decision: "accept", feedback: "extra" }),
-    ).toBeNull();
+      parseTeacherGradingInput({ decision: "accept", feedback: "Teacher feedback" }),
+    ).toEqual({ decision: "accept", feedback: "Teacher feedback" });
+    expect(parseTeacherGradingInput({ decision: "accept", feedback: 42 })).toBeNull();
+    expect(parseTeacherGradingInput({ decision: "accept", feedback: "x".repeat(5001) })).toBeNull();
   });
 });
 

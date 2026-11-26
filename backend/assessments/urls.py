@@ -44,6 +44,7 @@ from .views import TeacherClassAnalyticsContextsView, TeacherClassSkillPerforman
 from .views import TeacherClassSkillHistoryView
 from .views import TeacherAnswerReviewView
 from .views import TeacherEssaySuggestionView
+from .views import TeacherConstructedSuggestionView
 from .views import TeacherDashboardSummaryView
 from .views import TeacherResultDetailView
 from .views import TeacherResultListView
@@ -218,6 +219,11 @@ urlpatterns = [
         "<int:assessment_id>/submissions/<int:submission_id>/answers/<int:answer_id>/review/",
         TeacherAnswerReviewView.as_view(),
         name="teacher-answer-review",
+    ),
+    path(
+        "<int:assessment_id>/submissions/<int:submission_id>/answers/<int:answer_id>/constructed-suggestion/",
+        TeacherConstructedSuggestionView.as_view(),
+        name="teacher-constructed-suggestion",
     ),
     path(
         "<int:assessment_id>/submissions/<int:submission_id>/answers/<int:answer_id>/essay-suggestion/",

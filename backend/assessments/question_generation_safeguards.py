@@ -43,6 +43,11 @@ REQUEST_COUNTERS = frozenset({
 
 
 GENERATION_FLOWS = ("topic", "document", "typed-document", "recommendation", "essay-suggestion")
+CONSTRUCTED_RESPONSE_SUGGESTION = "constructed-response-suggestion"
+
+
+def constructed_response_external_enabled():
+    return getattr(settings, "AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED", False) is True
 
 
 def rollout_eligibility():
@@ -189,7 +194,8 @@ class LocalSafeguards:
     def enter(self, teacher_id, assessment_id, operation, *, limit, window):
         if (type(teacher_id) is not int or teacher_id <= 0
                 or type(assessment_id) is not int or assessment_id <= 0
-                or operation not in ("topic", "document", "recommendation", "essay-suggestion")):
+                or operation not in ("topic", "document", "recommendation", "essay-suggestion",
+                                     CONSTRUCTED_RESPONSE_SUGGESTION)):
             raise ValueError("Invalid generation admission context.")
         teacher = hmac.new(self._salt, str(teacher_id).encode(), hashlib.sha256).digest()
         key = (teacher, assessment_id, operation)
@@ -252,7 +258,13 @@ def provider_failed(provider, reason):
 @contextmanager
 def generation_request_guard(teacher_id, assessment_id, operation, *, flow=None):
     flow = operation if flow is None else flow
-    if not (topic_pilot_enabled(teacher_id) if flow == "topic" else enabled(flow)):
+    if flow == CONSTRUCTED_RESPONSE_SUGGESTION:
+        admitted = constructed_response_external_enabled()
+    elif flow == "topic":
+        admitted = topic_pilot_enabled(teacher_id)
+    else:
+        admitted = enabled(flow)
+    if not admitted:
         yield
         return
     limit = getattr(settings, "AI_QUESTION_REQUESTS_PER_WINDOW", 6)

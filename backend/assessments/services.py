@@ -3175,7 +3175,10 @@ def review_pending_student_answer(
         elif (
             not isinstance(accepted, bool)
             or rubric_scores is not None
-            or feedback
+            or not isinstance(feedback, str) or len(feedback) > 5000
+            or (feedback and answer.question.question_type not in (
+                Question.QuestionType.SHORT_ANSWER, Question.QuestionType.ENUMERATION,
+            ))
         ):
             raise ValidationError(
                 GRADING_INVALID_TRANSITION_MESSAGE,
@@ -3197,7 +3200,7 @@ def review_pending_student_answer(
                     }
                     if persisted == requested and answer.teacher_feedback == feedback:
                         return submission
-                elif answer.is_correct is accepted:
+                elif answer.is_correct is accepted and answer.teacher_feedback == feedback:
                     return submission
             raise ValidationError(
                 GRADING_INVALID_TRANSITION_MESSAGE,
@@ -3229,6 +3232,7 @@ def review_pending_student_answer(
         else:
             answer.is_correct = accepted
             answer.points_awarded = answer.question.points if accepted else 0
+            answer.teacher_feedback = feedback
         answer.reviewed_by = actor
         answer.reviewed_at = timezone.now()
         answer.save(

@@ -6,10 +6,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { clearGradingDraft, readGradingDraft, writeGradingDraft } from "@/lib/assessments/teacher-grading-drafts";
 import {
+  requestConstructedGradingSuggestion,
   requestEssayGradingSuggestion,
   reviewPendingStudentAnswer,
 } from "@/lib/assessments/client";
 import type {
+  ConstructedGradingSuggestion,
   EssayGradingSuggestion,
   EssayGradingSuggestionApiError,
   GradingDecision,
@@ -21,6 +23,7 @@ import type {
 interface Confirmation {
   answerId: number;
   decision: GradingDecision;
+  feedback?: string;
 }
 
 interface TeacherPendingGradingPanelProps {
@@ -31,6 +34,7 @@ interface TeacherPendingGradingPanelProps {
   onUnsavedChange?: (dirty: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   recoveryTeacherId?: number;
+  allowConstructedSuggestions?: boolean;
 }
 
 function responseLines(answer: PendingStudentAnswer): string[] {
@@ -412,6 +416,80 @@ function EssayGradingForm({
   );
 }
 
+function ConstructedSuggestionPanel({ assessmentId, submissionId, answer, disabled }: {
+  assessmentId: number;
+  submissionId: number;
+  answer: PendingStudentAnswer;
+  disabled: boolean;
+}) {
+  const active = useRef<AbortController | null>(null);
+  const [pending, setPending] = useState(false);
+  const [suggestion, setSuggestion] = useState<ConstructedGradingSuggestion | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function suggest() {
+    if (active.current || disabled) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setSuggestion(null);
+    setError(null);
+    const failure = "AI suggestion unavailable. You can still grade this answer manually.";
+    try {
+      const response = await requestConstructedGradingSuggestion(assessmentId, submissionId, answer.id, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        setError(response.error?.code === "constructed_grading.ai_disabled"
+          ? "AI suggestions are not enabled for these answers. You can still grade manually."
+          : response.status === 409 ? "This answer is no longer awaiting review. Reload the result." : failure);
+        return;
+      }
+      const data = response.data;
+      const isEnum = answer.question_type === "ENUMERATION";
+      const responseCount = isEnum ? (answer.enumeration_response?.length ?? 0) : 0;
+      const groupCount = isEnum ? answer.accepted_answer_groups.length : 0;
+      const responses = [...data.unmatched_response_indices, ...data.matches.map((item) => item.response_index)];
+      const groups = [...data.unmatched_group_indices, ...data.matches.map((item) => item.group_index)];
+      if ((data.suggested_score !== 0 && data.suggested_score !== answer.question_points)
+        || responses.length !== responseCount || responses.some((i) => i >= responseCount)
+        || groups.length !== groupCount || groups.some((i) => i >= groupCount)) {
+        setError(failure);
+        return;
+      }
+      setSuggestion(data);
+    } catch {
+      if (!controller.signal.aborted) setError(failure);
+    } finally {
+      if (active.current === controller) active.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/20">
+      <p className="text-sm text-muted-foreground">Optional AI advice. Only your confirmed decision and feedback are saved.</p>
+      <Button type="button" variant="outline" className="mt-2 min-h-11" disabled={pending || disabled} onClick={() => void suggest()}>
+        Suggest score with AI
+      </Button>
+      {pending ? <p role="status" className="mt-2 text-sm text-muted-foreground">Generating an advisory suggestion.</p> : null}
+      {error ? <p role="alert" className="mt-2 text-sm text-red-800 dark:text-red-200">{error}</p> : null}
+      {suggestion ? <div aria-live="polite" className="mt-3 space-y-2 text-sm">
+        <p className="font-semibold">Suggested score: {suggestion.suggested_score} / {answer.question_points} (not a grade)</p>
+        <p className="whitespace-pre-wrap break-words"><strong>Reasoning:</strong> {suggestion.reasoning}</p>
+        <p className="whitespace-pre-wrap break-words"><strong>Suggested feedback:</strong> {suggestion.feedback}</p>
+        {answer.question_type === "ENUMERATION" ? (
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Matched: {suggestion.matches.length ? suggestion.matches.map(({ response_index, group_index }) => `response ${response_index + 1} → accepted item ${group_index + 1}`).join("; ") : "None"}</li>
+            <li>Unmatched response numbers: {suggestion.unmatched_response_indices.map((index) => index + 1).join(", ") || "None"}</li>
+            <li>Missing accepted item numbers: {suggestion.unmatched_group_indices.map((index) => index + 1).join(", ") || "None"}</li>
+          </ul>
+        ) : null}
+      </div> : null}
+    </div>
+  );
+}
+
 function reviewError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
@@ -434,6 +512,7 @@ export function TeacherPendingGradingPanel({
   onUnsavedChange,
   onBusyChange,
   recoveryTeacherId,
+  allowConstructedSuggestions = false,
 }: TeacherPendingGradingPanelProps) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [pendingAnswerId, setPendingAnswerId] = useState<number | null>(null);
@@ -606,6 +685,16 @@ export function TeacherPendingGradingPanel({
                 </div>
               ) : null}
 
+              {allowConstructedSuggestions && answer.question_type !== "ESSAY" ? (
+                <ConstructedSuggestionPanel
+                  key={`${assessmentId}:${result.id}:${answer.id}`}
+                  assessmentId={assessmentId}
+                  submissionId={result.id}
+                  answer={answer}
+                  disabled={pendingAnswerId !== null || selected}
+                />
+              ) : null}
+
               {answer.question_type === "ESSAY" ? (
                 <EssayGradingForm
                   assessmentId={assessmentId}
@@ -628,6 +717,18 @@ export function TeacherPendingGradingPanel({
                       ? `Award all ${answer.question_points} points for this response?`
                       : "Award zero points for this response?"}
                   </p>
+                  {allowConstructedSuggestions ? (
+                    <label className="mt-3 block text-sm font-medium">
+                      Teacher feedback (optional)
+                      <textarea
+                        className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2"
+                        value={confirmation.feedback ?? ""}
+                        maxLength={5000}
+                        disabled={pendingAnswerId !== null}
+                        onChange={(event) => setConfirmation({ ...confirmation, feedback: event.target.value })}
+                      />
+                    </label>
+                  ) : null}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       type="button"
@@ -636,6 +737,7 @@ export function TeacherPendingGradingPanel({
                       onClick={() =>
                         void submitDecision(answer.id, {
                           decision: confirmation.decision,
+                          ...(confirmation.feedback ? { feedback: confirmation.feedback } : {}),
                         })
                       }
                     >

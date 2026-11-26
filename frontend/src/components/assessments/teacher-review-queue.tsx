@@ -30,13 +30,14 @@ export function TeacherReviewQueue({ assessmentId, onExit }: {
   if (status !== "authenticated" || !user || !["TEACHER", "ADMIN"].includes(user.role)) {
     return <p role="alert">Sign in as a Teacher or Administrator to review this assessment.</p>;
   }
-  return <SessionReviewQueue key={`${user.id}:${assessmentId}`} teacherId={user.id} assessmentId={assessmentId} onExit={onExit} />;
+  return <SessionReviewQueue key={`${user.id}:${user.role}:${assessmentId}`} teacherId={user.id} assessmentId={assessmentId} onExit={onExit} allowConstructedSuggestions={user.role === "TEACHER"} />;
 }
 
-function SessionReviewQueue({ teacherId, assessmentId, onExit }: {
+function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedSuggestions }: {
   teacherId: number;
   assessmentId: number;
   onExit: () => void;
+  allowConstructedSuggestions: boolean;
 }) {
   const [items, setItems] = useState<TeacherResultListItem[]>([]);
   const [selection, setSelection] = useState<Selection>({ kind: "loading" });
@@ -232,6 +233,7 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit }: {
               key={selection.result.id}
               assessmentId={assessmentId}
               result={selection.result}
+              allowConstructedSuggestions={allowConstructedSuggestions}
               onUnsavedChange={onUnsavedChange}
               onBusyChange={onBusyChange}
               recoveryTeacherId={teacherId}

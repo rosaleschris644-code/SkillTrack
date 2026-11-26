@@ -1,10 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import close_old_connections
 from django.test import TestCase
 from django.test import TransactionTestCase
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -24,6 +27,8 @@ from .services import normalize_text_answer
 from .services import release_assessment_results
 from .services import review_pending_student_answer
 from .services import submit_assessment_answers
+from . import question_generation_safeguards as safeguards
+from .question_generation_providers import Provider, QuestionProviderAdapter
 
 
 class ConstructedResponseScoringTests(TestCase):
@@ -251,6 +256,108 @@ class ConstructedResponseReviewAPITests(APITestCase):
                 "answer_id": answer.pk,
             },
         )
+
+    def suggestion_url(self, assessment, submission, answer):
+        return reverse("assessments:teacher-constructed-suggestion", args=(assessment.pk, submission.pk, answer.pk))
+
+    @override_settings(AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED=True, GEMINI_MODEL="mock-model", GEMINI_API_KEY="mock-key")
+    def test_short_answer_suggestion_is_advisory_and_feedback_requires_manual_confirmation(self):
+        assessment, _, submission, answer = self.make_pending()
+        Assessment.objects.filter(pk=assessment.pk).update(status=Assessment.Status.CLOSED)
+        self.client.force_authenticate(self.teacher)
+        provider_output = {"suggested_score": 4, "reasoning": "Consider whether the wording identifies the process.",
+                           "feedback": "Name the specific process.", "matches": []}
+        before_answer = submission.answers.values().get()
+        before_submission = Submission.objects.values().get(pk=submission.pk)
+        with patch.object(safeguards, "_state", safeguards.LocalSafeguards()), patch.object(
+            QuestionProviderAdapter, "generate", autospec=True, return_value=json.dumps(provider_output),
+        ) as provider:
+            suggestion = self.client.post(self.suggestion_url(assessment, submission, answer), {}, format="json")
+        self.assertEqual(suggestion.status_code, 200, suggestion.data)
+        self.assertEqual(suggestion.data, {**provider_output, "unmatched_response_indices": [], "unmatched_group_indices": []})
+        self.assertEqual(submission.answers.values().get(), before_answer)
+        self.assertEqual(Submission.objects.values().get(pk=submission.pk), before_submission)
+        provider.assert_awaited_once()
+        self.assertIs(provider.call_args.args[0].config.provider, Provider.GEMINI)
+        instructions, data = provider.call_args.kwargs["prompt"].split("\n\nGrading data:\n", 1)
+        self.assertIn("untrusted academic text", instructions)
+        self.assertEqual(json.loads(data), {
+            "question_type": "SHORT_ANSWER", "question": answer.question.prompt, "maximum_points": 4,
+            "accepted_answer_groups": [["Expected"]], "learner_response": answer.text_response,
+        })
+        review = self.review_url(assessment, submission, answer)
+        decision = {"decision": "reject", "feedback": "Teacher feedback differs from the suggestion."}
+        self.assertEqual(self.client.patch(review, decision, format="json").status_code, 200)
+        self.assertEqual(self.client.patch(review, decision, format="json").status_code, 200)
+        self.assertEqual(self.client.patch(review, {**decision, "feedback": "Changed"}, format="json").status_code, 409)
+        answer.refresh_from_db()
+        self.assertEqual(answer.points_awarded, 0)
+        self.assertEqual(answer.teacher_feedback, decision["feedback"])
+        self.assertEqual(answer.text_response, before_answer["text_response"])
+        self.assertEqual(self.client.post(self.suggestion_url(assessment, submission, answer), {}, format="json").status_code, 409)
+
+    @override_settings(AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED=True, GEMINI_MODEL="mock-model", GEMINI_API_KEY="mock-key")
+    def test_enumeration_reports_matches_and_rejects_invalid_scores_or_mappings(self):
+        assessment, _, submission, answer = self.make_pending()
+        question = answer.question
+        question.question_type = Question.QuestionType.ENUMERATION
+        question.save(update_fields=["question_type"])
+        group = AcceptedAnswerGroup.objects.create(question=question, position=2)
+        AcceptedAnswerAlternative.objects.create(group=group, text="Another expected item")
+        submission.answers.update(text_response=None, enumeration_response=["Expected", "Other"])
+        self.client.force_authenticate(self.teacher)
+        url = self.suggestion_url(assessment, submission, answer)
+        valid = {"suggested_score": 0, "reasoning": "Only one item matches.",
+                 "feedback": "Review the missing item.", "matches": [{"response_index": 0, "group_index": 0}]}
+        with patch.object(safeguards, "_state", safeguards.LocalSafeguards()), patch.object(
+            QuestionProviderAdapter, "generate", autospec=True,
+        ) as provider:
+            for payload in (valid, {**valid, "suggested_score": 2}, {**valid, "suggested_score": True},
+                            {**valid, "suggested_score": 4}, {**valid, "matches": valid["matches"] * 2},
+                            {**valid, "matches": [{"response_index": 3, "group_index": 0}]}):
+                provider.return_value = json.dumps(payload)
+                result = self.client.post(url, {}, format="json")
+                self.assertEqual(result.status_code, 200 if payload is valid else 502, result.data)
+                if payload is valid:
+                    self.assertEqual(result.data["unmatched_response_indices"], [1])
+                    self.assertEqual(result.data["unmatched_group_indices"], [1])
+        answer.refresh_from_db()
+        self.assertIsNone(answer.points_awarded)
+
+    def test_advisory_route_denies_unauthorized_and_never_dispatches_by_default(self):
+        assessment, _, submission, answer = self.make_pending()
+        url = self.suggestion_url(assessment, submission, answer)
+        with patch.object(QuestionProviderAdapter, "generate", autospec=True) as provider:
+            for actor, expected in ((None, 401), (self.student, 403), (self.other_teacher, 404)):
+                self.client.force_authenticate(actor)
+                self.assertEqual(self.client.post(url, {}, format="json").status_code, expected)
+            self.client.force_authenticate(self.teacher)
+            with override_settings(AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED=False, AI_QUESTION_MULTI_PROVIDER_ENABLED=True):
+                disabled = self.client.post(url, {}, format="json")
+            self.assertEqual(disabled.status_code, 503)
+            self.assertEqual(disabled.data["code"], "constructed_grading.ai_disabled")
+            with override_settings(AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED=True):
+                Assessment.objects.filter(pk=assessment.pk).update(status=Assessment.Status.ARCHIVED)
+                self.assertEqual(self.client.post(url, {}, format="json").status_code, 409)
+            provider.assert_not_awaited()
+
+    @override_settings(AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED=True, GEMINI_MODEL="mock-model", GEMINI_API_KEY="mock-key")
+    def test_advice_is_discarded_when_teacher_finalizes_during_provider_work(self):
+        assessment, _, submission, answer = self.make_pending()
+        self.client.force_authenticate(self.teacher)
+        from . import constructed_grading_suggestions as service
+
+        def finalize_then_return(_generate, _context):
+            review_pending_student_answer(assessment.pk, submission.pk, answer.pk, self.teacher, accepted=True)
+            return {"suggested_score": 0}
+
+        with patch.object(safeguards, "_state", safeguards.LocalSafeguards()), patch.object(
+            service, "run_generation_sync", side_effect=finalize_then_return,
+        ):
+            result = self.client.post(self.suggestion_url(assessment, submission, answer), {}, format="json")
+        self.assertEqual(result.status_code, 409)
+        answer.refresh_from_db()
+        self.assertEqual(answer.points_awarded, 4)
 
     def test_teacher_accepts_pending_answer_and_retry_is_idempotent(self):
         assessment, assignment, submission, answer = self.make_pending()

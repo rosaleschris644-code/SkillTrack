@@ -7,6 +7,7 @@ import {
   parseAiQuestionDraftApiError,
   parseDocumentQuestionDraftApiError,
   parseDocumentQuestionDraftGenerateResult,
+  parseConstructedGradingSuggestion,
   parseEssayGradingSuggestion,
   parseEssayGradingSuggestionApiError,
   parseAssessmentArchiveApiError,
@@ -54,6 +55,7 @@ import {
   type AiQuestionDraftGenerateInput,
   type AiQuestionDraftGenerateResult,
   type DocumentQuestionDraftGenerateInput,
+  type ConstructedGradingSuggestion,
   type EssayGradingSuggestion,
   type EssayGradingSuggestionApiError,
   type AssessmentDetail,
@@ -1219,6 +1221,19 @@ export function reviewPendingStudentAnswer(
     `/api/assessments/${assessmentId}/submissions/${submissionId}/answers/${answerId}/review`,
     parseTeacherResultDetail,
     { method: "PATCH", body: input, signal },
+  );
+}
+
+export function requestConstructedGradingSuggestion(
+  assessmentId: number,
+  submissionId: number,
+  answerId: number,
+  signal: AbortSignal,
+): Promise<TeacherAssignmentResult<ConstructedGradingSuggestion>> {
+  return requestTeacherAssignment(
+    `/api/assessments/${assessmentId}/submissions/${submissionId}/answers/${answerId}/constructed-suggestion`,
+    parseConstructedGradingSuggestion,
+    { method: "POST", body: {}, signal },
   );
 }
 

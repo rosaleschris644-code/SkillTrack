@@ -45,6 +45,7 @@ from .ai_question_drafts import skill_code_for
 from .essay_grading_suggestions import AI_SUGGESTION_INVALID_RESPONSE_CODE
 from .essay_grading_suggestions import EssaySuggestionProviderError
 from .essay_grading_suggestions import suggest_essay_rubric_grading
+from .constructed_grading_suggestions import ConstructedSuggestionError, suggest_constructed_grading
 from .document_extraction import DOCUMENT_TYPE_DOCX
 from .document_extraction import DOCUMENT_TYPE_PDF
 from .document_extraction import ERROR_INVALID_FILE
@@ -1159,6 +1160,30 @@ class TeacherAnswerReviewView(APIView):
                 },
             ).data
         )
+
+
+class TeacherConstructedSuggestionView(APIView):
+    permission_classes = (IsAuthenticated, IsTeacherRole)
+
+    def post(self, request, assessment_id, submission_id, answer_id):
+        if request.data not in ({}, None):
+            return Response({"detail": "This request does not accept fields."}, status=400)
+        try:
+            suggestion = suggest_constructed_grading(assessment_id, submission_id, answer_id, request.user)
+        except DjangoValidationError as exc:
+            if getattr(exc, "code", None) != GRADING_INVALID_TRANSITION_CODE:
+                raise
+            return Response({
+                "code": GRADING_INVALID_TRANSITION_CODE, "detail": GRADING_INVALID_TRANSITION_MESSAGE,
+            }, status=409)
+        except ConstructedSuggestionError as exc:
+            code, detail, response_status = {
+                "disabled": ("constructed_grading.ai_disabled", "AI suggestions are not enabled for these answers. Grade manually.", 503),
+                "unavailable": ("constructed_grading.ai_unavailable", "AI suggestions are temporarily unavailable. Grade manually or try again.", 503),
+                "invalid_response": ("constructed_grading.ai_invalid_response", "AI returned an invalid suggestion. Grade manually or try again.", 502),
+            }[exc.category]
+            return Response({"code": code, "detail": detail}, status=response_status)
+        return Response(suggestion, headers={"Cache-Control": "private, no-store"})
 
 
 class TeacherEssaySuggestionView(APIView):

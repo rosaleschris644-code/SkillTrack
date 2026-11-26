@@ -1751,7 +1751,7 @@ class GradingDecisionSerializer(ExactFieldsSerializer):
     )
 
     def validate(self, attrs):
-        if "decision" in attrs and set(attrs) == {"decision"}:
+        if "decision" in attrs and set(attrs) <= {"decision", "feedback"}:
             return attrs
         if "rubric_scores" in attrs and set(attrs) <= {"rubric_scores", "feedback"}:
             attrs.setdefault("feedback", "")

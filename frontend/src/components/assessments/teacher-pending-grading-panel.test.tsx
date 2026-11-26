@@ -3,11 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  requestConstructedGradingSuggestion: vi.fn(),
   requestEssayGradingSuggestion: vi.fn(),
   reviewPendingStudentAnswer: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", () => ({
+  requestConstructedGradingSuggestion: (...args: unknown[]) => mocks.requestConstructedGradingSuggestion(...args),
   requestEssayGradingSuggestion: (...args: unknown[]) =>
     mocks.requestEssayGradingSuggestion(...args),
   reviewPendingStudentAnswer: (...args: unknown[]) =>
@@ -104,11 +106,56 @@ const pendingEssayResult: TeacherResultDetail = {
 };
 
 beforeEach(() => {
+  mocks.requestConstructedGradingSuggestion.mockReset();
   mocks.requestEssayGradingSuggestion.mockReset();
   mocks.reviewPendingStudentAnswer.mockReset();
 });
 
 describe("TeacherPendingGradingPanel", () => {
+  it("shows enumeration advice without saving it and only submits the Teacher's independent confirmation", async () => {
+    const user = userEvent.setup();
+    const result: TeacherResultDetail = { ...pendingResult, pending_answers: [{
+      ...pendingResult.pending_answers[0], question_type: "ENUMERATION", text_response: null,
+      enumeration_response: ["Expected wording", "Unmatched wording"],
+    }] };
+    mocks.requestConstructedGradingSuggestion.mockResolvedValue({ ok: true, status: 200, data: {
+      suggested_score: 0, reasoning: "One response was extra.", feedback: "Check the number of requested items.",
+      matches: [{ response_index: 0, group_index: 0 }], unmatched_response_indices: [1], unmatched_group_indices: [],
+    } });
+    mocks.reviewPendingStudentAnswer.mockResolvedValue({ ok: true, status: 200, data: finalizedResult });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={result} onResultChange={vi.fn()} onReload={vi.fn()} allowConstructedSuggestions />);
+    await user.click(screen.getByRole("button", { name: "Suggest score with AI" }));
+    expect(await screen.findByText(/Suggested score: 0/)).toHaveTextContent("not a grade");
+    expect(screen.getByText(/Matched: response 1/)).toBeInTheDocument();
+    expect(screen.getByText("Unmatched response numbers: 2")).toBeInTheDocument();
+    expect(screen.getByText(/One response was extra/)).toBeInTheDocument();
+    expect(screen.getByText(/Check the number of requested items/)).toBeInTheDocument();
+    expect(mocks.requestConstructedGradingSuggestion).toHaveBeenCalledExactlyOnceWith(7, 44, 55, expect.any(AbortSignal));
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Accept as correct" }));
+    const feedback = screen.getByLabelText("Teacher feedback (optional)");
+    expect(feedback).toHaveValue("");
+    await user.type(feedback, "The extra wording is acceptable here.");
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm decision" }));
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledExactlyOnceWith(
+      7, 44, 55, { decision: "accept", feedback: "The extra wording is acceptable here." }, expect.any(AbortSignal),
+    );
+  });
+
+  it("allows Short Answer manual grading when suggestions are disabled", async () => {
+    const user = userEvent.setup();
+    mocks.requestConstructedGradingSuggestion.mockResolvedValue({
+      ok: false, status: 503, error: { code: "constructed_grading.ai_disabled" },
+    });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingResult} onResultChange={vi.fn()} onReload={vi.fn()} allowConstructedSuggestions />);
+    await user.click(screen.getByRole("button", { name: "Suggest score with AI" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You can still grade manually.");
+    await user.click(screen.getByRole("button", { name: "Mark incorrect" }));
+    expect(screen.getByRole("button", { name: "Confirm decision" })).toBeEnabled();
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+  });
+
   it("requires confirmation and sends one exact binary grading decision", async () => {
     const user = userEvent.setup();
     const onResultChange = vi.fn();

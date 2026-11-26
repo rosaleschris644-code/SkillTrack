@@ -245,6 +245,12 @@ SKILLTRACK_FRONTEND_BASE_URL = os.getenv(
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "")
 
+# External processing of Short Answer/Enumeration text requires separate approval.
+# This gate is independent of provider rollout and is off unless explicitly set.
+AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED = (
+    os.getenv("AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED", "") == "true"
+)
+
 # Server-only rollout gate: disabled preserves the legacy Gemini paths.
 # Enable only after the frontend source contracts and integration are deployed.
 AI_QUESTION_MULTI_PROVIDER_ENABLED = (
