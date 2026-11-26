@@ -1,3 +1,6 @@
+from functools import partial
+from itertools import islice
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -5,7 +8,6 @@ from django.db import transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import Http404
 from django.utils import timezone
-from itertools import islice
 
 from assessments.models import Assessment
 from assessments.models import ResultRecommendation
@@ -25,6 +27,7 @@ from assessments.assignment_overrides import effective_due_at, effective_duratio
 
 from .models import ParentReportRequest
 from .models import ParentStudentLink
+from .report_email import send_report_ready_email
 
 REPORT_REQUEST_ALREADY_EXISTS_CODE = "parent_report_request.already_exists"
 REPORT_REQUEST_ALREADY_EXISTS_MESSAGE = (
@@ -520,6 +523,7 @@ def approve_report_request(request_id, actor) -> ParentReportRequest:
         from audit_logs.services import record_success
         record_success(actor=actor, action="REPORT_APPROVED", target_type="PARENT_REPORT_REQUEST",
                        target_id=report_request.pk, channel="TEACHER_UI")
+        transaction.on_commit(partial(send_report_ready_email, report_request.pk))
     return report_request
 
 
