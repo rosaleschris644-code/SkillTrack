@@ -20,6 +20,7 @@ import {
 import { TeachingClassFormDialog } from "@/components/academics/teaching-class-form-dialog";
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
+import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -112,14 +113,12 @@ export function TeachingClassesSection() {
     );
   } else {
     content = (
-      <div role="region" aria-label="Classes table" tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
-        <table className="w-full min-w-[56rem] table-fixed text-left text-sm">
+      <AdaptiveRecords label="Classes table">
           <caption className="sr-only">Classes. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
-          <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
-            <tr>
+          <thead role="rowgroup" className="op-table-head border-b border-border">
+            <tr role="row">
               {SORT_COLUMNS.map(({ field, label, sortLabel, width }) => (
-                <th key={field} scope="col" className={cn("px-3 py-3 align-top", width)}
+                <th key={field} scope="col" role="columnheader" className={cn("px-3 py-3 align-top", width)}
                   aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
                   <button type="button" aria-label={"Sort by " + sortLabel}
                     className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
@@ -129,31 +128,31 @@ export function TeachingClassesSection() {
                   </button>
                 </th>
               ))}
-              <th scope="col" className="px-3 py-3 align-top">Actions</th>
+              <th scope="col" role="columnheader" className="px-3 py-3 align-top">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody role="rowgroup" className="divide-y divide-border">
             {pageRows.map((teachingClass) => {
               const { section, subject } = teachingClass;
               return (
-                <tr key={teachingClass.id} className={cn("align-top", teachingClass.is_active && "bg-emerald-50/40 dark:bg-emerald-950/10")}>
-                  <th scope="row" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
+                <tr role="row" key={teachingClass.id} className={cn("align-top", teachingClass.is_active && "bg-emerald-50/40 dark:bg-emerald-950/10")}>
+                  <th scope="row" role="rowheader" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
                     <p className="font-semibold text-foreground">{subject.name}</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <CurriculumStatusBadge isActive={teachingClass.is_active} />
                       {!subject.is_active ? <Badge variant="outline" className="max-w-full whitespace-normal">Inactive Subject</Badge> : null}
                     </div>
                   </th>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{section.name}</td>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                  <RecordField label="Section" className="[overflow-wrap:anywhere]">{section.name}</RecordField>
+                  <RecordField label="Grade / school year" className="[overflow-wrap:anywhere]">
                     <p>{section.grade_level.name}</p>
                     {!section.grade_level.is_active ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Inactive Grade Level</Badge> : null}
-                  </td>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                  </RecordField>
+                  <RecordField label="Status" className="[overflow-wrap:anywhere]">
                     <p>{section.academic_year.name}</p>
                     {!section.academic_year.is_active ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Historical School Year</Badge> : null}
-                  </td>
-                  <td className="px-3 py-3">
+                  </RecordField>
+                  <RecordField span="full">
                     <div
                       role="group"
                       aria-label={`Actions for ${subject.name} in ${section.name}`}
@@ -171,13 +170,12 @@ export function TeachingClassesSection() {
                         Edit
                       </Button>
                     </div>
-                  </td>
+                  </RecordField>
                 </tr>
               );
             })}
           </tbody>
-        </table>
-      </div>
+      </AdaptiveRecords>
     );
   }
 

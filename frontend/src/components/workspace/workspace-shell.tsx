@@ -250,7 +250,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
   if (!user) {
     return (
-      <main className="flex min-h-svh items-center justify-center bg-sky-50 px-5 text-foreground dark:bg-background">
+      <main className="flex min-h-svh items-center justify-center bg-background px-5 text-foreground">
         <p role="status" className="max-w-md text-center text-sm text-muted-foreground">
           Verified dashboard identity is unavailable. Please return to sign in.
         </p>
@@ -278,6 +278,14 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canViewReports = user.role === "PARENT";
   const canViewParentRequests = user.role === "TEACHER";
   const workspaceIsCurrent = pathname === "/workspace";
+  const isWideOperationalPage = [
+    "/workspace/users",
+    "/workspace/school-setup",
+    "/workspace/curriculum",
+    "/workspace/audit-logs",
+    "/workspace/system-health",
+    "/workspace/assessments",
+  ].includes(pathname);
   const myClassesAreCurrent = pathname === "/workspace/my-classes" || pathname.startsWith("/workspace/my-classes/");
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",
@@ -401,20 +409,19 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     <div
       data-workspace-shell
       data-workspace-role={user.role}
-      className="flex min-h-svh flex-col overflow-x-hidden bg-sky-50 text-foreground dark:bg-background"
-      style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+      className="flex min-h-svh min-w-0 flex-col overflow-x-clip bg-background text-foreground"
     >
-      <header className="border-b border-sky-100 bg-white/90 shadow-sm backdrop-blur dark:border-border dark:bg-card/80">
+      <header className="border-b border-border bg-card dark:bg-raised">
         <div
           data-workspace-header-inner
-          className="flex min-h-14 w-full items-center justify-between gap-2 px-4 py-2 sm:min-h-16 sm:gap-3 sm:px-6 sm:py-3 lg:px-8"
+          className="flex min-h-14 w-full flex-wrap items-center justify-between gap-2 px-4 py-2 sm:min-h-16 sm:gap-3 sm:px-6 sm:py-3 lg:pl-5 lg:pr-10"
         >
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-900 text-white shadow-sm sm:size-10 sm:rounded-2xl dark:bg-sky-500/90 dark:text-sky-950">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-control bg-primary text-primary-foreground sm:size-10">
               <BookOpenCheck aria-hidden="true" className="size-5" />
             </span>
             <div className="min-w-0">
-              <p className="font-semibold tracking-tight">SkillTrack</p>
+              <p className="text-base leading-5 font-semibold tracking-tight">SkillTrack</p>
               <p className="hidden truncate text-xs text-muted-foreground sm:block">
                 {config.roleLabel} dashboard
               </p>
@@ -432,12 +439,12 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             </div>
             <Avatar
               aria-label={`Initials for ${displayName}`}
-              className="hidden bg-sky-100 text-sky-900 after:border-sky-200 min-[400px]:flex sm:size-10 dark:bg-sky-900/40 dark:text-sky-200 dark:after:border-sky-800/60"
+              className="hidden bg-selection text-selection-foreground after:border-border min-[400px]:flex sm:size-10"
             >
               <AvatarFallback
                 data-user-initials={initials}
                 aria-hidden="true"
-                className="bg-sky-100 font-semibold text-sky-900 dark:bg-sky-900/40 dark:text-sky-200"
+                className="bg-selection font-semibold text-selection-foreground"
               >
                 {initials}
               </AvatarFallback>
@@ -451,7 +458,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               size="lg"
               disabled={logoutPending}
               onClick={() => void handleLogout()}
-              className="h-11 rounded-xl px-3 sm:min-w-31 sm:px-4"
+              className="px-3 sm:min-w-31 sm:px-4"
             >
               <LogOut aria-hidden="true" className="size-4" />
               <span className="hidden sm:inline">
@@ -467,9 +474,9 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
       <div
         data-workspace-columns
-        className="grid w-full flex-1 lg:grid-cols-[15rem_minmax(0,1fr)]"
+        className="grid w-full min-w-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)]"
       >
-        <aside className="border-b border-sky-100 bg-white/70 px-4 py-2 sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7 dark:border-border dark:bg-card/40">
+        <aside className="border-b border-sidebar-border bg-sidebar px-4 py-2 text-sidebar-foreground sm:px-6 lg:border-r lg:border-b-0 lg:px-5 lg:py-7">
           <nav aria-label="Mobile dashboard navigation" className="lg:hidden">
             <DropdownMenu key={pathname}>
               <DropdownMenuTrigger
@@ -478,7 +485,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                     data-mobile-navigation-trigger
                     type="button"
                     variant="outline"
-                    className="h-11 w-full justify-start rounded-xl bg-background px-3"
+                    className="min-h-touch w-full justify-start px-3"
                     aria-label={`Open navigation menu. Current page: ${currentMobileNavigationLabel}`}
                   />
                 }
@@ -509,14 +516,14 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                             aria-current={item.isCurrent ? "page" : undefined}
                           />
                         }
-                        className="min-h-11 cursor-pointer gap-3 rounded-lg px-3 py-2.5"
+                        className="min-h-touch cursor-pointer px-3 aria-[current=page]:bg-selection aria-[current=page]:text-selection-foreground"
                       >
                         <Icon aria-hidden="true" className="size-4" />
                         <span className="min-w-0 flex-1 break-words">
                           {item.label}
                         </span>
                         {item.isCurrent ? (
-                          <span className="text-xs font-medium text-sky-700 dark:text-sky-300">
+                          <span className="text-xs font-medium text-selection-foreground">
                             Current
                           </span>
                         ) : null}
@@ -535,11 +542,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               href="/workspace"
               data-workspace-nav-current
               aria-current={workspaceIsCurrent ? "page" : undefined}
-              className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 lg:mt-3 ${
-                workspaceIsCurrent
-                  ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                  : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-              }`}
+              className="workspace-nav-item lg:mt-3"
             >
               <LayoutDashboard aria-hidden="true" className="size-4" />
               Dashboard
@@ -552,11 +555,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/my-classes"
                 data-my-classes-nav
                 aria-current={myClassesAreCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  myClassesAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <Users aria-hidden="true" className="size-4" />
                 My Classes
@@ -567,11 +566,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/assessments"
                 data-assessments-nav
                 aria-current={assessmentsAreCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  assessmentsAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <ClipboardList aria-hidden="true" className="size-4" />
                 Assessments
@@ -582,11 +577,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/question-bank"
                 data-question-bank-nav
                 aria-current={questionBankIsCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  questionBankIsCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <BookOpenText aria-hidden="true" className="size-4" />
                 Question Bank
@@ -597,11 +588,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/parent-requests"
                 data-parent-requests-nav
                 aria-current={parentRequestsAreCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  parentRequestsAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <Inbox aria-hidden="true" className="size-4" />
                 Parent requests
@@ -612,11 +599,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/reports"
                 data-reports-nav
                 aria-current={reportsAreCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  reportsAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <FileText aria-hidden="true" className="size-4" />
                 Reports
@@ -627,11 +610,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/assigned"
                 data-assigned-nav
                 aria-current={assignedAreCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  assignedAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <ClipboardCheck aria-hidden="true" className="size-4" />
                 Assigned assessments
@@ -642,11 +621,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/users"
                 data-users-nav
                 aria-current={usersAreCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  usersAreCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <Users aria-hidden="true" className="size-4" />
                 Users
@@ -657,11 +632,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/school-setup"
                 data-school-setup-nav
                 aria-current={schoolSetupIsCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  schoolSetupIsCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <CalendarRange aria-hidden="true" className="size-4" />
                 School Setup
@@ -672,11 +643,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 href="/workspace/curriculum"
                 data-curriculum-nav
                 aria-current={curriculumIsCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${
-                  curriculumIsCurrent
-                    ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                    : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                }`}
+                className="workspace-nav-item mt-1"
               >
                 <GraduationCap aria-hidden="true" className="size-4" />
                 Curriculum
@@ -684,17 +651,13 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             ) : null}
             {user.role === "ADMIN" ? <Link href="/workspace/audit-logs" data-audit-logs-nav
               aria-current={pathname.startsWith("/workspace/audit-logs") ? "page" : undefined}
-              className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${pathname.startsWith("/workspace/audit-logs")
-                ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"}`}>
+              className="workspace-nav-item mt-1">
               <FileText aria-hidden="true" className="size-4" />Audit Logs
             </Link> : null}
             {canViewSystemHealth ? (
               <Link href="/workspace/system-health" data-system-health-nav
                 aria-current={systemHealthIsCurrent ? "page" : undefined}
-                className={`mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold outline-none transition focus-visible:ring-3 focus-visible:ring-sky-500/30 ${systemHealthIsCurrent
-                  ? "bg-sky-100 text-sky-950 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30"
-                  : "text-muted-foreground hover:bg-sky-50 hover:text-sky-950 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"}`}>
+                className="workspace-nav-item mt-1">
                 <Activity aria-hidden="true" className="size-4" />System Health
               </Link>
             ) : null}
@@ -702,17 +665,19 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         </aside>
 
         <main
-          className={`min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10 ${
+          className={`min-w-0 px-4 sm:px-6 ${isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
             isOperationalDashboardLanding
-              ? "bg-[#f2f6fa] dark:bg-background"
+              ? "bg-background"
               : ""
           }`}
         >
           <div
             data-workspace-content
-            className={`mx-auto w-full ${
-              isOperationalDashboardLanding ? "max-w-[90rem]" : "max-w-6xl"
-            }`}
+            className={`op-layout ${isWideOperationalPage
+              ? "op-layout-wide"
+              : isOperationalDashboardLanding
+                ? "mx-auto max-w-[90rem]"
+                : "op-layout-standard"}`}
           >
             {children === undefined ? (
               <>
@@ -721,7 +686,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
                   {config.eyebrow}
                 </p>
-                <h1 className="mt-2 text-3xl font-semibold tracking-[-0.03em] text-balance sm:text-4xl">
+                <h1 className="mt-2 text-welcome-heading text-balance [overflow-wrap:anywhere]">
                   Welcome back, {greetingName}.
                 </h1>
                 <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">

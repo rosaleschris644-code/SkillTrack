@@ -61,15 +61,14 @@ describe("SchoolYearsPage table controls", () => {
     within(table).getAllByRole("rowheader").forEach((cell) => expect(cell).toHaveAttribute("scope", "row"));
     expect(table.querySelector("caption")).toHaveTextContent("Ten records per page");
     const region = screen.getByRole("region", { name: "School Years table" });
-    expect(region).toHaveClass("overflow-x-auto", "max-w-full");
-    expect(region).toHaveAttribute("tabindex", "0");
-    expect(table).toHaveClass("min-w-[56rem]", "table-fixed");
+    expect(region).toHaveClass("adaptive-records", "max-w-full");
+    expect(region).not.toHaveAttribute("tabindex");
+    expect(table).toHaveClass("table-fixed");
     const sortControl = screen.getByLabelText("Sort School Years");
     expect(sortControl.parentElement?.parentElement).toHaveClass("sm:max-w-xs");
     expect(sortControl).not.toHaveClass("sm:max-w-xs");
-    region.focus();
-    await user.tab();
     const sortButton = screen.getByRole("button", { name: "Sort by School Year" });
+    sortButton.focus();
     expect(sortButton).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(screen.getByLabelText("Sort School Years")).toHaveValue("name:asc");
@@ -306,7 +305,10 @@ describe("SchoolYearsPage", () => {
 
     render(<SchoolYearsPage />);
     await screen.findByText("2028-2029");
-    await user.click(screen.getByRole("button", { name: /add school year/i }));
+    const addYear = screen.getByRole("button", { name: /add school year/i });
+    expect(addYear).toHaveClass("bg-primary", "min-h-control", "gap-2", "px-4");
+    expect(addYear).not.toHaveClass("bg-sky-900");
+    await user.click(addYear);
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/^name/i), {
       target: { value: "2028-2029" },

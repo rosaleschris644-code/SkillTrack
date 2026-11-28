@@ -57,7 +57,7 @@ export function AssessmentPageShell({
               </Badge>
             )}
             <h1
-              className={`${compactHeader ? "" : "mt-4 "}text-3xl font-semibold tracking-[-0.035em] text-foreground sm:text-4xl`}
+              className={`${compactHeader ? "" : "mt-4 "}text-page-heading text-foreground [overflow-wrap:anywhere]`}
             >
               {title}
             </h1>

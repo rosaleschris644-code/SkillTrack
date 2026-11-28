@@ -186,35 +186,35 @@ describe("QuestionBankPage list and filters", () => {
 });
 
 describe("QuestionBankPage mutations", () => {
-  it("keeps the editor within the viewport with a scrollable body and reachable actions", async () => {
+  it("renders a named editor with fields in the shared body and actions in a separate footer", async () => {
     const user = userEvent.setup();
     render(<QuestionBankPage />);
     await screen.findByRole("heading", { name: listItem.prompt });
     await user.click(screen.getByRole("button", { name: "New question" }));
 
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveClass("max-h-[85vh]", "overflow-hidden");
-    expect(dialog.querySelector("form")).toHaveClass(
-      "flex",
-      "min-h-0",
-      "flex-1",
-      "flex-col",
-      "overflow-hidden",
-    );
-    expect(dialog.querySelector('[data-slot="dialog-body"]')).toHaveClass(
-      "min-h-0",
-      "flex-1",
-      "overflow-y-auto",
-    );
-    expect(dialog.querySelector('[data-slot="dialog-footer"]')).toHaveClass(
-      "shrink-0",
-    );
-    expect(
-      within(dialog).getByRole("button", { name: "Cancel" }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("button", { name: "Create question" }),
-    ).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "New question" });
+    const content = within(dialog);
+    const form = dialog.querySelector(":scope > form");
+    const header = dialog.querySelector(':scope > [data-slot="dialog-header"]');
+    const body = form?.querySelector(':scope > [data-slot="dialog-body"]');
+    const footer = form?.querySelector(':scope > [data-slot="dialog-footer"]');
+
+    expect(header).toContainElement(content.getByRole("heading", { name: "New question" }));
+    expect(body).toContainElement(content.getByRole("combobox", { name: "Curriculum subject" }));
+    expect(body).toContainElement(content.getByRole("textbox", { name: "Question prompt" }));
+    expect(body).toContainElement(content.getByRole("group", { name: "Answer choices" }));
+
+    const cancel = content.getByRole("button", { name: "Cancel" });
+    const submit = content.getByRole("button", { name: "Create question" });
+    expect(footer).toContainElement(cancel);
+    expect(footer).toContainElement(submit);
+    expect(cancel).toHaveAttribute("type", "button");
+    expect(submit).toHaveAttribute("type", "submit");
+    expect(submit).toHaveProperty("form", form);
+
+    await user.click(cancel);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("validates the create aggregate and submits a hidden stable UUID with contiguous choices", async () => {
@@ -224,10 +224,43 @@ describe("QuestionBankPage mutations", () => {
     await user.click(screen.getByRole("button", { name: "New question" }));
     expect(screen.queryByLabelText(/creation request/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create question" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("correct the highlighted fields");
+    const summary = screen.getByRole("alert");
+    expect(summary).toHaveTextContent("correct the highlighted fields");
+    await waitFor(() => expect(summary).toHaveFocus());
+    const subject = screen.getByRole("combobox", { name: "Curriculum subject" });
+    const prompt = screen.getByRole("textbox", { name: "Question prompt" });
+    const choices = screen.getByRole("group", { name: "Answer choices" });
+    const skills = screen.getByRole("group", { name: "Skills" });
+    const hint = "Select the one correct answer.";
+    const cases = [
+      [subject, "Choose a curriculum subject."],
+      [prompt, "Enter a question prompt."],
+      [choices, "Enter text for every answer choice."],
+      [skills, "Choose at least one skill."],
+    ] as const;
+    const errorIds = cases.map(([control, message]) => {
+      const error = screen.getByText(message);
+      expect(error).toHaveClass("text-destructive");
+      expect(error.id).not.toBe("");
+      expect(control).toHaveAttribute("aria-invalid", "true");
+      expect(control.getAttribute("aria-describedby")?.split(/\s+/)).toContain(error.id);
+      expect(control).toHaveAccessibleDescription(control === choices ? `${hint} ${message}` : message);
+      return error.id;
+    });
+    expect(new Set(errorIds).size).toBe(errorIds.length);
     expect(mocks.create).not.toHaveBeenCalled();
 
     await completeNewQuestion(user, "A reusable prompt");
+    for (const [control, message] of cases) {
+      expect(control).not.toHaveAttribute("aria-invalid", "true");
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+      if (control === choices) {
+        expect(control).toHaveAccessibleDescription(hint);
+        expect(control).toHaveAttribute("aria-describedby", screen.getByText(hint).id);
+      } else {
+        expect(control).not.toHaveAttribute("aria-describedby");
+      }
+    }
     await user.click(screen.getByRole("button", { name: "Create question" }));
 
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
@@ -276,6 +309,19 @@ describe("QuestionBankPage mutations", () => {
     render(<QuestionBankPage />);
     await user.click(await screen.findByRole("button", { name: /Edit.*Which observation/ }));
     expect(await screen.findByDisplayValue(detail.prompt)).toBeInTheDocument();
+    const points = screen.getByRole("spinbutton", { name: "Points" });
+    await user.clear(points);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    const pointsError = screen.getByText("Enter a whole number from 1 through 100.");
+    expect(pointsError.id).not.toBe("");
+    expect(points).toHaveAttribute("aria-invalid", "true");
+    expect(points).toHaveAttribute("aria-describedby", pointsError.id);
+    expect(points).toHaveAccessibleDescription(pointsError.textContent);
+    expect(mocks.update).not.toHaveBeenCalled();
+    await user.type(points, String(detail.points));
+    expect(points).not.toHaveAttribute("aria-invalid", "true");
+    expect(points).not.toHaveAttribute("aria-describedby");
+    expect(pointsError).not.toBeInTheDocument();
     await user.clear(screen.getByLabelText("Question prompt"));
     await user.type(screen.getByLabelText("Question prompt"), "Updated prompt");
     await user.click(screen.getByRole("button", { name: "Save changes" }));

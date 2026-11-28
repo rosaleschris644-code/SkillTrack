@@ -28,7 +28,8 @@ describe("Admin Audit Logs", () => {
     expect(within(table).getByText("Admin · ID 1")).toBeInTheDocument(); expect(within(table).getByText("User · ID 3")).toBeInTheDocument();
     expect(within(table).getByText("Success")).toBeInTheDocument();
     const region = screen.getByRole("region", { name: "Audit history table" }); region.focus(); expect(region).toHaveFocus();
-    expect(region).toHaveClass("overflow-x-auto", "max-w-full", "dark:bg-card");
+    expect(region).toHaveClass("overflow-x-auto", "max-w-full");
+    expect(region.closest(".op-surface")).not.toBeNull();
     expect(view.container.querySelector("time")).toHaveAttribute("datetime", row.recorded_at);
     expect(screen.getByText(/not a tamper-proof ledger/)).toBeInTheDocument();
   });

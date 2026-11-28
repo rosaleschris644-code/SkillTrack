@@ -25,6 +25,7 @@ import {
   describeCurriculumListError,
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
+import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -207,14 +208,12 @@ export function FrameworksSection() {
           }
         />
       ) : (
-        <div role="region" aria-label="Curriculum Programs table" tabIndex={0}
-          className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
-          <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
+        <AdaptiveRecords label="Curriculum Programs table">
             <caption className="sr-only">Curriculum Programs. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
-            <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
-              <tr>
+            <thead role="rowgroup" className="op-table-head border-b border-border">
+              <tr role="row">
                 {SORT_COLUMNS.map(({ field, label }) => (
-                  <th key={field} scope="col" className="px-3 py-3 align-top"
+                  <th key={field} scope="col" role="columnheader" className="px-3 py-3 align-top"
                     aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
                     <button type="button" aria-label={"Sort by " + label}
                       className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
@@ -224,19 +223,19 @@ export function FrameworksSection() {
                     </button>
                   </th>
                 ))}
-                <th scope="col" className="w-[30%] px-3 py-3 text-left font-semibold text-foreground">Actions</th>
+                <th scope="col" role="columnheader" className="w-[30%] px-3 py-3 text-left font-semibold text-foreground">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody role="rowgroup" className="divide-y divide-border">
               {pageRows.map((framework) => (
-                <tr key={framework.id} className="align-top">
-                  <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{framework.name}
+                <tr role="row" key={framework.id} className="align-top">
+                  <th scope="row" role="rowheader" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{framework.name}
                     {framework.version ? <p className="mt-1 text-xs font-normal">Version {framework.version}</p> : null}
                     {framework.effective_from ? <p className="mt-1 text-xs font-normal text-muted-foreground">Effective from <time dateTime={framework.effective_from}>{framework.effective_from}</time></p> : null}
                   </th>
-                  <td className="px-3 py-3 text-muted-foreground [overflow-wrap:anywhere]"><span className="font-mono">{framework.code}</span></td>
-                  <td className="px-3 py-3"><CurriculumStatusBadge isActive={framework.is_active} /></td>
-                  <td className="px-3 py-3">
+                  <RecordField label="Code" className="text-muted-foreground [overflow-wrap:anywhere]"><span className="record-code">{framework.code}</span></RecordField>
+                  <RecordField label="Status"><CurriculumStatusBadge isActive={framework.is_active} /></RecordField>
+                  <RecordField span="full">
                     <div
                       role="group"
                       aria-label={`Actions for ${framework.code} ${framework.name}`}
@@ -282,12 +281,11 @@ export function FrameworksSection() {
                         </Button>
                       ) : null}
                     </div>
-                  </td>
+                  </RecordField>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </AdaptiveRecords>
       )}
 
       {state.status === "loaded" ? (

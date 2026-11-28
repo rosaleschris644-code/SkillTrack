@@ -19,6 +19,7 @@ import {
 import { SectionFormDialog } from "@/components/academics/section-form-dialog";
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
+import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -115,18 +116,12 @@ export function SectionsSection() {
     );
   } else {
     content = (
-      <div
-        role="region"
-        aria-label="Sections table"
-        tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40"
-      >
-        <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
+      <AdaptiveRecords label="Sections table">
           <caption className="sr-only">Sections. Ten records per page. Use the column buttons or sort control to change ordering.</caption>
-          <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
-            <tr>
+          <thead role="rowgroup" className="op-table-head border-b border-border">
+            <tr role="row">
               {SORT_COLUMNS.map(({ field, label }) => (
-                <th key={field} scope="col" className="px-3 py-3 align-top"
+                <th key={field} scope="col" role="columnheader" className="px-3 py-3 align-top"
                   aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
                   <button
                     type="button"
@@ -139,26 +134,26 @@ export function SectionsSection() {
                   </button>
                 </th>
               ))}
-              <th scope="col" className="w-[24%] px-3 py-3 align-top">Actions</th>
+              <th scope="col" role="columnheader" className="w-[24%] px-3 py-3 align-top">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody role="rowgroup" className="divide-y divide-border">
             {pageRows.map((section) => (
-              <tr key={section.id} className="align-top">
-                <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{section.name}</th>
-                <td className="px-3 py-3 [overflow-wrap:anywhere]">
+              <tr role="row" key={section.id} className="align-top">
+                <th scope="row" role="rowheader" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{section.name}</th>
+                <RecordField label="Grade" className="[overflow-wrap:anywhere]">
                   <p>{section.grade_level.name}</p>
                   {!section.grade_level.is_active ? (
                     <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Inactive Grade Level</Badge>
                   ) : null}
-                </td>
-                <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                </RecordField>
+                <RecordField label="School year" className="[overflow-wrap:anywhere]">
                   <p>{section.academic_year.name}</p>
                   {!section.academic_year.is_active ? (
                     <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Historical School Year</Badge>
                   ) : null}
-                </td>
-                <td className="px-3 py-3">
+                </RecordField>
+                <RecordField span="full">
                   <div
                     role="group"
                     aria-label={`Actions for ${section.name}`}
@@ -176,12 +171,11 @@ export function SectionsSection() {
                       Edit
                     </Button>
                   </div>
-                </td>
+                </RecordField>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+      </AdaptiveRecords>
     );
   }
 

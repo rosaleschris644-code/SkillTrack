@@ -21,6 +21,7 @@ import { TeacherClassAssignmentFormDialog } from "@/components/academics/teacher
 import { TeacherClassAssignmentRemoveDialog } from "@/components/academics/teacher-class-assignment-remove-dialog";
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
+import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -188,14 +189,12 @@ export function TeacherClassAssignmentsSection() {
     );
   } else {
     content = (
-      <div role="region" aria-label="Teacher Assignments table" tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
-        <table className="w-full min-w-[72rem] table-fixed text-left text-sm">
+      <AdaptiveRecords label="Teacher Assignments table" density="wide">
           <caption className="sr-only">Teacher Assignments. Ten records per page for the current filters. Use the column buttons or sort control to change ordering.</caption>
-          <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
-            <tr>
+          <thead role="rowgroup" className="op-table-head border-b border-border">
+            <tr role="row">
               {SORT_COLUMNS.map(({ field, label, sortLabel, width }) => (
-                <th key={field} scope="col" className={cn("px-3 py-3 align-top", width)}
+                <th key={field} scope="col" role="columnheader" className={cn("px-3 py-3 align-top", width)}
                   aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
                   <button type="button" aria-label={"Sort by " + sortLabel}
                     className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
@@ -205,30 +204,30 @@ export function TeacherClassAssignmentsSection() {
                   </button>
                 </th>
               ))}
-              <th scope="col" className="px-3 py-3 align-top">Actions</th>
+              <th scope="col" role="columnheader" className="px-3 py-3 align-top">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody role="rowgroup" className="divide-y divide-border">
             {pageRows.map((assignment) => {
               const teachingClass = assignment.teaching_class;
               const section = teachingClass.section;
               return (
-                <tr key={assignment.id} className="align-top">
-                  <th scope="row" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
+                <tr role="row" key={assignment.id} className="align-top">
+                  <th scope="row" role="rowheader" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
                     <p className="font-semibold text-foreground">{displayName(assignment)}</p>
                     <p className="mt-1 text-xs text-muted-foreground">@{assignment.teacher.username}</p>
                     {!assignment.teacher.is_active ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Inactive Teacher</Badge> : null}
                   </th>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                  <RecordField label="Class" className="[overflow-wrap:anywhere]">
                     <p>{teachingClass.subject.name}</p>
                     {isHistoricalClass(teachingClass) ? <Badge variant="outline" className="mt-1 max-w-full whitespace-normal">Historical Class</Badge> : null}
-                  </td>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                  </RecordField>
+                  <RecordField label="Grade / section" className="[overflow-wrap:anywhere]">
                     <p>{section.name}</p>
                     <p className="mt-1 text-xs text-muted-foreground"><span className="sr-only">Grade Level: </span>{section.grade_level.name}</p>
-                  </td>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">{section.academic_year.name}</td>
-                  <td className="px-3 py-3 [overflow-wrap:anywhere]">
+                  </RecordField>
+                  <RecordField label="School year" className="[overflow-wrap:anywhere]">{section.academic_year.name}</RecordField>
+                  <RecordField label="Assignment" className="[overflow-wrap:anywhere]">
                     <div className="flex flex-wrap gap-1.5">
                       <Badge variant="outline" className="max-w-full whitespace-normal">{ROLE_LABELS[assignment.role]}</Badge>
                       <Badge variant="secondary">{STATUS_LABELS[assignment.status]}</Badge>
@@ -237,8 +236,8 @@ export function TeacherClassAssignmentsSection() {
                       <div><dt className="font-medium text-foreground">Start date</dt><dd>{formatDate(assignment.start_date)}</dd></div>
                       <div><dt className="font-medium text-foreground">End date</dt><dd>{assignment.end_date ? formatDate(assignment.end_date) : `Through School Year end (${formatDate(assignment.effective_end_date)})`}</dd></div>
                     </dl>
-                  </td>
-                  <td className="px-3 py-3">
+                  </RecordField>
+                  <RecordField span="full">
                     <div
                       role="group"
                       aria-label={`Actions for ${displayName(assignment)}`}
@@ -267,13 +266,12 @@ export function TeacherClassAssignmentsSection() {
                         Remove
                       </Button>
                     </div>
-                  </td>
+                  </RecordField>
                 </tr>
               );
             })}
           </tbody>
-        </table>
-      </div>
+      </AdaptiveRecords>
     );
   }
 

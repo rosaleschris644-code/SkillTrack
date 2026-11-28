@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { useAuth } from "@/components/auth/use-auth";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   createParentReportRequest,
   loadLinkedStudents,
@@ -237,38 +238,38 @@ function ParentReportsListContent() {
   } else {
     content = (
       <div className="min-w-0 max-w-full">
-        <div role="region" aria-label="Learner reports table" tabIndex={0}
-          className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
-          <table className="w-full min-w-[64rem] table-fixed text-left text-sm">
+        <AdaptiveRecords label="Learner reports table">
             <caption className="sr-only">Learner reports in the provided order. Ten records per page. Reports require Teacher approval.</caption>
-            <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
-              <tr>
-                <th scope="col" className="w-[28%] px-3 py-3">Assessment</th>
-                <th scope="col" className="w-[22%] px-3 py-3">Learner</th>
-                <th scope="col" className="w-[18%] px-3 py-3">Submitted</th>
-                <th scope="col" className="w-[18%] px-3 py-3">Status</th>
-                <th scope="col" className="w-[14%] px-3 py-3">Action</th>
+            <thead role="rowgroup" className="op-table-head border-b border-border">
+              <tr role="row">
+                <th scope="col" role="columnheader" className="w-[28%] px-3 py-3">Assessment</th>
+                <th scope="col" role="columnheader" className="w-[22%] px-3 py-3">Learner</th>
+                <th scope="col" role="columnheader" className="w-[18%] px-3 py-3">Submitted</th>
+                <th scope="col" role="columnheader" className="w-[18%] px-3 py-3">Status</th>
+                <th scope="col" role="columnheader" className="w-[14%] px-3 py-3">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody role="rowgroup" className="divide-y divide-border">
               {pageResults.map((result) => (
-                <tr key={result.id} className="align-top">
-                  <th scope="row" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
+                <tr role="row" key={result.id} className="align-top">
+                  <th scope="row" role="rowheader" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
                     <p className="break-words font-semibold text-foreground [overflow-wrap:anywhere]">{result.assessment_title}</p>
                   </th>
-                  <td id={`parent-report-learner-${result.id}`} className="px-3 py-3 [overflow-wrap:anywhere]">
-                    <p>{[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">@{result.student.username}</p>
-                  </td>
-                  <td className="px-3 py-3 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                  <RecordField label="Learner">
+                    <div id={`parent-report-learner-${result.id}`}>
+                      <p>{[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">@{result.student.username}</p>
+                    </div>
+                  </RecordField>
+                  <RecordField label="Submitted" className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
                     <time dateTime={result.submitted_at}>{formatSubmitted(result.submitted_at)}</time>
-                  </td>
-                  <td className="px-3 py-3">
+                  </RecordField>
+                  <RecordField label="Status">
                     <Badge variant="outline" className={`h-auto min-h-5 max-w-full whitespace-normal leading-5 ${result.request_status === null ? "border-border bg-muted text-muted-foreground" : STATUS_COLORS[result.request_status]}`}>
                       {result.request_status === null ? "Not requested" : STATUS_LABEL[result.request_status]}
                     </Badge>
-                  </td>
-                  <td className="px-3 py-3">
+                  </RecordField>
+                  <RecordField span="full">
                     <div
                       role="group"
                       aria-label={`Actions for ${result.assessment_title}`}
@@ -278,12 +279,11 @@ function ParentReportsListContent() {
                       {result.request_status === null ? (
                         <Button
                           type="button"
-                          size="sm"
+                          size="lg"
                           disabled={pendingSubmissionId !== null || isReconciling}
                           onClick={() => void handleRequest(result.id)}
                           aria-label={`Request report for ${result.assessment_title}`}
                           aria-describedby={`parent-report-learner-${result.id}`}
-                          className="h-auto min-h-11 max-w-full whitespace-normal rounded-xl bg-sky-900 px-3 py-2 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
                         >
                           <FileText aria-hidden="true" className="size-3.5" />
                           {pendingSubmissionId === result.id ? "Requesting…" : "Request report"}
@@ -293,19 +293,18 @@ function ParentReportsListContent() {
                           href={`/workspace/reports/${result.request_id}`}
                           aria-label={`${STATUS_ACTION[result.request_status]} for ${result.assessment_title} (${[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username})`}
                           aria-describedby={`parent-report-learner-${result.id}`}
-                          className="inline-flex min-h-11 max-w-full items-center justify-center rounded-xl border border-sky-200 bg-card px-3 py-2 text-center text-sm font-semibold text-sky-900 outline-none transition-colors hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40"
+                          className={buttonVariants({ variant: "outline", size: "lg" })}
                         >
                           {STATUS_ACTION[result.request_status]}
                         </Link>
                       )}
                     </div>
-                  </td>
+                  </RecordField>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
-        <nav aria-label="Learner report pages" className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          </AdaptiveRecords>
+        <nav aria-label="Learner report pages" className="op-pager mt-3">
           <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">
             Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, total)} of {total} {total === 1 ? "record" : "records"} · Page {currentPage} of {totalPages}
           </p>

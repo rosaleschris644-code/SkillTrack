@@ -27,6 +27,7 @@ export function CurriculumConfigPage() {
     <CurriculumConfigPageShell>
       <Tabs defaultValue="grade-levels">
         <TabsList
+          scrollable
           aria-label="Curriculum configuration sections"
           className={CURRICULUM_TABS_LIST_SURFACE}
         >

@@ -27,26 +27,26 @@ function renderDialog(onCreated = vi.fn()) {
 }
 
 describe("AdminUserCreateDialog", () => {
-  it("bounds the form and scrolls only the body, keeping header and footer outside it", () => {
+  it("renders a named dialog with fields in the shared body and actions in a separate footer", () => {
     renderDialog();
     const dialog = screen.getByRole("dialog", { name: /add user/i });
-    const form = screen.getByLabelText(/^username/i).closest("form");
-    const header = dialog.querySelector('[data-slot="dialog-header"]');
-    const body = dialog.querySelector('[data-slot="dialog-body"]');
-    const footer = dialog.querySelector('[data-slot="dialog-footer"]');
+    const content = within(dialog);
+    const form = dialog.querySelector(":scope > form");
+    const header = dialog.querySelector(':scope > [data-slot="dialog-header"]');
+    const body = form?.querySelector(':scope > [data-slot="dialog-body"]');
+    const footer = form?.querySelector(':scope > [data-slot="dialog-footer"]');
 
-    expect(dialog).toHaveClass("flex", "flex-col", "max-h-[85vh]", "overflow-hidden");
-    expect(form).toHaveClass("flex", "min-h-0", "flex-1", "flex-col", "overflow-hidden");
-    expect(body).toHaveClass("grid", "min-h-0", "flex-1", "overflow-y-auto");
-    expect(header).toHaveClass("shrink-0");
-    expect(footer).toHaveClass("shrink-0");
-    expect(form).toContainElement(body as HTMLElement);
-    expect(form).toContainElement(footer as HTMLElement);
-    expect(form).not.toContainElement(header as HTMLElement);
-    expect(body).not.toContainElement(footer as HTMLElement);
-    expect(footer).toContainElement(screen.getByRole("button", { name: /cancel/i }));
-    expect(footer).toContainElement(screen.getByRole("button", { name: /create user/i }));
-    expect(screen.getByLabelText(/^first name/i).parentElement?.parentElement).toHaveClass("sm:grid-cols-2");
+    expect(header).toContainElement(content.getByRole("heading", { name: "Add user" }));
+    for (const label of [/^username/i, /^role/i, /^first name/i, /^last name/i, /^email/i]) {
+      expect(body).toContainElement(content.getByLabelText(label));
+    }
+    const cancel = content.getByRole("button", { name: "Cancel" });
+    const submit = content.getByRole("button", { name: "Create user" });
+    expect(footer).toContainElement(cancel);
+    expect(footer).toContainElement(submit);
+    expect(cancel).toHaveAttribute("type", "button");
+    expect(submit).toHaveAttribute("type", "submit");
+    expect(submit).toHaveProperty("form", form);
   });
 
   it.each(["Cancel", "Escape"])("preserves %s dismissal without submitting", async (action) => {

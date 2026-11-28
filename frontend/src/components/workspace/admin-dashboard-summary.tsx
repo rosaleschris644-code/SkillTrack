@@ -76,7 +76,7 @@ function QuickActions() {
       </p>
       <h2
         id="admin-quick-actions-heading"
-        className="mt-1 text-xl font-semibold tracking-tight text-foreground"
+        className="mt-1 text-section-heading text-foreground"
       >
         Quick actions
       </h2>
@@ -103,10 +103,10 @@ function QuickActions() {
                 <Icon aria-hidden="true" className="size-5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-foreground">
+                <span className="block text-sm leading-5 font-medium text-foreground">
                   {action.label}
                 </span>
-                <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
                   {action.detail}
                 </span>
               </span>
@@ -264,7 +264,7 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
         </p>
         <h2
           id="admin-needs-attention-heading"
-          className="mt-1 text-2xl font-semibold tracking-tight"
+          className="mt-1 text-section-heading"
         >
           Needs attention
         </h2>
@@ -294,15 +294,15 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
                 className="rounded-xl bg-sky-800/65 p-4 ring-1 ring-white/20"
               >
                 <CircleAlert aria-hidden="true" className="size-5 text-sky-200" />
-                <h3 className="mt-3 text-sm font-semibold text-white">
+                <h3 className="mt-3 card-heading text-white [overflow-wrap:anywhere]">
                   {item.title}
                 </h3>
-                <p className="mt-1 text-xs leading-5 text-sky-100/80">
+                <p className="mt-1 text-sm leading-5 text-sky-100/80">
                   {item.detail}
                 </p>
                 <Link
                   href={item.href}
-                  className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm font-semibold text-sky-100 outline-none transition hover:text-white focus-visible:ring-3 focus-visible:ring-sky-300/50"
+                  className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm leading-5 font-medium text-sky-100 outline-none transition hover:text-white focus-visible:ring-3 focus-visible:ring-sky-300/50"
                 >
                   {item.linkLabel}
                   <ArrowRight aria-hidden="true" className="size-4" />
@@ -380,7 +380,7 @@ function AcademicSetup({ summary }: { summary: AdminDashboardSummary }) {
         <div className="min-w-0">
           <h2
             id="admin-academic-setup-heading"
-            className="text-xl font-semibold tracking-tight text-foreground"
+            className="text-section-heading text-foreground"
           >
             Academic setup
           </h2>
@@ -443,7 +443,7 @@ function Readiness({ summary }: { summary: AdminDashboardSummary }) {
       </p>
       <h2
         id="admin-readiness-heading"
-        className="mt-1 text-xl font-semibold tracking-tight text-foreground"
+        className="mt-1 text-section-heading text-foreground"
       >
         Curriculum &amp; account readiness
       </h2>

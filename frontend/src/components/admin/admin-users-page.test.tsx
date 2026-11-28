@@ -184,11 +184,11 @@ describe("AdminUsersPage", () => {
     expect(headers[3]).toHaveAttribute("aria-sort", "ascending");
     expect(within(table.querySelector("thead")!).queryByRole("button")).not.toBeInTheDocument();
     expect(table.parentElement).toHaveClass("@container");
-    expect(table).toHaveClass("block", "@min-[64rem]:table");
+    expect(table).toHaveClass("block", "@min-[58rem]:table");
     const row = screen.getByText(`@${username}`).closest("tr")!;
-    expect(row).toHaveClass("grid", "@min-[64rem]:table-row");
+    expect(row).toHaveClass("grid", "@min-[58rem]:table-row");
     expect(screen.getByText(`${name} Teach`)).toHaveClass("[overflow-wrap:anywhere]");
-    expect(screen.getByText(email)).toHaveClass("break-all");
+    expect(screen.getByText(email)).toHaveClass("[overflow-wrap:anywhere]");
     const action = within(row).getByRole("button", { name: `Setup access for ${username}` });
     action.focus(); expect(action).toHaveFocus();
   });
@@ -204,9 +204,15 @@ describe("AdminUsersPage", () => {
     render(<AdminUsersPage />);
     await screen.findByRole("table");
     expect(screen.getByRole("button", { name: "Activate sam.student" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Activate eligible.student" })).toBeEnabled();
+    const activate = screen.getByRole("button", { name: "Activate eligible.student" });
+    expect(activate).toBeEnabled();
+    expect(activate).toHaveClass("bg-success-surface", "text-success", "hover:bg-card");
+    expect(activate).not.toHaveClass("hover:bg-success/15");
     expect(screen.getByRole("button", { name: "Activate legacy.student" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Deactivate terry.teach" })).toBeEnabled();
+    const deactivate = screen.getByRole("button", { name: "Deactivate terry.teach" });
+    expect(deactivate).toBeEnabled();
+    expect(deactivate).toHaveClass("bg-warning-surface", "text-warning", "hover:bg-card");
+    expect(deactivate).not.toHaveClass("hover:bg-warning/15");
     await user.click(screen.getByRole("button", { name: "Activate sam.student" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mockUpdateAdminUserStatus).not.toHaveBeenCalled();
@@ -438,9 +444,7 @@ describe("AdminUsersPage", () => {
       "href",
       "/workspace/users/parent-links",
     );
-    expect(
-      screen.getByRole("link", { name: "Back to dashboard" }),
-    ).toHaveAttribute("href", "/workspace");
+    expect(screen.queryByRole("link", { name: "Back to dashboard" })).not.toBeInTheDocument();
   });
 
   it("offers Setup access for managed users and opens it for the selected user", async () => {

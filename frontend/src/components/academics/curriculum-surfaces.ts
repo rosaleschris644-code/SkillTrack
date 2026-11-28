@@ -26,22 +26,12 @@ export const CURRICULUM_PRIMARY_SURFACE =
 export const CURRICULUM_DIALOG_SURFACE =
   "rounded-[2rem] border border-sky-100/80 bg-card shadow-[0_36px_90px_-30px_rgba(8,47,73,0.6),0_14px_34px_-16px_rgba(14,116,144,0.4),inset_0_1px_0_0_rgba(255,255,255,0.85)] dark:border-sky-900/40 dark:shadow-[0_36px_90px_-30px_rgba(2,6,23,0.7)]";
 
-// B. Secondary content surface — the search/filter panel.
-export const CURRICULUM_PANEL_SURFACE =
-  "rounded-2xl border border-sky-100 bg-card shadow-[0_18px_40px_-30px_rgba(8,47,73,0.4)] dark:border-sky-900/40 dark:shadow-none";
+// Shared operational panels, records, and tab navigation.
+export const CURRICULUM_PANEL_SURFACE = "op-surface";
+export const CURRICULUM_RECORD_SURFACE = "op-surface op-row";
 
-// B. Secondary content surface — individual Grade Level / Framework record
-// cards. Lighter than the filter panel since these repeat down a list, with
-// a restrained hover lift.
-export const CURRICULUM_RECORD_SURFACE =
-  "rounded-2xl border border-sky-100 bg-card shadow-[0_14px_30px_-26px_rgba(8,47,73,0.35)] transition hover:border-sky-200 hover:shadow-[0_16px_34px_-24px_rgba(8,47,73,0.4)] dark:border-sky-900/40 dark:shadow-none dark:hover:border-sky-800/60";
-
-// C. Navigation surface — the Curriculum tab list.
 export const CURRICULUM_TABS_LIST_SURFACE =
-  "flex h-auto min-h-11 w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-sky-100 bg-card/80 p-1.5 shadow-[0_10px_26px_-20px_rgba(8,47,73,0.35)] backdrop-blur-sm sm:w-fit dark:border-sky-900/40 dark:shadow-none";
+  "op-surface min-h-11";
 
-// C. Navigation surface — each Curriculum tab. Only the active tab becomes a
-// solid navy pill; inactive tabs stay quiet so the bar never reads as
-// oversized or "pill overloaded".
 export const CURRICULUM_TABS_TAB_SURFACE =
-  "h-9 gap-1.5 rounded-xl px-3.5 text-muted-foreground transition hover:bg-sky-50 hover:text-sky-900 focus-visible:ring-sky-500/30 data-selected:bg-sky-900 data-selected:text-white data-selected:shadow-[0_10px_22px_-10px_rgba(8,47,73,0.55)] dark:hover:bg-sky-500/10 dark:hover:text-sky-200 dark:data-selected:bg-sky-500 dark:data-selected:text-sky-950";
+  "shrink-0 grow-0";

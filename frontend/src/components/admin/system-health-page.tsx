@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/use-auth";
 import { Button } from "@/components/ui/button";
+import { OperationalPage } from "@/components/workspace/operational-page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadSystemHealth } from "@/lib/system-health/client";
 import type { ProviderDiagnostic, SystemHealth } from "@/lib/system-health/types";
@@ -72,34 +73,31 @@ function HealthPanel() {
       return { name: labels[row.provider], status, detail, age: row.observation_age_seconds };
     }),
   ] : [];
-  return <section aria-labelledby="system-health-heading" className="min-w-0">
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><h1 id="system-health-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">System Health</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">A diagnostic snapshot, not an uptime guarantee. AI observations are passive and reflect eligible provider activity.</p></div>
-      <Button type="button" disabled={loading} onClick={() => {
+  return <OperationalPage title="System Health" headingId="system-health-heading"
+    description="A diagnostic snapshot, not an uptime guarantee. AI observations are passive and reflect eligible provider activity."
+    actions={<Button type="button" disabled={loading} onClick={() => {
         if (pending.current) return;
         pending.current = true;
         setData(null); setError(null); setLoading(true); setVersion((current) => current + 1);
-      }} className="min-h-11 focus-visible:ring-3 focus-visible:ring-sky-500/30">Refresh</Button>
-    </div>
-    {loading ? <div role="status" className="mt-6 space-y-3"><span className="sr-only">Loading health information.</span>
-      {[0, 1, 2, 3, 4].map((key) => <Skeleton key={key} className="h-20 rounded-xl" />)}</div> : null}
-    {error ? <div role="alert" className="mt-6 rounded-xl border border-border bg-card p-5 text-sm leading-6">
+      }}>Refresh</Button>}>
+    {loading ? <div role="status" className="op-surface divide-y divide-border"><span className="sr-only">Loading health information.</span>
+      {[0, 1, 2, 3, 4].map((key) => <Skeleton key={key} className="m-3 h-12 rounded-md" />)}</div> : null}
+    {error ? <div role="alert" className="op-surface op-feedback leading-6">
       <h2 className="font-semibold">Health information unavailable.</h2><p>{error}</p>
       <p className="mt-2 text-muted-foreground">No previous snapshot is presented as freshly verified.</p></div> : null}
-    {data ? <>
-      <p className="mt-5 text-sm text-muted-foreground">Last checked: <time dateTime={data.checked_at}>{date.format(new Date(data.checked_at))}</time>. Values describe that snapshot; refresh for a new observation.</p>
-      <dl className="mt-4 divide-y divide-border rounded-2xl border border-[#bdcddd] bg-white px-5 shadow-sm dark:border-sky-900/60 dark:bg-card">
-        {rows.map((row) => <div key={row.name} className="grid min-w-0 gap-2 py-5 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)]">
+    {data ? <div className="op-featured">
+      <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground tabular-nums">Last checked: <time dateTime={data.checked_at}>{date.format(new Date(data.checked_at))}</time>. Values describe that snapshot; refresh for a new observation.</p>
+      <dl className="divide-y divide-border">
+        {rows.map((row) => <div key={row.name} className="op-row grid min-w-0 gap-2 px-4 py-3 sm:grid-cols-[minmax(9rem,1fr)_minmax(0,3fr)]">
           <dt className="font-semibold">{row.name}</dt><dd className="min-w-0 break-words">
-            <p className="text-sm font-semibold text-sky-900 dark:text-sky-200">{row.status}</p>
+            <p className={`inline-flex rounded-md px-2 py-1 text-xs font-semibold ${["Responding", "Available", "Recent success"].includes(row.status) ? "bg-success-surface text-success" : ["Unavailable", "Recent failure", "Temporarily paused"].includes(row.status) ? "bg-warning-surface text-warning" : "bg-neutral-surface text-foreground"}`}>{row.status}</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{row.detail}</p>
             {row.age !== null && row.age !== undefined ? <p className="mt-1 text-xs text-muted-foreground">Observed {row.age} seconds before this snapshot.</p> : null}
           </dd></div>)}
       </dl>
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">Provider observations are local to this application worker and may reset after restart. Recent observations are at most five minutes old at snapshot time. Different workers may report different observations. No live AI probes are performed. Configured backups do not guarantee availability.</p>
-    </> : null}
-  </section>;
+      <p className="border-t border-border px-4 py-3 text-xs leading-5 text-muted-foreground">Provider observations are local to this application worker and may reset after restart. Recent observations are at most five minutes old at snapshot time. Different workers may report different observations. No live AI probes are performed. Configured backups do not guarantee availability.</p>
+    </div> : null}
+  </OperationalPage>;
 }
 
 export function SystemHealthPage() {

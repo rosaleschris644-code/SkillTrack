@@ -22,7 +22,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +32,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   archiveAssessment,
@@ -166,12 +167,12 @@ function assessmentMatchesView(
     .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
 }
 
-const PRIMARY_ACTION_CLASS =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-sky-900 px-3 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400";
+const PRIMARY_ACTION_CLASS = buttonVariants();
 const MENU_ITEM_CLASS = "min-h-10 cursor-pointer gap-2 px-3 py-2";
 // Keep headers and rows aligned; laptop layouts remain stacked beside the sidebar.
+// Fit all six columns in the records surface, after sidebar and page padding.
 const ASSESSMENT_GRID_COLUMNS =
-  "2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.9fr)_minmax(0,1.1fr)_minmax(0,1.8fr)]";
+  "@min-[60rem]/assessment-records:grid-cols-[minmax(0,1.85fr)_minmax(0,1.1fr)_minmax(0,.65fr)_minmax(0,.8fr)_minmax(0,1.05fr)_minmax(0,1.65fr)]";
 
 type AssessmentFilter =
   | "CURRENT"
@@ -258,12 +259,9 @@ function AssessmentCard({
       <article
         role="row"
         data-assessment-row
-        className={`grid min-w-0 gap-3 border-b border-slate-200 px-4 py-5 focus-within:bg-sky-50/40 sm:px-5 2xl:items-center 2xl:gap-4 dark:border-slate-800 dark:focus-within:bg-sky-950/20 ${ASSESSMENT_GRID_COLUMNS}`}
+        className={`op-row grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b px-3 py-3 sm:px-4 @min-[60rem]/assessment-records:items-center @min-[60rem]/assessment-records:gap-3 ${ASSESSMENT_GRID_COLUMNS}`}
       >
-        <div role="cell" className="min-w-0">
-          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
-            Assessment
-          </span>
+        <div role="cell" className="col-span-full min-w-0 @min-[60rem]/assessment-records:col-span-1">
           <h3 className="break-words text-base font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
             {assessment.title}
           </h3>
@@ -291,7 +289,7 @@ function AssessmentCard({
           ) : null}
         </div>
         <div role="cell" className="min-w-0 text-sm text-foreground">
-          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
+          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[60rem]/assessment-records:hidden">
             Subject
           </span>
           <span className="break-words [overflow-wrap:anywhere]">
@@ -299,7 +297,7 @@ function AssessmentCard({
           </span>
         </div>
         <div role="cell" className="min-w-0 text-sm text-foreground">
-          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
+          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[60rem]/assessment-records:hidden">
             Grade
           </span>
           <span className="break-words [overflow-wrap:anywhere]">
@@ -307,27 +305,24 @@ function AssessmentCard({
           </span>
         </div>
         <div role="cell" className="min-w-0">
-          <span className="mr-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
+          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[60rem]/assessment-records:hidden">
             Status
           </span>
           <AssessmentStatusBadge status={assessment.status} />
         </div>
         <div role="cell" className="min-w-0 break-words text-sm text-muted-foreground">
-          <span className="mr-2 text-xs font-semibold tracking-wide uppercase 2xl:hidden">
+          <span className="mr-2 text-xs font-medium @min-[60rem]/assessment-records:hidden">
             Updated
           </span>
           <time dateTime={assessment.updated_at}>
             {formatUpdatedAt(assessment.updated_at)}
           </time>
         </div>
-        <div role="cell" className="min-w-0">
-          <span className="mb-2 block text-xs font-semibold tracking-wide text-muted-foreground uppercase 2xl:hidden">
-            Actions
-          </span>
+        <div role="cell" className="col-span-full min-w-0 @min-[60rem]/assessment-records:col-span-1">
           <div
             role="group"
             aria-label={`Actions for ${assessment.title}`}
-            className="flex flex-wrap items-center gap-2 2xl:justify-end"
+            className="op-actions @min-[60rem]/assessment-records:justify-end"
           >
             {assessment.status === "DRAFT" ? (
               <Link
@@ -531,14 +526,14 @@ function AssessmentCard({
                 </p>
               </div>
             </div>
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <div className="op-actions mt-4">
               <Button
                 type="button"
                 variant="outline"
                 disabled={deletePending}
                 aria-label={`Cancel removal of assessment ${assessment.title}`}
                 onClick={onCancelRemoval}
-                className="h-11 w-full rounded-xl border-red-200 bg-white text-red-900 hover:bg-red-100 sm:w-auto dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
+                className="h-11 rounded-control border-red-200 bg-white text-red-900 hover:bg-red-100 sm:w-auto dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
               >
                 Cancel
               </Button>
@@ -549,7 +544,7 @@ function AssessmentCard({
                 disabled={deletePending}
                 aria-label={`Confirm removal of assessment ${assessment.title}`}
                 onClick={onConfirmRemoval}
-                className="h-11 w-full rounded-xl px-4 sm:w-auto"
+                className="h-11 rounded-control px-4 sm:w-auto"
               >
                 {deletePending ? (
                   <LoaderCircle
@@ -591,13 +586,13 @@ function AssessmentCard({
                 </p>
               </div>
             </div>
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <div className="op-actions mt-4">
               <Button
                 type="button"
                 variant="outline"
                 disabled={closePending}
                 onClick={onCancelClose}
-                className="h-11 w-full rounded-xl border-amber-300 bg-white text-amber-950 hover:bg-amber-100 sm:w-auto dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
+                className="h-11 rounded-control border-amber-300 bg-white text-amber-950 hover:bg-amber-100 sm:w-auto dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
               >
                 Cancel
               </Button>
@@ -606,7 +601,7 @@ function AssessmentCard({
                 type="button"
                 disabled={closePending}
                 onClick={onConfirmClose}
-                className="h-11 w-full rounded-xl bg-amber-700 px-4 text-white hover:bg-amber-800 sm:w-auto dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
+                className="h-11 rounded-control bg-amber-700 px-4 text-white hover:bg-amber-800 sm:w-auto dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
               >
                 {closePending ? (
                   <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -619,7 +614,7 @@ function AssessmentCard({
           </div>
         ) : null}
         {archiveConfirmationOpen ? (
-          <div role="group" aria-labelledby={`assessment-${assessment.id}-archive-heading`} aria-describedby={`assessment-${assessment.id}-archive-description`} aria-busy={archivePending} className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100">
+          <div role="group" aria-labelledby={`assessment-${assessment.id}-archive-heading`} aria-describedby={`assessment-${assessment.id}-archive-description`} aria-busy={archivePending} className="col-span-full mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100">
             <div className="flex min-w-0 items-start gap-3">
               <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
               <div className="min-w-0">
@@ -627,9 +622,9 @@ function AssessmentCard({
                 <p id={`assessment-${assessment.id}-archive-description`} className="mt-1 text-sm leading-6">This finalizes the assessment as a historical record. Submitted students keep their results and approved recommendations remain available. No new assignments, submissions, or recommendation review will be possible, and this assessment cannot be reopened in this version.</p>
               </div>
             </div>
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-              <Button type="button" variant="outline" disabled={archivePending} onClick={onCancelArchive} className="h-11 w-full rounded-xl sm:w-auto">Cancel</Button>
-              <Button id={`assessment-${assessment.id}-confirm-archive`} type="button" disabled={archivePending} onClick={onConfirmArchive} className="h-11 w-full rounded-xl bg-slate-800 px-4 text-white hover:bg-slate-900 sm:w-auto dark:bg-slate-200 dark:text-slate-950">
+            <div className="op-actions mt-4">
+              <Button type="button" variant="outline" disabled={archivePending} onClick={onCancelArchive} className="h-11 rounded-control sm:w-auto">Cancel</Button>
+              <Button id={`assessment-${assessment.id}-confirm-archive`} type="button" disabled={archivePending} onClick={onConfirmArchive} className="h-11 rounded-control bg-slate-800 px-4 text-white hover:bg-slate-900 sm:w-auto dark:bg-slate-200 dark:text-slate-950">
                 {archivePending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Archive aria-hidden="true" className="size-4" />}
                 {archivePending ? "Archiving assessment..." : "Confirm archive"}
               </Button>
@@ -650,9 +645,9 @@ function AssessmentCard({
             <p id={`assessment-${assessment.id}-release-description`} className="mt-1 text-sm leading-6">
               Students and parents will be able to view submitted results. This cannot be undone.
             </p>
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-              <Button type="button" variant="outline" disabled={releasePending} onClick={onCancelRelease} className="h-11 w-full rounded-xl sm:w-auto">Cancel</Button>
-              <Button id={`assessment-${assessment.id}-confirm-release-results`} type="button" disabled={releasePending} onClick={onConfirmRelease} className="h-11 w-full rounded-xl bg-sky-800 px-4 text-white hover:bg-sky-900 sm:w-auto dark:bg-sky-300 dark:text-sky-950">
+            <div className="op-actions mt-4">
+              <Button type="button" variant="outline" disabled={releasePending} onClick={onCancelRelease} className="h-11 rounded-control sm:w-auto">Cancel</Button>
+              <Button id={`assessment-${assessment.id}-confirm-release-results`} type="button" disabled={releasePending} onClick={onConfirmRelease} className="h-11 rounded-control bg-sky-800 px-4 text-white hover:bg-sky-900 sm:w-auto dark:bg-sky-300 dark:text-sky-950">
                 {releasePending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : null}
                 {releasePending ? "Releasing results..." : "Release results"}
               </Button>
@@ -1557,7 +1552,7 @@ export function AssessmentList() {
           </p>
           <Link
             href="/workspace/assessments/new"
-            className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            className={buttonVariants({ size: "lg", className: "mt-6" })}
           >
             <FilePlus2 aria-hidden="true" className="size-4" />
             Create assessment
@@ -1659,42 +1654,41 @@ export function AssessmentList() {
   }
 
   return (
-    <section aria-labelledby="assessments-heading">
-      <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 dark:border-slate-800">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2
-              id="assessments-heading"
-              className="text-xl font-semibold text-foreground"
-            >
-              Your assessments
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {items.length} {items.length === 1 ? "assessment" : "assessments"}
-            </p>
-          </div>
-          <label className="relative block w-full sm:max-w-sm">
+    <section aria-labelledby="assessments-heading" className="op-surface">
+      <h2 id="assessments-heading" className="sr-only">
+        Your assessments
+      </h2>
+      <div
+        role="group"
+        aria-label="Assessment list controls"
+        className="space-y-3 border-b border-border p-3 sm:p-4"
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="relative block min-w-0 flex-1 basis-64">
             <span className="sr-only">Search assessments</span>
             <Search
               aria-hidden="true"
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
             />
-            <input
+            <Input
               type="search"
               value={searchQuery}
               disabled={viewControlsDisabled}
               onChange={(event) => {
                 if (!viewControlsDisabled) setSearchQuery(event.target.value);
               }}
-              placeholder="Search title, subject, or grade"
-              className="h-11 w-full rounded-xl border border-input bg-background pr-3 pl-10 text-sm outline-none transition placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+              placeholder="Title, subject, or grade"
+              className="h-11 pl-10"
             />
           </label>
+          <p className="max-w-full text-sm text-muted-foreground tabular-nums">
+            {filteredAssessments.length} of {items.length} {items.length === 1 ? "assessment" : "assessments"} shown
+          </p>
         </div>
         <div
           role="group"
           aria-label="Filter assessments by status"
-          className="flex gap-2 overflow-x-auto pb-1"
+          className="op-actions"
         >
           {filters.map((filter) => (
             <Button
@@ -1706,14 +1700,14 @@ export function AssessmentList() {
               onClick={() => {
                 if (!viewControlsDisabled) setActiveFilter(filter.value);
               }}
-              className="h-10 shrink-0 rounded-lg px-3"
+              className="h-auto min-h-control max-w-full rounded-lg px-3 py-1.5 whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-touch"
             >
               {filter.label}
               <span
                 className={
                   activeFilter === filter.value
-                    ? "rounded-full bg-white/20 px-1.5 py-0.5 text-xs"
-                    : "rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                    ? "shrink-0 rounded-full bg-white/20 px-1.5 py-0.5 text-xs"
+                    : "shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
                 }
               >
                 {counts[filter.value]}
@@ -1729,12 +1723,12 @@ export function AssessmentList() {
         <div
           role="table"
           aria-label={`${filters.find((filter) => filter.value === activeFilter)?.label ?? "Assessment"} assessments`}
-          className="mt-4 min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-card [&>div:last-child>article]:border-b-0 dark:border-slate-800"
+          className="@container/assessment-records min-w-0 [&>div:last-child>article]:border-b-0"
         >
-          <div role="rowgroup" className="sr-only bg-muted/50 2xl:not-sr-only">
+          <div role="rowgroup" className="op-table-head sr-only @min-[60rem]/assessment-records:not-sr-only">
             <div
               role="row"
-              className={`grid items-center gap-4 border-b border-slate-200 px-4 py-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase sm:px-5 dark:border-slate-800 ${ASSESSMENT_GRID_COLUMNS}`}
+              className={`grid items-center gap-3 border-b border-border px-4 py-3 ${ASSESSMENT_GRID_COLUMNS}`}
             >
               <span role="columnheader">Assessment</span>
               <span role="columnheader">Subject</span>
@@ -1749,7 +1743,7 @@ export function AssessmentList() {
           {filteredAssessments.map(renderAssessmentRow)}
         </div>
       ) : (
-        <div className="mt-4 rounded-xl border border-dashed border-slate-300 px-6 py-10 text-center dark:border-slate-700">
+        <div className="op-feedback text-center">
           <h3 className="font-semibold text-foreground">No matching assessments</h3>
           <p className="mt-2 text-sm text-muted-foreground">
             Try another search or status filter.

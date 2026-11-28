@@ -622,13 +622,10 @@ describe("WorkspaceShell removed status banners", () => {
       });
 
       expect(container.querySelector("[data-workspace-content]")).toHaveClass(
-        "w-full",
+        "op-layout",
         "max-w-[90rem]",
       );
-      expect(container.querySelector("main")).toHaveClass(
-        "bg-[#f2f6fa]",
-        "dark:bg-background",
-      );
+      expect(container.querySelector("main")).toHaveClass("bg-background");
     },
   );
 
@@ -641,12 +638,35 @@ describe("WorkspaceShell removed status banners", () => {
     );
 
     expect(container.querySelector("[data-workspace-content]")).toHaveClass(
-      "max-w-6xl",
+      "op-layout-standard",
     );
     expect(
       container.querySelector("[data-workspace-content]"),
     ).not.toHaveClass("max-w-[90rem]");
     expect(parentMocks.loadParentDashboardSummary).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "/workspace/users",
+    "/workspace/school-setup",
+    "/workspace/curriculum",
+    "/workspace/audit-logs",
+    "/workspace/system-health",
+    "/workspace/assessments",
+  ])("uses the wide operational layout at %s", (path) => {
+    navigationMocks.pathname = path;
+    const { container } = renderWithAuth(<WorkspaceShell><div>List</div></WorkspaceShell>, {
+      user: MOCK_USERS[path === "/workspace/assessments" ? "TEACHER" : "ADMIN"],
+    });
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-wide");
+  });
+
+  it("preserves the standard layout for a nested assessment workflow", () => {
+    navigationMocks.pathname = "/workspace/assessments/8/edit";
+    const { container } = renderWithAuth(<WorkspaceShell><div>Editor</div></WorkspaceShell>, {
+      user: MOCK_USERS.TEACHER,
+    });
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-standard");
   });
 });
 
@@ -720,7 +740,7 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
     ).toHaveClass("uppercase");
     expect(
       screen.getByRole("heading", { name: `Welcome back, ${firstName}.` }),
-    ).toBeInTheDocument();
+    ).toHaveClass("text-welcome-heading", "[overflow-wrap:anywhere]");
     expect(screen.getByText(description)).toBeInTheDocument();
     expect(container).not.toHaveTextContent(/\bworkspace\b/i);
   });
@@ -1038,7 +1058,7 @@ describe("WorkspaceShell mobile navigation", () => {
     );
 
     expect(globalsCss).toMatch(
-      /--font-sans:\s*var\(--font-geist-sans\);/,
+      /--font-sans:\s*var\(--font-geist-sans,\s*ui-sans-serif,\s*system-ui,\s*sans-serif\);/,
     );
     expect(globalsCss).not.toMatch(/--font-sans:\s*var\(--font-sans\);/);
   });

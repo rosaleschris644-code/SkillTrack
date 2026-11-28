@@ -124,12 +124,13 @@ describe("Parent report compact table and pagination", () => {
     expect(within(rows[3]).getByRole("link", { name: "View request for Fractions Quiz (Alex Learner)" })).toHaveAttribute("href", "/workspace/reports/42");
     expect(screen.queryByText(/80%|8\/10/)).not.toBeInTheDocument();
     const region = screen.getByRole("region", { name: "Learner reports table" });
-    expect(region).toHaveClass("max-w-full", "overflow-x-auto", "focus-visible:outline-2");
-    expect(table).toHaveClass("table-fixed", "min-w-[64rem]");
-    region.focus();
+    expect(region).toHaveClass("max-w-full", "adaptive-records");
+    expect(table).toHaveClass("table-fixed");
+    expect(within(rows[0]).getByText("Learner")).toHaveClass("record-field-label");
+    screen.getByRole("link", { name: "Back to dashboard" }).focus();
     await user.tab();
     expect(within(rows[0]).getByRole("button")).toHaveFocus();
-    for (const row of rows) expect(within(row).getByRole(row === rows[0] ? "button" : "link")).toHaveClass("min-h-11", "max-w-full", "rounded-xl");
+    for (const row of rows) expect(within(row).getByRole(row === rows[0] ? "button" : "link")).toHaveClass("min-h-touch", "max-w-full", "rounded-control");
     expect(mockCreateRequest).not.toHaveBeenCalled();
   });
 
@@ -676,7 +677,7 @@ describe("ParentReportsListPage", () => {
     expect(actions[3]).toHaveAttribute("href", "/workspace/reports/42");
     expect(actions[2].closest("tr")).toHaveTextContent("Alex Learner");
     expect(actions[2].closest("tr")).not.toHaveTextContent("Sam Student");
-    for (const action of [screen.getByRole("link", { name: "Back to dashboard" }), screen.getByRole("region", { name: "Learner reports table" }), ...actions]) {
+    for (const action of [screen.getByRole("link", { name: "Back to dashboard" }), ...actions]) {
       await user.tab();
       expect(action).toHaveFocus();
     }

@@ -22,6 +22,7 @@ import { SchoolYearActivateDialog } from "@/components/academics/school-year-act
 import { SchoolYearFormDialog } from "@/components/academics/school-year-form-dialog";
 import { useCurriculumList } from "@/components/academics/use-curriculum-list";
 import { Badge } from "@/components/ui/badge";
+import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -135,18 +136,12 @@ export function SchoolYearsPage() {
     );
   } else {
     content = (
-      <div
-        role="region"
-        aria-label="School Years table"
-        tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40"
-      >
-        <table className="w-full min-w-[56rem] table-fixed text-left text-sm">
+      <AdaptiveRecords label="School Years table">
           <caption className="sr-only">School Years. Ten records per page. Use the column buttons or sort control to change ordering.</caption>
-          <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
-            <tr>
+          <thead role="rowgroup" className="op-table-head border-b border-border">
+            <tr role="row">
               {SORT_COLUMNS.map(({ field, label }) => (
-                <th key={field} scope="col" className="px-3 py-3 align-top"
+                <th key={field} scope="col" role="columnheader" className="px-3 py-3 align-top"
                   aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
                   <button
                     type="button"
@@ -159,20 +154,20 @@ export function SchoolYearsPage() {
                   </button>
                 </th>
               ))}
-              <th scope="col" className="w-[24%] px-3 py-3 align-top">Actions</th>
+              <th scope="col" role="columnheader" className="w-[24%] px-3 py-3 align-top">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody role="rowgroup" className="divide-y divide-border">
             {pageRows.map((academicYear) => (
-              <tr key={academicYear.id} className={cn("align-top", academicYear.is_active && "bg-emerald-50/40 dark:bg-emerald-950/10")}>
-                <th scope="row" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{academicYear.name}</th>
-                <td className="px-3 py-3 text-muted-foreground">
+              <tr role="row" key={academicYear.id} className={cn("align-top", academicYear.is_active && "bg-emerald-50/40 dark:bg-emerald-950/10")}>
+                <th scope="row" role="rowheader" className="px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">{academicYear.name}</th>
+                <RecordField label="Starts" className="text-muted-foreground">
                   <time dateTime={academicYear.starts_on}>{formatSchoolDate(academicYear.starts_on)}</time>
-                </td>
-                <td className="px-3 py-3 text-muted-foreground">
+                </RecordField>
+                <RecordField label="Ends" className="text-muted-foreground">
                   <time dateTime={academicYear.ends_on}>{formatSchoolDate(academicYear.ends_on)}</time>
-                </td>
-                <td className="px-3 py-3">
+                </RecordField>
+                <RecordField label="Status">
                   <div className="flex flex-wrap items-center gap-2">
                     <CurriculumStatusBadge isActive={academicYear.is_active} />
                     {academicYear.is_active ? (
@@ -181,8 +176,8 @@ export function SchoolYearsPage() {
                       </Badge>
                     ) : null}
                   </div>
-                </td>
-                <td className="px-3 py-3">
+                </RecordField>
+                <RecordField span="full">
                   <div
                     role="group"
                     aria-label={`Actions for ${academicYear.name}`}
@@ -215,12 +210,11 @@ export function SchoolYearsPage() {
                       </Button>
                     ) : null}
                   </div>
-                </td>
+                </RecordField>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+      </AdaptiveRecords>
     );
   }
 

@@ -15,11 +15,11 @@ function Select({
   ...props
 }: React.ComponentProps<"select">) {
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <select
         data-slot="select"
         className={cn(
-          "h-8 w-full min-w-0 appearance-none rounded-lg border border-input bg-transparent px-2.5 py-1 pr-8 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30",
+          "min-h-control w-full min-w-0 appearance-none rounded-control border border-input bg-control px-3 py-1 pr-9 text-base leading-5 text-foreground transition-colors motion-reduce:transition-none outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-touch disabled:cursor-not-allowed disabled:bg-disabled-surface disabled:text-disabled-foreground aria-invalid:border-destructive md:pointer-fine:text-sm",
           className
         )}
         {...props}
@@ -28,7 +28,7 @@ function Select({
       </select>
       <ChevronDownIcon
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
       />
     </div>
   )

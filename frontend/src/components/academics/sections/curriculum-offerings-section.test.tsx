@@ -186,7 +186,7 @@ function shownSubjects() {
 }
 
 describe("CurriculumOfferingsSection", () => {
-  it("renders seven semantic columns in a focusable, bounded horizontal scroll region", async () => {
+  it("shares sortable columns and labeled compact records without duplicate actions", async () => {
     mockOfferings.mockResolvedValue({ ok: true, status: 200, data: OFFERINGS });
     const user = userEvent.setup();
     await renderReady();
@@ -197,13 +197,21 @@ describe("CurriculumOfferingsSection", () => {
     within(table).getAllByRole("columnheader").forEach((header) => expect(header).toHaveAttribute("scope", "col"));
     within(table).getAllByRole("rowheader").forEach((header) => expect(header).toHaveAttribute("scope", "row"));
     const region = screen.getByRole("region", { name: "Subjects by Grade table" });
-    expect(region).toHaveClass("max-w-full", "overflow-x-auto");
-    expect(region).toHaveAttribute("tabindex", "0");
-    expect(table).toHaveClass("min-w-[70rem]", "table-fixed");
-    region.focus();
-    await user.tab();
+    expect(region).toHaveClass("adaptive-records", "max-w-full");
+    expect(region).not.toHaveAttribute("tabindex");
+    const collection = region.closest(".filter-scope");
+    expect(collection).toHaveClass("op-surface");
+    expect(collection).toContainElement(screen.getByRole("searchbox", { name: "Search subjects by grade" }));
+    expect(collection).toContainElement(screen.getByRole("button", { name: "Filters and sort" }));
+    expect(collection).toContainElement(screen.getByRole("navigation", { name: "Subjects by Grade pages" }));
+    expect(table).toHaveClass("table-fixed");
     const subjectSort = screen.getByRole("button", { name: "Sort by Subject" });
+    subjectSort.focus();
     expect(subjectSort).toHaveFocus();
+    expect(table).toHaveAttribute("data-record-density", "wide");
+    const firstRow = offeringRows()[0];
+    expect(within(firstRow).getByText("Track / specialization")).toHaveClass("record-field-label");
+    expect(within(firstRow).getAllByRole("button", { name: /^Edit / })).toHaveLength(1);
     await user.keyboard("{Enter}");
     expect(subjectSort.closest("th")).toHaveAttribute("aria-sort", "descending");
     expect(screen.getByLabelText("Sort subjects by grade")).toHaveValue("subject:desc");
@@ -411,7 +419,10 @@ describe("CurriculumOfferingsSection", () => {
     }] });
     await renderReady();
     expect(screen.getByRole("rowheader", { name: longName })).toHaveClass("break-words", "[overflow-wrap:anywhere]");
-    const curriculum = within(offeringRows()[0]).getByText(`FW-A — ${longName}`);
+    const curriculum = within(offeringRows()[0]).getByRole("cell", {
+      name: (name) => name.endsWith(`FW-A — ${longName}`),
+    });
+    expect(within(curriculum).getByText("FW-A")).toHaveClass("record-code");
     expect(curriculum).toHaveClass("break-words", "[overflow-wrap:anywhere]");
     expect(curriculum).not.toHaveClass("truncate");
     expect(screen.getByRole("button", { name: `Edit FW-A — ${longName} (Level A)` })).toBeInTheDocument();
@@ -422,7 +433,7 @@ describe("CurriculumOfferingsSection", () => {
     await renderReady();
 
     const card = findOfferingRow("Cluster One");
-    expect(within(card).getByText("FW-A — Framework Alpha")).toBeInTheDocument();
+    expect(within(card).getByRole("cell", { name: /FW-A — Framework Alpha$/ })).toBeInTheDocument();
     expect(within(card).getByText("Level A")).toBeInTheDocument();
     expect(within(card).getByText("Subject One")).toBeInTheDocument();
     expect(within(card).getByText("Core Subject")).toBeInTheDocument();

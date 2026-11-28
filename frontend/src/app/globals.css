@@ -5,11 +5,36 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-control: var(--control);
+  --color-raised: var(--raised);
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-tab-selected: var(--tab-selected);
+  --color-tab-selected-foreground: var(--tab-selected-foreground);
+  --color-info: var(--info);
+  --color-info-surface: var(--info-surface);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-danger-surface: var(--danger-surface);
+  --color-neutral-surface: var(--neutral-surface);
+  --color-neutral-foreground: var(--neutral-foreground);
+  --color-disabled-surface: var(--disabled-surface);
+  --color-disabled-foreground: var(--disabled-foreground);
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+  --spacing-control: 2.5rem;
+  --spacing-touch: 2.75rem;
+  --shadow-surface: var(--surface-shadow);
+  --shadow-overlay: var(--overlay-shadow);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-geist-sans, ui-sans-serif, system-ui, sans-serif);
+  --font-mono: var(--font-geist-mono, ui-monospace, monospace);
+  --font-heading: var(--font-geist-sans, ui-sans-serif, system-ui, sans-serif);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -60,38 +85,61 @@
    * nearly unreadable in dark mode.
    */
   color-scheme: light;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --background: #EEF4F8;
+  --foreground: #142B40;
+  --card: #FFFFFF;
+  --card-foreground: var(--foreground);
+  --popover: #FFFFFF;
+  --popover-foreground: var(--foreground);
+  /* The approved Add School Year bg-sky-900 reference, in sRGB. */
+  --primary: #024A70;
+  --primary-foreground: #FFFFFF;
+  --secondary: var(--selection);
+  --secondary-foreground: var(--selection-foreground);
+  --muted: #EDF3F7;
+  --muted-foreground: #53697D;
+  --accent: var(--selection);
+  --accent-foreground: var(--selection-foreground);
+  --destructive: #B42336;
+  --border: #D5E2EB;
+  --input: #70899C;
+  --ring: #16789E;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0.5rem;
+  --sidebar: #F7FAFC;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--selection);
+  --sidebar-accent-foreground: var(--selection-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --spacing: 0.25rem;
+  --primary-hover: #033B59;
+  --primary-pressed: #062F46;
+  --control: #FFFFFF;
+  --raised: #F7FBFD;
+  --selection: #E3EFF5;
+  --selection-foreground: var(--primary);
+  --tab-selected: #0A5678;
+  --tab-selected-foreground: #FFFFFF;
+  --info: #0E607D;
+  --info-surface: var(--selection);
+  --success: #087A55;
+  --success-surface: #E5F5ED;
+  --warning: #9A5B00;
+  --warning-surface: #FFF3DA;
+  --danger-surface: #FDECEF;
+  --neutral-surface: var(--muted);
+  --neutral-foreground: var(--muted-foreground);
+  --disabled-surface: #E8EFF4;
+  --disabled-foreground: var(--muted-foreground);
+  --surface-shadow: 0 1px 2px rgb(16 34 56 / 5%), 0 9px 24px -14px rgb(16 34 56 / 24%);
+  --overlay-shadow: 0 4px 12px -4px rgb(16 34 56 / 16%), 0 24px 56px -16px rgb(16 34 56 / 34%);
 }
 
 .dark {
@@ -104,37 +152,220 @@
    * accent against those dark surfaces.
    */
   color-scheme: dark;
-  --background: oklch(0.19 0.03 235);
-  --foreground: oklch(0.96 0.01 235);
-  --card: oklch(0.23 0.035 235);
-  --card-foreground: oklch(0.96 0.01 235);
-  --popover: oklch(0.23 0.035 235);
-  --popover-foreground: oklch(0.96 0.01 235);
-  --primary: oklch(0.75 0.12 235);
-  --primary-foreground: oklch(0.15 0.03 235);
-  --secondary: oklch(0.28 0.03 235);
-  --secondary-foreground: oklch(0.96 0.01 235);
-  --muted: oklch(0.26 0.025 235);
-  --muted-foreground: oklch(0.72 0.02 235);
-  --accent: oklch(0.3 0.05 235);
-  --accent-foreground: oklch(0.96 0.01 235);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(0.55 0.03 235 / 18%);
-  --input: oklch(0.55 0.03 235 / 22%);
-  --ring: oklch(0.65 0.09 235);
+  --background: #0B1724;
+  --foreground: #EAF2FA;
+  --card: #112435;
+  --card-foreground: var(--foreground);
+  --popover: #1A3447;
+  --popover-foreground: var(--foreground);
+  --primary: #73C0DC;
+  --primary-foreground: #0B1724;
+  --secondary: #1B344A;
+  --secondary-foreground: var(--foreground);
+  --muted: #162C40;
+  --muted-foreground: #AFC1D3;
+  --accent: var(--selection);
+  --accent-foreground: var(--selection-foreground);
+  --destructive: #FF8590;
+  --border: #294154;
+  --input: #6B879F;
+  --ring: #8BCDE3;
   --chart-1: oklch(0.87 0.02 235);
   --chart-2: oklch(0.65 0.09 235);
   --chart-3: oklch(0.52 0.08 235);
   --chart-4: oklch(0.4 0.06 235);
   --chart-5: oklch(0.3 0.04 235);
-  --sidebar: oklch(0.16 0.03 235);
-  --sidebar-foreground: oklch(0.96 0.01 235);
-  --sidebar-primary: oklch(0.65 0.14 235);
-  --sidebar-primary-foreground: oklch(0.12 0.02 235);
-  --sidebar-accent: oklch(0.26 0.035 235);
-  --sidebar-accent-foreground: oklch(0.96 0.01 235);
-  --sidebar-border: oklch(0.55 0.03 235 / 18%);
-  --sidebar-ring: oklch(0.6 0.08 235);
+  --sidebar: #0D1B29;
+  --sidebar-foreground: var(--foreground);
+  --primary-hover: #92D1E7;
+  --primary-pressed: #AFDFEE;
+  --control: #112435;
+  --raised: #172E40;
+  --selection: #16394A;
+  --selection-foreground: #B9E5F4;
+  --tab-selected: #1C4C64;
+  --tab-selected-foreground: #E3F4FA;
+  --info: #B9E5F4;
+  --info-surface: var(--selection);
+  --success: #56D6A5;
+  --success-surface: #12392F;
+  --warning: #F1C36B;
+  --warning-surface: #3B2E17;
+  --danger-surface: #462532;
+  --neutral-surface: #1B344A;
+  --neutral-foreground: #AFC1D3;
+  --disabled-surface: #263C4E;
+  --disabled-foreground: #AFC1D3;
+  --surface-shadow: 0 6px 22px -14px rgb(0 0 0 / 65%);
+  --overlay-shadow: 0 4px 12px -4px rgb(0 0 0 / 40%), 0 24px 56px -16px rgb(0 0 0 / 68%);
+}
+
+/* Geist for UI copy; technical values may opt in to Geist Mono. */
+@utility text-welcome-heading {
+  font-size: clamp(1.625rem, 1.275rem + 1.75vw, 2.25rem);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+@utility text-page-heading {
+  font-size: clamp(1.5rem, 1.28rem + 1vw, 2rem);
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.0125em;
+}
+
+@utility text-section-heading {
+  font-size: clamp(1.125rem, 1rem + 0.6vw, 1.375rem);
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+@utility card-heading {
+  font-size: 1rem;
+  line-height: 1.375;
+  font-weight: 600;
+}
+
+@utility record-code {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  /* Canvas → operational surface → featured surface → overlay. */
+  .op-layout { @apply w-full min-w-0; }
+  .op-layout-wide { @apply max-w-[100rem]; }
+  .op-layout-standard { @apply mx-auto max-w-6xl; }
+  .op-layout-focused { @apply mx-auto max-w-4xl; }
+  .op-page-header { @apply flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-border pb-4; }
+  .op-surface { @apply rounded-panel border border-border bg-card; }
+  .op-featured { @apply rounded-panel border border-border bg-raised shadow-surface; }
+  .op-actions { @apply flex min-w-0 flex-wrap items-center gap-2; }
+  .op-toolbar { @apply grid min-w-0 grid-cols-2 items-end gap-3 p-3 sm:p-4; }
+  .op-table-head { @apply bg-muted/70 text-[0.8125rem] leading-5 font-semibold text-foreground; }
+  .op-row { @apply border-border hover:bg-muted/35 focus-within:bg-muted/55; }
+  .op-feedback { @apply px-4 py-6 text-sm text-muted-foreground; }
+  .op-pager { @apply flex flex-wrap items-center justify-between gap-3 border-t border-border p-3 sm:p-4; }
+  .workspace-nav-item {
+    @apply flex min-h-touch min-w-0 items-center gap-2 rounded-control px-3 py-2 text-sm leading-5 font-medium text-muted-foreground outline-none transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar;
+    border-inline-start: .1875rem solid transparent;
+  }
+  .workspace-nav-item:hover { @apply bg-neutral-surface text-sidebar-foreground; }
+  .workspace-nav-item > svg { flex-shrink: 0; }
+  .workspace-nav-item[aria-current="page"] {
+    @apply bg-sidebar-accent text-sidebar-accent-foreground;
+    border-inline-start-color: currentColor;
+  }
+  .adaptive-records { container: records / inline-size; }
+  .filter-scope { container: filters / inline-size; }
+}
+
+@layer utilities {
+  .filter-scope .filter-disclosure-trigger { display: none; }
+  @container filters (width < 42rem) {
+    .filter-scope .filter-disclosure-trigger { display: inline-flex; }
+    .filter-disclosure-panel:not([data-expanded]) { display: none; }
+    .filter-disclosure-panel[data-expanded] { margin-block-start: .75rem; }
+  }
+
+  @container records (width < 66rem) {
+    [data-record-density="wide"] {
+      --record-display: block;
+      --record-row: grid;
+      --record-header: none;
+      --record-cell-padding: 0px;
+      --record-row-padding: .75rem;
+    }
+  }
+  @container records (width < 47rem) {
+    [data-record-density="standard"] {
+      --record-display: block;
+      --record-row: grid;
+      --record-header: none;
+      --record-cell-padding: 0px;
+      --record-row-padding: .75rem;
+    }
+  }
+  /* The two modes share native rows, fields and a single set of actions. */
+  [data-record-density] { display: var(--record-display, table); }
+  [data-record-density] > tbody { display: var(--record-display, table-row-group); }
+  [data-record-density] > thead { display: var(--record-header, table-header-group); }
+  [data-record-density] > tbody > tr {
+    display: var(--record-row, table-row);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: .5rem .75rem;
+    padding: var(--record-row-padding, 0px);
+  }
+  [data-record-density] > tbody > tr > :is(th, td) { min-inline-size: 0; padding: var(--record-cell-padding, .75rem); }
+  [data-record-density] > tbody > tr > :is(th, [data-record-span="full"]) { grid-column: 1 / -1; }
+  .record-field-label {
+    display: var(--record-display, none);
+    @apply mb-0.5 text-xs font-medium text-muted-foreground;
+  }
+
+  .dialog-viewport {
+    position: fixed;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    top: var(--dialog-top, 0px);
+    left: var(--dialog-left, 0px);
+    inline-size: var(--dialog-width, 100%);
+    block-size: 100vh;
+    block-size: var(--dialog-height, 100dvh);
+    padding: max(.5rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-right))
+      max(.5rem, env(safe-area-inset-bottom)) max(.5rem, env(safe-area-inset-left));
+    container: dialog-viewport / size;
+  }
+  .dialog-popup {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    min-block-size: 0;
+    max-block-size: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .dialog-popup:has(> [data-slot="dialog-close"]) > [data-slot="dialog-header"] {
+    padding-inline-end: 3.75rem;
+  }
+  /* A semantic form is a flex bridge, not a second scrollbar. */
+  .dialog-popup > form:has(> [data-slot="dialog-body"]) {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-block-size: 0;
+    overflow: visible;
+  }
+  .dialog-popup [data-slot="dialog-body"] {
+    flex: 0 1 auto;
+    min-block-size: 2.5rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    scroll-padding-block: .75rem;
+  }
+  @media (pointer: coarse) {
+    .dialog-popup :is([data-slot="input"], [data-slot="select"], textarea) {
+      font-size: max(1rem, 16px);
+    }
+  }
+  /* If the keyboard leaves very little space, one popup scrollport keeps
+     the title, fields and footer reachable instead of squeezing the body out. */
+  @container dialog-viewport (height < 15rem) {
+    .dialog-popup > form:has(> [data-slot="dialog-body"]),
+    .dialog-popup [data-slot="dialog-body"] {
+      flex: none;
+      overflow: visible;
+    }
+  }
 }
 
 @layer base {
@@ -154,12 +385,14 @@
    * `--popover-foreground` are the right tokens semantically (a select
    * popup is a floating surface, same family as a dropdown-menu popup) and
    * already flip between light/dark via the existing :root/.dark blocks.
-   * Deliberately scoped to `option`, not `select` — the trigger field's own
-   * background/text already come from the Select primitive's Tailwind
-   * classes (bg-transparent / dark:bg-input/30) and must keep winning.
+   * The native popup uses overlay colors while the closed Select uses
+   * the same control tokens as Input.
    */
   select option {
     background-color: var(--popover);
     color: var(--popover-foreground);
+  }
+  input[type="checkbox"], input[type="radio"] {
+    accent-color: var(--primary);
   }
 }

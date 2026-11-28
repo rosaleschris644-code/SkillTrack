@@ -29,8 +29,10 @@ import {
   describeCurriculumListError,
   useCurriculumList,
 } from "@/components/academics/use-curriculum-list";
+import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FilterDisclosure } from "@/components/ui/filter-disclosure";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -221,6 +223,8 @@ export function CurriculumOfferingsSection() {
     filters.track !== "" ||
     search !== "";
 
+  const activeSecondaryControls = Object.values(filters).filter(Boolean).length + Number(includeInactive) + Number(sort !== "subject:asc");
+
   function resetFilters() {
     setFilters(EMPTY_FILTERS);
     setSearch("");
@@ -289,9 +293,9 @@ export function CurriculumOfferingsSection() {
         </CurriculumPrimaryButton>
       </div>
 
-      <div className={cn("flex flex-col gap-4 p-4 sm:p-5", CURRICULUM_PANEL_SURFACE)}>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
+      <div className={cn("filter-scope", CURRICULUM_PANEL_SURFACE)}>
+        <div className="space-y-3 p-3 sm:p-4">
+          <div className="max-w-lg">
             <Label htmlFor="curriculum-offerings-search">
               Search subjects by grade
             </Label>
@@ -304,276 +308,277 @@ export function CurriculumOfferingsSection() {
                 id="curriculum-offerings-search"
                 type="search"
                 value={search}
-                placeholder="Search curriculum, grade, subject, category, track, or specialization…"
+                placeholder="Search subject, grade, or curriculum…"
                 onChange={(event) => setSearch(event.target.value)}
                 className="pl-8"
               />
             </div>
           </div>
+          <FilterDisclosure activeCount={activeSecondaryControls}>
+            <div className="grid min-w-0 grid-cols-2 items-end gap-3 [&>*]:min-w-0 md:grid-cols-3 xl:grid-cols-4">
+              <div>
+                <Label htmlFor="curriculum-offerings-framework">Curriculum</Label>
+                <Select
+                  id="curriculum-offerings-framework"
+                  className="mt-1.5"
+                  value={filters.frameworkId}
+                  onChange={(event) =>
+                    setFilters((current) => ({
+                      ...current,
+                      frameworkId: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">All</option>
+                  {frameworkOptions.state.status === "loaded"
+                    ? frameworkOptions.state.data.map((framework) => (
+                        <option key={framework.id} value={framework.id}>
+                          {framework.code} — {framework.name}
+                        </option>
+                      ))
+                    : null}
+                </Select>
+              </div>
 
-          <div>
-            <Label htmlFor="curriculum-offerings-framework">Curriculum</Label>
-            <Select
-              id="curriculum-offerings-framework"
-              className="mt-1.5"
-              value={filters.frameworkId}
-              onChange={(event) =>
-                setFilters((current) => ({
-                  ...current,
-                  frameworkId: event.target.value,
-                }))
-              }
-            >
-              <option value="">All</option>
-              {frameworkOptions.state.status === "loaded"
-                ? frameworkOptions.state.data.map((framework) => (
-                    <option key={framework.id} value={framework.id}>
-                      {framework.code} — {framework.name}
+              <div>
+                <Label htmlFor="curriculum-offerings-grade-level">
+                  Grade level
+                </Label>
+                <Select
+                  id="curriculum-offerings-grade-level"
+                  className="mt-1.5"
+                  value={filters.gradeLevelId}
+                  onChange={(event) =>
+                    setFilters((current) => ({
+                      ...current,
+                      gradeLevelId: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">All grade levels</option>
+                  {gradeLevelOptions.state.status === "loaded"
+                    ? gradeLevelOptions.state.data.map((grade) => (
+                        <option key={grade.id} value={grade.id}>
+                          {grade.name}
+                        </option>
+                      ))
+                    : null}
+                </Select>
+              </div>
+
+              <div>
+                <Label htmlFor="curriculum-offerings-subject">Subject</Label>
+                <Select
+                  id="curriculum-offerings-subject"
+                  className="mt-1.5"
+                  value={filters.subjectId}
+                  onChange={(event) =>
+                    setFilters((current) => ({
+                      ...current,
+                      subjectId: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">All subjects</option>
+                  {subjectOptions.state.status === "loaded"
+                    ? subjectOptions.state.data.map((subject) => (
+                        <option key={subject.id} value={subject.id}>
+                          {subject.name}
+                        </option>
+                      ))
+                    : null}
+                </Select>
+              </div>
+
+              <div>
+                <Label htmlFor="curriculum-offerings-course-type">
+                  Subject Category
+                </Label>
+                <Select
+                  id="curriculum-offerings-course-type"
+                  className="mt-1.5"
+                  value={filters.courseType}
+                  onChange={(event) =>
+                    setFilters((current) => ({
+                      ...current,
+                      courseType: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">All subject categories</option>
+                  {courseTypeChoices.map((value) => (
+                    <option key={value} value={value}>
+                      {categoryLabel(value)}
                     </option>
-                  ))
-                : null}
-            </Select>
-          </div>
+                  ))}
+                </Select>
+              </div>
 
-          <div>
-            <Label htmlFor="curriculum-offerings-grade-level">
-              Grade level
-            </Label>
-            <Select
-              id="curriculum-offerings-grade-level"
-              className="mt-1.5"
-              value={filters.gradeLevelId}
-              onChange={(event) =>
-                setFilters((current) => ({
-                  ...current,
-                  gradeLevelId: event.target.value,
-                }))
-              }
-            >
-              <option value="">All grade levels</option>
-              {gradeLevelOptions.state.status === "loaded"
-                ? gradeLevelOptions.state.data.map((grade) => (
-                    <option key={grade.id} value={grade.id}>
-                      {grade.name}
+              <div>
+                <Label htmlFor="curriculum-offerings-track">Track</Label>
+                <Select
+                  id="curriculum-offerings-track"
+                  className="mt-1.5"
+                  value={filters.track}
+                  onChange={(event) =>
+                    setFilters((current) => ({
+                      ...current,
+                      track: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">All tracks</option>
+                  {trackChoices.map((value) => (
+                    <option key={value} value={value}>
+                      {formatTrack(value)}
                     </option>
-                  ))
-                : null}
-            </Select>
-          </div>
-
-          <div>
-            <Label htmlFor="curriculum-offerings-subject">Subject</Label>
-            <Select
-              id="curriculum-offerings-subject"
-              className="mt-1.5"
-              value={filters.subjectId}
-              onChange={(event) =>
-                setFilters((current) => ({
-                  ...current,
-                  subjectId: event.target.value,
-                }))
-              }
-            >
-              <option value="">All subjects</option>
-              {subjectOptions.state.status === "loaded"
-                ? subjectOptions.state.data.map((subject) => (
-                    <option key={subject.id} value={subject.id}>
-                      {subject.name}
+                  ))}
+                </Select>
+              </div>
+              <div className="col-span-full sm:col-span-1">
+                <Label htmlFor="curriculum-offerings-sort">Sort subjects by grade</Label>
+                <Select id="curriculum-offerings-sort" value={sort} className="mt-1.5"
+                  onChange={(event) => setSort(event.target.value as SortValue)}>
+                  {SORT_COLUMNS.flatMap(({ field, label }) => (["asc", "desc"] as const).map((direction) => (
+                    <option key={`${field}:${direction}`} value={`${field}:${direction}`}>
+                      {label}: {field === "grade" ? (direction === "asc" ? "low to high" : "high to low")
+                        : field === "status" ? (direction === "asc" ? "Active first" : "Inactive first")
+                        : direction === "asc" ? "A–Z" : "Z–A"}
                     </option>
-                  ))
-                : null}
-            </Select>
-          </div>
+                  )))}
+                </Select>
+              </div>
+            </div>
+            <div className="op-actions mt-3 justify-between">
+              <label
+                htmlFor="curriculum-offerings-include-inactive"
+                className="flex min-h-10 items-center gap-2 text-sm font-medium text-foreground select-none"
+              >
+                <Checkbox
+                  id="curriculum-offerings-include-inactive"
+                  checked={includeInactive}
+                  onCheckedChange={setIncludeInactive}
+                />
+                Include inactive records
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!hasActiveFilters}
+                onClick={resetFilters}
+              >
+                <RotateCcw aria-hidden="true" />
+                Reset filters
+              </Button>
+            </div>
+          </FilterDisclosure>
 
-          <div>
-            <Label htmlFor="curriculum-offerings-course-type">
-              Subject Category
-            </Label>
-            <Select
-              id="curriculum-offerings-course-type"
-              className="mt-1.5"
-              value={filters.courseType}
-              onChange={(event) =>
-                setFilters((current) => ({
-                  ...current,
-                  courseType: event.target.value,
-                }))
-              }
-            >
-              <option value="">All subject categories</option>
-              {courseTypeChoices.map((value) => (
-                <option key={value} value={value}>
-                  {categoryLabel(value)}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <div>
-            <Label htmlFor="curriculum-offerings-track">Track</Label>
-            <Select
-              id="curriculum-offerings-track"
-              className="mt-1.5"
-              value={filters.track}
-              onChange={(event) =>
-                setFilters((current) => ({
-                  ...current,
-                  track: event.target.value,
-                }))
-              }
-            >
-              <option value="">All tracks</option>
-              {trackChoices.map((value) => (
-                <option key={value} value={value}>
-                  {formatTrack(value)}
-                </option>
-              ))}
-            </Select>
-          </div>
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            {state.status === "loaded"
+              ? `${visible.length} ${visible.length === 1 ? "subject by grade matches" : "subjects by grade match"} the current search and filters (${state.data.length} loaded); ${firstShown}–${lastShown} shown`
+              : state.status === "error" ? "Subjects by grade unavailable." : "Loading…"}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <Label htmlFor="curriculum-offerings-sort">Sort subjects by grade</Label>
-            <Select id="curriculum-offerings-sort" value={sort} className="mt-1.5"
-              onChange={(event) => setSort(event.target.value as SortValue)}>
-              {SORT_COLUMNS.flatMap(({ field, label }) => (["asc", "desc"] as const).map((direction) => (
-                <option key={`${field}:${direction}`} value={`${field}:${direction}`}>
-                  {label}: {field === "grade" ? (direction === "asc" ? "low to high" : "high to low")
-                    : field === "status" ? (direction === "asc" ? "Active first" : "Inactive first")
-                    : direction === "asc" ? "A–Z" : "Z–A"}
-                </option>
-              )))}
-            </Select>
-          </div>
-          <label
-            htmlFor="curriculum-offerings-include-inactive"
-            className="flex h-8 items-center gap-2 text-sm font-medium text-foreground select-none"
-          >
-            <Checkbox
-              id="curriculum-offerings-include-inactive"
-              checked={includeInactive}
-              onCheckedChange={setIncludeInactive}
+        <div className={cn("border-t border-border", (state.status !== "loaded" || visible.length === 0) && "p-3 sm:p-4")}>
+          {state.status === "loading" ? (
+            <CurriculumListSkeleton label="Loading subjects by grade." />
+          ) : state.status === "error" ? (
+            <CurriculumListErrorState message={state.message} onRetry={reload} />
+          ) : visible.length === 0 ? (
+            <CurriculumListEmptyState
+              title="No subjects by grade found."
+              description={
+                state.data.length === 0 && !hasActiveFilters
+                  ? "No subjects by grade have been configured yet."
+                  : "No subjects by grade match your search or filters."
+              }
             />
-            Include inactive records
-          </label>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasActiveFilters}
-            onClick={resetFilters}
-          >
-            <RotateCcw aria-hidden="true" />
-            Reset filters
-          </Button>
+          ) : (
+            <AdaptiveRecords label="Subjects by Grade table" density="wide" embedded>
+                <caption className="sr-only">Subjects by Grade. Ten subjects by grade per page. Use the column buttons or Sort subjects by grade control to change ordering.</caption>
+                <thead role="rowgroup" className="op-table-head border-b border-border">
+                  <tr role="row">
+                    {SORT_COLUMNS.map(({ field, label, width }) => (
+                      <th key={field} scope="col" role="columnheader" className={cn("px-3 py-3 align-top", width)}
+                        aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
+                        <button type="button" aria-label={"Sort by " + label}
+                          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
+                          onClick={() => setSort((field + ":" + (sortField === field && sortDirection === "asc" ? "desc" : "asc")) as SortValue)}>
+                          {label}
+                          <span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
+                        </button>
+                      </th>
+                    ))}
+                    <th scope="col" role="columnheader" className="w-[18%] px-3 py-3 align-top">Actions</th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup" className="divide-y divide-border">
+                  {pageRows.map((offering) => (
+                    <tr role="row" key={offering.id} className="align-top">
+                      <th scope="row" role="rowheader" className="break-words px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">
+                        {offering.subject.name}
+                      </th>
+                      <RecordField label="Grade" className="break-words  [overflow-wrap:anywhere]">{offering.grade_level.name}</RecordField>
+                      <RecordField label="Curriculum" className="break-words  [overflow-wrap:anywhere]">
+                        <span className="record-code">{offering.framework.code}</span> — {offering.framework.name}
+                      </RecordField>
+                      <RecordField label="Category" className="break-words  [overflow-wrap:anywhere]">{categoryLabel(offering.course_type)}</RecordField>
+                      <RecordField label="Track / specialization" className="break-words  [overflow-wrap:anywhere]">
+                        {offering.track !== null ? <span className="block">{trackLabel(offering.track)}</span> : null}
+                        {offering.cluster.trim() !== "" ? (
+                          <span className="mt-1 block whitespace-pre-wrap text-xs text-muted-foreground">
+                            <span className="sr-only">Strand / Specialization: </span>{offering.cluster}
+                          </span>
+                        ) : offering.track === null ? <span>Not specified</span> : null}
+                      </RecordField>
+                      <RecordField label="Status"><CurriculumStatusBadge isActive={offering.is_active} /></RecordField>
+                      <RecordField span="full">
+                        <div className="op-actions [&_button]:min-h-9 [&_button]:pointer-coarse:min-h-11">
+                          <Button type="button" variant="outline" size="sm"
+                            aria-label={"Edit " + offeringLabel(offering)}
+                            onClick={() => setEditingRecord(offering)}
+                            className={SKY_SECONDARY_ACTION_COLORS}>
+                            <Pencil aria-hidden="true" className="size-3.5" />
+                            Edit
+                          </Button>
+                          <Button type="button" variant="outline" size="sm"
+                            aria-label={(offering.is_active ? "Deactivate " : "Activate ") + offeringLabel(offering)}
+                            onClick={() => setStatusRecord(offering)}
+                            className={offering.is_active ? AMBER_CAUTION_ACTION_COLORS : EMERALD_POSITIVE_ACTION_COLORS}>
+                            {offering.is_active ? "Deactivate" : "Activate"}
+                          </Button>
+                          {!offering.is_active ? (
+                            <Button type="button" variant="outline" size="sm"
+                              aria-label={"Delete " + offeringLabel(offering)}
+                              onClick={() => setDeletionRecord(offering)}
+                              className={ROSE_DESTRUCTIVE_ACTION_COLORS}>
+                              <Trash2 aria-hidden="true" className="size-3.5" />
+                              Delete
+                            </Button>
+                          ) : null}
+                        </div>
+                      </RecordField>
+                    </tr>
+                  ))}
+                </tbody>
+            </AdaptiveRecords>
+          )}
         </div>
 
-        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-          {state.status === "loaded"
-            ? `${visible.length} ${visible.length === 1 ? "subject by grade matches" : "subjects by grade match"} the current search and filters (${state.data.length} loaded); ${firstShown}–${lastShown} shown`
-            : state.status === "error" ? "Subjects by grade unavailable." : "Loading…"}
-        </p>
+        {state.status === "loaded" ? (
+          <nav aria-label="Subjects by Grade pages" className="op-pager text-sm tabular-nums">
+            <p aria-live="polite" aria-atomic="true">Page {currentPage} of {totalPages}</p>
+            <div className="op-actions">
+              <Button type="button" variant="outline" className="min-h-10" disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}>Previous</Button>
+              <Button type="button" variant="outline" className="min-h-10" disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}>Next</Button>
+            </div>
+          </nav>
+        ) : null}
       </div>
-
-      {state.status === "loading" ? (
-        <CurriculumListSkeleton label="Loading subjects by grade." />
-      ) : state.status === "error" ? (
-        <CurriculumListErrorState message={state.message} onRetry={reload} />
-      ) : visible.length === 0 ? (
-        <CurriculumListEmptyState
-          title="No subjects by grade found."
-          description={
-            state.data.length === 0 && !hasActiveFilters
-              ? "No subjects by grade have been configured yet."
-              : "No subjects by grade match your search or filters."
-          }
-        />
-      ) : (
-        <div role="region" aria-label="Subjects by Grade table" tabIndex={0}
-          className="max-w-full overflow-x-auto rounded-2xl border border-sky-100 bg-card focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-sky-900/40">
-          <table className="w-full min-w-[70rem] table-fixed text-left text-sm">
-            <caption className="sr-only">Subjects by Grade. Ten subjects by grade per page. Use the column buttons or Sort subjects by grade control to change ordering.</caption>
-            <thead className="border-b border-border bg-muted/60 text-xs text-muted-foreground">
-              <tr>
-                {SORT_COLUMNS.map(({ field, label, width }) => (
-                  <th key={field} scope="col" className={cn("px-3 py-3 align-top", width)}
-                    aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
-                    <button type="button" aria-label={"Sort by " + label}
-                      className="flex min-h-9 w-full items-center justify-between gap-2 rounded-sm text-left font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-sky-500"
-                      onClick={() => setSort((field + ":" + (sortField === field && sortDirection === "asc" ? "desc" : "asc")) as SortValue)}>
-                      {label}
-                      <span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
-                    </button>
-                  </th>
-                ))}
-                <th scope="col" className="w-[18%] px-3 py-3 align-top">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {pageRows.map((offering) => (
-                <tr key={offering.id} className="align-top">
-                  <th scope="row" className="break-words px-3 py-3 font-semibold text-foreground [overflow-wrap:anywhere]">
-                    {offering.subject.name}
-                  </th>
-                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">{offering.grade_level.name}</td>
-                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">
-                    {offering.framework.code} — {offering.framework.name}
-                  </td>
-                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">{categoryLabel(offering.course_type)}</td>
-                  <td className="break-words px-3 py-3 [overflow-wrap:anywhere]">
-                    {offering.track !== null ? <span className="block">{trackLabel(offering.track)}</span> : null}
-                    {offering.cluster.trim() !== "" ? (
-                      <span className="mt-1 block whitespace-pre-wrap text-xs text-muted-foreground">
-                        <span className="sr-only">Strand / Specialization: </span>{offering.cluster}
-                      </span>
-                    ) : offering.track === null ? <span>Not specified</span> : null}
-                  </td>
-                  <td className="px-3 py-3"><CurriculumStatusBadge isActive={offering.is_active} /></td>
-                  <td className="px-3 py-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button type="button" variant="outline" size="sm"
-                        aria-label={"Edit " + offeringLabel(offering)}
-                        onClick={() => setEditingRecord(offering)}
-                        className={SKY_SECONDARY_ACTION_COLORS}>
-                        <Pencil aria-hidden="true" className="size-3.5" />
-                        Edit
-                      </Button>
-                      <Button type="button" variant="outline" size="sm"
-                        aria-label={(offering.is_active ? "Deactivate " : "Activate ") + offeringLabel(offering)}
-                        onClick={() => setStatusRecord(offering)}
-                        className={offering.is_active ? AMBER_CAUTION_ACTION_COLORS : EMERALD_POSITIVE_ACTION_COLORS}>
-                        {offering.is_active ? "Deactivate" : "Activate"}
-                      </Button>
-                      {!offering.is_active ? (
-                        <Button type="button" variant="outline" size="sm"
-                          aria-label={"Delete " + offeringLabel(offering)}
-                          onClick={() => setDeletionRecord(offering)}
-                          className={ROSE_DESTRUCTIVE_ACTION_COLORS}>
-                          <Trash2 aria-hidden="true" className="size-3.5" />
-                          Delete
-                        </Button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {state.status === "loaded" ? (
-        <nav aria-label="Subjects by Grade pages" className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <p aria-live="polite" aria-atomic="true">Page {currentPage} of {totalPages}</p>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" className="min-h-10" disabled={currentPage <= 1}
-              onClick={() => setPage(currentPage - 1)}>Previous</Button>
-            <Button type="button" variant="outline" className="min-h-10" disabled={currentPage >= totalPages}
-              onClick={() => setPage(currentPage + 1)}>Next</Button>
-          </div>
-        </nav>
-      ) : null}
 
       <CurriculumOfferingFormDialog
         mode="create"

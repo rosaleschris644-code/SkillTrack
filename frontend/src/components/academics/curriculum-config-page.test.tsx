@@ -30,27 +30,20 @@ describe("CurriculumConfigPage structure", () => {
     render(<CurriculumConfigPage />);
     expect(
       screen.getByText(
-        /Records are administrator-defined rather than tied to a school or preset curriculum/i,
+        /These records are defined by administrators/i,
       ),
     ).toBeInTheDocument();
   });
 
-  it("uses a compact introduction and links back to the dashboard", () => {
+  it("uses a compact shared header without redundant dashboard navigation", () => {
     render(<CurriculumConfigPage />);
 
     const heading = screen.getByRole("heading", {
       name: "Curriculum Configuration",
     });
-    expect(heading).toHaveClass("text-2xl", "sm:text-3xl");
-    expect(heading.closest("section")).toHaveClass(
-      "px-5",
-      "py-5",
-      "sm:px-6",
-      "sm:py-6",
-    );
-    expect(
-      screen.getByRole("link", { name: "Back to dashboard" }),
-    ).toHaveAttribute("href", "/workspace");
+    expect(heading).toHaveClass("text-page-heading");
+    expect(heading.closest("header")).toHaveClass("op-page-header");
+    expect(screen.queryByRole("link", { name: "Back to dashboard" })).not.toBeInTheDocument();
   });
 
   it("renders five accessible tabs for the five resource sections", () => {

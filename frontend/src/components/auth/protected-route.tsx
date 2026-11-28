@@ -42,32 +42,31 @@ export function ProtectedRoute({
 
   return (
     <main
-      className="flex min-h-svh items-center justify-center bg-sky-50 px-5 py-10 text-slate-950"
-      style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+      className="flex min-h-svh items-center justify-center bg-background px-5 py-10 text-foreground"
     >
       <div
         role="status"
         aria-live="polite"
         data-protected-loading={!isRedirecting ? "" : undefined}
         data-protected-redirecting={isRedirecting ? "" : undefined}
-        className="w-full max-w-md rounded-3xl border border-sky-100 bg-white px-7 py-10 text-center shadow-[0_24px_60px_-32px_rgba(8,47,73,0.35)]"
+        className="w-full max-w-md rounded-panel border border-border bg-raised px-6 py-8 text-center shadow-surface"
       >
-        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800">
+        <span className="mx-auto flex size-12 items-center justify-center rounded-panel bg-selection text-selection-foreground">
           {isRedirecting ? (
             <ShieldCheck aria-hidden="true" className="size-6" />
           ) : (
             <LoaderCircle
               aria-hidden="true"
-              className="size-6 animate-spin"
+              className="size-6 motion-safe:animate-spin"
             />
           )}
         </span>
-        <h1 className="mt-5 text-xl font-semibold tracking-tight">
+        <h1 className="mt-5 text-section-heading">
           {isRedirecting
             ? "Returning to sign in"
             : "Checking your SkillTrack session…"}
         </h1>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {isRedirecting
             ? "A verified session is required to open this workspace."
             : "Protected workspace content will appear after your session is verified."}

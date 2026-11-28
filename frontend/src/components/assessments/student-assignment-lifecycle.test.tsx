@@ -357,22 +357,21 @@ describe("StudentAssignmentList lifecycle actions", () => {
 });
 
 describe("Student assignment compact table and local pagination", () => {
-  it("renders semantic columns, a focusable scroll container and exact schedule/assigned timestamps", async () => {
+  it("renders semantic columns, labeled compact fields and exact schedule/assigned timestamps", async () => {
     const scheduled = assignment(1, "PUBLISHED", false, {
       available_from: "2026-10-01T12:00:00Z", due_at: "2026-10-03T12:00:00Z",
     });
     scheduled.assessment_title = "LongUnbrokenAssessmentTitle".repeat(20);
     mocks.loadAssignedAssessments.mockResolvedValue({ ok: true, status: 200, data: [scheduled] });
-    const user = userEvent.setup();
     render(<StudentAssignmentList />);
     const table = await screen.findByRole("table");
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Assessment", "Status", "Schedule", "Assigned", "Action"]);
     within(table).getAllByRole("columnheader").forEach((header) => expect(header).toHaveAttribute("scope", "col"));
     expect(table.querySelector("caption")).toHaveTextContent("Ten assessments per page");
-    expect(table).toHaveClass("table-fixed", "min-w-[64rem]");
+    expect(table).toHaveClass("table-fixed");
     const region = screen.getByRole("region", { name: "Assigned assessments table" });
-    expect(region).toHaveClass("max-w-full", "overflow-x-auto", "focus-visible:outline-2");
-    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("max-w-full", "adaptive-records");
+    expect(region).not.toHaveAttribute("tabindex");
     const row = within(table).getByRole("rowheader");
     expect(row).toHaveAttribute("scope", "row");
     expect(row).toHaveClass("[overflow-wrap:anywhere]");
@@ -380,13 +379,13 @@ describe("Student assignment compact table and local pagination", () => {
     for (const value of [scheduled.available_from, scheduled.due_at, scheduled.assigned_at]) {
       expect(record.querySelector(`time[datetime="${value}"]`)).toHaveTextContent(new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value!)));
     }
-    region.focus();
-    await user.tab();
+    expect(within(record).getByText("Schedule")).toHaveClass("record-field-label");
     const link = within(record).getByRole("link", { name: `Start assessment for ${scheduled.assessment_title}` });
+    link.focus();
     expect(link).toHaveFocus();
     expect(link).toHaveAttribute("id", "assignment-1-open");
     expect(link).toHaveAttribute("href", "/workspace/assigned/1");
-    expect(link).toHaveClass("min-h-11", "max-w-full", "focus-visible:ring-3");
+    expect(link).toHaveClass("min-h-touch", "max-w-full", "focus-visible:ring-2", "rounded-control");
   });
 
   it("paginates 21 visible assessments in backend order after filtering, preserving actions without refetching or mutation", async () => {

@@ -42,7 +42,7 @@ describe("Admin System Health", () => {
     expect(screen.getByText(/local to this application worker/)).toBeInTheDocument();
     expect(screen.getByText(/not guarantee availability/)).toBeInTheDocument();
     expect(view.container.querySelector("time")).toHaveAttribute("dateTime", validHealth().checked_at);
-    expect(view.container.querySelector("dl")).toHaveClass("dark:bg-card");
+    expect(view.container.querySelector("dl")?.closest(".op-featured")).not.toBeNull();
     expect(view.container.querySelector("dd")).toHaveClass("min-w-0", "break-words");
     expect(mocks.load).toHaveBeenCalledTimes(1);
   });

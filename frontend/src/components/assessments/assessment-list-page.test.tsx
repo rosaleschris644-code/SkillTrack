@@ -19,10 +19,7 @@ describe("AssessmentListPage", () => {
         "Create, assign, and review assessments.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute(
-      "href",
-      "/workspace",
-    );
+    expect(screen.queryByRole("link", { name: "Back to dashboard" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create assessment" })).toHaveAttribute(
       "href",
       "/workspace/assessments/new",

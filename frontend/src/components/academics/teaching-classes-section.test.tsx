@@ -105,12 +105,11 @@ describe("TeachingClassesSection compact table", () => {
     within(table).getAllByRole("rowheader").forEach((header) => expect(header).toHaveAttribute("scope", "row"));
     expect(table.querySelector("caption")).toHaveTextContent("Ten records per page");
     const region = screen.getByRole("region", { name: "Classes table" });
-    expect(region).toHaveClass("max-w-full", "overflow-x-auto");
-    expect(region).toHaveAttribute("tabindex", "0");
-    expect(table).toHaveClass("table-fixed", "min-w-[56rem]");
-    region.focus();
-    await user.tab();
+    expect(region).toHaveClass("adaptive-records", "max-w-full");
+    expect(region).not.toHaveAttribute("tabindex");
+    expect(table).toHaveClass("table-fixed");
     const button = screen.getByRole("button", { name: "Sort by Subject / Class" });
+    button.focus();
     expect(button).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(button.closest("th")).toHaveAttribute("aria-sort", "descending");

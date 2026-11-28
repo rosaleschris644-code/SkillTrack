@@ -599,7 +599,7 @@ describe("AssessmentList lifecycle management", () => {
     expect(singularRow).not.toHaveTextContent("min");
   });
 
-  it("keeps laptop rows stacked and synchronizes shrinkable desktop headers and cells", async () => {
+  it("uses compact two-column records and a matching wide header and row grid", async () => {
     const title = "LongAssessmentTitle".repeat(12);
     mocks.loadManagedAssessments.mockResolvedValueOnce({
       ok: true,
@@ -617,15 +617,16 @@ describe("AssessmentList lifecycle management", () => {
     ]);
     expect(within(row).getAllByRole("cell")).toHaveLength(6);
     // jsdom cannot measure layout: enforce the shared breakpoint/column contract.
-    const columns = Array.from(row.classList).filter((value) => value.includes("grid-cols-"));
+    expect(row).toHaveClass("grid-cols-[minmax(0,1fr)_minmax(0,1fr)]");
+    expect(table).toHaveClass("@container/assessment-records");
+    const widePrefix = "@min-[60rem]/assessment-records:";
+    const columns = Array.from(row.classList).filter((value) => value.startsWith(`${widePrefix}grid-cols-[`));
     expect(columns).toHaveLength(1);
-    expect(columns[0]).toMatch(/^2xl:grid-cols-\[/);
-    expect(columns[0]).not.toContain("rem");
-    expect(columns[0]).not.toContain("auto");
+    expect(columns[0].slice(widePrefix.length).match(/minmax\(0,[.\d]+fr\)/g)).toHaveLength(6);
     expect(headers[0].parentElement).toHaveClass(columns[0]);
-    expect(headers[0].parentElement?.parentElement).toHaveClass("sr-only", "2xl:not-sr-only");
+    expect(headers[0].parentElement?.parentElement).toHaveClass("sr-only", `${widePrefix}not-sr-only`);
     expect(heading).toHaveClass("[overflow-wrap:anywhere]");
-    expect(within(row).getByRole("group", { name: `Actions for ${title}` })).toHaveClass("flex-wrap");
+    expect(within(row).getByRole("group", { name: `Actions for ${title}` })).toHaveClass("op-actions");
     expect(within(row).getByRole("link", { name: "Manage assignments" })).toHaveAttribute(
       "href", `/workspace/assessments/assign/${published.id}`,
     );
@@ -648,13 +649,33 @@ describe("AssessmentList lifecycle management", () => {
     const search = await screen.findByRole("searchbox", {
       name: "Search assessments",
     });
-    expect(screen.getByRole("button", { name: /Current\s*3/i })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    const controls = within(
+      screen.getByRole("group", { name: "Assessment list controls" }),
     );
+    const statuses = within(
+      controls.getByRole("group", { name: "Filter assessments by status" }),
+    );
+    expect(controls.getByRole("searchbox")).toBe(search);
+    expect(search).toHaveAttribute("placeholder", "Title, subject, or grade");
+    for (const [label, count] of [
+      ["Current", 3],
+      ["Draft", 1],
+      ["Published", 1],
+      ["Closed", 1],
+      ["Archived", 1],
+    ] as const) {
+      expect(statuses.getByRole("button", { name: new RegExp(`^${label}\\s*${count}$`) }))
+        .toHaveAttribute("aria-pressed", String(label === "Current"));
+    }
+    await user.tab();
+    expect(search).toHaveFocus();
+    await user.tab();
+    expect(statuses.getByRole("button", { name: /Current\s*3/i })).toHaveFocus();
+    expect(controls.getByText("3 of 4 assessments shown")).toBeInTheDocument();
     expect(screen.queryByText("Archived quiz")).not.toBeInTheDocument();
 
     await user.type(search, "draft quiz");
+    expect(controls.getByText("1 of 4 assessments shown")).toBeInTheDocument();
     expect(screen.getByText("Draft quiz")).toBeInTheDocument();
     expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
     await user.clear(search);
@@ -665,14 +686,19 @@ describe("AssessmentList lifecycle management", () => {
     expect(screen.getByText("Draft quiz")).toBeInTheDocument();
 
     await user.clear(search);
-    await user.click(screen.getByRole("button", { name: /Archived\s*1/i }));
+    const archivedFilter = statuses.getByRole("button", { name: /Archived\s*1/i });
+    await user.click(archivedFilter);
+    expect(archivedFilter).toHaveAttribute("aria-pressed", "true");
+    expect(controls.getByText("1 of 4 assessments shown")).toBeInTheDocument();
     expect(screen.getByText("Archived quiz")).toBeInTheDocument();
     expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
 
     await user.clear(search);
     await user.type(search, "missing title");
+    expect(controls.getByText("0 of 4 assessments shown")).toBeInTheDocument();
     expect(screen.getByText("No matching assessments")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(controls.getByText("3 of 4 assessments shown")).toBeInTheDocument();
     expect(screen.getByText("Published quiz")).toBeInTheDocument();
   });
 });

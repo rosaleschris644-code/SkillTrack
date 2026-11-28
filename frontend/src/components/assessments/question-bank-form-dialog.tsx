@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, LoaderCircle, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -126,6 +126,13 @@ export function QuestionBankFormDialog({
   const [requestId] = useState(createRequestId);
   const pendingRef = useRef(false);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const descriptionId = useId();
+  const offeringErrorId = `${descriptionId}-offering-error`;
+  const promptErrorId = `${descriptionId}-prompt-error`;
+  const pointsErrorId = `${descriptionId}-points-error`;
+  const choicesHintId = `${descriptionId}-choices-hint`;
+  const choicesErrorId = `${descriptionId}-choices-error`;
+  const skillsErrorId = `${descriptionId}-skills-error`;
 
   useEffect(() => {
     if (!open || !values.curriculumSubjectId) return;
@@ -322,11 +329,11 @@ export function QuestionBankFormDialog({
               <div className="grid gap-5 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <Label htmlFor="question-bank-offering">Curriculum subject</Label>
-                  <Select id="question-bank-offering" value={values.curriculumSubjectId} disabled={pending} aria-invalid={Boolean(errors.curriculumSubjectId)} onChange={(event) => selectOffering(event.target.value)} className="mt-2 h-11">
+                  <Select id="question-bank-offering" value={values.curriculumSubjectId} disabled={pending} aria-invalid={Boolean(errors.curriculumSubjectId)} aria-describedby={errors.curriculumSubjectId ? offeringErrorId : undefined} onChange={(event) => selectOffering(event.target.value)} className="mt-2 h-11">
                     <option value="">Choose grade and subject</option>
                     {offerings.map((offering) => <option key={offering.id} value={offering.id}>{offeringLabel(offering)}</option>)}
                   </Select>
-                  {errors.curriculumSubjectId ? <p className="mt-1 text-sm text-red-700">{errors.curriculumSubjectId}</p> : null}
+                  {errors.curriculumSubjectId ? <p id={offeringErrorId} className="mt-1 text-sm text-destructive">{errors.curriculumSubjectId}</p> : null}
                 </div>
                 <div>
                   <Label htmlFor="question-bank-type">Question type</Label>
@@ -340,8 +347,8 @@ export function QuestionBankFormDialog({
                 </div>
                 <div className="sm:col-span-2">
                   <Label htmlFor="question-bank-prompt">Question prompt</Label>
-                  <textarea id="question-bank-prompt" value={values.prompt} disabled={pending} aria-invalid={Boolean(errors.prompt)} onChange={(event) => { setValues((current) => ({ ...current, prompt: event.target.value })); clearError("prompt"); }} className="mt-2 min-h-24 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:opacity-60 dark:bg-input/30" />
-                  {errors.prompt ? <p className="mt-1 text-sm text-red-700">{errors.prompt}</p> : null}
+                  <textarea id="question-bank-prompt" value={values.prompt} disabled={pending} aria-invalid={Boolean(errors.prompt)} aria-describedby={errors.prompt ? promptErrorId : undefined} onChange={(event) => { setValues((current) => ({ ...current, prompt: event.target.value })); clearError("prompt"); }} className="mt-2 min-h-24 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:opacity-60 dark:bg-input/30" />
+                  {errors.prompt ? <p id={promptErrorId} className="mt-1 text-sm text-destructive">{errors.prompt}</p> : null}
                 </div>
                 <div className="sm:col-span-2">
                   <Label htmlFor="question-bank-explanation">Explanation <span className="font-normal text-muted-foreground">(optional)</span></Label>
@@ -349,14 +356,18 @@ export function QuestionBankFormDialog({
                 </div>
                 <div>
                   <Label htmlFor="question-bank-points">Points</Label>
-                  <Input id="question-bank-points" type="number" min={1} max={100} value={values.points} disabled={pending} aria-invalid={Boolean(errors.points)} onChange={(event) => { setValues((current) => ({ ...current, points: event.target.value })); clearError("points"); }} className="mt-2 h-11" />
-                  {errors.points ? <p className="mt-1 text-sm text-red-700">{errors.points}</p> : null}
+                  <Input id="question-bank-points" type="number" min={1} max={100} value={values.points} disabled={pending} aria-invalid={Boolean(errors.points)} aria-describedby={errors.points ? pointsErrorId : undefined} onChange={(event) => { setValues((current) => ({ ...current, points: event.target.value })); clearError("points"); }} className="mt-2 h-11" />
+                  {errors.points ? <p id={pointsErrorId} className="mt-1 text-sm text-destructive">{errors.points}</p> : null}
                 </div>
               </div>
 
-              <fieldset className="mt-6 rounded-2xl border border-border p-4">
+              <fieldset
+                aria-invalid={errors.choices ? true : undefined}
+                aria-describedby={errors.choices ? `${choicesHintId} ${choicesErrorId}` : choicesHintId}
+                className="mt-6 rounded-2xl border border-border p-4"
+              >
                 <legend className="px-1 text-sm font-semibold">Answer choices</legend>
-                <p className="mb-3 text-sm text-muted-foreground">Select the one correct answer.</p>
+                <p id={choicesHintId} className="mb-3 text-sm text-muted-foreground">Select the one correct answer.</p>
                 <div className="space-y-3">
                   {values.choices.map((choice, index) => (
                     <div key={index} className="flex items-center gap-2">
@@ -367,13 +378,13 @@ export function QuestionBankFormDialog({
                   ))}
                 </div>
                 <Button type="button" variant="outline" className="mt-3 h-11" disabled={pending} onClick={() => setValues((current) => ({ ...current, choices: [...current.choices, { text: "", isCorrect: false }] }))}><Plus aria-hidden="true" />Add choice</Button>
-                {errors.choices ? <p className="mt-2 text-sm text-red-700">{errors.choices}</p> : null}
+                {errors.choices ? <p id={choicesErrorId} className="mt-2 text-sm text-destructive">{errors.choices}</p> : null}
               </fieldset>
 
-              <fieldset className="mt-6">
+              <fieldset aria-invalid={errors.skillIds ? true : undefined} aria-describedby={errors.skillIds ? skillsErrorId : undefined} className="mt-6">
                 <legend className="text-sm font-semibold">Skills</legend>
                 {skillsState === "loading" ? <p role="status" className="mt-2 text-sm text-muted-foreground">Loading compatible skills…</p> : null}
-                {skillsState === "error" ? <p role="alert" className="mt-2 text-sm text-red-700">Compatible skills could not be loaded. Choose the curriculum subject again to retry.</p> : null}
+                {skillsState === "error" ? <p role="alert" className="mt-2 text-sm text-destructive">Compatible skills could not be loaded. Choose the curriculum subject again to retry.</p> : null}
                 {skillsState === "loaded" && skillOptions.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">No compatible skills are available for this curriculum subject.</p> : null}
                 {skillOptions.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{skillOptions.map((skill) => {
                   const selected = values.skillIds.includes(skill.id);
@@ -381,7 +392,7 @@ export function QuestionBankFormDialog({
                     {selected ? <Check aria-hidden="true" className="size-4" /> : null}{skill.name}
                   </button>;
                 })}</div> : null}
-                {errors.skillIds ? <p className="mt-2 text-sm text-red-700">{errors.skillIds}</p> : null}
+                {errors.skillIds ? <p id={skillsErrorId} className="mt-2 text-sm text-destructive">{errors.skillIds}</p> : null}
               </fieldset>
             </DialogBody>
             <DialogFooter>

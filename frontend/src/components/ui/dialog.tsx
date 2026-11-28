@@ -39,6 +39,57 @@ function DialogOverlay({
   )
 }
 
+// A mobile keyboard can shrink the visual viewport without changing dvh.
+// Keep measurements on the mounted portal, not in React render state.
+function attachDialogViewport(node: HTMLDivElement | null) {
+  const win = node?.ownerDocument.defaultView
+  const viewport = win?.visualViewport
+  if (!node || !win || !viewport) return
+
+  let frame = 0
+  let lastHeight: number | undefined
+  function sync() {
+    const { width, height, offsetLeft, offsetTop, scale } = viewport!
+    // At pinch zoom the user controls panning; do not resize the dialog
+    // to the magnified slice. Browser zoom still reflows the layout.
+    const bounds = scale === 1 && width > 0 && height > 0
+      ? { width, height, left: offsetLeft, top: offsetTop }
+      : null
+    for (const key of ["width", "height", "left", "top"] as const) {
+      if (bounds) node!.style.setProperty(`--dialog-${key}`, `${bounds[key]}px`)
+      else node!.style.removeProperty(`--dialog-${key}`)
+    }
+    const shouldReveal = bounds && lastHeight !== undefined && bounds.height < lastHeight
+    lastHeight = bounds?.height
+    if (shouldReveal) {
+      win!.cancelAnimationFrame(frame)
+      frame = win!.requestAnimationFrame(() => {
+        const focused = node!.ownerDocument.activeElement
+        if (!focused || !node!.contains(focused) ||
+            !focused.matches("input, textarea, select, [contenteditable=true]")) return
+        const body = focused.closest<HTMLElement>("[data-slot=dialog-body]")
+        const popup = focused.closest<HTMLElement>("[data-slot=dialog-content]")
+        const scroller = body && body.scrollHeight > body.clientHeight &&
+          win!.getComputedStyle(body).overflowY === "auto" ? body : popup
+        if (!scroller) return
+        const field = focused.getBoundingClientRect()
+        const visible = scroller.getBoundingClientRect()
+        if (field.bottom > visible.bottom) scroller.scrollTop += field.bottom - visible.bottom + 8
+        else if (field.top < visible.top) scroller.scrollTop -= visible.top - field.top + 8
+      })
+    }
+  }
+
+  sync()
+  viewport.addEventListener("resize", sync)
+  viewport.addEventListener("scroll", sync)
+  return () => {
+    viewport.removeEventListener("resize", sync)
+    viewport.removeEventListener("scroll", sync)
+    win.cancelAnimationFrame(frame)
+  }
+}
+
 function DialogContent({
   className,
   children,
@@ -52,18 +103,11 @@ function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay />
+      <DialogPrimitive.Viewport ref={attachDialogViewport} className="dialog-viewport">
       <DialogPrimitive.Popup
         data-slot="dialog-content"
-        style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
         className={cn(
-          // Ocean Blue Serenity dialog surface — same rounded-[2rem]/white-card
-          // language as CURRICULUM_DIALOG_SURFACE in
-          // components/academics/curriculum-surfaces.ts, kept inline here
-          // since ui/dialog.tsx is a generic primitive and must not import
-          // from a feature module. dark: keeps the same branded border/glow
-          // language on the tuned dark card token instead of falling back to
-          // a generic gray surface.
-          "fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[2rem] border border-sky-100/80 bg-card bg-clip-padding p-0 text-sm text-card-foreground antialiased shadow-[0_36px_90px_-30px_rgba(8,47,73,0.6),0_14px_34px_-16px_rgba(14,116,144,0.4),inset_0_1px_0_0_rgba(255,255,255,0.85)] outline-none transition duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 dark:border-sky-900/40 dark:shadow-[0_36px_90px_-30px_rgba(2,6,23,0.7)]",
+          "dialog-popup max-w-md rounded-panel border border-border bg-popover bg-clip-padding p-0 text-sm leading-5 text-popover-foreground antialiased shadow-overlay outline-none transition duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none",
           className
         )}
         {...props}
@@ -76,8 +120,8 @@ function DialogContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-4 right-4 text-muted-foreground hover:bg-sky-50 hover:text-sky-900 focus-visible:ring-sky-500/30 dark:hover:bg-sky-500/10 dark:hover:text-sky-200"
-                size="icon-sm"
+                className="absolute top-2 right-2 text-muted-foreground sm:top-3 sm:right-3"
+                size="icon"
               />
             }
           >
@@ -86,6 +130,7 @@ function DialogContent({
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Popup>
+      </DialogPrimitive.Viewport>
     </DialogPortal>
   )
 }
@@ -94,7 +139,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex shrink-0 flex-col gap-1.5 p-6 pb-0", className)}
+      className={cn("flex min-w-0 shrink-0 flex-col gap-1 px-4 pt-4 pb-2 [overflow-wrap:anywhere] sm:px-6 sm:pt-5", className)}
       {...props}
     />
   )
@@ -105,7 +150,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex shrink-0 flex-col-reverse gap-2 border-t border-border p-6 pt-4 sm:flex-row sm:justify-end",
+        "op-actions shrink-0 justify-end border-t border-border px-4 py-3 sm:px-6 [&_button]:h-auto [&_button]:min-h-control [&_button]:max-w-full [&_button]:py-1.5 [&_button]:whitespace-normal [&_button]:[overflow-wrap:anywhere] [&_button]:pointer-coarse:min-h-touch",
         className
       )}
       {...props}
@@ -117,7 +162,7 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-body"
-      className={cn("overflow-y-auto px-6 py-5", className)}
+      className={cn("min-w-0 overflow-y-auto px-4 py-3 sm:px-6 sm:py-4", className)}
       {...props}
     />
   )
@@ -128,7 +173,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "text-xl font-semibold tracking-tight text-foreground",
+        "text-xl leading-tight font-semibold tracking-tight text-foreground",
         className
       )}
       {...props}
@@ -143,7 +188,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-sm leading-6 text-muted-foreground", className)}
+      className={cn("text-sm leading-5 text-muted-foreground", className)}
       {...props}
     />
   )

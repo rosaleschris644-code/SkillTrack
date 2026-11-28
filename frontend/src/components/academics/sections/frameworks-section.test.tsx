@@ -61,7 +61,7 @@ function displayedRecordNames() {
 }
 
 describe("FrameworksSection compact table", () => {
-  it("uses semantic headers and a labeled, keyboard-focusable scroll region", async () => {
+  it("uses semantic headers and preserves keyboard sorting in the adaptive table", async () => {
     mockLoad.mockResolvedValue({ ok: true, status: 200, data: tableRecords(2) });
     const user = userEvent.setup();
     render(<FrameworksSection />);
@@ -69,12 +69,12 @@ describe("FrameworksSection compact table", () => {
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent?.replace(/[↑↓↕]/g, ""))).toEqual(["Curriculum name","Code","Status","Actions"]);
     expect(within(table).getAllByRole("rowheader")).toHaveLength(2);
     const region = screen.getByRole("region", { name: "Curriculum Programs table" });
-    expect(region).toHaveAttribute("tabindex", "0");
-    expect(region).toHaveClass("overflow-x-auto", "max-w-full");
+    expect(region).not.toHaveAttribute("tabindex");
+    expect(region).toHaveClass("adaptive-records", "max-w-full");
     expect(table).toHaveClass("table-fixed");
-    region.focus();
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Sort by Curriculum name" })).toHaveFocus();
+    const sort = screen.getByRole("button", { name: "Sort by Curriculum name" });
+    sort.focus();
+    expect(sort).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(screen.getByLabelText("Sort curriculum programs")).toHaveValue("name:desc");
     expect(screen.getByRole("button", { name: "Sort by Curriculum name" }).closest("th")).toHaveAttribute("aria-sort", "descending");
