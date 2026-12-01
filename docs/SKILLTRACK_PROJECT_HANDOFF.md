@@ -2,9 +2,11 @@
 
 **Project:** SkillTrack
 **Full name:** SkillTrack: A Teacher-Led AI-Assisted Student Skills Assessment and Recommendation Platform
-**Handoff date:** 3 August 2026
-**Local project root:** `C:\Users\dmin\Projects\SkillTrack`
+**Original handoff date:** 3 August 2026
+**SSD recovery documentation updated:** 2 December 2026
+**Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
+**Current verified source checkpoint:** `87c69771643fcd485a05436425335e274387e27c`. See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for recovery, architecture, and verification.
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -224,7 +226,7 @@ This section separates **installed/current** technologies from **planned** techn
 
 #### Installed/current
 
-- **Next.js:** `16.2.12`
+- **Next.js:** `16.4.6`
 - **React:** `19.2.4`
 - **React DOM:** `19.2.4`
 - **TypeScript**
@@ -314,7 +316,7 @@ The new AI must check `frontend/package.json` before claiming these packages are
 
 ### 3.3 Database
 
-- **PostgreSQL:** `18.4`
+- **PostgreSQL:** `18.7` locally
 - Database name: `skilltrack_db`
 - Application database role: `skilltrack_user`
 - Host: `localhost`
@@ -371,28 +373,11 @@ The transport milestone was committed as `3c7b884`, the visual login page as `29
 
 ### 3.6 AI
 
-#### Current final prototype decision
-
-- **Primary live provider:** Google Gemini API
-- **Fallback:** mock/cached/template outputs
-- **Last-resort mode:** manual teacher creation and rule-based recommendations
-
-Do not add Groq or Ollama during the current prototype unless the user explicitly reverses the latest scope cut.
-
-Reason:
-
-- The deadline and beginner workflow require a smaller reliable prototype.
-- AI must not block the core application.
-- Mock/template fallback makes demonstrations reliable when quotas, connectivity, or provider availability fail.
+Gemini is the default. Groq and Cloudflare Workers AI are conditional backups for eligible flows. See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for active routing, fallback behavior, and the earlier prototype decisions in Sections 16.12 and 17.1.
 
 ### 3.7 PDF and email
 
-Planned, not implemented:
-
-- **PDF:** WeasyPrint
-- **Email:** Resend or Gmail SMTP
-
-The final provider and credentials are not yet decided.
+The authenticated Parent report PDF uses ReportLab. Approved Parent reports can trigger a best-effort email after the approval commits. The local email backend was last verified as SMTP. Delivery remains pending verification as recorded in [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation).
 
 ### 3.8 File storage
 
@@ -411,8 +396,8 @@ The current `.gitignore` excludes `media/` and `staticfiles/`.
 Installed and known versions:
 
 - **Git:** `2.55.0.windows.3`
-- **Node.js:** `v24.18.0`
-- **npm:** `11.16.0`
+- **Node.js:** `v24.23.0`
+- **npm:** `11.21.3`
 - **npx:** available through npm
 - **VS Code:** `1.130.0`
 
@@ -1113,14 +1098,7 @@ Only approved or teacher-revised recommendations are visible to students or pare
 
 ### 6.11 AI fallback behaviour
 
-Current prototype chain:
-
-```text
-Gemini
-G�� mock/cached/template output
-G�� rule-based recommendation
-G�� manual teacher creation
-```
+See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for the current per-feature routing and fallback behavior.
 
 Requirements:
 
@@ -4081,6 +4059,55 @@ A nonblocking React controlled/uncontrolled input warning appeared in an existin
 
 **Roadmap boundary.** Area 2 is complete within the documented School Structure & Class Foundation scope. This milestone does not authorize Area 8 class-based assessment assignment or add attendance, Teacher enrollment/transfer mutation, or class analytics functionality. No next implementation area is selected by this record.
 
+### 12.57 SSD recovery and frontend security remediation
+
+#### Verified checkpoint
+
+The original Windows workspace at `C:\Users\ADMIN\Projects\SkillTrack` is synchronized on `main` at `87c69771643fcd485a05436425335e274387e27c`. [GitHub PR #1](https://github.com/rosaleschris644-code/SkillTrack/pull/1) merged security remediation commit `348cce15fc6061c811dddf28390b1b2ec7c17dd0`. Only `frontend/package.json` and `frontend/package-lock.json` changed in the remediation. The patched frontend was deployed, and production manual QA passed 25/25 checks across Administrator, Teacher, Student, Parent, and general regression coverage. The deployment preserved the Gate B UI and application behavior.
+
+| Recovered local component | Verified state |
+| --- | --- |
+| Backend | Python 3.13.14, Django 5.2.16, restored virtual environment |
+| Database | Local PostgreSQL 18.7, all 72 migrations applied, one active local Administrator |
+| Frontend | Node.js 24.23.0, npm 11.21.3, Next.js 16.4.6, 637 installed packages |
+| Startup | Developer confirmed both the backend and frontend started successfully |
+| Local configuration | Environment files and virtual environment are Git-ignored |
+
+#### Security and regression evidence
+
+- Full npm audit went from 32 findings to zero. The production dependency audit went from 23 findings to zero. These counts are recorded at remediation verification.
+- In the isolated remediation worktree, 4,672 Vitest cases, 112 targeted Django tests, and 63 live workflow assertions passed. Production deployment and manual QA are separate verification results.
+- In the synchronized original workspace, all 4,672 Vitest cases passed in aggregate across separate thread and fork runs. The document-upload route suite hit a collection stack overflow under threads and passed under forks. The cause of the earlier stalled worker remains unconfirmed.
+
+#### Local curriculum initialization
+
+The existing DepEd Revised K to 10 seeder created 1 curriculum framework, 11 grade levels, 48 subjects, and 153 curriculum offerings, for 213 local reference records. A subsequent dry run reported all 213 reused and zero created. The command seeds reference data without mapping existing assessments or skills. Historical local academic records were not restored. See [local database setup](#185-database-setup) for the dry-run command.
+
+#### Current AI provider routing
+
+| Feature | Default route | Eligible rollout or fallback |
+| --- | --- | --- |
+| Topic question drafts | Gemini | Only an allowlisted Teacher with the exact Gemini-then-Groq topic policy enters the pilot. Rule-based drafts are available on supported provider failures. Teachers can author manually. |
+| Document question drafts | Gemini | `document` covers multiple choice and `typed-document` covers supported typed questions. Each needs its own rollout entry. A failed AI request leaves manual authoring available. |
+| Recommendations | Gemini | The `recommendation` flow can use eligible backups. Rule-based recommendations remain available, subject to Teacher review. |
+| Essay rubric suggestions | Gemini | The `essay-suggestion` flow can use eligible backups. Suggestions are advisory. Manual grading remains available. |
+| Short-answer and enumeration suggestions | Gemini only when the separate external grading gate is enabled | No backup provider is eligible. Existing deterministic scoring and manual review remain available. Suggestions require Teacher action to affect grades. |
+
+The bounded router tries eligible providers once each in order, Gemini, then Groq, then Cloudflare Workers AI, within a shared deadline. It skips unconfigured providers and providers in cooldown. Known transport or response validation failures can advance the chain. Authorization errors, programming errors, and cancellation stop it. Cerebras remains inactive even though legacy settings and adapter code exist.
+
+All AI credentials are backend-only. Gemini uses `GEMINI_API_KEY` and `GEMINI_MODEL`. Groq uses `GROQ_API_KEY` and `GROQ_MODEL`. Cloudflare uses `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and optional `CLOUDFLARE_AI_MODEL` (default `@cf/openai/gpt-oss-120b`). The sample environment file documents the Gemini pair. [Django settings](../backend/config/settings.py) and the [rollout policy](../backend/assessments/question_generation_safeguards.py) define the other settings.
+
+`AI_QUESTION_MULTI_PROVIDER_ENABLED` is off. If a future rollout is approved, `AI_QUESTION_MULTI_PROVIDER_ELIGIBILITY` specifies ordered, Gemini-first lists per flow, and `AI_TOPIC_PILOT_TEACHER_IDS` supplies the separate local Teacher allowlist. Invalid eligibility disables the rollout. `AI_CONSTRUCTED_RESPONSE_EXTERNAL_ENABLED` is independently off. No frontend AI variables are required.
+
+#### Configuration checks and remaining work
+
+- **Verified.** Gemini credentials were restored. Groq and Cloudflare Workers AI returned valid structured JSON in direct synthetic probes. Cloudflare passed after the local account ID was corrected. The probes leave application rollout eligibility unchanged. The 67 focused mocked application tests passed.
+- **Pending verification.** The local email backend was last verified as SMTP. Actual delivery remains untested. When approved, test delivery with a controlled recipient and synthetic local data. The existing Parent report-ready notification requires an approved report and a valid HTTPS `SKILLTRACK_FRONTEND_BASE_URL`.
+- **Deferred maintenance.** Gemini reached the HTTPS host but exceeded the six-second adapter deadline while waiting for inference response headers. Authentication, model access, and response parsing for that probe remain unverified. Further diagnosis is outside the SSD recovery objective. AI credentials are shared with production. Separating development credentials and investigating the Vitest collection overflow and earlier stalled worker remain follow-up work.
+- **Evidence limits.** Historical local academic data was outside the completed restore. Render runtime logs were previously unavailable because the log request returned HTTP 503. Production manual QA remains the recorded functional evidence for the remediation.
+
+The recovery closes the local environment restoration and security remediation checkpoint. Feature roadmap priorities remain in [Section 14.1](#141-current-phase-2-status-and-next-task).
+
 ## 13. Work Currently in Progress
 
 ### 13.1 Current Phase 2 status
@@ -4115,9 +4142,11 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 ### 14.1 Current Phase 2 status and next task
 
-#### A. Phase 2 Area 6 dashboard status
+#### A. Current Phase 2 roadmap status
 
 **Superseding roadmap status.** Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope. Sections 12.51-12.55 record Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. Phase 2 Area 2 School Structure & Class Foundation is COMPLETE within its approved scope (Section 12.56). The entire Phase 2 roadmap is not complete. No next implementation area has been selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Sections 12.49 and 12.50 retain the completed Area 5 milestones and their limitations; existing access JWTs may remain valid for up to approximately 15 minutes, while immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively.
+
+**Next priority after recovery review.** Compare the current repository against the original approved Phase 2 roadmap and select the highest-priority unfinished bounded scope for approval. The earlier Area 13 handoff identified Area 14 Explainable AI as the next candidate at that checkpoint. It requires current scope review before implementation. Preserve the completed Area 2 and Area 6 scopes and the approved Gate B design.
 
 #### Historical roadmap through Section 12.39
 
@@ -4693,7 +4722,9 @@ Teacher review is mandatory for:
 
 AI is an assistant, not an academic authority.
 
-### 16.12 Simplified AI provider strategy
+### 16.12 Simplified AI provider strategy (historical)
+
+See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for the current routing.
 
 #### Final decision
 
@@ -4727,7 +4758,9 @@ Django requires a test database, while the normal application role should remain
 
 ## 17. Changed or Deprecated Decisions
 
-### 17.1 AI provider chain
+### 17.1 AI provider chain (historical)
+
+See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for the current routing.
 
 #### Old decision
 
@@ -4860,7 +4893,7 @@ These instructions are for the existing Windows project. Do not recreate the pro
 In Command Prompt:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack
+cd /d C:\Users\ADMIN\Projects\SkillTrack
 code .
 ```
 
@@ -4876,22 +4909,23 @@ npm --version
 Known working versions:
 
 ```text
-Node v24.18.0
-npm 11.16.0
+Node v24.23.0
+npm 11.21.3
 ```
 
 Install from existing lockfile:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack\frontend
-npm ci
+cd /d C:\Users\ADMIN\Projects\SkillTrack\frontend
+npm ci --ignore-scripts
 ```
 
-Do not run `create-next-app` again.
+Use `npm.cmd` in PowerShell if script execution policy blocks `npm.ps1`. Keep lifecycle scripts disabled during recovery. See the [frontend README](../frontend/README.md) for the normal SkillTrack start command.
 
 Validate:
 
 ```cmd
+npm audit
 npm audit --omit=dev
 npm run build
 ```
@@ -4913,7 +4947,7 @@ http://localhost:3000
 Go to backend:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack\backend
+cd /d C:\Users\ADMIN\Projects\SkillTrack\backend
 ```
 
 Activate:
@@ -4925,7 +4959,7 @@ Activate:
 Expected prompt:
 
 ```text
-(.venv) C:\Users\dmin\Projects\SkillTrack\backend>
+(.venv) C:\Users\ADMIN\Projects\SkillTrack\backend>
 ```
 
 If `.venv` does not exist on a different machine:
@@ -4941,7 +4975,7 @@ Do not commit `.venv`.
 
 ### 18.4 Environment variables
 
-Create `backend/.env` from `.env.example`.
+On a fresh machine, copy `.env.example` to an ignored `backend/.env`. Preserve the restored file if it already exists. This sample covers the local database and Gemini. See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for AI settings and verified email status.
 
 Use placeholders, not real values in documentation:
 
@@ -4983,7 +5017,11 @@ GRANT ALL PRIVILEGES ON DATABASE skilltrack_db TO skilltrack_user;
 
 Because PostgreSQL privilege details can vary by version and database ownership, inspect the existing working database before changing grants.
 
-The current local database already exists and connects successfully. Do not recreate it during handoff.
+The recovered local database already exists and connects successfully. Preserve it during handoff. After confirming the target is local, verify the curriculum catalog without committing database changes:
+
+```cmd
+python manage.py seed_deped_revised_k10 --dry-run
+```
 
 ### 18.6 Migrations
 
@@ -4992,16 +5030,13 @@ From active backend environment:
 ```cmd
 python manage.py check
 python manage.py showmigrations
-python manage.py migrate
 ```
 
-Current migrations are already applied. Do not delete the database or migration history.
+All 72 migrations are applied in the recovered database. Run `python manage.py migrate` only when initializing a new local database or applying an approved migration to the verified local target.
 
 ### 18.7 Create administrator account
 
-No real superuser was created during the verified setup.
-
-When the project is ready for demo account creation:
+One active local Administrator was verified after recovery. Preserve that account. On a new local database, create the approved local account if needed:
 
 ```cmd
 python manage.py createsuperuser
@@ -5014,7 +5049,7 @@ Do not put demo credentials in committed files.
 ### 18.8 Start backend
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack\backend
+cd /d C:\Users\ADMIN\Projects\SkillTrack\backend
 .venv\Scripts\activate
 python manage.py runserver
 ```
@@ -5070,7 +5105,7 @@ Cause: wrong directory.
 Fix:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack\backend
+cd /d C:\Users\ADMIN\Projects\SkillTrack\backend
 ```
 
 #### Missing packages
@@ -5103,7 +5138,7 @@ Check:
 Use:
 
 ```cmd
-npm ci
+npm ci --ignore-scripts
 ```
 
 Do not use `npm audit fix --force`.
@@ -5176,10 +5211,10 @@ Not decided.
 
 ### 19.7 Required software for current local demo
 
-- PostgreSQL 18.4
-- Python 3.13
-- Node 24
-- npm
+- PostgreSQL 18.7
+- Python 3.13.14
+- Node.js 24.23.0
+- npm 11.21.3
 - Git
 - VS Code for development
 - Modern browser
@@ -5191,7 +5226,7 @@ Current manual process:
 Terminal 1:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack\backend
+cd /d C:\Users\ADMIN\Projects\SkillTrack\backend
 .venv\Scripts\activate
 python manage.py runserver
 ```
@@ -5199,7 +5234,7 @@ python manage.py runserver
 Terminal 2:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack\frontend
+cd /d C:\Users\ADMIN\Projects\SkillTrack\frontend
 npm run dev
 ```
 
@@ -5248,6 +5283,8 @@ Future deployment must add:
 ---
 
 ## 20. Testing Status
+
+See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for the SSD recovery and security remediation checks, including the local Vitest thread/fork split. The milestone results below belong to their recorded checkpoints.
 
 ### 20.1 Tests already passed
 
@@ -5585,12 +5622,8 @@ Status:
 
 Purpose:
 
-- Generated Next.js README
-
-Status:
-
-- Likely generic scaffold documentation
-- Needs replacement or extension with SkillTrack-specific frontend setup
+- SkillTrack frontend setup and verification commands
+- Links to the backend setup and current recovery evidence
 
 ### 21.2 Related external document
 
@@ -5642,7 +5675,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest implementation milestone is Phase 2 Area 2 Teacher My Classes and Section Roster, committed as `34ebcaa` (Section 12.56). The current source checkpoint is `34ebcaaafe16a1eefceba005f76575c72321e8fc`. Phase 2 Area 2 is COMPLETE within its approved scope. Phase 2 Area 6 remains COMPLETE / PRODUCTION VERIFIED within its approved scope, including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4 (Section 12.55). These completions do not complete all of Phase 2. The older chronological milestone notes below retain the status and checkpoint wording from their respective handoff dates.
+The latest verified source checkpoint is the merged frontend security remediation at `87c69771643fcd485a05436425335e274387e27c`. See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for the recovery and production QA record. Earlier milestone evidence below belongs to its original checkpoints.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -5792,7 +5825,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-Current answer: no implementation is in progress. The latest implementation commit is `34ebcaa feat: integrate teacher my classes UI`, source checkpoint `34ebcaaafe16a1eefceba005f76575c72321e8fc` (Section 12.56), completing Area 2 within its approved scope. Phase 2 Area 6 remains COMPLETE / PRODUCTION VERIFIED within its approved scope (Section 12.55), including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. No next implementation area is selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Phase 2 overall is not complete. Older checkpoint statements below are historical.
+No feature implementation is in progress. The verified recovery checkpoint is recorded in [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation). Section 14.1 records the approved roadmap status.
 
 No feature implementation is currently in progress. The Parent Dashboard UI is frozen; do not make further cosmetic changes unless a confirmed defect requires correction. Review the remaining approved roadmap before selecting another implementation milestone, and do not reopen completed dashboards without a confirmed defect.
 
@@ -5813,7 +5846,7 @@ Before Section 12.40, presentation preparation followed the completed deployment
 First inspect the current repository state:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack
+cd /d C:\Users\ADMIN\Projects\SkillTrack
 git status --short
 git log --oneline -5
 ```
@@ -5840,18 +5873,17 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 - Do not expose secrets.
 - Do not add public registration.
 - Do not reopen or replace the verified frontend token storage/transport design without a confirmed defect.
-- Do not add Groq/Ollama now.
-- Do not build a custom administrator frontend now.
+- Preserve the existing provider eligibility, disabled rollout gates, and Administrator frontend scope.
 - Do not reopen the completed JWT milestone without a verified defect.
 - Do not begin a new phase until it is selected from the reviewed roadmap.
 - Do not use `npm audit fix --force`.
 
 ### 22.6 Which commands must be executed now?
 
-After confirming the current committed source checkpoint, consult Sections 12.40 and 14.1 before selecting a future scoped milestone. The lifecycle, scheduling, individual-assignment, Start, timer, autosave, and hard-stop expiry work is complete and is not an open decision. Do not stage or recreate completed work; no new implementation contract has been approved beyond the deferred scope recorded there.
+After confirming the current committed source checkpoint, consult Sections 12.57 and 14.1 before selecting a future scoped milestone. The lifecycle, scheduling, individual-assignment, Start, timer, autosave, and hard-stop expiry work is complete and is not an open decision. Do not stage or recreate completed work; no new implementation contract has been approved beyond the deferred scope recorded there.
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack
+cd /d C:\Users\ADMIN\Projects\SkillTrack
 git status --short
 git log --oneline -5
 git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
@@ -5879,7 +5911,7 @@ The historical guidance below predates Section 12.40 and is retained only as an 
 
 ### 22.8 Historical Git and deployment references
 
-This section preserves Git and deployment facts from their original milestone checkpoints; its older "live" deployment descriptions are historical evidence, not the current production-status record. For the current source checkpoint (`34ebcaaafe16a1eefceba005f76575c72321e8fc`) and current roadmap guidance, use Section 12.56 and Sections 22.1-22.3.
+This section preserves Git and deployment facts from their original milestone checkpoints. For current recovery and deployment evidence, see [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation). For current roadmap guidance, see Sections 14.1 and 22.3.
 
 - Historical branch at the recorded checkpoints: `main`
 - Historical `HEAD` at the Section 12.48 checkpoint: `85fc7002e92418de6aa010c8eaf27c89fc6cb9c0 feat: add teacher batch review queue`
@@ -5937,7 +5969,7 @@ The new AI should not immediately propose a new module.
 It should first ask the developer to run or provide:
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack
+cd /d C:\Users\ADMIN\Projects\SkillTrack
 git status
 git log --oneline -5
 git diff
@@ -5945,7 +5977,9 @@ git diff
 
 Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authentication transport, visual login, React session, protected workspace, role-aware shell, assessment data foundation/API, assessment BFF/cookie migration, metadata UI, bare-login fallback, Phase 1 question/choice authoring plus structural validation, question/choice removal and position repair, owned-DRAFT assessment deletion, the academic reference/staffing foundation, delivery/assignment/results/recommendation/dashboard/AI-assistant milestones, and Phase 2C-5 curriculum-aware Assessment behavior as committed milestones only when they appear in the authoritative Git history you are currently inspecting. The current tree may contain this unstaged handoff update; staged count is zero and the protected untracked paths remain excluded. Inspect completed work only for a relevant selected task or a reported regression.
 
-### 23.3 Recommended inspection prompt for a new Codex session
+### 23.3 Historical inspection prompt
+
+For a new session, begin with Sections 12.57, 14.1, and 18. The prompt below preserves earlier implementation evidence and its original checkpoint assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -6232,12 +6266,12 @@ The authoritative evidence used for implementation. In order:
 ### Local path
 
 ```text
-C:\Users\dmin\Projects\SkillTrack
+C:\Users\ADMIN\Projects\SkillTrack
 ```
 
 ### Final current stack
 
-- Next.js `16.2.12`
+- Next.js `16.4.6`
 - React `19.2.4`
 - TypeScript
 - Tailwind CSS v4
@@ -6245,7 +6279,7 @@ C:\Users\dmin\Projects\SkillTrack
 - Python `3.13.14`
 - Django `5.2.16`
 - DRF `3.17.1`
-- PostgreSQL `18.4`
+- PostgreSQL `18.7` locally
 - Simple JWT `5.5.1`
 
 ### Production deployment (live, Section 12.39)
@@ -6293,7 +6327,7 @@ C:\Users\dmin\Projects\SkillTrack
 
 ### Current status
 
-Current committed source checkpoint: `34ebcaaafe16a1eefceba005f76575c72321e8fc` (Section 12.56). Phase 2 Area 2 School Structure & Class Foundation is COMPLETE within its approved scope. Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope: Teacher Slice 1A Operational Dashboard, Teacher Slice 1B Analytics Dashboard, Admin Slice 2 Operational Dashboard, Student Slice 3 Operational Dashboard, and Parent Slice 4 Operational Dashboard. The entire Phase 2 roadmap is not complete. No next implementation area has been selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their documented scopes. The tracked working tree was clean at this source checkpoint before this documentation update.
+The current committed source and recovery status are recorded in [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation). See Section 14.1 for the current Phase 2 roadmap boundary.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6484,7 +6518,7 @@ frontend/package.json
 ### Immediate commands
 
 ```cmd
-cd /d C:\Users\dmin\Projects\SkillTrack
+cd /d C:\Users\ADMIN\Projects\SkillTrack
 git status --short
 git log --oneline -5
 git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md

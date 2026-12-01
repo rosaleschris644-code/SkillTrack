@@ -10,7 +10,7 @@
 
 This document is the main project specification for building SkillTrack.
 
-Use this as the source of truth when designing, coding, reviewing, or extending the system.
+Use this specification for approved product requirements and the original roadmap. The repository and Git history establish implementation status. Read the [current recovery and implementation checkpoint](SKILLTRACK_PROJECT_HANDOFF.md#1257-ssd-recovery-and-frontend-security-remediation) and [approved roadmap status](SKILLTRACK_PROJECT_HANDOFF.md#141-current-phase-2-status-and-next-task) in the programmer handoff before selecting work.
 
 The first version will be a **working coded prototype**, not a disposable visual mockup. The same codebase must be structured so it can continue into the complete capstone system after the initial presentation.
 
@@ -573,7 +573,7 @@ All recommendations must remain pending until teacher approval.
 
 ## 16. AI Provider and Fallback Strategy
 
-Use this fallback chain:
+The chain below records the original design. The [current provider routing and fallbacks](SKILLTRACK_PROJECT_HANDOFF.md#current-ai-provider-routing) use Gemini by default with gated Groq and Cloudflare backups on eligible flows. The original design remains useful for understanding the offline and manual usability requirements.
 
 ```text
 1. Gemini API
