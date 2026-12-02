@@ -217,10 +217,22 @@ describe("Read-only Section roster", () => {
     ] }));
     render(<TeacherClassRosterPage teachingClassId="18" />);
     expect(screen.getByRole("link", { name: "Back to My Classes" })).toHaveAttribute("href", "/workspace/my-classes");
-    const list = await screen.findByRole("list", { name: "Current students" });
-    expect(within(list).getByText("Ada Santos")).toBeInTheDocument();
-    expect(within(list).getByText("fallback")).toBeInTheDocument();
-    expect(within(list).getByText("@one")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Class roster" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Current students" });
+    expect(within(table).getByRole("columnheader", { name: "Student name" })).toHaveAttribute("scope", "col");
+    expect(within(table).getByRole("columnheader", { name: "Username" })).toHaveAttribute("scope", "col");
+    const [, namedRow, fallbackRow] = within(table).getAllByRole("row");
+    const [name, username] = within(namedRow).getAllByRole("cell");
+    expect(within(name).getByText("Student name")).toBeInTheDocument();
+    expect(within(name).getByText("Ada Santos")).toBeInTheDocument();
+    expect(within(username).getByText("Username")).toBeInTheDocument();
+    expect(within(username).getByText("@one")).toBeInTheDocument();
+    expect(within(fallbackRow).getByText("fallback")).toBeInTheDocument();
+    expect(within(fallbackRow).getByText("@fallback")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Rizal — Mathematics" })).toBeInTheDocument();
+    for (const text of ["Grade 7", "Current", "2026-2027", "Primary Teacher", "Assignment period"]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
     expect(screen.getByText(/shared across the Section's subjects/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /edit|save|delete|enroll/i })).not.toBeInTheDocument();
     expect(mocks.classes).not.toHaveBeenCalled();
@@ -230,6 +242,9 @@ describe("Read-only Section roster", () => {
     mocks.roster.mockResolvedValueOnce(success({ ...rosterPage, total: 0, results: [] }));
     render(<TeacherClassRosterPage teachingClassId="18" />);
     expect(await screen.findByText("No students enrolled in this class yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Current students" })).not.toBeInTheDocument();
+    expect(screen.getByText("Page 1 · 0 students")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   });
 
@@ -264,6 +279,11 @@ describe("Read-only Section roster", () => {
     render(<TeacherClassRosterPage teachingClassId="18" />);
     expect(await screen.findByText("@learner")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("region", { name: "Roster details" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Loading class roster")).toBeInTheDocument();
+    expect(screen.getByText("Loading page 2…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     expect(screen.queryByText("@learner")).not.toBeInTheDocument();
     expect(screen.queryByText("Rizal — Mathematics")).not.toBeInTheDocument();
     await act(async () => pending.resolve({ ok: false, status: 403 }));
@@ -313,14 +333,35 @@ describe("Read-only Section roster", () => {
     const results = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, username: `learner-${i}`, first_name: "", last_name: "" }));
     mocks.roster.mockResolvedValueOnce(success({ ...rosterPage, total: 200, results }));
     render(<TeacherClassRosterPage teachingClassId="18" />);
-    const list = await screen.findByRole("list", { name: "Current students" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(25);
+    const table = await screen.findByRole("table", { name: "Current students" });
+    expect(within(within(table).getAllByRole("rowgroup")[1]).getAllByRole("row")).toHaveLength(25);
     expect(screen.getByText("Page 1 · 200 students")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
     expect(mocks.roster).toHaveBeenCalledTimes(1);
   });
 
-  it("handles roster out-of-range pagination and keyboard Previous without affecting the class list", async () => {
+  it("uses the reported total and renders the final partial page from the server", async () => {
+    const user = userEvent.setup();
+    const students = Array.from({ length: 42 }, (_, index) => ({
+      id: index + 1, username: `learner-${index + 1}`, first_name: "", last_name: "",
+    }));
+    mocks.roster.mockResolvedValueOnce(success({ ...rosterPage, total: 42, results: students.slice(0, 25) }))
+      .mockResolvedValueOnce(success({ ...rosterPage, page: 2, total: 42, results: students.slice(25) }));
+    render(<TeacherClassRosterPage teachingClassId="18" />);
+    expect(await screen.findByText("Page 1 · 42 students")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Page 2 · 42 students")).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Current students" });
+    expect(within(within(table).getAllByRole("rowgroup")[1]).getAllByRole("row")).toHaveLength(17);
+    expect(within(table).getByText("@learner-42")).toBeInTheDocument();
+    expect(within(table).queryByText("@learner-25")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(mocks.roster).toHaveBeenLastCalledWith(18, { page: 2 }, expect.any(AbortSignal));
+  });
+
+  it.each(["Previous", "Return to first page"])("recovers from an out-of-range roster page with keyboard %s", async (action) => {
     const user = userEvent.setup();
     mocks.roster.mockResolvedValueOnce(success({ ...rosterPage, total: 26 }))
       .mockResolvedValueOnce(success({ ...rosterPage, page: 2, total: 1, results: [] }))
@@ -329,10 +370,11 @@ describe("Read-only Section roster", () => {
     await screen.findByText("@learner");
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("No students on this page.")).toBeInTheDocument();
-    const previous = screen.getByRole("button", { name: "Previous" });
-    previous.focus();
+    const recovery = screen.getByRole("button", { name: action });
+    recovery.focus();
     await user.keyboard("{Enter}");
     expect(await screen.findByText("@learner")).toBeInTheDocument();
+    expect(mocks.roster).toHaveBeenLastCalledWith(18, { page: 1 }, expect.any(AbortSignal));
     expect(mocks.classes).not.toHaveBeenCalled();
   });
 
@@ -348,12 +390,27 @@ describe("Read-only Section roster", () => {
   });
 
   it("wraps long identities and titles in shrinkable responsive surfaces", async () => {
-    const title = "Long subject ".repeat(30);
-    mocks.roster.mockResolvedValueOnce(success({ ...rosterPage, teaching_class: { ...teacherClass, subject: { id: 9, name: title } }, results: [{ id: 31, username: "learner".repeat(60), first_name: "Verylongname".repeat(60), last_name: "" }] }));
+    const subject = "Long subject ".repeat(30).trim();
+    const section = "LongSection".repeat(8);
+    const username = "learner".repeat(60);
+    const studentName = "Verylongname".repeat(60);
+    mocks.roster.mockResolvedValueOnce(success({
+      ...rosterPage,
+      teaching_class: { ...teacherClass, section: { ...teacherClass.section, name: section }, subject: { id: 9, name: subject } },
+      results: [{ id: 31, username, first_name: studentName, last_name: "" }],
+    }));
     render(<TeacherClassRosterPage teachingClassId="18" />);
-    const list = await screen.findByRole("list", { name: "Current students" });
-    expect(within(list).getByRole("listitem")).toHaveClass("min-w-0");
-    expect(screen.getByRole("heading", { level: 2 })).toHaveClass("break-words");
-    expect(list).toHaveClass("bg-card");
+    const table = await screen.findByRole("table", { name: "Current students" });
+    expect(table).toHaveClass("w-full", "table-fixed");
+    expect(screen.getByRole("region", { name: "Student records" })).toHaveClass("adaptive-records", "op-surface");
+    const [, studentRow] = within(table).getAllByRole("row");
+    expect(studentRow).toHaveClass("min-w-0");
+    const [nameField, usernameField] = within(studentRow).getAllByRole("cell");
+    expect(nameField).toHaveClass("[overflow-wrap:anywhere]");
+    expect(usernameField).toHaveClass("[overflow-wrap:anywhere]");
+    expect(within(nameField).getByText(studentName)).toBeInTheDocument();
+    expect(within(usernameField).getByText(`@${username}`)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: `${section} — ${subject}` })).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByText("Page 1 · 1 student")).toBeInTheDocument();
   });
 });

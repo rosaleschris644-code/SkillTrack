@@ -278,6 +278,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const canViewReports = user.role === "PARENT";
   const canViewParentRequests = user.role === "TEACHER";
   const workspaceIsCurrent = pathname === "/workspace";
+  const rosterClassId = /^\/workspace\/my-classes\/([1-9]\d*)$/.exec(pathname)?.[1];
   const isWideOperationalPage = [
     "/workspace/users",
     "/workspace/school-setup",
@@ -285,7 +286,9 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     "/workspace/audit-logs",
     "/workspace/system-health",
     "/workspace/assessments",
-  ].includes(pathname) || (user.role === "TEACHER" && pathname === "/workspace/my-classes");
+  ].includes(pathname) || (
+    user.role === "TEACHER" && (pathname === "/workspace/my-classes" || Number.isSafeInteger(Number(rosterClassId)))
+  );
   const myClassesAreCurrent = pathname === "/workspace/my-classes" || pathname.startsWith("/workspace/my-classes/");
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",
