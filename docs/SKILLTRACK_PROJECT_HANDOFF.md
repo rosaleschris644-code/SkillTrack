@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint:** `87c69771643fcd485a05436425335e274387e27c`. See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for recovery, architecture, and verification.
+**Current verified source checkpoint:** `48d8a5a336bf4a41aa6e8025ca83067639f3cd5e`. See [Section 12.58](#1258-r1--teacher-my-classes-operational-workspace-reconstruction) for R1 and [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for recovery and provider policy.
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -4108,13 +4108,81 @@ All AI credentials are backend-only. Gemini uses `GEMINI_API_KEY` and `GEMINI_MO
 
 The recovery closes the local environment restoration and security remediation checkpoint. Feature roadmap priorities remain in [Section 14.1](#141-current-phase-2-status-and-next-task).
 
+### 12.58 R1 — Teacher My Classes Operational Workspace Reconstruction
+
+#### Post-recovery planning
+
+R0 verified the restored repository and development environment, the committed Gate B design foundation, and the surviving presentation work. In R0-R1, the owner supplied the original approved Phase 2 roadmap and all 22 areas were reconciled against recovered source and later decisions. The exact historical 78-file uncommitted Gate C diff and `SKILLTRACK_UIUX_MASTER_ENHANCEMENT_SPEC.md` remain unavailable. Reconstruction uses committed source, approved historical design decisions, and new owner verification. Exact historical source parity is unverified. The UI reconstruction program has separate checkpoints from outstanding functional roadmap work.
+
+#### Completed scope and repository checkpoint
+
+| Item | R1 record |
+| --- | --- |
+| Authorized route | `/workspace/my-classes` |
+| Implementation | `COMMITTED_AND_PUSHED` |
+| Owner visual and functional review | `ACCEPTED` |
+| Independent technical review | `CLEARED` |
+| Required remediation | None |
+| Source commit | `48d8a5a336bf4a41aa6e8025ca83067639f3cd5e` — `feat(frontend): reconstruct Teacher My Classes workspace` |
+| Previous checkpoint | `d0e1f6ee23b569c84ace74845cd83f5e0cbb9b03` |
+| Commit statistics | Five modified files, 112 insertions, 47 deletions |
+| Push evidence | The owner confirmed the push to GitHub. Local `main` and tracked `origin/main` matched during documentation verification. R1 production deployment and production QA remain unverified. |
+
+- The list uses a compact `OperationalPage` header, the wide Gate B preset with standard operational gutters, a responsive grid with content-sized class cards, and compact metadata and empty-state presentation.
+- Cards show Current or Upcoming status, wrap long subject and section names, and use consistent roster and assessment performance actions. The actions preserve accessible names and Gate B focus styling. Their standard height is 40px, with 44px touch targets on narrow screens and coarse pointers.
+- The wide preset applies only to the exact Teacher My Classes list route. `TeacherClassMetadata` gained an opt-in compact layout for that list. The default detail layout is unchanged. Class Roster and Class Assessment Performance retain their prior designs and widths.
+- R1 preserves Teacher ownership and role authorization, Current and Upcoming semantics, class identity, Teacher assignment roles and periods, action eligibility and destinations, server-backed pagination, and loading, empty, error, retry, and permission-denied states. Academic relationships, section enrollment, backend API contracts, data persistence, and business rules were untouched. The commit changes only frontend presentation and tests.
+
+Exact implementation files. Each was modified, with zero new repository files.
+
+1. `frontend/src/components/academics/teacher-my-classes-page.tsx`
+2. `frontend/src/components/academics/teacher-class-presentation.tsx`
+3. `frontend/src/components/academics/teacher-my-classes.test.tsx`
+4. `frontend/src/components/workspace/workspace-shell.tsx`
+5. `frontend/src/components/workspace/workspace-shell.test.tsx`
+
+#### Implementation verification, owner acceptance, and independent review
+
+- **Implementation verification.** 467 unique focused tests passed across two runs. The initial run passed 466 tests and hit the existing five-second timeout on the 2,001-skill performance regression. The affected suite passed 47/47 in a fresh single-worker process with the original timeout and meaningful assertions intact. The unique total accounts for overlapping executions. TypeScript, targeted ESLint, scoped Git whitespace verification, and the isolated preview build passed.
+- **Owner acceptance.** The owner accepted the rendered My Classes list visually and functionally. The temporary preview ran at `http://127.0.0.1:3312`. Fixtures outside the repository supplied 28 classes across two pages, Current and Upcoming classes, Primary Teacher and Co-teacher roles, long subject and section names, single-class and empty collections, delayed loading, and a temporary failure followed by successful retry. The preview used synthetic data without real domain records, production endpoints, or live AI providers.
+- **Independent technical review.** The reviewer inspected all five files, exact route isolation, affected shared consumers, authorization and action eligibility, pagination and feedback, accessibility semantics, compiled responsive rules, and existing functional assertions. The reviewed files matched the isolated preview sources byte-for-byte. Scoped Git whitespace verification passed. The reviewer ran no test suites and found no confirmed defect requiring remediation. The review verdict was `READY FOR OWNER R1 GIT CHECKPOINT AUTHORIZATION`.
+
+#### Outstanding verification
+
+- Independent rendered responsive and horizontal overflow measurements, browser focus visibility, actual screen-reader behavior, wider browser coverage, Firefox text-only scaling where applicable, physical-device touch behavior, mobile virtual-keyboard behavior, live production font retrieval and rendering, rendered hover and combined hover/focus contrast, and browser-native fragment navigation where applicable.
+- Parent print preview and authorized non-production PDF export when those surfaces reach verification.
+- Previously recorded Vitest worker and timeout reliability concerns, SMTP delivery, relevant PostgreSQL coverage, and the unresolved Gemini inference probe. Section 12.57 retains the recovery evidence and later provider policy.
+
+#### Complete Interface Coverage Gate
+
+- The **My Classes list** is implemented, owner-accepted, independently technically cleared, committed, and pushed. Class Roster and Class Assessment Performance have separate coverage and acceptance checkpoints.
+- Remaining coverage includes Class Roster, Class Assessment Performance, other operational workspaces, all role dashboards, shared forms and account interfaces, Import Users, Assessment Authoring, View Assessment, Question Bank, and the AI assistant. It also includes Teacher assignment workflows, assessment results, individual result details, Essay grading and review queues, recommendation review, Teacher Parent report decisions, Student examination and results, Parent reports and reading interfaces, shared navigation and notifications, significant dialogs, and meaningful workflow states.
+- Every existing user-facing route, nested interface, significant dialog, and meaningful workflow state must receive an explicit coverage status before full coverage reconciliation and final technical, responsive, and accessibility QA. Previously accepted designs inform reconstruction. Recovered interfaces require their own acceptance.
+
+#### Post-recovery checkpoint workflow
+
+1. Plan and obtain owner authorization for the bounded scope.
+2. Implement the targeted change with Codex.
+3. Run focused regression verification.
+4. Obtain owner visual and functional acceptance.
+5. Complete independent technical review.
+6. Apply targeted remediation when required.
+7. Have the owner commit and push the implementation after reviewing the exact file scope.
+8. Update the Project Handoff with the verified checkpoint and evidence.
+9. Have the owner commit and push the documentation.
+10. Open the next implementation checkpoint after separate authorization.
+
+The owner personally controls Git operations. Close accepted checkpoints promptly to avoid accumulating accepted but uncommitted work.
+
 ## 13. Work Currently in Progress
 
 ### 13.1 Current Phase 2 status
 
 #### Current state
 
-Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope: Teacher Slice 1A Operational Dashboard, Teacher Slice 1B Analytics Dashboard, Admin Slice 2 Operational Dashboard, Student Slice 3 Operational Dashboard, and Parent Slice 4 Operational Dashboard (Sections 12.51-12.55). Phase 2 Area 2 School Structure & Class Foundation is also COMPLETE within its approved scope (Section 12.56). No implementation is currently in progress, and no next implementation area has been selected. Review the original approved Phase 2 roadmap to determine the remaining bounded work. These completions do not complete Phase 2. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 remain complete in their recorded scopes.
+R0 and R0-R1 planning are complete. R1 My Classes is implemented, owner-accepted, independently cleared, committed, and pushed. [Section 12.58](#1258-r1--teacher-my-classes-operational-workspace-reconstruction) records the evidence. No implementation is in progress. R2 Teacher Class Roster Reconstruction is recommended and awaits separate owner authorization under Section 14.1.
+
+Phase 2 Areas 2 and 6 retain their bounded completion records in Sections 12.51–12.56. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 retain their recorded milestones. Phase 2 reconciliation identifies remaining work beyond those milestones.
 
 #### Historical status through Section 12.39
 
@@ -4144,9 +4212,11 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 #### A. Current Phase 2 roadmap status
 
-**Superseding roadmap status.** Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope. Sections 12.51-12.55 record Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4. Phase 2 Area 2 School Structure & Class Foundation is COMPLETE within its approved scope (Section 12.56). The entire Phase 2 roadmap is not complete. No next implementation area has been selected; review the original approved Phase 2 roadmap to determine the remaining bounded work. Sections 12.49 and 12.50 retain the completed Area 5 milestones and their limitations; existing access JWTs may remain valid for up to approximately 15 minutes, while immediate access-token revocation and OTP remain deferred. Section 12.48 records completed Area 10 Slice 4; Sections 12.41-12.45, 12.46, and 12.47 record completed Areas 11, 12, and 13 respectively.
+**Current roadmap status.** R0 and R0-R1 mapped all 22 original approved areas against the recovered source and later decisions. Areas 2 and 6 retain their bounded completion and production QA records in Sections 12.51–12.56. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 retain their recorded milestone completions. The broader original Area 2 enrollment-history scope and support for additional question types in the Area 12 bank remain open. Existing access JWTs may remain valid for up to approximately 15 minutes. Immediate access-token revocation and OTP remain deferred.
 
-**Next priority after recovery review.** Compare the current repository against the original approved Phase 2 roadmap and select the highest-priority unfinished bounded scope for approval. The earlier Area 13 handoff identified Area 14 Explainable AI as the next candidate at that checkpoint. It requires current scope review before implementation. Preserve the completed Area 2 and Area 6 scopes and the approved Gate B design.
+**Outstanding functional scope.** Preserve the R0-R1 findings on the mobile drawer and tablet navigation, history-preserving enrollment transfers and withdrawal, Student connection-state feedback, untimed assessment start-flow clarification, broader Question Bank type support, Area 14 Explainable AI scope approval, and Recent Activity event coverage. Other open items include confirming the intended assignment auto-close semantics, any expectation of independent shuffle options, and area-specific verification gaps. The later provider policy in Section 12.57, deferred and removed features, and existing security boundaries govern future work. Each functional change requires its own authorization.
+
+**Next recommended UI checkpoint.** R2 — Teacher Class Roster Reconstruction awaits separate owner authorization. Its scope is the existing Teacher Class Roster interface with consistent operational width, compact class identity and metadata, full-width adaptive student records, existing pagination, loading, empty, retry and permission states, and responsive and accessible presentation. Preserve identity-only roster behavior and existing Teacher authorization. Class Assessment Performance is a separate subsequent checkpoint. [Section 12.58](#1258-r1--teacher-my-classes-operational-workspace-reconstruction) records the completed R1 scope and coverage gate.
 
 #### Historical roadmap through Section 12.39
 
@@ -5675,7 +5745,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest verified source checkpoint is the merged frontend security remediation at `87c69771643fcd485a05436425335e274387e27c`. See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for the recovery and production QA record. Earlier milestone evidence below belongs to its original checkpoints.
+The latest verified source checkpoint on `main` is the committed and pushed R1 Teacher My Classes reconstruction at `48d8a5a336bf4a41aa6e8025ca83067639f3cd5e`. [Section 12.58](#1258-r1--teacher-my-classes-operational-workspace-reconstruction) records owner acceptance and independent clearance. [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) preserves the earlier recovery and production QA evidence.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -5825,9 +5895,9 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-No feature implementation is in progress. The verified recovery checkpoint is recorded in [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation). Section 14.1 records the approved roadmap status.
+No feature implementation is in progress. [Section 12.58](#1258-r1--teacher-my-classes-operational-workspace-reconstruction) records the completed R1 checkpoint. Section 14.1 records the reconciled roadmap and recommended R2 scope awaiting owner authorization.
 
-No feature implementation is currently in progress. The Parent Dashboard UI is frozen; do not make further cosmetic changes unless a confirmed defect requires correction. Review the remaining approved roadmap before selecting another implementation milestone, and do not reopen completed dashboards without a confirmed defect.
+The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
 #### Historical status before Section 12.40
 
@@ -5835,7 +5905,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-No next implementation area has been selected. The next task is to review the original approved Phase 2 roadmap and determine the remaining bounded work. Area 2 is COMPLETE within its approved scope (Section 12.56), and Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope (Sections 12.51-12.55); the entire Phase 2 roadmap is not complete. Do not broaden the roadmap or reopen completed dashboard work without a confirmed defect.
+Complete the owner-controlled R1 documentation Git checkpoint. The next recommended implementation is R2 Teacher Class Roster Reconstruction, pending separate owner authorization. Section 14.1 records its exact scope.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -5880,7 +5950,7 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 
 ### 22.6 Which commands must be executed now?
 
-After confirming the current committed source checkpoint, consult Sections 12.57 and 14.1 before selecting a future scoped milestone. The lifecycle, scheduling, individual-assignment, Start, timer, autosave, and hard-stop expiry work is complete and is not an open decision. Do not stage or recreate completed work; no new implementation contract has been approved beyond the deferred scope recorded there.
+Confirm the current source checkpoint and review the documentation diff for the owner-controlled Git checkpoint. Sections 12.58 and 14.1 contain the R1 evidence and pending R2 scope.
 
 ```cmd
 cd /d C:\Users\ADMIN\Projects\SkillTrack
@@ -5979,7 +6049,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.57, 14.1, and 18. The prompt below preserves earlier implementation evidence and its original checkpoint assumptions.
+For a new session, begin with Sections 12.58, 14.1, and 18. Section 12.57 records recovery and provider policy. The prompt below preserves earlier implementation evidence and its original checkpoint assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -6327,7 +6397,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-The current committed source and recovery status are recorded in [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation). See Section 14.1 for the current Phase 2 roadmap boundary.
+[Section 12.58](#1258-r1--teacher-my-classes-operational-workspace-reconstruction) records the current committed R1 source checkpoint. Section 12.57 preserves the recovery record and Section 14.1 describes the reconciled roadmap and next recommended checkpoint.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6415,7 +6485,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Phase 2 Area 2 is COMPLETE within its approved scope (Section 12.56). Phase 2 Area 6 is COMPLETE / PRODUCTION VERIFIED within its approved scope, including Teacher Slices 1A and 1B, Admin Slice 2, Student Slice 3, and Parent Slice 4 (Sections 12.51-12.55). Phase 2 overall is not complete. No next implementation area has been selected. Review the original approved Phase 2 roadmap to determine the remaining bounded work.
+Complete the owner-controlled R1 documentation checkpoint. R2 Teacher Class Roster Reconstruction is the next recommended UI checkpoint and awaits separate owner authorization under Section 14.1. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
