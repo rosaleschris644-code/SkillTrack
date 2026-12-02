@@ -285,7 +285,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     "/workspace/audit-logs",
     "/workspace/system-health",
     "/workspace/assessments",
-  ].includes(pathname);
+  ].includes(pathname) || (user.role === "TEACHER" && pathname === "/workspace/my-classes");
   const myClassesAreCurrent = pathname === "/workspace/my-classes" || pathname.startsWith("/workspace/my-classes/");
   const assessmentsAreCurrent = pathname.startsWith(
     "/workspace/assessments",

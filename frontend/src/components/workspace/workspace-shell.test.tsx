@@ -661,10 +661,32 @@ describe("WorkspaceShell removed status banners", () => {
     expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-wide");
   });
 
-  it("preserves the standard layout for a nested assessment workflow", () => {
-    navigationMocks.pathname = "/workspace/assessments/8/edit";
+  it("uses the wide operational layout and gutters for the Teacher My Classes list", () => {
+    navigationMocks.pathname = "/workspace/my-classes";
+    const { container } = renderWithAuth(<WorkspaceShell><div>Classes</div></WorkspaceShell>, {
+      user: MOCK_USERS.TEACHER,
+    });
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-wide");
+    expect(screen.getByRole("main")).toHaveClass("px-4", "sm:px-6", "lg:px-8");
+  });
+
+  it.each([
+    "/workspace/assessments/8/edit",
+    "/workspace/my-classes/18",
+    "/workspace/my-classes/18/performance",
+  ])("preserves the standard layout for nested route %s", (path) => {
+    navigationMocks.pathname = path;
     const { container } = renderWithAuth(<WorkspaceShell><div>Editor</div></WorkspaceShell>, {
       user: MOCK_USERS.TEACHER,
+    });
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-standard");
+    expect(screen.getByRole("main")).toHaveClass("lg:px-10");
+  });
+
+  it("preserves the standard layout when another role visits the Teacher list URL", () => {
+    navigationMocks.pathname = "/workspace/my-classes";
+    const { container } = renderWithAuth(<WorkspaceShell><div>Unavailable</div></WorkspaceShell>, {
+      user: MOCK_USERS.STUDENT,
     });
     expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-standard");
   });

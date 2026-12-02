@@ -93,7 +93,11 @@ describe("My Classes list", () => {
     expect(roster).toHaveAttribute("href", "/workspace/my-classes/18");
     expect(performance).toHaveAttribute("href", "/workspace/my-classes/18/performance");
     for (const link of [roster, performance]) {
-      expect(link).toHaveClass("min-h-11", "min-w-0", "justify-center", "rounded-xl", "border", "py-2", "text-center", "font-semibold", "focus-visible:ring-3");
+      expect(link).toHaveClass(
+        "min-h-control", "max-sm:min-h-touch", "pointer-coarse:min-h-touch", "min-w-0",
+        "justify-center", "rounded-control", "border", "gap-2", "py-2", "text-center",
+        "font-semibold", "focus-visible:ring-2", "focus-visible:ring-ring",
+      );
     }
     roster.focus();
     await user.tab();
@@ -102,12 +106,24 @@ describe("My Classes list", () => {
   });
 
   it("wraps long class names without changing action availability or routes", async () => {
-    const name = "LongUnbrokenSectionName".repeat(20);
-    mocks.classes.mockResolvedValueOnce(success({ ...classesPage, results: [{ ...teacherClass, section: { ...teacherClass.section, name } }] }));
+    const section = "LongUnbrokenSectionName".repeat(6);
+    const subject = "Applied Mathematics and Integrated Problem Solving";
+    mocks.classes.mockResolvedValueOnce(success({
+      ...classesPage,
+      total: 2,
+      results: [
+        teacherClass,
+        { ...teacherClass, id: 19, section: { ...teacherClass.section, name: section }, subject: { ...teacherClass.subject, name: subject } },
+      ],
+    }));
     render(<TeacherMyClassesPage />);
-    expect(await screen.findByRole("heading", { name: `${name} — Mathematics` })).toHaveClass("[overflow-wrap:anywhere]");
-    const links = within(screen.getByRole("group", { name: `Actions for ${name}, Mathematics` })).getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/workspace/my-classes/18", "/workspace/my-classes/18/performance"]);
+    const list = await screen.findByRole("list", { name: "Assigned teaching classes" });
+    expect(list).toHaveClass("grid", "items-start");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByRole("heading", { name: "Rizal — Mathematics", level: 3 })).toBeInTheDocument();
+    expect(within(list).getByRole("heading", { name: `${section} — ${subject}`, level: 3 })).toHaveClass("[overflow-wrap:anywhere]");
+    const links = within(screen.getByRole("group", { name: `Actions for ${section}, ${subject}` })).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/workspace/my-classes/19", "/workspace/my-classes/19/performance"]);
   });
 
   it("shows loading, requests only page 1, and does not duplicate a request on rerender", async () => {
@@ -136,6 +152,8 @@ describe("My Classes list", () => {
     expect(within(list).getAllByRole("link")).toHaveLength(2);
     expect(within(list).getByRole("link", { name: "Assessment performance for Rizal, Mathematics" })).toHaveAttribute("href", "/workspace/my-classes/18/performance");
     expect(screen.getByText("Upcoming")).toBeInTheDocument();
+    expect(screen.getByText("Upcoming")).toBeVisible();
+    expect(screen.getAllByText("Current")).toHaveLength(2);
     expect(screen.getByText("Co-teacher")).toBeInTheDocument();
     expect(screen.getAllByText("Roster not available yet.")).toHaveLength(2);
   });
@@ -175,7 +193,7 @@ describe("My Classes list", () => {
     const link = await screen.findByRole("link", { name: /View roster/ });
     await user.tab();
     expect(link).toHaveFocus();
-    expect(link).toHaveClass("min-h-11");
+    expect(link).toHaveClass("min-h-control", "max-sm:min-h-touch", "pointer-coarse:min-h-touch");
     expect(mocks.classes).toHaveBeenCalledTimes(2);
   });
 

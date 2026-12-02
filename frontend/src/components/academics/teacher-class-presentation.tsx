@@ -8,12 +8,16 @@ function SchoolDate({ date }: { date: string }) {
   return <time dateTime={date}>{dateFormatter.format(new Date(`${date}T00:00:00Z`))}</time>;
 }
 
-export function TeacherClassMetadata({ teachingClass }: { teachingClass: TeacherMyClass }) {
+export function TeacherClassMetadata({ teachingClass, compact = false }: { teachingClass: TeacherMyClass; compact?: boolean }) {
   return (
-    <dl className="mt-3 grid min-w-0 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+    <dl className={compact
+      ? "mt-3 grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-sm leading-5"
+      : "mt-3 grid min-w-0 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3"}>
       {[
-        ["School Year", teachingClass.academic_year.name], ["Grade Level", teachingClass.grade_level.name],
-        ["Section", teachingClass.section.name], ["Subject", teachingClass.subject.name],
+        ["School Year", teachingClass.academic_year.name],
+        ...(compact ? [] : [
+          ["Grade Level", teachingClass.grade_level.name], ["Section", teachingClass.section.name], ["Subject", teachingClass.subject.name],
+        ]),
         ["Teacher role", teachingClass.teacher_assignment.role === "PRIMARY" ? "Primary Teacher" : "Co-teacher"],
       ].map(([label, value]) => (
         <div key={label} className="min-w-0">
@@ -21,7 +25,7 @@ export function TeacherClassMetadata({ teachingClass }: { teachingClass: Teacher
           <dd className="mt-1 break-words [overflow-wrap:anywhere]">{value}</dd>
         </div>
       ))}
-      <div className="min-w-0">
+      <div className={compact ? "col-span-full min-w-0" : "min-w-0"}>
         <dt className="text-xs font-medium text-muted-foreground">Assignment period</dt>
         <dd className="mt-1"><SchoolDate date={teachingClass.teacher_assignment.start_date} /> – <SchoolDate date={teachingClass.teacher_assignment.effective_end_date} /></dd>
       </div>
