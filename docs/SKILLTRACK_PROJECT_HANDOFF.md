@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint** is R5 implementation commit `be27d81ccd5de83767c864fcd09d0a0f0282f003`. [Section 12.62](#1262-r5--view-assessment-reconstruction) records R5. Sections 12.58–12.61 preserve R1–R4, and Section 12.57 records recovery and provider policy.
+**Current verified source checkpoint** is R6 implementation commit `d7048c9be48d1a3907d98d64a8dc0414553411f3`. [Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records R6. Sections 12.58–12.62 preserve R1–R5, and Section 12.57 records recovery and provider policy.
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -4456,6 +4456,89 @@ R1–R4 are complete and documented. R5 is implemented, owner-accepted, independ
 
 Separate coverage remains open for Create Assessment, Edit Assessment, question editing, Review and Publish, Question Bank, AI assistant and document generation, assignment management, Assessment Results and individual student results, grading and review queues, recommendation review, Teacher Parent report decisions, remaining operational workspaces, all role dashboards, shared forms and account interfaces, Import Users, Student examination and results, Parent reports and reading interfaces, shared navigation and notifications, significant dialogs and workflow states, complete interface reconciliation, and final system QA. The original 22-area Phase 2 roadmap and outstanding functional requirements remain in force. R6 awaits separate owner authorization under §14.1.
 
+### 12.63 R6 — Teacher Create Assessment Reconstruction
+
+#### Completed scope and repository checkpoint
+
+| Item | R6 record |
+| --- | --- |
+| Authorized route | `/workspace/assessments/new` |
+| Implementation | `COMMITTED_AND_PUSHED` |
+| Owner visual and functional review | `ACCEPTED` |
+| Independent technical review | `CLEARED` |
+| Required remediation | None |
+| Source commit | `d7048c9be48d1a3907d98d64a8dc0414553411f3` — `feat(frontend): reconstruct Teacher Create Assessment workspace` |
+| Previous documentation checkpoint | `5131c5485d3a0f0cc99c1163aff176986cbd5e49` |
+| Commit statistics | Nine modified files, 622 insertions, 360 deletions, zero new repository files |
+| Push evidence | The owner confirmed the push. Local `main` and the local `origin/main` tracking ref matched during documentation verification. Production deployment and QA for R6 remain unverified. |
+
+The exact Teacher create route uses the wide Gate B preset and R1–R5 gutters. The compact header has one **Back to assessments** link. **Assessment details** and **Assessment settings** group the existing fields in a responsive layout with one **Create draft** action. Edit, numeric View Assessment, Assignment, Results, unrelated routes, and non-Teacher layouts keep their existing widths and workspace defaults.
+
+#### Creation fields, offerings, and validation
+
+- **Details.** A title of up to 200 characters and an active Subject by grade are required. Description and instructions are optional. The form trims text and derives subject and grade from the selected offering. The payload sends the numeric offering ID. Create checks that the selected ID is in the loaded offering list, and the server validates active-offering eligibility and supplies the canonical subject and grade.
+- **Settings.** Blank duration serializes as untimed. Supplied duration must be a whole number from 1 through 600 minutes. Randomization defaults off, result release defaults to immediate, and correct-answer review defaults to after closing. Page-leave tracking remains configurable in the Draft editor. The creation contract has no assessment-level attempt allowance.
+- **Reference data and feedback.** The existing authenticated active-offering endpoint retains separate loading, empty, failure, retry, and denied states. Explicit labels, required semantics, invalid states, helper and error associations, a focusable summary, and pending announcements support the existing validation. Errors for derived subject or grade are associated with the offering selector. Recoverable failures preserve inputs within the same authorized context.
+
+#### Authorization, submission, and recovery
+
+The workspace page remains Teacher-only. The existing authenticated POST at `/api/assessments` forwards to the backend, where Teachers and Admins retain API permission and server-side validation assigns ownership and Draft status. The established Draft → Published → Closed → Archived lifecycle is preserved. Publication, question generation, and other lifecycle actions remain in their existing workflows.
+
+The form is keyed by the signed-in Teacher ID. Account and role changes exclude the previous form and offerings during render, and logout or authorization loss removes the authorized form. Unmount aborts outstanding requests. Context and request guards keep late reads and creations from repopulating fields, showing another Teacher's errors, or opening another owner's editor. Server-side authorization and ownership remain authoritative.
+
+A synchronous lock is set before dispatch. Pending controls and announcements supplement it, blocking overlapping clicks or Enter submissions in the current form. Navigation requires a parsed HTTP 201 with a positive safe-integer ID, Draft status, and matching owner. The lock stays held as successful creation opens `/workspace/assessments/[assessmentId]/edit?created=1`. Recoverable failures release the lock and preserve input.
+
+Transport failure, server failure, or unexpected success can leave creation unconfirmed. The form retains inputs and directs the Teacher to check Assessments before retrying. **Back to assessments** remains available and unconfirmed outcomes never open the editor. The form performs no automatic retry of an uncertain mutation. The BFF retains its existing authentication refresh and replay following an explicit upstream 401. An aborted request can still have persisted server-side. The submission lock protects the current form, and server-side idempotency remains outside this checkpoint.
+
+#### Shared form and exact implementation scope
+
+The shared form's Edit branch retains its field order, controlled and legacy values, required and optional semantics, editable page-leave tracking, and save behavior. The frontend client recognizes existing `result_release_mode` and `randomize_delivery_order` errors for Create. The type adjustment describes the error fields. Payloads, response parsers, and error allowlists for Edit and other operations retain their existing contracts.
+
+1. `frontend/src/components/assessments/assessment-create-page.tsx`
+2. `frontend/src/components/assessments/assessment-create-page.test.tsx`
+3. `frontend/src/components/assessments/assessment-metadata-form.tsx`
+4. `frontend/src/components/assessments/assessment-metadata-form.test.tsx`
+5. `frontend/src/components/workspace/workspace-shell.tsx`
+6. `frontend/src/components/workspace/workspace-shell.test.tsx`
+7. `frontend/src/lib/assessments/client.ts`
+8. `frontend/src/lib/assessments/client-lifecycle.test.ts`
+9. `frontend/src/lib/assessments/types.ts`
+
+Backend code, permissions, persistence, database models, dependency manifests, unrelated interfaces, and R1–R5 retain their existing implementation.
+
+#### Implementation verification, owner acceptance, and independent review
+
+- **Automated implementation verification.** The initial eight suites ran 280 cases, with 264 passes and 16 failures. Label and helper-text regressions were corrected while preserving required-field assertions. TypeScript also identified a misplaced offering check and settings-error typing issues, which were corrected. The final run passed **296 unique tests across nine suites**. The additional 16-case client lifecycle suite contained one new Create payload and settings-error test. Final TypeScript, targeted ESLint, scoped `git diff --check`, isolated build, and synthetic HTTP verification passed.
+- **Duplicate-submission integration.** A separate check rendered the actual Create form with its real assessment client against the loopback BFF. Two submit events produced one POST and one fictional Draft. A mocked router received the existing editor destination. This verified form and BFF behavior in isolation. Full rendered navigation remains open.
+- **Owner acceptance and sampled Edge evidence.** The owner accepted the interface visually and functionally. Implementation sampling covered Assessments List entry, matching gutters, field grouping, desktop light and dark themes, and 100% and 125% zoom. Edge detected user input twice, so browser interaction stopped. DOM and synthetic HTTP checks covered validation, pending state, retained inputs, and editor handoff.
+- **Independent technical review.** The reviewer inspected all nine files, route isolation, R1–R5 preservation, fields and offerings, payload and response guards, submission locking, uncertain outcomes, identity changes and late responses, server authorization, shared Edit and client compatibility, accessibility semantics, and initial test corrections. The reviewer reconciled the counts and inspected the integration harness. **14 targeted tests across three suites passed**, overlapping the 296 implementation passes. Scoped whitespace passed, the preview login returned HTTP 200, and all nine source files matched the running preview byte-for-byte. The review found no confirmed defect requiring remediation. Verdict `READY FOR OWNER R6 GIT CHECKPOINT AUTHORIZATION`.
+
+The temporary synthetic preview ran at `http://127.0.0.1:3319/workspace/assessments/new`. Fixtures and fictional mutation state lived outside the repository. Signing out and back in reset the account's scenario.
+
+| Synthetic account | Scenario |
+| --- | --- |
+| `preview-multi` | Standard creation and existing editor destination |
+| `preview-create-slow` | Delayed creation |
+| `preview-create-field` | First valid submission returns field errors |
+| `preview-create-failure` | Fictional Draft saved, confirmation lost |
+| `preview-create-loading` | Delayed offerings |
+| `preview-create-reference-error` | First offering load fails, then retry succeeds |
+| `preview-create-empty` | Empty offerings |
+| `preview-create-denied` | Offering read denied |
+| `preview-create-forbidden` | Draft creation denied |
+
+#### Known limitations and outstanding verification
+
+R6 mobile and full rendered submission and recovery, R5 and R6 rendered keyboard focus, precise geometry and overflow, actual screen readers, wider browser coverage, Firefox text-only scaling, physical touch, mobile virtual keyboards, live production fonts, rendered hover and combined hover/focus contrast, and applicable browser-native fragment navigation remain open.
+
+Parent print preview and authorized non-production PDF export, Vitest worker and timeout reliability, relevant PostgreSQL verification, SMTP delivery, and Gemini inference remain open. The native skill-menu clipping limitation remains recorded in §12.60. Exact historical Gate C source parity remains unverified.
+
+#### Complete Interface Coverage Gate
+
+R1–R5 are complete and documented. R6 is implemented, owner-accepted, independently technically cleared, committed, and pushed. The owner-controlled documentation Git checkpoint is in progress. R6 covers Create Assessment and its existing Draft creation workflow.
+
+Separate coverage remains open for Edit Assessment shell and metadata, Question Editor and all five supported types, Review and Publish, Question Bank and its integration, AI generation and its integration, assignment management, Assessment Results and individual results, grading and review queues, recommendation review, Teacher Parent report decisions, remaining operational workspaces, all role dashboards, shared forms and account interfaces, Import Users, Student examination and results, Parent reports, shared navigation and notifications, dialogs and meaningful workflow states, complete interface reconciliation, and final system QA. The original 22-area Phase 2 roadmap and outstanding functional requirements remain in force. R7-A and all later R7 work await separate owner authorization under §14.1.
+
 ---
 
 ## 13. Work Currently in Progress
@@ -4464,7 +4547,7 @@ Separate coverage remains open for Create Assessment, Edit Assessment, question 
 
 #### Current state
 
-R0 and R0-R1 planning are complete. R1 My Classes, R2 Teacher Class Roster, R3 Class Assessment Performance, and R4 Teacher Assessments List are complete and documented in Sections 12.58–12.61. R5 View Assessment is implemented, accepted, independently cleared, committed, and pushed. The R5 documentation Git checkpoint is pending. [Section 12.62](#1262-r5--view-assessment-reconstruction) records the Complete Interface Coverage Gate.
+R0 and R0-R1 planning are complete. R1 My Classes, R2 Teacher Class Roster, R3 Class Assessment Performance, R4 Teacher Assessments List, and R5 View Assessment are complete and documented in Sections 12.58–12.62. R6 Teacher Create Assessment is implemented, owner-accepted, independently cleared, committed, and pushed. The R6 documentation Git checkpoint is pending. [Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records the Complete Interface Coverage Gate.
 
 Phase 2 Areas 2 and 6 retain their bounded completion records in Sections 12.51–12.56. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 retain their recorded milestones. Phase 2 reconciliation identifies remaining work beyond those milestones.
 
@@ -4500,7 +4583,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Outstanding functional scope.** Preserve the R0-R1 findings on the mobile drawer and tablet navigation, history-preserving enrollment transfers and withdrawal, Student connection-state feedback, untimed assessment start-flow clarification, broader Question Bank type support, Area 14 Explainable AI scope approval, and Recent Activity event coverage. Other open items include confirming the intended assignment auto-close semantics, any expectation of independent shuffle options, and area-specific verification gaps. The later provider policy in Section 12.57, deferred and removed features, and existing security boundaries govern future work. Each functional change requires its own authorization.
 
-**Next recommended UI checkpoint.** R6 — Create Assessment Reconstruction at `/workspace/assessments/new` awaits separate owner authorization after the R5 documentation checkpoint. Use the recovered source to establish supported fields, validation, request contracts, and navigation. The proposed direction is Details and Settings first, then the existing Draft editing workflow. Scope a compact operational header, consistent width, readable required fields and field-specific validation, responsive and accessible layout, existing Draft creation and pending safeguards, and retention of entered information after recoverable failures. Edit Assessment, Question Editor, Review and Publish, Question Bank, and AI generation remain separate checkpoints. [Section 12.62](#1262-r5--view-assessment-reconstruction) records R5 scope and verification.
+**Next recommended UI checkpoint.** R7-A — Edit Assessment Shell and Metadata Reconstruction at `/workspace/assessments/[assessmentId]/edit` awaits separate owner authorization after the R6 documentation checkpoint. Proposed scope includes the existing editor shell and exact Teacher workspace width, compact saved identity and lifecycle context, existing navigation and section hierarchy, Details and Settings, metadata validation and saving, saved and unsaved state protection, authorization and lifecycle restrictions, and responsive, accessible metadata editing. Preserve the existing question, publication, Question Bank, and AI workflows during R7-A. [Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records R6 scope and verification.
+
+Proposed later checkpoints are **R7-B — Question Editor**, **R7-C — Review and Publish**, **R7-D — Question Bank Integration**, and **R7-E — AI Generation Integration**. These are planning boundaries. Inspect the recovered editor before authorizing each implementation to establish what its existing architecture supports. Preserve the current workflow and navigation unless verified scope requires a change. All R7 work awaits separate owner authorization.
 
 #### Historical roadmap through Section 12.39
 
@@ -5638,7 +5723,7 @@ Future deployment must add:
 
 ## 20. Testing Status
 
-See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for recovery, security remediation, and the local Vitest thread/fork split. [Section 12.62](#1262-r5--view-assessment-reconstruction) records 273 unique focused R5 passes and seven overlapping independent passes. The milestone results below belong to their recorded checkpoints.
+See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for recovery, security remediation, and the local Vitest thread/fork split. [Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records 296 unique focused R6 passes, 14 overlapping independent passes, and the separate duplicate-submission integration check. The milestone results below belong to their recorded checkpoints.
 
 ### 20.1 Tests already passed
 
@@ -6029,7 +6114,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest verified source checkpoint on `main` is the committed and pushed R5 View Assessment reconstruction at `be27d81ccd5de83767c864fcd09d0a0f0282f003`. [Section 12.62](#1262-r5--view-assessment-reconstruction) records owner acceptance and independent clearance. Sections 12.58–12.61 retain R1–R4.
+The latest verified source checkpoint on `main` is the committed and pushed R6 Teacher Create Assessment reconstruction at `d7048c9be48d1a3907d98d64a8dc0414553411f3`. [Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records owner acceptance and independent clearance. Sections 12.58–12.62 retain R1–R5.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -6179,7 +6264,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The R5 handoff is ready for the owner-controlled documentation checkpoint. [Section 12.62](#1262-r5--view-assessment-reconstruction) records the completed detail implementation. R6 awaits separate authorization.
+The R6 handoff is ready for the owner-controlled documentation checkpoint. [Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records the completed Create workflow. R7-A awaits separate authorization.
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -6189,7 +6274,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Complete the owner-controlled R5 documentation Git checkpoint. [Section 14.1](#141-current-phase-2-status-and-next-task) records the proposed Create Assessment checkpoint at `/workspace/assessments/new`, pending separate owner authorization.
+Complete the owner-controlled R6 documentation Git checkpoint. [Section 14.1](#141-current-phase-2-status-and-next-task) records the proposed editor shell and metadata checkpoint at `/workspace/assessments/[assessmentId]/edit`, pending separate owner authorization.
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6234,7 +6319,7 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 
 ### 22.6 Which commands must be executed now?
 
-Confirm the R5 implementation SHA and review this handoff diff for the owner-controlled documentation checkpoint. [Section 12.62](#1262-r5--view-assessment-reconstruction) records the R5 evidence. [Section 14.1](#141-current-phase-2-status-and-next-task) records the R6 proposal and authorization boundary.
+Confirm the R6 implementation SHA and review this handoff diff for the owner-controlled documentation checkpoint. [Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records the R6 evidence. [Section 14.1](#141-current-phase-2-status-and-next-task) records the R7-A proposal and authorization boundary.
 
 ```cmd
 cd /d C:\Users\ADMIN\Projects\SkillTrack
@@ -6333,7 +6418,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.62, 14.1, and 18. Sections 12.57–12.61 preserve recovery, provider policy, and the completed R1–R4 checkpoints. The prompt below preserves earlier implementation evidence and its original checkpoint assumptions.
+For a new session, begin with Sections 12.63, 14.1, and 18. Sections 12.57–12.62 preserve recovery, provider policy, and completed R1–R5. The prompt below preserves earlier implementation evidence and its original checkpoint assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -6681,7 +6766,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-[Section 12.62](#1262-r5--view-assessment-reconstruction) records the current R5 source checkpoint and remaining interface coverage. Sections 12.58–12.61 cover R1–R4. Section 12.57 preserves recovery and provider policy. [Section 14.1](#141-current-phase-2-status-and-next-task) records the reconciled roadmap and proposed R6 scope.
+[Section 12.63](#1263-r6--teacher-create-assessment-reconstruction) records the current R6 source checkpoint and remaining interface coverage. Sections 12.58–12.62 cover R1–R5. Section 12.57 preserves recovery and provider policy. [Section 14.1](#141-current-phase-2-status-and-next-task) records the reconciled roadmap and proposed R7 subdivision.
 
 #### Historical quick-reference status through Section 12.39
 
@@ -6769,7 +6854,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Complete the owner-controlled R5 documentation Git checkpoint. R6 — Create Assessment at `/workspace/assessments/new` awaits separate owner authorization under §14.1. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
+Complete the owner-controlled R6 documentation Git checkpoint. R7-A — Edit Assessment Shell and Metadata at `/workspace/assessments/[assessmentId]/edit` awaits separate owner authorization under §14.1. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
