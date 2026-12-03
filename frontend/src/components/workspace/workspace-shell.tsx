@@ -291,6 +291,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   ].includes(pathname) || (
     user.role === "TEACHER" && (
       pathname === "/workspace/my-classes" || pathname === "/workspace/assessments" ||
+      pathname === "/workspace/assessments/new" ||
       parsePositiveResourceId(assessmentDetailId) !== null ||
       Number.isSafeInteger(Number(rosterClassId ?? performanceClassId))
     )

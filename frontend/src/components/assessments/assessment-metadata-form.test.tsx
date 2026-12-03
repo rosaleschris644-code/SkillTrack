@@ -83,7 +83,8 @@ describe("AssessmentMetadataForm curriculum mutation payloads", () => {
     expect(await screen.findByRole("combobox", { name: "Subject by grade" })).toBeRequired();
     expect(screen.getByText("Subject and grade level come from the selected subject by grade.")).toBeInTheDocument();
     if (mode === "create") {
-      expect(screen.getByText("Select a subject by grade to see its subject and grade level.")).toBeInTheDocument();
+      expect(screen.getByText("Title and Subject by grade are required.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Title")).toBeRequired();
     }
     expect(screen.queryByText(/selected offering|Select an offering/)).not.toBeInTheDocument();
   });

@@ -1,38 +1,43 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
 
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
-import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { useAuth } from "@/components/auth/use-auth";
+import { buttonVariants } from "@/components/ui/button";
+import { OperationalPage } from "@/components/workspace/operational-page";
 
 export function AssessmentCreatePage() {
   const router = useRouter();
+  const { status, user, isLoggingOut } = useAuth();
+
+  if (status !== "authenticated" || user?.role !== "TEACHER" || isLoggingOut) return null;
 
   return (
-    <AssessmentPageShell
-      eyebrow="New assessment draft"
-      title="Create assessment details"
-      description="Start with the assessment metadata. SkillTrack will assign ownership and keep the new assessment in Draft status."
-      backHref="/workspace/assessments"
-      backLabel="Back to assessments"
+    <OperationalPage
+      headingId="create-assessment-heading"
+      title="Create assessment"
+      description="Set up the assessment, then add questions in the draft editor."
+      actions={
+        <Link
+          href="/workspace/assessments"
+          className={buttonVariants({ variant: "outline", className: "max-sm:min-h-touch" })}
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          Back to assessments
+        </Link>
+      }
     >
-      <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
-        <h2 className="text-xl font-semibold text-foreground">Assessment details</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Title and a subject by grade are required. Questions and choices
-          are not part of this form.
-        </p>
-        <div className="mt-6">
-          <AssessmentMetadataForm
-            mode="create"
-            onSaved={(assessment) => {
-              router.replace(
-                `/workspace/assessments/${assessment.id}/edit?created=1`,
-              );
-            }}
-          />
-        </div>
-      </section>
-    </AssessmentPageShell>
+      <AssessmentMetadataForm
+        key={user.id}
+        mode="create"
+        creationOwnerId={user.id}
+        onSaved={(assessment) => {
+          router.replace(`/workspace/assessments/${assessment.id}/edit?created=1`);
+        }}
+      />
+    </OperationalPage>
   );
 }

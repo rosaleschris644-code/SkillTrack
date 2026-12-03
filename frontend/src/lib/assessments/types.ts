@@ -57,7 +57,7 @@ export interface AssessmentCreateMetadataInput {
   randomize_delivery_order?: boolean;
 }
 
-export type AssessmentMetadataField = keyof AssessmentMetadataInput;
+export type AssessmentMetadataField = keyof AssessmentMetadataInput | "result_release_mode";
 
 export type AssessmentFieldErrors = Partial<
   Record<AssessmentMetadataField, string>

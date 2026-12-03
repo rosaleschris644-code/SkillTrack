@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   closeAssessment,
   archiveAssessment,
+  createAssessment,
   loadManagedAssessments,
   releaseAssessmentResults,
 } from "@/lib/assessments/client";
@@ -12,6 +13,39 @@ afterEach(() => {
 });
 
 describe("assessment lifecycle client", () => {
+  it("posts the creation payload unchanged and recognizes settings field errors", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      result_release_mode: ["Choose a release policy."],
+      randomize_delivery_order: ["Choose a delivery setting."],
+    }, { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = {
+      title: "Draft assessment",
+      description: "",
+      instructions: "",
+      duration_minutes: null,
+      curriculum_subject: 17,
+      result_release_mode: "MANUAL" as const,
+      randomize_delivery_order: true,
+    };
+    const signal = new AbortController().signal;
+    await expect(createAssessment(payload, signal)).resolves.toEqual({
+      ok: false,
+      status: 400,
+      fieldErrors: {
+        result_release_mode: "Choose a release policy.",
+        randomize_delivery_order: "Choose a delivery setting.",
+      },
+      nonFieldError: null,
+    });
+    expect(fetchMock).toHaveBeenCalledWith("/api/assessments", expect.objectContaining({
+      method: "POST",
+      credentials: "same-origin",
+      signal,
+      body: JSON.stringify(payload),
+    }));
+  });
+
   it("loads the dedicated managed-assessment list", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       Response.json([

@@ -121,6 +121,11 @@ const METADATA_FIELDS = new Set<AssessmentMetadataField>([
   "duration_minutes",
   "curriculum_subject",
 ]);
+const CREATE_METADATA_FIELDS = new Set<AssessmentMetadataField>([
+  ...METADATA_FIELDS,
+  "result_release_mode",
+  "randomize_delivery_order",
+]);
 
 export type AssessmentClientResult<T> =
   | { ok: true; status: number; data: T }
@@ -560,7 +565,7 @@ export function createAssessment(
     method: "POST",
     body: metadata,
     signal,
-    errorFields: METADATA_FIELDS,
+    errorFields: CREATE_METADATA_FIELDS,
   });
 }
 
