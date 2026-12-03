@@ -11,12 +11,13 @@ export function AssessmentListPage() {
   return (
     <OperationalPage
       title="Assessments"
-      description="Create, assign, and review assessments."
+      headingId="teacher-assessments-heading"
+      description="Manage drafts, assignments, and results for your assessments."
       actions={
         <Link
           id="assessment-list-primary-create"
           href="/workspace/assessments/new"
-          className={buttonVariants()}
+          className={buttonVariants({ className: "max-sm:min-h-touch" })}
         >
           <FilePlus2 aria-hidden="true" className="size-4" />
           Create assessment

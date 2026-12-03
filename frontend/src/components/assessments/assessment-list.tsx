@@ -6,7 +6,6 @@ import {
   CircleCheck,
   ClipboardList,
   CopyPlus,
-  FilePlus2,
   Ellipsis,
   Eye,
   LineChart,
@@ -70,7 +69,7 @@ function isAuthorizationFailure(status: number): boolean {
 function listError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
-    return "Assessment authoring is available only to teachers and administrators.";
+    return "You do not have permission to view these assessments.";
   }
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
@@ -167,12 +166,11 @@ function assessmentMatchesView(
     .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
 }
 
-const PRIMARY_ACTION_CLASS = buttonVariants();
-const MENU_ITEM_CLASS = "min-h-10 cursor-pointer gap-2 px-3 py-2";
-// Keep headers and rows aligned; laptop layouts remain stacked beside the sidebar.
-// Fit all six columns in the records surface, after sidebar and page padding.
+const PRIMARY_ACTION_CLASS = buttonVariants({ className: "max-sm:min-h-touch" });
+const MENU_ITEM_CLASS = "min-h-10 cursor-pointer gap-2 px-3 py-2 max-sm:min-h-touch pointer-coarse:min-h-touch";
+// Size the action group before distributing the remaining width to metadata.
 const ASSESSMENT_GRID_COLUMNS =
-  "@min-[60rem]/assessment-records:grid-cols-[minmax(0,1.85fr)_minmax(0,1.1fr)_minmax(0,.65fr)_minmax(0,.8fr)_minmax(0,1.05fr)_minmax(0,1.65fr)]";
+  "@min-[57rem]/assessment-records:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(6rem,.65fr)_minmax(0,1fr)_16rem]";
 
 type AssessmentFilter =
   | "CURRENT"
@@ -183,16 +181,15 @@ type AssessmentFilter =
 
 function AssessmentListSkeleton() {
   return (
-    <div role="status" aria-live="polite" className="space-y-4">
-      <span className="sr-only">Loading assessments.</span>
+    <div role="status" aria-live="polite" className="op-surface divide-y divide-border">
+      <p className="px-4 py-3 text-sm text-muted-foreground">Loading assessments.</p>
       {[0, 1, 2].map((item) => (
         <div
           key={item}
-          className="rounded-2xl border border-sky-100 bg-card p-5 dark:border-sky-900/40"
+          className="space-y-2 px-4 py-3"
         >
-          <Skeleton className="h-5 w-2/3 bg-sky-100 dark:bg-sky-900/30" />
-          <Skeleton className="mt-3 h-4 w-1/3" />
-          <Skeleton className="mt-6 h-10 w-full" />
+          <Skeleton className="h-4 w-full max-w-64" />
+          <Skeleton className="h-3 w-1/3 max-w-36" />
         </div>
       ))}
     </div>
@@ -259,9 +256,9 @@ function AssessmentCard({
       <article
         role="row"
         data-assessment-row
-        className={`op-row grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b px-3 py-3 sm:px-4 @min-[60rem]/assessment-records:items-center @min-[60rem]/assessment-records:gap-3 ${ASSESSMENT_GRID_COLUMNS}`}
+        className={`op-row grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b px-3 py-3 sm:px-4 @min-[34rem]/assessment-records:grid-cols-4 @min-[57rem]/assessment-records:items-center @min-[57rem]/assessment-records:gap-3 ${ASSESSMENT_GRID_COLUMNS}`}
       >
-        <div role="cell" className="col-span-full min-w-0 @min-[60rem]/assessment-records:col-span-1">
+        <div role="cell" className="col-span-full min-w-0 @min-[57rem]/assessment-records:col-span-1">
           <h3 className="break-words text-base font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
             {assessment.title}
           </h3>
@@ -289,7 +286,7 @@ function AssessmentCard({
           ) : null}
         </div>
         <div role="cell" className="min-w-0 text-sm text-foreground">
-          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[60rem]/assessment-records:hidden">
+          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[57rem]/assessment-records:hidden">
             Subject
           </span>
           <span className="break-words [overflow-wrap:anywhere]">
@@ -297,7 +294,7 @@ function AssessmentCard({
           </span>
         </div>
         <div role="cell" className="min-w-0 text-sm text-foreground">
-          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[60rem]/assessment-records:hidden">
+          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[57rem]/assessment-records:hidden">
             Grade
           </span>
           <span className="break-words [overflow-wrap:anywhere]">
@@ -305,29 +302,30 @@ function AssessmentCard({
           </span>
         </div>
         <div role="cell" className="min-w-0">
-          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[60rem]/assessment-records:hidden">
+          <span className="mr-2 text-xs font-medium text-muted-foreground @min-[57rem]/assessment-records:hidden">
             Status
           </span>
           <AssessmentStatusBadge status={assessment.status} />
         </div>
         <div role="cell" className="min-w-0 break-words text-sm text-muted-foreground">
-          <span className="mr-2 text-xs font-medium @min-[60rem]/assessment-records:hidden">
+          <span className="mr-2 text-xs font-medium @min-[57rem]/assessment-records:hidden">
             Updated
           </span>
           <time dateTime={assessment.updated_at}>
             {formatUpdatedAt(assessment.updated_at)}
           </time>
         </div>
-        <div role="cell" className="col-span-full min-w-0 @min-[60rem]/assessment-records:col-span-1">
+        <div role="cell" className="col-span-full min-w-0 @min-[57rem]/assessment-records:col-span-1">
           <div
             role="group"
             aria-label={`Actions for ${assessment.title}`}
-            className="op-actions @min-[60rem]/assessment-records:justify-end"
+            className="op-actions @min-[57rem]/assessment-records:justify-end"
           >
             {assessment.status === "DRAFT" ? (
               <Link
                 id={`assessment-${assessment.id}-edit`}
                 href={`/workspace/assessments/${assessment.id}/edit`}
+                aria-label={`Edit ${assessment.title}`}
                 aria-disabled={editDisabled || undefined}
                 tabIndex={editDisabled ? -1 : undefined}
                 onClick={(event) => {
@@ -344,6 +342,7 @@ function AssessmentCard({
               <Link
                 id={`assessment-${assessment.id}-manage`}
                 href={`/workspace/assessments/assign/${assessment.id}`}
+                aria-label={`Manage assignments for ${assessment.title}`}
                 className={PRIMARY_ACTION_CLASS}
               >
                 <ClipboardList aria-hidden="true" className="size-4" />
@@ -353,6 +352,7 @@ function AssessmentCard({
               <Link
                 id={`assessment-${assessment.id}-primary`}
                 href={`/workspace/assessments/assign/${assessment.id}/results`}
+                aria-label={`Review results for ${assessment.title}`}
                 className={PRIMARY_ACTION_CLASS}
               >
                 <LineChart aria-hidden="true" className="size-4" />
@@ -370,13 +370,13 @@ function AssessmentCard({
                     size="icon"
                     disabled={removeDisabled}
                     aria-label={`More actions for ${assessment.title}`}
-                    className="size-10 rounded-lg"
+                    className="max-sm:size-touch"
                   />
                 }
               >
                 <Ellipsis aria-hidden="true" className="size-4" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 p-2">
+              <DropdownMenuContent align="end" className="w-[min(14rem,calc(100vw-2rem))] p-2">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>Assessment actions</DropdownMenuLabel>
                   {assessment.status !== "DRAFT" ? (
@@ -385,6 +385,7 @@ function AssessmentCard({
                         <Link href={`/workspace/assessments/${assessment.id}`} />
                       }
                       className={MENU_ITEM_CLASS}
+                      aria-label={`View assessment ${assessment.title}`}
                     >
                       <Eye aria-hidden="true" className="size-4" />
                       View assessment
@@ -398,6 +399,7 @@ function AssessmentCard({
                         />
                       }
                       className={MENU_ITEM_CLASS}
+                      aria-label={`Review results for ${assessment.title}`}
                     >
                       <LineChart aria-hidden="true" className="size-4" />
                       Review results
@@ -412,6 +414,7 @@ function AssessmentCard({
                         />
                       }
                       className={MENU_ITEM_CLASS}
+                      aria-label={`View assignments for ${assessment.title}`}
                     >
                       <ClipboardList aria-hidden="true" className="size-4" />
                       View assignments
@@ -478,7 +481,7 @@ function AssessmentCard({
                         disabled={removeDisabled || confirmationOpen}
                         onClick={onStartRemoval}
                         className={MENU_ITEM_CLASS}
-                        aria-label={`Remove assessment ${assessment.title}`}
+                        aria-label={`Remove draft ${assessment.title}`}
                       >
                         <Trash2 aria-hidden="true" className="size-4" />
                         Remove draft
@@ -496,7 +499,7 @@ function AssessmentCard({
       archiveConfirmationOpen ||
       releaseConfirmationOpen ? (
         <div role="row">
-          <div role="cell" className="px-4 pb-4">
+          <div role="cell" aria-colspan={6} className="px-4 pb-4">
         {confirmationOpen ? (
           <div
             role="group"
@@ -565,10 +568,10 @@ function AssessmentCard({
             aria-labelledby={`assessment-${assessment.id}-close-heading`}
             aria-describedby={`assessment-${assessment.id}-close-description`}
             aria-busy={closePending}
-            className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
+            className="mt-3 rounded-panel border border-border bg-muted/35 p-4"
           >
             <div className="flex min-w-0 items-start gap-3">
-              <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
                 <h3
                   id={`assessment-${assessment.id}-close-heading`}
@@ -592,7 +595,7 @@ function AssessmentCard({
                 variant="outline"
                 disabled={closePending}
                 onClick={onCancelClose}
-                className="h-11 rounded-control border-amber-300 bg-white text-amber-950 hover:bg-amber-100 sm:w-auto dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
+                className="max-sm:min-h-touch"
               >
                 Cancel
               </Button>
@@ -601,7 +604,7 @@ function AssessmentCard({
                 type="button"
                 disabled={closePending}
                 onClick={onConfirmClose}
-                className="h-11 rounded-control bg-amber-700 px-4 text-white hover:bg-amber-800 sm:w-auto dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
+                className="max-sm:min-h-touch"
               >
                 {closePending ? (
                   <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -614,17 +617,17 @@ function AssessmentCard({
           </div>
         ) : null}
         {archiveConfirmationOpen ? (
-          <div role="group" aria-labelledby={`assessment-${assessment.id}-archive-heading`} aria-describedby={`assessment-${assessment.id}-archive-description`} aria-busy={archivePending} className="col-span-full mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100">
+          <div role="group" aria-labelledby={`assessment-${assessment.id}-archive-heading`} aria-describedby={`assessment-${assessment.id}-archive-description`} aria-busy={archivePending} className="mt-3 rounded-panel border border-border bg-muted/35 p-4">
             <div className="flex min-w-0 items-start gap-3">
-              <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <Archive aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
                 <h3 id={`assessment-${assessment.id}-archive-heading`} className="break-words font-semibold [overflow-wrap:anywhere]">Archive &ldquo;{assessment.title}&rdquo;?</h3>
                 <p id={`assessment-${assessment.id}-archive-description`} className="mt-1 text-sm leading-6">This finalizes the assessment as a historical record. Submitted students keep their results and approved recommendations remain available. No new assignments, submissions, or recommendation review will be possible, and this assessment cannot be reopened in this version.</p>
               </div>
             </div>
             <div className="op-actions mt-4">
-              <Button type="button" variant="outline" disabled={archivePending} onClick={onCancelArchive} className="h-11 rounded-control sm:w-auto">Cancel</Button>
-              <Button id={`assessment-${assessment.id}-confirm-archive`} type="button" disabled={archivePending} onClick={onConfirmArchive} className="h-11 rounded-control bg-slate-800 px-4 text-white hover:bg-slate-900 sm:w-auto dark:bg-slate-200 dark:text-slate-950">
+              <Button type="button" variant="outline" disabled={archivePending} onClick={onCancelArchive} className="max-sm:min-h-touch">Cancel</Button>
+              <Button id={`assessment-${assessment.id}-confirm-archive`} type="button" disabled={archivePending} onClick={onConfirmArchive} className="max-sm:min-h-touch">
                 {archivePending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Archive aria-hidden="true" className="size-4" />}
                 {archivePending ? "Archiving assessment..." : "Confirm archive"}
               </Button>
@@ -1200,7 +1203,10 @@ export function AssessmentList() {
         setActiveArchiveId(null);
         archiveGuardRef.current = null;
         if (isAuthorizationFailure(result.status)) showListAuthorizationFailure(result.status);
-        else showOperationError(result.error?.detail ?? archiveError(result.status));
+        else {
+          showOperationError(result.error?.detail ?? archiveError(result.status));
+          focusTargetRef.current = "assessment-list-operation-error";
+        }
         return;
       }
       const authoritative = await loadAuthoritativeList(controller);
@@ -1227,6 +1233,7 @@ export function AssessmentList() {
         setActiveArchiveId(null);
         archiveGuardRef.current = null;
         showOperationError(archiveError(0));
+        focusTargetRef.current = "assessment-list-operation-error";
       }
     } finally {
       endOperation(controller);
@@ -1481,14 +1488,13 @@ export function AssessmentList() {
         role="alert"
         tabIndex={-1}
         aria-busy={pendingOperation === "reload"}
-        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+        className="op-surface border-destructive/30 p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <h2 className="text-lg font-semibold">Assessments unavailable</h2>
-        <p className="mt-2 text-sm leading-6">{error}</p>
+        <h2 className="text-base font-semibold">Assessments unavailable</h2>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">{error}</p>
         <Button
           type="button"
           variant="outline"
-          size="lg"
           disabled={pendingOperation !== null}
           onClick={() => {
             if (uncertainRemovalRef.current) {
@@ -1499,7 +1505,7 @@ export function AssessmentList() {
             setError(null);
             setRequestVersion((value) => value + 1);
           }}
-          className="mt-5 h-11 rounded-xl border-red-200 bg-white px-4 text-red-900 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
+          className="mt-3 max-sm:min-h-touch"
         >
           {pendingOperation === "reload" ? (
             <LoaderCircle
@@ -1539,24 +1545,14 @@ export function AssessmentList() {
     return (
       <div className="space-y-4">
         {hasOperationFeedback ? operationFeedback : null}
-        <section className="rounded-2xl border border-dashed border-sky-300 bg-card px-6 py-12 text-center dark:border-sky-800/60">
-          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
-            <FilePlus2 aria-hidden="true" className="size-6" />
-          </span>
-          <h2 className="mt-5 text-xl font-semibold text-foreground sm:text-2xl">
+        <section className="op-surface p-4">
+          <h2 className="text-base font-semibold text-foreground">
             Create your first assessment.
           </h2>
-          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
+          <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">
             Start with the assessment details, then add questions and answer
             choices before publishing.
           </p>
-          <Link
-            href="/workspace/assessments/new"
-            className={buttonVariants({ size: "lg", className: "mt-6" })}
-          >
-            <FilePlus2 aria-hidden="true" className="size-4" />
-            Create assessment
-          </Link>
         </section>
       </div>
     );
@@ -1592,6 +1588,8 @@ export function AssessmentList() {
     { value: "CLOSED", label: "Closed" },
     { value: "ARCHIVED", label: "Archived" },
   ];
+  const viewTitle = `${filters.find((filter) => filter.value === activeFilter)?.label ?? "All"} assessments`;
+  const collectionEmpty = counts[activeFilter] === 0;
 
   function renderAssessmentRow(assessment: AssessmentListItem) {
     const confirmationOpen = activeRemoval?.id === assessment.id;
@@ -1654,17 +1652,14 @@ export function AssessmentList() {
   }
 
   return (
-    <section aria-labelledby="assessments-heading" className="op-surface">
-      <h2 id="assessments-heading" className="sr-only">
-        Your assessments
-      </h2>
+    <section aria-labelledby="assessments-heading" className="op-surface min-w-0">
       <div
         role="group"
         aria-label="Assessment list controls"
         className="space-y-3 border-b border-border p-3 sm:p-4"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-          <label className="relative block min-w-0 flex-1 basis-64">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <label className="relative block min-w-0 max-w-lg flex-1 basis-64">
             <span className="sr-only">Search assessments</span>
             <Search
               aria-hidden="true"
@@ -1678,10 +1673,10 @@ export function AssessmentList() {
                 if (!viewControlsDisabled) setSearchQuery(event.target.value);
               }}
               placeholder="Title, subject, or grade"
-              className="h-11 pl-10"
+              className="h-auto min-h-control pl-10 max-sm:min-h-touch pointer-coarse:min-h-touch"
             />
           </label>
-          <p className="max-w-full text-sm text-muted-foreground tabular-nums">
+          <p aria-live="polite" aria-atomic="true" className="max-w-full text-sm text-muted-foreground tabular-nums">
             {filteredAssessments.length} of {items.length} {items.length === 1 ? "assessment" : "assessments"} shown
           </p>
         </div>
@@ -1700,7 +1695,7 @@ export function AssessmentList() {
               onClick={() => {
                 if (!viewControlsDisabled) setActiveFilter(filter.value);
               }}
-              className="h-auto min-h-control max-w-full rounded-lg px-3 py-1.5 whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-touch"
+              className="h-auto min-h-control max-w-full rounded-control px-3 py-1.5 whitespace-normal [overflow-wrap:anywhere] max-sm:min-h-touch pointer-coarse:min-h-touch"
             >
               {filter.label}
               <span
@@ -1719,13 +1714,16 @@ export function AssessmentList() {
       {hasOperationFeedback ? (
         <div className="mt-4">{operationFeedback}</div>
       ) : null}
+      <h2 id="assessments-heading" className="border-b border-border px-3 py-3 text-base font-semibold sm:px-4">
+        {viewTitle}
+      </h2>
       {filteredAssessments.length > 0 ? (
         <div
           role="table"
-          aria-label={`${filters.find((filter) => filter.value === activeFilter)?.label ?? "Assessment"} assessments`}
+          aria-label={viewTitle}
           className="@container/assessment-records min-w-0 [&>div:last-child>article]:border-b-0"
         >
-          <div role="rowgroup" className="op-table-head sr-only @min-[60rem]/assessment-records:not-sr-only">
+          <div role="rowgroup" className="op-table-head sr-only @min-[57rem]/assessment-records:not-sr-only">
             <div
               role="row"
               className={`grid items-center gap-3 border-b border-border px-4 py-3 ${ASSESSMENT_GRID_COLUMNS}`}
@@ -1743,22 +1741,23 @@ export function AssessmentList() {
           {filteredAssessments.map(renderAssessmentRow)}
         </div>
       ) : (
-        <div className="op-feedback text-center">
-          <h3 className="font-semibold text-foreground">No matching assessments</h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Try another search or status filter.
+        <div className="op-feedback">
+          <h3 className="font-semibold text-foreground">
+            {collectionEmpty ? `No ${viewTitle.toLowerCase()}` : "No matching assessments"}
+          </h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {activeFilter === "CURRENT" && collectionEmpty
+              ? "Select Archived to review historical assessments."
+              : collectionEmpty ? "Choose another status to see your other assessments." : "Try another search or status filter."}
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
+          {!collectionEmpty || searchQuery ? (
+            <Button type="button" variant="outline" onClick={() => {
               setSearchQuery("");
               setActiveFilter("CURRENT");
-            }}
-            className="mt-4 h-10 rounded-lg"
-          >
-            Clear filters
-          </Button>
+            }} className="mt-3 max-sm:min-h-touch">
+              Clear filters
+            </Button>
+          ) : null}
         </div>
       )}
     </section>

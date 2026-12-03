@@ -126,16 +126,16 @@ describe("AssessmentList lifecycle management", () => {
         name: "Actions for Published quiz",
       }),
     ).toBeInTheDocument();
-    expect(within(publishedCard).getByRole("link", { name: "Manage assignments" })).toHaveAttribute(
+    expect(within(publishedCard).getByRole("link", { name: /^Manage assignments for / })).toHaveAttribute(
       "href",
       "/workspace/assessments/assign/11",
     );
     await openMoreActions(user, "Published quiz");
-    expect(screen.getByRole("menuitem", { name: "View assessment" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: /^View assessment / })).toHaveAttribute(
       "href",
       "/workspace/assessments/11",
     );
-    expect(screen.getByRole("menuitem", { name: "Review results" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: /^Review results for / })).toHaveAttribute(
       "href",
       "/workspace/assessments/assign/11/results",
     );
@@ -145,47 +145,47 @@ describe("AssessmentList lifecycle management", () => {
     await closeMoreActions(user);
 
     const draftCard = rowContaining(screen.getByText("Draft quiz"));
-    expect(within(draftCard).getByRole("link", { name: "Edit" })).toHaveAttribute(
+    expect(within(draftCard).getByRole("link", { name: "Edit Draft quiz" })).toHaveAttribute(
       "href",
       "/workspace/assessments/12/edit",
     );
     await openMoreActions(user, "Draft quiz");
-    expect(screen.queryByRole("menuitem", { name: "View assessment" })).not.toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /remove assessment draft quiz/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^View assessment / })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /remove draft draft quiz/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /duplicate assessment draft quiz/i })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /close assessment|archive assessment|review results/i })).not.toBeInTheDocument();
     await closeMoreActions(user);
 
     const closedCard = rowContaining(screen.getByText("Closed quiz"));
     expect(within(closedCard).getByText("Closed")).toBeInTheDocument();
-    expect(within(closedCard).getByRole("link", { name: "Review results" })).toHaveAttribute(
+    expect(within(closedCard).getByRole("link", { name: /^Review results for / })).toHaveAttribute(
       "href",
       "/workspace/assessments/assign/13/results",
     );
     await openMoreActions(user, "Closed quiz");
-    expect(screen.getByRole("menuitem", { name: "View assessment" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: /^View assessment / })).toHaveAttribute(
       "href",
       "/workspace/assessments/13",
     );
-    expect(screen.getByRole("menuitem", { name: "View assignments" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: "View assignments for Closed quiz" })).toHaveAttribute(
       "href",
       "/workspace/assessments/assign/13",
     );
     expect(screen.getByRole("menuitem", { name: /archive assessment/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /duplicate assessment closed quiz/i })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /remove assessment|close assessment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /remove draft|close assessment/i })).not.toBeInTheDocument();
     await closeMoreActions(user);
 
     await user.click(screen.getByRole("button", { name: /Archived\s*1/i }));
     const archivedCard = rowContaining(screen.getByText("Archived quiz"));
-    expect(within(archivedCard).getByRole("link", { name: "Review results" })).toBeInTheDocument();
+    expect(within(archivedCard).getByRole("link", { name: /^Review results for / })).toBeInTheDocument();
     await openMoreActions(user, "Archived quiz");
-    expect(screen.getByRole("menuitem", { name: "View assessment" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: /^View assessment / })).toHaveAttribute(
       "href",
       "/workspace/assessments/14",
     );
     expect(screen.getByRole("menuitem", { name: /duplicate assessment archived quiz/i })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: /remove assessment|close assessment|archive assessment|view assignments/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /remove draft|close assessment|archive assessment|view assignments/i })).not.toBeInTheDocument();
   });
 
   it("opens the secondary action menu accessibly and restores trigger focus", async () => {
@@ -197,7 +197,7 @@ describe("AssessmentList lifecycle management", () => {
     });
     await user.click(trigger);
     expect(await screen.findByRole("menu")).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Review results" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /^Review results for / })).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
@@ -388,7 +388,7 @@ describe("AssessmentList lifecycle management", () => {
     resolveClose?.({ ok: true, status: 200, data: { id: 11, status: "CLOSED" } });
     expect(await screen.findByText("Assessment closed.")).toBeInTheDocument();
     await waitFor(() => expect(mocks.loadManagedAssessments).toHaveBeenCalledTimes(2));
-    const reviewResults = screen.getByRole("link", { name: "Review results" });
+    const reviewResults = screen.getByRole("link", { name: /^Review results for / });
     expect(reviewResults).toBeInTheDocument();
     await waitFor(() => expect(reviewResults).toHaveFocus());
   });
@@ -422,7 +422,7 @@ describe("AssessmentList lifecycle management", () => {
     expect(status).toHaveTextContent("Assessment closed.");
     await waitFor(() => expect(status).toHaveFocus());
     expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
-    expect(screen.getByText("No matching assessments")).toBeInTheDocument();
+    expect(screen.getByText("No published assessments")).toBeInTheDocument();
   });
 
   it("archives a closed assessment into the historical section after authoritative reload", async () => {
@@ -454,7 +454,7 @@ describe("AssessmentList lifecycle management", () => {
     await waitFor(() => expect(status).toHaveFocus());
     await user.click(await screen.findByRole("button", { name: /Archived\s*1/i }));
     const archivedCard = rowContaining(screen.getByText("Closed quiz"));
-    expect(within(archivedCard).getByRole("link", { name: "Review results" })).toBeInTheDocument();
+    expect(within(archivedCard).getByRole("link", { name: /^Review results for / })).toBeInTheDocument();
     expect(within(archivedCard).queryByRole("link", { name: /assignments/i })).not.toBeInTheDocument();
   });
 
@@ -473,7 +473,7 @@ describe("AssessmentList lifecycle management", () => {
     await user.click(await screen.findByRole("button", { name: /Draft\s*1/i }));
     await openMoreActions(user, "Draft quiz");
     await user.click(
-      screen.getByRole("menuitem", { name: /remove assessment draft quiz/i }),
+      screen.getByRole("menuitem", { name: /remove draft draft quiz/i }),
     );
     await user.click(
       screen.getByRole("button", {
@@ -485,7 +485,7 @@ describe("AssessmentList lifecycle management", () => {
     expect(status).toHaveTextContent("Assessment removed.");
     await waitFor(() => expect(status).toHaveFocus());
     expect(screen.queryByText("Published quiz")).not.toBeInTheDocument();
-    expect(screen.getByText("No matching assessments")).toBeInTheDocument();
+    expect(screen.getByText("No draft assessments")).toBeInTheDocument();
   });
 
   it("shows manual release states, confirms one release, and reloads authoritatively", async () => {
@@ -535,7 +535,10 @@ describe("AssessmentList lifecycle management", () => {
     await openMoreActions(user, "Closed quiz");
     await user.click(screen.getByRole("menuitem", { name: /archive assessment closed quiz/i }));
     await user.click(screen.getByRole("button", { name: "Confirm archive" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Release results before archiving this assessment.");
+    const error = await screen.findByRole("alert");
+    expect(error).toHaveTextContent("Release results before archiving this assessment.");
+    await waitFor(() => expect(error).toHaveFocus());
+    expect(screen.queryByText("Assessment archived.")).not.toBeInTheDocument();
   });
 
   it("shows the bounded invalid-transition conflict without claiming success", async () => {
@@ -582,7 +585,7 @@ describe("AssessmentList lifecycle management", () => {
     });
     render(<AssessmentList />);
 
-    expect(await screen.findByRole("heading", { name: "Your assessments" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Current assessments" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Current assessments" })).toBeInTheDocument();
     expect(screen.getAllByRole("columnheader")).toHaveLength(6);
     const publishedRow = rowContaining(screen.getByText("Published quiz"));
@@ -617,19 +620,48 @@ describe("AssessmentList lifecycle management", () => {
     ]);
     expect(within(row).getAllByRole("cell")).toHaveLength(6);
     // jsdom cannot measure layout: enforce the shared breakpoint/column contract.
-    expect(row).toHaveClass("grid-cols-[minmax(0,1fr)_minmax(0,1fr)]");
+    expect(row).toHaveClass("grid-cols-[minmax(0,1fr)_minmax(0,1fr)]", "@min-[34rem]/assessment-records:grid-cols-4");
     expect(table).toHaveClass("@container/assessment-records");
-    const widePrefix = "@min-[60rem]/assessment-records:";
+    const widePrefix = "@min-[57rem]/assessment-records:";
     const columns = Array.from(row.classList).filter((value) => value.startsWith(`${widePrefix}grid-cols-[`));
     expect(columns).toHaveLength(1);
-    expect(columns[0].slice(widePrefix.length).match(/minmax\(0,[.\d]+fr\)/g)).toHaveLength(6);
+    expect(columns[0].slice(widePrefix.length).match(/minmax\((?:0|6rem),[.\d]+fr\)/g)).toHaveLength(5);
+    expect(columns[0]).toContain("_16rem]");
     expect(headers[0].parentElement).toHaveClass(columns[0]);
     expect(headers[0].parentElement?.parentElement).toHaveClass("sr-only", `${widePrefix}not-sr-only`);
     expect(heading).toHaveClass("[overflow-wrap:anywhere]");
     expect(within(row).getByRole("group", { name: `Actions for ${title}` })).toHaveClass("op-actions");
-    expect(within(row).getByRole("link", { name: "Manage assignments" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: /^Manage assignments for / })).toHaveAttribute(
       "href", `/workspace/assessments/assign/${published.id}`,
     );
+  });
+
+  it("distinguishes archived-only and no-archive collections", async () => {
+    const user = userEvent.setup();
+    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [archived] });
+    const first = render(<AssessmentList />);
+    expect(await screen.findByRole("heading", { name: "No current assessments" })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Archived\s*1/ }));
+    expect(screen.getByRole("heading", { name: "Archived assessments" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review results for Archived quiz" }))
+      .toHaveAttribute("href", "/workspace/assessments/assign/14/results");
+    first.unmount();
+
+    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: true, status: 200, data: [draft] });
+    render(<AssessmentList />);
+    await user.click(await screen.findByRole("button", { name: /Archived\s*0/ }));
+    expect(screen.getByRole("heading", { name: "No archived assessments" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Edit Draft quiz" })).not.toBeInTheDocument();
+  });
+
+  it("keeps permission denial distinct from an empty assessment collection", async () => {
+    mocks.loadManagedAssessments.mockResolvedValueOnce({ ok: false, status: 403 });
+    render(<AssessmentList />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission to view these assessments.");
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.queryByText("Create your first assessment.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 
   it("searches key fields and exposes archived records from the top filters", async () => {

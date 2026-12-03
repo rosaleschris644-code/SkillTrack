@@ -652,11 +652,10 @@ describe("WorkspaceShell removed status banners", () => {
     "/workspace/curriculum",
     "/workspace/audit-logs",
     "/workspace/system-health",
-    "/workspace/assessments",
   ])("uses the wide operational layout at %s", (path) => {
     navigationMocks.pathname = path;
     const { container } = renderWithAuth(<WorkspaceShell><div>List</div></WorkspaceShell>, {
-      user: MOCK_USERS[path === "/workspace/assessments" ? "TEACHER" : "ADMIN"],
+      user: MOCK_USERS.ADMIN,
     });
     expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-wide");
   });
@@ -671,7 +670,11 @@ describe("WorkspaceShell removed status banners", () => {
   });
 
   it.each([
+    "/workspace/assessments/new",
+    "/workspace/assessments/8",
     "/workspace/assessments/8/edit",
+    "/workspace/assessments/assign/8",
+    "/workspace/assessments/assign/8/results",
     "/workspace/my-classes/18/other",
     "/workspace/my-classes/18/performance/history",
     "/workspace/my-classes/0/performance",
@@ -689,6 +692,7 @@ describe("WorkspaceShell removed status banners", () => {
   });
 
   it.each([
+    "/workspace/assessments",
     "/workspace/my-classes/18",
     "/workspace/my-classes/18/performance",
     "/workspace/my-classes/9007199254740991/performance",
@@ -702,6 +706,7 @@ describe("WorkspaceShell removed status banners", () => {
   });
 
   it.each([
+    "/workspace/assessments",
     "/workspace/my-classes",
     "/workspace/my-classes/18",
     "/workspace/my-classes/18/performance",

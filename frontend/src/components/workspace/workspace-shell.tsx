@@ -286,10 +286,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     "/workspace/curriculum",
     "/workspace/audit-logs",
     "/workspace/system-health",
-    "/workspace/assessments",
   ].includes(pathname) || (
     user.role === "TEACHER" && (
-      pathname === "/workspace/my-classes" || Number.isSafeInteger(Number(rosterClassId ?? performanceClassId))
+      pathname === "/workspace/my-classes" || pathname === "/workspace/assessments" ||
+      Number.isSafeInteger(Number(rosterClassId ?? performanceClassId))
     )
   );
   const myClassesAreCurrent = pathname === "/workspace/my-classes" || pathname.startsWith("/workspace/my-classes/");

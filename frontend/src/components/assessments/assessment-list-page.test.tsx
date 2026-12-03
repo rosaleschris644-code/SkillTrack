@@ -16,7 +16,7 @@ describe("AssessmentListPage", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Create, assign, and review assessments.",
+        "Manage drafts, assignments, and results for your assessments.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Back to dashboard" })).not.toBeInTheDocument();
