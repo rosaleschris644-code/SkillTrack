@@ -5,10 +5,12 @@ import type { ReactNode } from "react";
 import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
 import type { TeacherClassAnalyticsContext, TeacherClassSkillPerformance, TeacherClassSkillHistoryPage } from "@/lib/assessments/types";
+import type { TeacherClassRosterPage as RosterData } from "@/lib/academics/types";
 import { TeacherClassPerformancePage } from "./teacher-class-performance-page";
 import { TeacherMyClassesGate } from "./teacher-my-classes-gate";
 
-const mocks = vi.hoisted(() => ({ contexts: vi.fn(), performance: vi.fn(), history: vi.fn() }));
+const mocks = vi.hoisted(() => ({ contexts: vi.fn(), performance: vi.fn(), history: vi.fn(), roster: vi.fn() }));
+vi.mock("@/lib/academics/client", () => ({ loadTeacherClassRoster: mocks.roster }));
 vi.mock("@/lib/assessments/client", () => ({ loadTeacherClassAnalyticsContexts: mocks.contexts, loadTeacherClassSkillPerformance: mocks.performance,
   loadTeacherClassSkillHistory: mocks.history }));
 vi.mock("@/components/workspace/workspace-shell", () => ({ WorkspaceShell: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
@@ -21,6 +23,17 @@ const context: TeacherClassAnalyticsContext = {
   roster_reference_date: "2026-10-14", created_at: "2026-10-14T00:00:00Z",
 };
 const page = { as_of: "2026-10-14", page: 1, page_size: 25, total: 1, results: [context] };
+const liveRoster: RosterData = {
+  as_of: page.as_of, page: 1, page_size: 1, total: 42,
+  teaching_class: {
+    id: 18,
+    academic_year: { id: 1, name: "SY 2026–2027", starts_on: "2026-06-01", ends_on: "2027-03-31" },
+    section: { id: 2, name: "Current Rizal" }, grade_level: context.grade_level, subject: context.subject,
+    teacher_assignment: { id: 2, role: "CO_TEACHER", status: "CURRENT", start_date: "2026-06-01", effective_end_date: "2027-03-31" },
+    roster_available: true,
+  },
+  results: [{ id: 101, first_name: "Private", last_name: "Learner", username: "private-learner" }],
+};
 const performance: TeacherClassSkillPerformance = { as_of: page.as_of, context,
   assigned_recipients: 25, submitted_recipients: 20, eligible_scored_recipients: 18, has_eligible_results: true,
   skill_performance: [{ skill_id: 1, skill_name: "Arithmetic", earned: 1, possible: 8, percentage: 12, level: "Needs Improvement" },
@@ -45,7 +58,7 @@ async function openHistory(skill = "1") {
   await userEvent.setup().selectOptions(await screen.findByRole("combobox", { name: "Skill to review across assessments" }), skill);
   await userEvent.setup().click(screen.getByRole("button", { name: "View skill history" }));
 }
-beforeEach(() => { vi.resetAllMocks(); mocks.contexts.mockResolvedValue(ok(page)); mocks.performance.mockResolvedValue(ok(performance)); mocks.history.mockResolvedValue(ok(historyPage)); });
+beforeEach(() => { vi.resetAllMocks(); mocks.contexts.mockResolvedValue(ok(page)); mocks.performance.mockResolvedValue(ok(performance)); mocks.history.mockResolvedValue(ok(historyPage)); mocks.roster.mockResolvedValue(ok(liveRoster)); });
 
 describe("Teacher class performance", () => {
   it("uses full-width context selection above results and focusable native snapshots without fetching performance", async () => {
@@ -72,10 +85,13 @@ describe("Teacher class performance", () => {
     expect(mocks.history).not.toHaveBeenCalled();
     await select();
     const results = await screen.findByRole("list", { name: "Assessment skill results" });
-    expect(results).toHaveClass("grid", "min-w-0", "sm:grid-cols-2", "xl:grid-cols-3");
+    expect(results).toHaveClass("w-full", "min-w-0", "divide-y");
+    expect(within(results).getAllByRole("listitem")).toHaveLength(2);
     expect(region.nextElementSibling).toBe(screen.getByRole("region", { name: "Assessment-specific skill performance" }));
     expect(within(row).getByRole("button", { name: "View skill performance for Fractions" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(row).getByText("PUBLISHED · Selected")).toBeInTheDocument();
+    expect(within(row).getByText("Selected")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "View skill performance for Fractions" }))
+      .toHaveAccessibleDescription("Published · Assignment snapshot");
     expect(mocks.performance).toHaveBeenCalledExactlyOnceWith(8, expect.any(AbortSignal));
     expect(mocks.history).not.toHaveBeenCalled();
   });
@@ -141,7 +157,76 @@ describe("Teacher class performance", () => {
   it("empty contexts are truthful and do not load performance", async () => {
     mocks.contexts.mockResolvedValue(ok({ ...page, total: 0, results: [] }));
     render(<TeacherClassPerformancePage teachingClassId="18" />);
-    expect(await screen.findByText("No assessment contexts available for this class.")).toBeInTheDocument(); expect(mocks.performance).not.toHaveBeenCalled();
+    expect(await screen.findByText("No assessment contexts available for this class.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Current Rizal — Mathematics" })).toBeInTheDocument();
+    expect(screen.getByText("Co-teacher")).toBeInTheDocument();
+    expect(mocks.roster).toHaveBeenCalledExactlyOnceWith(18, { page: 1, page_size: 1 }, expect.any(AbortSignal));
+    expect(screen.queryByText(/Private Learner|private-learner/)).not.toBeInTheDocument();
+    expect(mocks.performance).not.toHaveBeenCalled();
+  });
+  it("switches to the selected historical snapshot, retains distinct counts, and returns focus to its selector", async () => {
+    const user = userEvent.setup();
+    const historical: TeacherClassAnalyticsContext = {
+      ...context, id: 10, section: { id: 5, name: "Previous Section" },
+      assessment: { ...context.assessment, title: "Archived fractions", status: "ARCHIVED" },
+    };
+    mocks.contexts.mockResolvedValue(ok({ ...page, total: 2, results: [context, historical] }));
+    mocks.performance.mockResolvedValue(ok({
+      ...performance, context: historical, assigned_recipients: 31, submitted_recipients: 12,
+      eligible_scored_recipients: 0, has_eligible_results: false, skill_performance: [],
+    }));
+    render(<TeacherClassPerformancePage teachingClassId="18" />);
+    const button = await screen.findByRole("button", { name: "View skill performance for Archived fractions" });
+    expect(button).toHaveAccessibleDescription("Archived · Historical assignment snapshot");
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("heading", { name: "Assessment-specific skill performance" })).toHaveFocus();
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(within(screen.getByRole("region", { name: "Class context" })).getByText("Previous Section — Mathematics")).toBeInTheDocument();
+    const participation = await screen.findByRole("region", { name: "Selected assessment participation" });
+    for (const [label, count] of [["Assigned recipients", "31"], ["Submitted recipients", "12"], ["Eligible scored recipients", "0"]]) {
+      expect(within(participation).getByText(label).nextElementSibling).toHaveTextContent(count);
+    }
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to selected assessment" }));
+    expect(button).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("heading", { name: "Assessment-specific skill performance" })).toHaveFocus();
+    expect(mocks.performance).toHaveBeenCalledTimes(1);
+    expect(mocks.roster).not.toHaveBeenCalled();
+  });
+  it("does not request roster data for an analytics denial or a concurrent nonzero total", async () => {
+    mocks.contexts.mockResolvedValueOnce({ ok: false, status: 403 }).mockResolvedValueOnce(ok({ ...page, results: [] }));
+    render(<TeacherClassPerformancePage teachingClassId="18" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+    expect(mocks.roster).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("No assessment contexts available for this class.");
+    expect(mocks.roster).not.toHaveBeenCalled();
+  });
+  it("discards fallback metadata after a class change and rejects a mismatched class", async () => {
+    const old = deferred<ReturnType<typeof ok<RosterData>>>();
+    mocks.contexts.mockResolvedValue(ok({ ...page, total: 0, results: [] }));
+    mocks.roster.mockReturnValueOnce(old.promise).mockResolvedValueOnce(ok(liveRoster));
+    const view = render(<TeacherClassPerformancePage teachingClassId="18" />);
+    await screen.findByText("Loading current class details…");
+    const signal = mocks.roster.mock.calls[0][2] as AbortSignal;
+    view.rerender(<TeacherClassPerformancePage teachingClassId="19" />);
+    expect(signal.aborted).toBe(true);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Current class details are unavailable");
+    await act(async () => old.resolve(ok(liveRoster)));
+    expect(screen.queryByText("Current Rizal — Mathematics")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Private Learner|private-learner/)).not.toBeInTheDocument();
+  });
+  it("clears fallback metadata on refresh and reports subsequent roster authorization loss", async () => {
+    mocks.contexts.mockResolvedValue(ok({ ...page, total: 0, results: [] }));
+    mocks.roster.mockResolvedValueOnce(ok(liveRoster)).mockResolvedValueOnce({ ok: false, status: 403 });
+    render(<TeacherClassPerformancePage teachingClassId="18" />);
+    await screen.findByRole("heading", { name: "Current Rizal — Mathematics" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Refresh contexts" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable for your account");
+    expect(screen.queryByText("Current Rizal — Mathematics")).not.toBeInTheDocument();
+    expect(screen.queryByText("Co-teacher")).not.toBeInTheDocument();
   });
   it("paginates beyond 25, clears performance, and returns from changing empty pages", async () => {
     mocks.contexts.mockResolvedValueOnce(ok({ ...page, total: 26 })).mockResolvedValueOnce(ok({ ...page, page: 2, total: 0, results: [] })).mockResolvedValueOnce(ok(page));

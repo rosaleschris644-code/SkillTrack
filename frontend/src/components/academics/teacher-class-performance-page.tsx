@@ -1,14 +1,21 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { ArrowLeft } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { OperationalPage } from "@/components/workspace/operational-page";
+import { loadTeacherClassRoster } from "@/lib/academics/client";
 import { loadTeacherClassAnalyticsContexts, loadTeacherClassSkillPerformance } from "@/lib/assessments/client";
-import type { TeacherClassAnalyticsContext } from "@/lib/assessments/types";
+import type { SkillBreakdownEntry, TeacherClassAnalyticsContext } from "@/lib/assessments/types";
+import { TeacherClassMetadata } from "@/components/academics/teacher-class-presentation";
 import { useTeacherClassPage } from "@/components/academics/use-teacher-class-page";
 import { TeacherClassSkillHistory } from "@/components/academics/teacher-class-skill-history";
 
-const panel = "min-w-0 rounded-2xl border border-sky-100 bg-card p-4 shadow-sm sm:p-5 dark:border-border";
+const panel = "op-surface min-w-0 p-4";
+const control = "max-sm:min-h-touch";
+const focusHeading = "scroll-mt-24 rounded-sm focus-visible:outline-2 focus-visible:outline-ring";
+const lifecycleLabels = { PUBLISHED: "Published", CLOSED: "Closed", ARCHIVED: "Archived" };
 
 function AnalyticsError({ code, retry }: { code: number; retry: () => void }) {
   const messages: Record<number, string> = {
@@ -21,127 +28,328 @@ function AnalyticsError({ code, retry }: { code: number; retry: () => void }) {
     502: "Class performance returned an unexpected response. Please try again.",
     503: "Class performance is temporarily unavailable. Please try again.",
   };
-  return <div role="alert" className="space-y-3">
-    <p className="text-sm leading-6">{messages[code] ?? messages[503]}</p>
-    {code === 401 ? <Link href="/login" className="inline-flex min-h-11 items-center rounded-lg px-3 text-sky-800 underline focus-visible:ring-3 dark:text-sky-300">Sign in</Link>
-      : <Button variant="outline" className="min-h-11" onClick={retry}>Try again</Button>}
-  </div>;
+  return (
+    <div role="alert" className="space-y-3">
+      <p className="text-sm leading-6">{messages[code] ?? messages[503]}</p>
+      {code === 401
+        ? <Link href="/login" className={buttonVariants({ variant: "outline", className: control })}>Sign in</Link>
+        : <Button variant="outline" className={control} onClick={retry}>Try again</Button>}
+    </div>
+  );
 }
 
 function ContextSnapshot({ context }: { context: TeacherClassAnalyticsContext }) {
-  return <div className="mt-2 space-y-1 text-sm leading-6 text-muted-foreground">
-    <p className="break-words [overflow-wrap:anywhere]">Historical assignment snapshot: {context.academic_year.name} · {context.section.name} · {context.grade_level.name} · {context.subject.name}</p>
-    <p>Roster reference date: <time dateTime={context.roster_reference_date}>{context.roster_reference_date}</time></p>
-  </div>;
+  return (
+    <div className="mt-2 space-y-1 text-sm leading-5 text-muted-foreground">
+      <p className="break-words [overflow-wrap:anywhere]">Historical assignment snapshot: {context.academic_year.name} · {context.section.name} · {context.grade_level.name} · {context.subject.name}</p>
+      <p>Roster reference date: <time dateTime={context.roster_reference_date}>{context.roster_reference_date}</time></p>
+    </div>
+  );
 }
 
-function SelectedPerformance({ contextId, teachingClassId, accessLost }: { contextId: number; teachingClassId: number; accessLost: (code: number) => void }) {
+function EmptyClassContext({ teachingClassId, accessLost }: {
+  teachingClassId: number;
+  accessLost: (code: number) => void;
+}) {
+  const load = useCallback(async (signal: AbortSignal) => {
+    const result = await loadTeacherClassRoster(teachingClassId, { page: 1, page_size: 1 }, signal);
+    if (!result.ok) {
+      if (!signal.aborted && [401, 403, 404].includes(result.status)) accessLost(result.status);
+      return result;
+    }
+
+    // The roster transport validates the response. Keep only metadata in page state.
+    const teachingClass = result.data.teaching_class;
+    if (teachingClass.id !== teachingClassId || teachingClass.teacher_assignment.status !== "CURRENT" || !teachingClass.roster_available) {
+      return { ok: false as const, status: 502 };
+    }
+    return { ok: true as const, status: result.status, data: teachingClass };
+  }, [teachingClassId, accessLost]);
+  const { state, reload } = useTeacherClassPage(`class-metadata:${teachingClassId}`, load);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  return (
+    <section aria-label="Class context" className={panel}>
+      <h2 ref={heading} tabIndex={-1} className={`text-base font-semibold ${focusHeading}`}>Class context</h2>
+      {state.status === "loading" ? <p role="status" className="mt-2 text-sm text-muted-foreground">Loading current class details…</p> : null}
+      {state.status === "error" ? (
+        <div className="mt-2 space-y-2">
+          <p role="alert" className="text-sm">Current class details are unavailable.</p>
+          <Button variant="outline" className={control} onClick={() => { heading.current?.focus(); reload(); }}>Retry class details</Button>
+        </div>
+      ) : null}
+      {state.status === "loaded" ? (
+        <div className="mt-2 grid min-w-0 gap-4 md:grid-cols-[minmax(0,24rem)_minmax(0,24rem)]">
+          <div className="min-w-0">
+            <h3 className="font-semibold [overflow-wrap:anywhere]">{state.data.section.name} — {state.data.subject.name}</h3>
+            <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{state.data.grade_level.name} · Current assignment</p>
+          </div>
+          <div className="[&>dl]:mt-0"><TeacherClassMetadata teachingClass={state.data} compact /></div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+const SkillEvidence = memo(function SkillEvidence({ skills }: { skills: SkillBreakdownEntry[] }) {
+  return (
+    <ul aria-label="Assessment skill results" className="w-full min-w-0 divide-y divide-border">
+      {skills.map((skill) => (
+        <li key={skill.skill_id} className="grid min-w-0 gap-x-6 gap-y-2 py-3 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:items-center">
+          <h4 className="min-w-0 break-words text-sm font-semibold [overflow-wrap:anywhere]">{skill.skill_name}</h4>
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+              <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">{skill.earned}/{skill.possible} points · {skill.percentage}%</span>
+              <span className="text-muted-foreground">{skill.level}</span>
+            </div>
+            <div role="meter" aria-label={`Assessment performance for ${skill.skill_name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={skill.percentage}
+              aria-valuetext={`${skill.earned} of ${skill.possible} points, ${skill.percentage}%, ${skill.level}`}
+              className="h-2 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-sky-700 dark:bg-sky-400" style={{ width: `${skill.percentage}%` }} />
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+});
+
+function SelectedPerformance({ context, teachingClassId, accessLost, returnToSelection, heading }: {
+  context: TeacherClassAnalyticsContext;
+  teachingClassId: number;
+  accessLost: (code: number) => void;
+  returnToSelection: () => void;
+  heading: RefObject<HTMLHeadingElement | null>;
+}) {
+  const contextId = context.id;
   const [historySkillId, setHistorySkillId] = useState<number | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const selectorId = useId();
   const historyId = useId();
+  const assessmentTitleId = useId();
   const historyTrigger = useRef<HTMLButtonElement>(null);
   const load = useCallback(async (signal: AbortSignal) => {
     const result = await loadTeacherClassSkillPerformance(contextId, signal);
     if (signal.aborted) return result;
     if (!result.ok && [401, 403, 404].includes(result.status)) accessLost(result.status);
-    // The response context must also remain in the selected class.
-    if (result.ok && result.data.context.teaching_class_id !== teachingClassId) return { ok: false as const, status: 502 };
+    if (result.ok && (result.data.context.id !== contextId || result.data.context.teaching_class_id !== teachingClassId)) {
+      return { ok: false as const, status: 502 };
+    }
     return result;
   }, [contextId, teachingClassId, accessLost]);
   const { state, reload } = useTeacherClassPage(`performance:${contextId}`, load);
-  const refresh = () => { setHistorySkillId(null); setHistoryOpen(false); reload(); };
-  const selectedSkill = state.status === "loaded" ? state.data.skill_performance.find((skill) => skill.skill_id === historySkillId) : undefined;
-  return <section aria-label="Assessment-specific skill performance" aria-busy={state.status === "loading"} className={panel}>
-    <h2 className="text-xl font-semibold tracking-tight">Assessment-specific skill performance</h2>
-    {state.status === "loading" ? <p role="status" className="mt-4 text-sm text-muted-foreground">Loading selected performance…</p> : null}
-    {state.status === "error" ? <div className="mt-4"><AnalyticsError code={state.code} retry={reload} /></div> : null}
-    {state.status === "loaded" ? <>
-      <h3 className="mt-3 break-words text-lg font-semibold [overflow-wrap:anywhere]">{state.data.context.assessment.title}</h3>
-      <ContextSnapshot context={state.data.context} />
-      <p className="mt-3 text-sm leading-6 text-muted-foreground">Retained assignment recipients, not necessarily today’s class roster. Skill values describe this assessment, not lifetime mastery.</p>
-      <dl className="my-4 grid grid-cols-1 gap-3 border-y border-border py-3 sm:grid-cols-3">
-        {[["Assigned recipients", state.data.assigned_recipients], ["Submitted recipients", state.data.submitted_recipients], ["Eligible scored recipients", state.data.eligible_scored_recipients]].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd></div>)}
-      </dl>
-      {state.data.has_eligible_results && state.data.skill_performance.length > 0 ? <>
-        <div className="mb-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="min-w-0 flex-1">
-            <label htmlFor={selectorId} className="mb-1 block text-sm font-medium">Skill to review across assessments</label>
-            <select id={selectorId} value={historySkillId ?? ""} className="min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-              onChange={(event) => { setHistoryOpen(false); setHistorySkillId(event.target.value ? Number(event.target.value) : null); }}>
-              <option value="">Choose a skill</option>
-              {state.data.skill_performance.map((skill) => <option key={skill.skill_id} value={skill.skill_id}>{skill.skill_name}</option>)}
-            </select>
-          </div>
-          <Button ref={historyTrigger} variant="outline" className="min-h-11" disabled={!selectedSkill} aria-expanded={historyOpen} aria-controls={historyOpen ? historyId : undefined} onClick={() => setHistoryOpen(true)}>View skill history</Button>
+  useEffect(() => { heading.current?.focus(); }, [heading]);
+
+  const refresh = () => {
+    heading.current?.focus({ preventScroll: true });
+    setHistorySkillId(null);
+    setHistoryOpen(false);
+    reload();
+  };
+
+  const data = state.status === "loaded" ? state.data : null;
+  const selectedSkill = historySkillId === null ? undefined : data?.skill_performance.find((skill) => skill.skill_id === historySkillId);
+  return (
+    <section aria-label="Assessment-specific skill performance" className={panel}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 ref={heading} tabIndex={-1} aria-describedby={assessmentTitleId} className={`text-lg font-semibold ${focusHeading}`}>Assessment-specific skill performance</h2>
+          <h3 id={assessmentTitleId} className="mt-1 text-base font-semibold [overflow-wrap:anywhere]">{data?.context.assessment.title ?? context.assessment.title}</h3>
         </div>
-        {historyOpen && selectedSkill ? <TeacherClassSkillHistory id={historyId} teachingClassId={teachingClassId} contextId={contextId}
-          skillId={selectedSkill.skill_id} skillName={selectedSkill.skill_name} accessLost={accessLost}
-          onClose={() => { setHistoryOpen(false); historyTrigger.current?.focus(); }} /> : null}
-      </> : <p className="mb-4 text-sm leading-6 text-muted-foreground">History selection requires a skill from a scored assessment currently available in this context.</p>}
-      {!state.data.has_eligible_results ? <p className="text-sm text-muted-foreground">No eligible scored results are available for this assessment context.</p>
-        : state.data.skill_performance.length === 0 ? <p className="text-sm text-muted-foreground">Eligible scored results are available, but no skill rows were provided.</p>
-          : <ul aria-label="Assessment skill results" className="grid min-w-0 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
-            {state.data.skill_performance.map((skill) => <li key={skill.skill_id} className="min-w-0 space-y-2 border-b border-border py-3">
-              <h4 className="break-words font-medium [overflow-wrap:anywhere]">{skill.skill_name}</h4>
-              <div className="flex flex-wrap justify-between gap-2 text-sm"><span className="tabular-nums">{skill.earned}/{skill.possible} points · {skill.percentage}%</span><span className="text-muted-foreground">{skill.level}</span></div>
-              <div role="meter" aria-label={`Assessment performance for ${skill.skill_name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={skill.percentage} aria-valuetext={`${skill.earned} of ${skill.possible} points, ${skill.percentage}%, ${skill.level}`} className="h-2 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950">
-                <div className="h-full rounded-full bg-sky-700 dark:bg-sky-400" style={{ width: `${skill.percentage}%` }} />
-              </div>
-            </li>)}
-          </ul>}
-      <Button variant="outline" className="mt-5 min-h-11" onClick={refresh}>Refresh performance</Button>
-    </> : null}
-  </section>;
+        <Button variant="outline" className={control} onClick={returnToSelection}>Back to selected assessment</Button>
+      </div>
+      {state.status === "loading" ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading selected performance…</p> : null}
+      {state.status === "error" ? <div className="mt-3"><AnalyticsError code={state.code} retry={refresh} /></div> : null}
+      {data ? (
+        <>
+          <ContextSnapshot context={data.context} />
+          <section aria-label="Selected assessment participation" className="mt-4">
+            <h3 className="text-base font-semibold">Participation</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Counts use retained assignment recipients. Submitted includes work awaiting grading. Official scored results include eligible finalized results only.</p>
+            <dl className="mt-3 grid w-fit max-w-full grid-cols-2 gap-y-3 rounded-lg border border-border bg-muted/35 py-3 sm:grid-cols-3">
+              {[
+                ["Assigned recipients", data.assigned_recipients],
+                ["Submitted recipients", data.submitted_recipients],
+                ["Eligible scored recipients", data.eligible_scored_recipients],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0 border-l border-border px-3 first:border-l-0 last:max-sm:col-span-2 last:max-sm:border-t last:max-sm:border-l-0 last:max-sm:pt-2 sm:px-5">
+                  <dt className="text-sm text-muted-foreground">{label}</dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+          <section aria-label="Skill evidence" className="mt-5">
+            <h3 className="text-base font-semibold">Skill evidence</h3>
+            {!data.has_eligible_results ? <p className="mt-2 text-sm text-muted-foreground">No eligible scored results are available for this assessment context.</p>
+              : data.skill_performance.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">Eligible scored results are available, but no skill rows were provided.</p>
+                : <SkillEvidence skills={data.skill_performance} />}
+          </section>
+          <section aria-label="Review skill history" className="mt-4 border-t border-border pt-4">
+            <h3 className="text-base font-semibold">Review skill history</h3>
+            {data.skill_performance.length > 0 ? (
+              <>
+                <div className="mt-2 flex flex-wrap items-end gap-3">
+                  <div className="min-w-0 flex-[0_1_24rem]">
+                    <label htmlFor={selectorId} className="mb-1 block text-sm font-medium">Skill to review across assessments</label>
+                    <select id={selectorId} value={historySkillId ?? ""} className="min-h-control w-full min-w-0 rounded-control border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-touch pointer-coarse:min-h-touch"
+                      onChange={(event) => { setHistoryOpen(false); setHistorySkillId(event.target.value ? Number(event.target.value) : null); }}>
+                      <option value="">Choose a skill</option>
+                      {data.skill_performance.map((skill) => <option key={skill.skill_id} value={skill.skill_id}>{skill.skill_name}</option>)}
+                    </select>
+                  </div>
+                  <Button ref={historyTrigger} variant="outline" className={control} disabled={!selectedSkill} aria-expanded={historyOpen} aria-controls={historyOpen ? historyId : undefined} onClick={() => setHistoryOpen(true)}>View skill history</Button>
+                </div>
+                {historyOpen && selectedSkill ? (
+                  <TeacherClassSkillHistory id={historyId} teachingClassId={teachingClassId} contextId={contextId}
+                    skillId={selectedSkill.skill_id} skillName={selectedSkill.skill_name} accessLost={accessLost}
+                    onClose={() => { setHistoryOpen(false); historyTrigger.current?.focus(); }} />
+                ) : null}
+              </>
+            ) : <p className="mt-2 text-sm text-muted-foreground">History selection requires a skill from a scored assessment currently available in this context.</p>}
+          </section>
+          <Button variant="outline" className={`mt-4 ${control}`} onClick={refresh}>Refresh performance</Button>
+        </>
+      ) : null}
+    </section>
+  );
 }
 
 function ClassPerformanceContent({ teachingClassId }: { teachingClassId: number }) {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number | null>(null);
   const [denied, setDenied] = useState<number | null>(null);
+  const selectionHeading = useRef<HTMLHeadingElement>(null);
+  const performanceHeading = useRef<HTMLHeadingElement>(null);
+  const unavailableHeading = useRef<HTMLHeadingElement>(null);
+  const returningFromDenial = useRef(false);
+  const selectionId = useId();
   const accessLost = useCallback((code: number) => setDenied(code), []);
   const load = useCallback((signal: AbortSignal) => loadTeacherClassAnalyticsContexts(teachingClassId, { page }, signal), [teachingClassId, page]);
   const { state, reload } = useTeacherClassPage(`contexts:${teachingClassId}:${page}`, load);
-  const refresh = () => { setSelected(null); setDenied(null); reload(); };
-  const changePage = (next: number) => { setSelected(null); setPage(next); };
-  if (denied !== null) return <section className={panel}><AnalyticsError code={denied} retry={refresh} /></section>;
-  return <div className="min-w-0 space-y-4">
-    <section className={panel} aria-label="Assessment contexts" aria-busy={state.status === "loading"}>
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Assessment contexts</h2><Button variant="outline" className="min-h-11" onClick={refresh}>Refresh contexts</Button></div>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">Select an assessment to load its performance. Names below are historical assignment snapshots.</p>
-      {state.status === "loading" ? <p role="status" className="mt-4 text-sm">Loading assessment contexts…</p> : null}
-      {state.status === "error" ? <div className="mt-4"><AnalyticsError code={state.code} retry={refresh} /></div> : null}
-      {state.status === "loaded" ? <>
-        {state.data.results.length === 0 ? <div className="mt-5 space-y-3"><p>{page === 1 ? "No assessment contexts available for this class." : "No assessment contexts on this page. The available contexts may have changed."}</p>{page > 1 ? <Button variant="outline" onClick={() => changePage(1)}>Return to first page</Button> : null}</div>
-          : <ul aria-label="Available assessment contexts" className="mt-3 divide-y divide-border">{state.data.results.map((context) => <li key={context.id} className="grid min-w-0 gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-            <div className="min-w-0">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h3 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{context.assessment.title}</h3>
-                <p className="text-xs font-medium text-muted-foreground">{context.assessment.status}{selected === context.id ? " · Selected" : ""}</p>
-              </div>
-              <details className="mt-1 min-w-0 text-sm">
-                <summary className="w-fit max-w-full cursor-pointer rounded-sm text-sky-800 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-sky-300">Assignment snapshot · Context {context.id}</summary>
-                <ContextSnapshot context={context} />
-              </details>
-            </div>
-            <Button variant={selected === context.id ? "secondary" : "outline"} aria-pressed={selected === context.id} aria-label={`View skill performance for ${context.assessment.title}`} className="min-h-11 max-w-full whitespace-normal sm:max-w-56" onClick={() => setSelected(context.id)}>View skill performance</Button>
-          </li>)}</ul>}
-      </> : null}
-      <nav aria-label="Assessment context pages" className="mt-5 flex flex-wrap items-center gap-3">
-        <Button variant="outline" className="min-h-11" disabled={page === 1 || state.status !== "loaded"} onClick={() => changePage(page - 1)}>Previous</Button>
-        <span className="text-sm">Page {page}{state.status === "loaded" ? ` · ${state.data.total} contexts reported` : ""}</span>
-        <Button variant="outline" className="min-h-11" disabled={state.status !== "loaded" || (state.data.results.length < state.data.page_size && page * state.data.page_size >= state.data.total)} onClick={() => changePage(page + 1)}>Next</Button>
-      </nav>
-    </section>
-    {state.status === "loaded" && selected !== null ? <SelectedPerformance key={selected} contextId={selected} teachingClassId={teachingClassId} accessLost={accessLost} />
-      : <section className={panel}><h2 className="text-xl font-semibold">Assessment-specific skill performance</h2><p className="mt-3 text-sm leading-6 text-muted-foreground">Choose an available assessment context to view its recipient counts and skill results.</p></section>}
-  </div>;
+  useEffect(() => {
+    if (denied !== null) unavailableHeading.current?.focus();
+    else if (returningFromDenial.current) {
+      returningFromDenial.current = false;
+      selectionHeading.current?.focus();
+    }
+  }, [denied]);
+
+  const refresh = () => {
+    if (denied !== null) returningFromDenial.current = true;
+    selectionHeading.current?.focus({ preventScroll: true });
+    setSelected(null);
+    setDenied(null);
+    reload();
+  };
+  const changePage = (next: number) => {
+    selectionHeading.current?.focus({ preventScroll: true });
+    setSelected(null);
+    setPage(next);
+  };
+
+  if (denied !== null) {
+    return (
+      <section className={panel}>
+        <h2 ref={unavailableHeading} tabIndex={-1} className={`mb-2 text-base font-semibold ${focusHeading}`}>Assessment access</h2>
+        <AnalyticsError code={denied} retry={refresh} />
+      </section>
+    );
+  }
+
+  const data = state.status === "loaded" ? state.data : null;
+  const selectedContext = data?.results.find((context) => context.id === selected);
+  const snapshot = selectedContext ?? data?.results[0];
+  const returnToSelection = () => document.getElementById(`${selectionId}-option-${selected}`)?.focus();
+  const chooseAssessment = (id: number) => {
+    if (id === selected) performanceHeading.current?.focus();
+    else setSelected(id);
+  };
+
+  return (
+    <div className="min-w-0 space-y-4">
+      {snapshot ? (
+        <section aria-label="Class context" className={panel}>
+          <h2 className="text-sm font-medium text-muted-foreground">Class context</h2>
+          <p className="mt-1 text-base font-semibold [overflow-wrap:anywhere]">{snapshot.section.name} — {snapshot.subject.name}</p>
+          <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{snapshot.grade_level.name} · {snapshot.academic_year.name}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{selectedContext ? "Selected assessment snapshot" : "Snapshot from the first assessment on this page"}</p>
+        </section>
+      ) : page === 1 && data?.page === 1 && data.total === 0 && data.results.length === 0 ? (
+        <EmptyClassContext teachingClassId={teachingClassId} accessLost={accessLost} />
+      ) : null}
+      <section className={panel} aria-label="Assessment contexts" aria-busy={state.status === "loading"}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 ref={selectionHeading} tabIndex={-1} className={`text-lg font-semibold ${focusHeading}`}>Assessment contexts</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Select an assessment to view participation and skill evidence.</p>
+          </div>
+          <Button variant="outline" className={control} onClick={refresh}>Refresh contexts</Button>
+        </div>
+        {state.status === "loading" ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading assessment contexts…</p> : null}
+        {state.status === "error" ? <div className="mt-3"><AnalyticsError code={state.code} retry={refresh} /></div> : null}
+        {data ? data.results.length === 0 ? (
+          <div className="mt-3 space-y-2 text-sm">
+            <p>{page === 1 ? "No assessment contexts available for this class." : "No assessment contexts on this page. The available contexts may have changed."}</p>
+            {page > 1 ? <Button variant="outline" className={control} onClick={() => changePage(1)}>Return to first page</Button> : null}
+          </div>
+        ) : (
+          <ul aria-label="Available assessment contexts" className="mt-3 divide-y divide-border border-y border-border">
+            {data.results.map((context) => {
+              const optionId = `${selectionId}-option-${context.id}`;
+              const isSelected = selected === context.id;
+              const { status, title } = context.assessment;
+              return (
+                <li key={context.id} className="grid min-w-0 gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                  <div className="min-w-0">
+                    <h3 className="font-semibold [overflow-wrap:anywhere]">{title}</h3>
+                    <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs">
+                      <p id={`${optionId}-status`} className="text-muted-foreground">{lifecycleLabels[status]} · {status === "PUBLISHED" ? "Assignment snapshot" : "Historical assignment snapshot"}</p>
+                      {isSelected ? <p className="font-semibold">Selected</p> : null}
+                    </div>
+                    <details className="mt-1 min-w-0 text-sm">
+                      <summary className="w-fit max-w-full cursor-pointer rounded-sm text-sky-800 focus-visible:outline-2 focus-visible:outline-ring dark:text-sky-300">Assignment snapshot · Context {context.id}</summary>
+                      <ContextSnapshot context={context} />
+                    </details>
+                  </div>
+                  <Button id={optionId} variant={isSelected ? "secondary" : "outline"} aria-pressed={isSelected}
+                    aria-label={`View skill performance for ${title}`} aria-describedby={`${optionId}-status`}
+                    className={`max-w-full whitespace-normal ${control}`} onClick={() => chooseAssessment(context.id)}>View skill performance</Button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        <nav aria-label="Assessment context pages" className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="text-sm text-muted-foreground">Page {page}{data ? ` · ${data.total} contexts reported` : ""}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className={control} disabled={page === 1 || !data} onClick={() => changePage(page - 1)}>Previous</Button>
+            <Button variant="outline" className={control} disabled={!data || (data.results.length < data.page_size && page * data.page_size >= data.total)} onClick={() => changePage(page + 1)}>Next</Button>
+          </div>
+        </nav>
+      </section>
+      {selectedContext ? <SelectedPerformance key={selectedContext.id} context={selectedContext} teachingClassId={teachingClassId}
+        accessLost={accessLost} returnToSelection={returnToSelection} heading={performanceHeading} /> : null}
+    </div>
+  );
 }
 
 export function TeacherClassPerformancePage({ teachingClassId }: { teachingClassId: string }) {
   const valid = /^[1-9]\d*$/.test(teachingClassId) && Number.isSafeInteger(Number(teachingClassId));
-  return <div className="min-w-0 space-y-5">
-    <header className="border-b border-border pb-5"><h1 className="text-3xl font-semibold tracking-tight">Class assessment performance</h1><Link href="/workspace/my-classes" className="mt-2 inline-flex min-h-11 items-center rounded-lg text-sm font-medium text-sky-800 focus-visible:ring-3 dark:text-sky-300">Back to My Classes / Change class</Link></header>
-    {valid ? <ClassPerformanceContent key={teachingClassId} teachingClassId={Number(teachingClassId)} /> : <section className={panel}><p role="alert">Class performance is unavailable. Select a class from My Classes.</p></section>}
-  </div>;
+  return (
+    <OperationalPage
+      title="Class assessment performance"
+      headingId="class-assessment-performance-heading"
+      description="Review participation, skill evidence, and skill history for assessments assigned to this class."
+      actions={
+        <Link href="/workspace/my-classes" className={buttonVariants({ variant: "outline", className: control })}>
+          <ArrowLeft aria-hidden="true" />
+          Back to My Classes
+        </Link>
+      }
+    >
+      {valid ? <ClassPerformanceContent key={teachingClassId} teachingClassId={Number(teachingClassId)} />
+        : <section className={panel}><p role="alert">Class performance is unavailable. Select a class from My Classes.</p></section>}
+    </OperationalPage>
+  );
 }
