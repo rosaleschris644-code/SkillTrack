@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadAssessment: vi.fn(),
+  useAuth: vi.fn(),
 }));
+
+vi.mock("@/components/auth/use-auth", () => ({ useAuth: mocks.useAuth }));
 
 vi.mock("@/lib/assessments/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/assessments/client")>();
@@ -78,6 +81,8 @@ const assessment: AssessmentDetail = {
 };
 
 beforeEach(() => {
+  mocks.useAuth.mockReset();
+  mocks.useAuth.mockReturnValue({ status: "authenticated", user: { id: 7, role: "TEACHER" } });
   mocks.loadAssessment.mockReset();
   mocks.loadAssessment.mockResolvedValue({
     ok: true,
@@ -100,6 +105,7 @@ describe("AssessmentReviewPage", () => {
     expect(screen.getByText("30 minutes")).toBeInTheDocument();
     expect(screen.getByText("Manual — awaiting release")).toBeInTheDocument();
     expect(screen.getByText("On")).toBeInTheDocument();
+    expect(screen.getByText("2 questions")).toBeInTheDocument();
     expect(screen.getByText("Review cell structures.")).toBeInTheDocument();
     expect(screen.getByText("Choose the best answer.")).toBeInTheDocument();
     expect(screen.getByText("Scientific reasoning")).toBeInTheDocument();
@@ -129,7 +135,9 @@ describe("AssessmentReviewPage", () => {
     expect(document.querySelector("[data-assessment-review]")).toHaveClass("min-w-0");
 
     await user.tab();
-    expect(screen.getByRole("link", { name: "Back to assessments" })).toHaveFocus();
+    const back = screen.getByRole("link", { name: "Back to assessments" });
+    expect(back).toHaveFocus();
+    expect(back).toHaveAttribute("href", "/workspace/assessments");
   });
 
   it("keeps a visible loading state and renders an explicit empty-question state", async () => {
@@ -147,6 +155,7 @@ describe("AssessmentReviewPage", () => {
 
     expect(await screen.findByRole("heading", { name: "No questions saved" })).toBeInTheDocument();
     expect(screen.getByText("This assessment does not contain any questions.")).toBeInTheDocument();
+    expect(screen.getByText("0 questions")).toBeInTheDocument();
   });
 
   it("shows constructed question types and their accepted-answer key read-only", async () => {
@@ -197,6 +206,21 @@ describe("AssessmentReviewPage", () => {
             ],
             skills: [],
           },
+          {
+            id: 303,
+            question_type: "ENUMERATION",
+            prompt: "List the reactants.\nUse the terms from the lesson.",
+            position: 3,
+            points: 2,
+            explanation: "",
+            choices: [],
+            accepted_answer_groups: [
+              { id: 402, position: 1, alternatives: [{ id: 503, text: "Water" }] },
+              { id: 403, position: 2, alternatives: [{ id: 504, text: "Carbon dioxide" }] },
+            ],
+            rubric_criteria: [],
+            skills: [],
+          },
         ],
       },
     });
@@ -208,6 +232,13 @@ describe("AssessmentReviewPage", () => {
     expect(screen.getByText("Essay")).toBeInTheDocument();
     expect(screen.getByText(/Accuracy/)).toBeInTheDocument();
     expect(screen.getByText("Explains the process accurately.")).toBeInTheDocument();
+    expect(screen.getByText("3 max points")).toBeInTheDocument();
+    expect(screen.getByText("Enumeration")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /List the reactants/ })).toHaveClass("whitespace-pre-wrap");
+    expect(screen.getByRole("list", { name: "Accepted answers for Question 3" })).toHaveTextContent(
+      /Expected item 1: Water.*Expected item 2: Carbon dioxide/,
+    );
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /edit|save|delete|remove/i })).not.toBeInTheDocument();
   });
 
@@ -262,5 +293,72 @@ describe("AssessmentReviewPage", () => {
       data: { ...assessment, id: 43, title: "Current assessment" },
     });
     expect(await screen.findByRole("heading", { name: "Current assessment" })).toBeInTheDocument();
+  });
+
+  it.each(["DRAFT", "CLOSED", "ARCHIVED"] as const)("preserves read-only access for %s", async (status) => {
+    mocks.loadAssessment.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      data: {
+        ...assessment,
+        status,
+        curriculum_subject: null,
+        subject: "",
+        grade_level: "",
+        duration_minutes: null,
+        answer_review_policy: "AFTER_CLOSE",
+        results_released_at: status === "ARCHIVED" ? "2026-10-03T00:00:00Z" : null,
+      },
+    });
+    render(<AssessmentReviewPage assessmentId="42" />);
+
+    expect(await screen.findByText(new RegExp(`^${status}$`, "i"))).toBeInTheDocument();
+    expect(screen.getAllByText("Not specified")).toHaveLength(2);
+    expect(screen.getByText("Untimed")).toBeInTheDocument();
+    expect(screen.getByText("After assessment closes")).toBeInTheDocument();
+    if (status === "ARCHIVED") expect(screen.getByText("Manual — released")).toBeInTheDocument();
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [403, "Assessment review is available only to teachers and administrators."],
+    [404, "This assessment is unavailable or does not belong to you."],
+  ])("keeps an HTTP %s response distinct from empty content", async (status, message) => {
+    mocks.loadAssessment.mockResolvedValueOnce({ ok: false, status });
+    render(<AssessmentReviewPage assessmentId="42" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText("No questions saved")).not.toBeInTheDocument();
+    expect(screen.queryByText("First correct choice")).not.toBeInTheDocument();
+  });
+
+  it("clears loaded content, aborts superseded reads, and hides answers after authorization loss", async () => {
+    let resolveSuperseded: (result: unknown) => void = () => undefined;
+    mocks.loadAssessment
+      .mockResolvedValueOnce({ ok: true, data: assessment })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSuperseded = resolve; }));
+    const view = render(<AssessmentReviewPage assessmentId="42" />);
+    expect(await screen.findByText("First correct choice")).toBeInTheDocument();
+
+    mocks.useAuth.mockReturnValue({ status: "authenticated", user: { id: 8, role: "TEACHER" } });
+    view.rerender(<AssessmentReviewPage assessmentId="42" />);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByText("First correct choice")).not.toBeInTheDocument();
+    const pendingSignal = mocks.loadAssessment.mock.lastCall?.[1] as AbortSignal;
+
+    mocks.useAuth.mockReturnValue({ status: "authenticated", user: { id: 8, role: "PARENT" } });
+    view.rerender(<AssessmentReviewPage assessmentId="42" />);
+    expect(pendingSignal.aborted).toBe(true);
+    resolveSuperseded({ ok: true, data: assessment });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/teachers and administrators/);
+    expect(screen.queryByText("First correct choice")).not.toBeInTheDocument();
+    expect(mocks.loadAssessment).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a same-route response belonging to a different owner", async () => {
+    mocks.loadAssessment.mockResolvedValueOnce({ ok: true, data: { ...assessment, created_by: 8 } });
+    render(<AssessmentReviewPage assessmentId="42" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/does not belong to you/);
+    expect(screen.queryByText("First correct choice")).not.toBeInTheDocument();
   });
 });

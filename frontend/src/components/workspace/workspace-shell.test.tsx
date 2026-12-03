@@ -671,7 +671,9 @@ describe("WorkspaceShell removed status banners", () => {
 
   it.each([
     "/workspace/assessments/new",
-    "/workspace/assessments/8",
+    "/workspace/assessments/0",
+    "/workspace/assessments/08",
+    "/workspace/assessments/9007199254740992",
     "/workspace/assessments/8/edit",
     "/workspace/assessments/assign/8",
     "/workspace/assessments/assign/8/results",
@@ -693,6 +695,8 @@ describe("WorkspaceShell removed status banners", () => {
 
   it.each([
     "/workspace/assessments",
+    "/workspace/assessments/8",
+    "/workspace/assessments/9007199254740991",
     "/workspace/my-classes/18",
     "/workspace/my-classes/18/performance",
     "/workspace/my-classes/9007199254740991/performance",
@@ -707,6 +711,7 @@ describe("WorkspaceShell removed status banners", () => {
 
   it.each([
     "/workspace/assessments",
+    "/workspace/assessments/8",
     "/workspace/my-classes",
     "/workspace/my-classes/18",
     "/workspace/my-classes/18/performance",

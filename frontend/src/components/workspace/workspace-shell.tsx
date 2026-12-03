@@ -42,6 +42,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { SafeUser } from "@/lib/auth/types";
+import { parsePositiveResourceId } from "@/lib/resource-id";
 
 function getDisplayName(user: SafeUser): string {
   const fullName = [user.first_name.trim(), user.last_name.trim()]
@@ -280,6 +281,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const workspaceIsCurrent = pathname === "/workspace";
   const rosterClassId = /^\/workspace\/my-classes\/([1-9]\d*)$/.exec(pathname)?.[1];
   const performanceClassId = /^\/workspace\/my-classes\/([1-9]\d*)\/performance$/.exec(pathname)?.[1];
+  const assessmentDetailId = /^\/workspace\/assessments\/([^/]+)$/.exec(pathname)?.[1] ?? "";
   const isWideOperationalPage = [
     "/workspace/users",
     "/workspace/school-setup",
@@ -289,6 +291,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   ].includes(pathname) || (
     user.role === "TEACHER" && (
       pathname === "/workspace/my-classes" || pathname === "/workspace/assessments" ||
+      parsePositiveResourceId(assessmentDetailId) !== null ||
       Number.isSafeInteger(Number(rosterClassId ?? performanceClassId))
     )
   );
