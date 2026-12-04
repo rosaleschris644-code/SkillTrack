@@ -42,21 +42,35 @@ interface FormValues {
   randomize_delivery_order: boolean;
 }
 
+type FormField = keyof FormValues;
+type UnresolvedSubmission = {
+  submitted: FormValues;
+  editedFields: ReadonlySet<FormField>;
+};
+
 type OfferingOption = CurriculumSubjectRecord | AssessmentCurriculumSubject;
+type EditSaveOutcome =
+  | { kind: "confirmed"; draft: AssessmentDetail }
+  | { kind: "reconciling" };
 
 interface AssessmentMetadataFormProps {
   mode: "create" | "edit";
   assessmentId?: number;
   creationOwnerId?: number;
   initialAssessment?: AssessmentDetail;
-  onSaved: (assessment: AssessmentDetail) => void;
+  onSaved: (assessment: AssessmentDetail) => EditSaveOutcome | void;
+  onEditAccessLost?: (status: number) => void;
+  onEditPendingChange?: (pending: boolean) => void;
+  editSaveBlocked?: boolean;
 }
 
 const UNCERTAIN_CREATION =
   "We could not confirm whether the draft was created. Check Assessments before trying again.";
 
-const EDIT_INPUT_CLASS =
-  "mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input";
+const UNCERTAIN_UPDATE =
+  "We could not confirm the save. Your edits are still here. Check the saved details before trying again.";
+
+const EDIT_INPUT_CLASS = "mt-2 max-sm:min-h-touch pointer-coarse:min-h-touch";
 
 const CREATE_CONTROL_CLASS =
   "mt-2 min-h-control w-full min-w-0 rounded-control border border-input bg-control px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-disabled-surface disabled:text-disabled-foreground aria-invalid:border-destructive max-sm:min-h-touch pointer-coarse:min-h-touch";
@@ -88,6 +102,109 @@ function valuesFromAssessment(assessment?: AssessmentDetail): FormValues {
     randomize_delivery_order: assessment.randomize_delivery_order,
     answer_review_policy: assessment.answer_review_policy ?? "AFTER_CLOSE",
   };
+}
+
+function sameValues(left: FormValues, right: FormValues) {
+  return (Object.keys(left) as (keyof FormValues)[]).every((field) => left[field] === right[field]);
+}
+
+const legacyFields = ["subject", "grade_level"] as const;
+type LegacyField = (typeof legacyFields)[number];
+type LegacyValues = Pick<FormValues, LegacyField>;
+const curriculumFields = ["curriculum_subject", ...legacyFields] as const;
+const editFieldLabels: Record<keyof FormValues, string> = {
+  title: "Title", description: "Description", instructions: "Instructions", subject: "Subject",
+  grade_level: "Grade level", curriculum_subject: "Subject by grade", duration_minutes: "Duration",
+  result_release_mode: "Result release", answer_review_policy: "Correct-answer review",
+  randomize_delivery_order: "Randomization",
+};
+
+function sameCurriculum(left: FormValues, right: FormValues) {
+  return curriculumFields.every((field) => left[field] === right[field]);
+}
+
+function isLegacyField(field: keyof FormValues): field is LegacyField {
+  return field === "subject" || field === "grade_level";
+}
+
+function rebaseFields<Field extends FormField>(
+  fields: readonly Field[],
+  previous: Pick<FormValues, Field>,
+  entered: Pick<FormValues, Field>,
+  saved: Pick<FormValues, Field>,
+  recovery?: {
+    normalized: Pick<FormValues, Field>;
+    submitted?: Pick<FormValues, Field>;
+    editedFields: ReadonlySet<FormField>;
+  },
+) {
+  const values = { ...entered };
+  const conflicts: FormField[] = [];
+  for (const field of fields) {
+    const editedAfterSubmit = recovery?.editedFields.has(field);
+    if (recovery?.normalized[field] === saved[field] ||
+        (!editedAfterSubmit && entered[field] === previous[field])) {
+      values[field] = saved[field];
+    } else if (saved[field] !== previous[field] && entered[field] !== saved[field] &&
+        (!editedAfterSubmit || recovery?.submitted?.[field] !== saved[field])) {
+      conflicts.push(field);
+    }
+  }
+  return { values, conflicts };
+}
+
+function rebaseEditValues(
+  previous: FormValues,
+  entered: FormValues,
+  saved: FormValues,
+  recovery?: UnresolvedSubmission & { normalized: FormValues },
+) {
+  const offeringChanged = previous.curriculum_subject !== entered.curriculum_subject ||
+    previous.curriculum_subject !== saved.curriculum_subject;
+  const fields = (Object.keys(entered) as FormField[]).filter((field) =>
+    !offeringChanged || !curriculumFields.some((curriculumField) => field === curriculumField),
+  );
+  const { values, conflicts } = rebaseFields(fields, previous, entered, saved, recovery);
+  if (offeringChanged && (previous.curriculum_subject || saved.curriculum_subject)) {
+    const editedAfterSubmit = curriculumFields.some((field) => recovery?.editedFields.has(field));
+    const confirmedSubmission = recovery && sameCurriculum(recovery.submitted, saved);
+    if (sameCurriculum(recovery?.normalized ?? entered, saved) ||
+        (!editedAfterSubmit && sameCurriculum(previous, entered))) {
+      for (const field of curriculumFields) values[field] = saved[field];
+    } else if (!sameCurriculum(previous, saved) && (!editedAfterSubmit || !confirmedSubmission)) {
+      conflicts.push("curriculum_subject");
+    }
+  }
+  return { values, conflicts };
+}
+
+function normalizeEditValues(values: FormValues): FormValues {
+  const duration = values.duration_minutes.trim();
+  return {
+    ...values,
+    title: values.title.trim(),
+    description: values.description.trim(),
+    instructions: values.instructions.trim(),
+    subject: values.curriculum_subject ? values.subject : values.subject.trim(),
+    grade_level: values.curriculum_subject ? values.grade_level : values.grade_level.trim(),
+    duration_minutes: duration ? Number(duration).toString() : "",
+  };
+}
+
+function unresolvedConflicts(
+  conflicts: FormField[], entered: FormValues, legacyFallback: LegacyValues, saved: FormValues,
+  confirmedSubmission?: FormValues,
+) {
+  const hasLegacyFallback = Boolean(entered.curriculum_subject) && !saved.curriculum_subject;
+  return conflicts.filter((field) => {
+    if (field === "curriculum_subject") {
+      return !sameCurriculum(entered, saved) && !(confirmedSubmission && sameCurriculum(confirmedSubmission, saved));
+    }
+    const hiddenLegacy = hasLegacyFallback && isLegacyField(field);
+    const value = hiddenLegacy ? legacyFallback[field] : entered[field];
+    const submitted = hiddenLegacy && confirmedSubmission?.curriculum_subject ? undefined : confirmedSubmission?.[field];
+    return value !== saved[field] && submitted !== saved[field];
+  });
 }
 
 function validateMetadata(
@@ -133,17 +250,17 @@ function validateMetadata(
 }
 
 function updateMetadataFromValues(
-  values: FormValues,
+  entered: FormValues,
   initialAssessment?: AssessmentDetail,
 ): AssessmentUpdateMetadataInput {
-  const duration = values.duration_minutes.trim();
+  const values = normalizeEditValues(entered);
   const base = {
     ...(values.answer_review_policy !== (initialAssessment?.answer_review_policy ?? "AFTER_CLOSE")
       ? { answer_review_policy: values.answer_review_policy } : {}),
-    title: values.title.trim(),
-    description: values.description.trim(),
-    instructions: values.instructions.trim(),
-    duration_minutes: duration ? Number(duration) : null,
+    title: values.title,
+    description: values.description,
+    instructions: values.instructions,
+    duration_minutes: values.duration_minutes ? Number(values.duration_minutes) : null,
     result_release_mode: values.result_release_mode,
     randomize_delivery_order: values.randomize_delivery_order,
   };
@@ -161,8 +278,8 @@ function updateMetadataFromValues(
   }
   return {
     ...base,
-    subject: values.subject.trim(),
-    grade_level: values.grade_level.trim(),
+    subject: values.subject,
+    grade_level: values.grade_level,
   };
 }
 
@@ -207,30 +324,82 @@ export function AssessmentMetadataForm({
   creationOwnerId,
   initialAssessment,
   onSaved,
+  onEditAccessLost,
+  onEditPendingChange,
+  editSaveBlocked = false,
 }: AssessmentMetadataFormProps) {
   const [values, setValues] = useState<FormValues>(() =>
     valuesFromAssessment(initialAssessment),
   );
-  const legacyValuesRef = useRef({
-    subject: initialAssessment?.subject ?? "",
-    grade_level: initialAssessment?.grade_level ?? "",
-  });
+  const [editBaseline, setEditBaseline] = useState(() => ({
+    observed: values,
+    confirmed: values,
+  }));
+  const [editConfirmation, setEditConfirmation] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<FormField[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isPending, setIsPending] = useState(false);
+  const [unresolvedSubmission, setUnresolvedSubmission] = useState<UnresolvedSubmission | null>(null);
+  const [legacyFallback, setLegacyFallback] = useState<LegacyValues>(() => ({
+    subject: values.subject, grade_level: values.grade_level,
+  }));
+  const savedValues = valuesFromAssessment(initialAssessment);
+  const isDirty = mode === "edit" && !sameValues(values, editBaseline.confirmed);
+  const hasLegacyFallback = Boolean(values.curriculum_subject) && !savedValues.curriculum_subject;
+  const currentConflicts = unresolvedConflicts(conflicts, values, legacyFallback, savedValues).filter((field) =>
+    !values.curriculum_subject || !isLegacyField(field),
+  );
+
+  // Keep the pre-submit baseline until the save is ordered or a fresh read
+  // resolves it, so an incidental snapshot cannot erase submitted intent.
+  if (mode === "edit" && !isPending && (!unresolvedSubmission || !editSaveBlocked) &&
+      (unresolvedSubmission || !sameValues(savedValues, editBaseline.observed))) {
+    const recovery = unresolvedSubmission ? {
+      submitted: normalizeEditValues(unresolvedSubmission.submitted),
+      normalized: normalizeEditValues(values),
+      editedFields: unresolvedSubmission.editedFields,
+    } : undefined;
+    const rebased = rebaseEditValues(editBaseline.confirmed, values, savedValues, recovery);
+    const legacy = hasLegacyFallback && !editBaseline.confirmed.curriculum_subject
+      ? rebaseFields(legacyFields, editBaseline.confirmed, legacyFallback, savedValues, recovery && {
+        normalized: { subject: legacyFallback.subject.trim(), grade_level: legacyFallback.grade_level.trim() },
+        submitted: recovery.submitted.curriculum_subject ? undefined : recovery.submitted,
+        editedFields: recovery.editedFields,
+      }) : null;
+    const remainingConflicts = unresolvedConflicts(
+      conflicts, rebased.values, legacy?.values ?? legacyFallback, savedValues, recovery?.submitted,
+    );
+    setEditBaseline({ observed: savedValues, confirmed: savedValues });
+    setValues(rebased.values);
+    if (legacy) setLegacyFallback(legacy.values);
+    setConflicts([...new Set([...remainingConflicts, ...rebased.conflicts, ...(legacy?.conflicts ?? [])])]);
+    if (unresolvedSubmission) {
+      setUnresolvedSubmission(null);
+      setEditConfirmation(sameValues(rebased.values, savedValues) ? "Saved details verified." : null);
+    }
+    if (formError === UNCERTAIN_UPDATE && sameValues(rebased.values, savedValues)) setFormError(null);
+  }
   const offerings = useCurriculumList(
     `${mode}-curriculum-offerings`,
-    (signal) => loadCurriculumSubjectOfferingList(signal),
+    async (signal) => {
+      const result = await loadCurriculumSubjectOfferingList(signal);
+      if (mode === "edit" && !signal.aborted && !result.ok && result.status === 401) {
+        onEditAccessLost?.(401);
+      }
+      return result;
+    },
     (status) => mode === "create" && status === 403
       ? "You do not have permission to load subjects by grade."
       : describeCurriculumListError(status),
   );
   const [fieldErrors, setFieldErrors] = useState<AssessmentFieldErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [isPending, setIsPending] = useState(false);
   const [creationDenied, setCreationDenied] = useState(false);
   const mountedRef = useRef(true);
   const pendingRef = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
   const requestGenerationRef = useRef(0);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const summaryFocusRequestedRef = useRef(false);
   const currentOffering = initialAssessment?.curriculum_subject ?? null;
   const offeringOptions: OfferingOption[] = (() => {
     const active = offerings.state.status === "loaded" ? offerings.state.data : [];
@@ -242,6 +411,12 @@ export function AssessmentMetadataForm({
   })();
   const hasQuestions = (initialAssessment?.questions.length ?? 0) > 0;
   const offeringMutationLocked = mode === "edit" && hasQuestions;
+  const hasOfferingChange = mode === "edit" && values.curriculum_subject !== savedValues.curriculum_subject;
+  const invalidOfferingChange = hasOfferingChange && (
+    offeringMutationLocked || (!values.curriculum_subject && Boolean(currentOffering)) ||
+    (Boolean(values.curriculum_subject) && (offerings.state.status !== "loaded" ||
+      !offeringOptions.some((option) => option.is_active && String(option.id) === values.curriculum_subject)))
+  );
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -251,17 +426,29 @@ export function AssessmentMetadataForm({
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (!formError || !summaryFocusRequestedRef.current) return;
+    summaryFocusRequestedRef.current = false;
+    summaryRef.current?.focus();
+  }, [formError, fieldErrors]);
+
   function focusSummary() {
-    window.requestAnimationFrame(() => summaryRef.current?.focus());
+    summaryFocusRequestedRef.current = true;
+  }
+
+  function recordRecoveryEdit(field: FormField, value: FormValues[FormField]) {
+    if (!unresolvedSubmission || values[field] === value) return;
+    setUnresolvedSubmission((current) => current && !current.editedFields.has(field)
+      ? { ...current, editedFields: new Set([...current.editedFields, field]) }
+      : current);
   }
 
   function updateField(field: AssessmentMetadataField, value: string) {
+    if (mode === "edit") setEditConfirmation(null);
+    recordRecoveryEdit(field, value);
     setValues((current) => ({ ...current, [field]: value }));
-    if (
-      !values.curriculum_subject &&
-      (field === "subject" || field === "grade_level")
-    ) {
-      legacyValuesRef.current[field] = value;
+    if (mode === "edit" && !unresolvedSubmission && field !== "curriculum_subject" && value === savedValues[field]) {
+      setConflicts((current) => current.filter((conflict) => conflict !== field));
     }
     setFieldErrors((current) => {
       if (!current[field]) return current;
@@ -273,16 +460,21 @@ export function AssessmentMetadataForm({
   }
 
   function updateOffering(value: string) {
+    if (mode === "edit") setEditConfirmation(null);
+    recordRecoveryEdit("curriculum_subject", value);
+    if (!values.curriculum_subject) {
+      setLegacyFallback({ subject: values.subject, grade_level: values.grade_level });
+    }
     const selected = offeringOptions.find((offering) => String(offering.id) === value);
     setValues((current) => ({
       ...current,
       curriculum_subject: value,
       subject: value
         ? selected?.subject.name ?? ""
-        : legacyValuesRef.current.subject,
+        : legacyFallback.subject,
       grade_level: value
         ? selected?.grade_level.name ?? ""
-        : legacyValuesRef.current.grade_level,
+        : legacyFallback.grade_level,
     }));
     setFieldErrors((current) => {
       const next = { ...current };
@@ -294,14 +486,35 @@ export function AssessmentMetadataForm({
     setFormError(null);
   }
 
+  function keepSavedCurriculum() {
+    setEditConfirmation(null);
+    setValues((current) => ({
+      ...current, curriculum_subject: savedValues.curriculum_subject,
+      subject: savedValues.subject, grade_level: savedValues.grade_level,
+    }));
+    setConflicts((current) => current.filter((field) => !curriculumFields.some((item) => item === field)));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      for (const field of curriculumFields) delete next[field];
+      return next;
+    });
+    setFormError(null);
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pendingRef.current || creationDenied || (mode === "create" && offerings.state.status !== "loaded")) return;
+    if (pendingRef.current || creationDenied || editSaveBlocked || (mode === "create" && offerings.state.status !== "loaded")) return;
+    if (mode === "edit") setEditConfirmation(null);
 
     const validationErrors = validateMetadata(values, mode);
     if (mode === "create" && !offeringOptions.some((offering) => String(offering.id) === values.curriculum_subject)) {
       delete validationErrors.subject;
       validationErrors.curriculum_subject = "Select a subject by grade.";
+    }
+    if (invalidOfferingChange) {
+      validationErrors.curriculum_subject = offeringMutationLocked
+        ? "The draft has saved questions. Keep the saved curriculum to save your other edits."
+        : "Select an available Subject by grade or keep the saved curriculum.";
     }
     if (Object.keys(validationErrors).length > 0) {
       setFieldErrors(validationErrors);
@@ -310,7 +523,7 @@ export function AssessmentMetadataForm({
       return;
     }
 
-    if (mode === "edit" && !assessmentId) {
+    if (mode === "edit" && (!assessmentId || initialAssessment?.status !== "DRAFT")) {
       setFormError("This draft assessment is unavailable or no longer editable.");
       focusSummary();
       return;
@@ -318,6 +531,7 @@ export function AssessmentMetadataForm({
 
     pendingRef.current = true;
     setIsPending(true);
+    if (mode === "edit") onEditPendingChange?.(true);
     setFieldErrors({});
     setFormError(null);
     controllerRef.current?.abort();
@@ -349,25 +563,48 @@ export function AssessmentMetadataForm({
       }
 
       const expectedStatus = mode === "create" ? 201 : 200;
-      if (result.ok && result.status === expectedStatus && (mode === "edit" || (
+      if (result.ok && result.status === expectedStatus &&
         result.data.status === "DRAFT" &&
-        Number.isSafeInteger(result.data.id) && result.data.id > 0 &&
-        (creationOwnerId === undefined || result.data.created_by === creationOwnerId)
-      ))) {
+        (mode === "create"
+          ? Number.isSafeInteger(result.data.id) && result.data.id > 0 &&
+            (creationOwnerId === undefined || result.data.created_by === creationOwnerId)
+          : result.data.id === assessmentId && result.data.created_by === initialAssessment?.created_by)
+      ) {
         creationConfirmed = mode === "create";
-        setValues(valuesFromAssessment(result.data));
-        onSaved(result.data);
+        if (mode === "edit") {
+          const responseValues = valuesFromAssessment(result.data);
+          const outcome = onSaved(result.data);
+          if (outcome?.kind === "reconciling") {
+            setUnresolvedSubmission({ submitted: values, editedFields: new Set() });
+            return;
+          }
+          const confirmed = outcome?.kind === "confirmed" ? valuesFromAssessment(outcome.draft) : responseValues;
+          setValues(confirmed);
+          setEditBaseline((current) => ({ ...current, confirmed }));
+          setConflicts([]);
+          setEditConfirmation(sameValues(confirmed, responseValues)
+            ? "Assessment details saved." : "A newer saved version was loaded.");
+        } else {
+          setValues(valuesFromAssessment(result.data));
+          onSaved(result.data);
+        }
         return;
       }
 
       const status = result.ok ? 502 : result.status;
       setFieldErrors(result.ok ? {} : result.fieldErrors);
       if (mode === "create" && (status === 401 || status === 403)) setCreationDenied(true);
+      if (mode === "edit" && (status === 401 || status === 403 || status === 404) && onEditAccessLost) {
+        onEditAccessLost(status);
+        return;
+      }
       setFormError(
-        mode === "create" && (status >= 500 || status === 408)
-          ? UNCERTAIN_CREATION
-          : mode === "create" && status !== 401 && status !== 403 && !result.ok && result.nonFieldError
+        status >= 500 || status === 408
+          ? mode === "create" ? UNCERTAIN_CREATION : UNCERTAIN_UPDATE
+          : status !== 401 && status !== 403 && !result.ok && result.nonFieldError
             ? result.nonFieldError
+            : mode === "edit" && status === 400 && (result.ok || Object.keys(result.fieldErrors).length === 0)
+              ? "The server rejected these details. Check your entries and try again."
             : formErrorForStatus(status, mode),
       );
       focusSummary();
@@ -379,13 +616,16 @@ export function AssessmentMetadataForm({
         return;
       }
       if (mountedRef.current && requestGenerationRef.current === generation) {
-        setFormError(mode === "create" ? UNCERTAIN_CREATION : formErrorForStatus(0, mode));
+        setFormError(mode === "create" ? UNCERTAIN_CREATION : UNCERTAIN_UPDATE);
         focusSummary();
       }
     } finally {
       if (!creationConfirmed && requestGenerationRef.current === generation) {
         pendingRef.current = false;
-        if (mountedRef.current) setIsPending(false);
+        if (mountedRef.current) {
+          setIsPending(false);
+          if (mode === "edit") onEditPendingChange?.(false);
+        }
       }
     }
   }
@@ -394,26 +634,25 @@ export function AssessmentMetadataForm({
   const isOfferingLoading = offerings.state.status === "loading";
   const noOfferings = mode === "create" && offerings.state.status === "loaded" && offerings.state.data.length === 0;
   const offeringLoadError = offerings.state.status === "error";
-  const descriptionClass = mode === "create"
-    ? `${CREATE_CONTROL_CLASS} min-h-28 resize-y`
-    : "min-h-28 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 text-foreground outline-none transition placeholder:text-muted-foreground focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-red-400 aria-invalid:ring-red-200 dark:bg-input/30";
-
-  const fieldErrorClass = mode === "create" ? "mt-2 text-sm text-destructive [overflow-wrap:anywhere]" : "mt-2 text-sm text-red-700";
+  const descriptionClass = `${CREATE_CONTROL_CLASS} min-h-28 resize-y`;
+  const fieldErrorClass = "mt-2 text-sm text-destructive [overflow-wrap:anywhere]";
   const optionClass = mode === "create"
     ? "flex min-w-0 cursor-pointer items-start gap-2 rounded-control border border-input px-3 py-2 text-sm [overflow-wrap:anywhere]"
-    : "flex cursor-pointer items-start gap-3 rounded-xl border border-input p-3 text-sm";
-  const choiceClass = mode === "create"
-    ? "mt-0.5 size-4 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
-    : "mt-0.5 size-4 accent-sky-700";
+    : "flex min-h-11 min-w-0 cursor-pointer items-start gap-2 rounded-control border border-input px-3 py-2 text-sm [overflow-wrap:anywhere]";
+  const choiceClass = "mt-0.5 size-4 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring";
 
   function updateReleaseMode(value: FormValues["result_release_mode"]) {
-    if (mode === "create") updateField("result_release_mode", value);
-    else setValues((current) => ({ ...current, result_release_mode: value }));
+    updateField("result_release_mode", value);
   }
 
   function updateRandomization(value: boolean) {
+    recordRecoveryEdit("randomize_delivery_order", value);
     setValues((current) => ({ ...current, randomize_delivery_order: value }));
-    if (mode === "create" && fieldErrors.randomize_delivery_order) {
+    if (mode === "edit") setEditConfirmation(null);
+    if (mode === "edit" && !unresolvedSubmission && value === savedValues.randomize_delivery_order) {
+      setConflicts((current) => current.filter((field) => field !== "randomize_delivery_order"));
+    }
+    if (fieldErrors.randomize_delivery_order) {
       const next = { ...fieldErrors };
       delete next.randomize_delivery_order;
       setFieldErrors(next);
@@ -452,17 +691,16 @@ export function AssessmentMetadataForm({
             aria-required={mode === "create" || Boolean(currentOffering)}
             value={values.curriculum_subject}
             disabled={isPending || isOfferingLoading || noOfferings || offeringLoadError || offeringMutationLocked}
-            aria-invalid={Boolean(fieldError("curriculum_subject") || (mode === "create" && (fieldError("subject") || fieldError("grade_level"))))}
-            aria-describedby={mode === "create"
-              ? [
-                  (offeringLoadError || noOfferings || isOfferingLoading) && "curriculum-offering-state",
-                  fieldError("curriculum_subject") && "curriculum-offering-error",
-                  fieldError("subject") && "curriculum-derived-subject-error",
-                  fieldError("grade_level") && "curriculum-derived-grade-error",
-                ].filter(Boolean).join(" ") || undefined
-              : fieldError("curriculum_subject") ? "curriculum-offering-error" : undefined}
+            aria-invalid={Boolean(fieldError("curriculum_subject") || ((mode === "create" || values.curriculum_subject) && (fieldError("subject") || fieldError("grade_level"))))}
+            aria-describedby={[
+              (offeringLoadError || noOfferings || isOfferingLoading) && "curriculum-offering-state",
+              offeringMutationLocked && "curriculum-offering-lock",
+              fieldError("curriculum_subject") && "curriculum-offering-error",
+              (mode === "create" || values.curriculum_subject) && fieldError("subject") && "curriculum-derived-subject-error",
+              (mode === "create" || values.curriculum_subject) && fieldError("grade_level") && "curriculum-derived-grade-error",
+            ].filter(Boolean).join(" ") || undefined}
             onChange={(event) => updateOffering(event.target.value)}
-            className={mode === "create" ? CREATE_CONTROL_CLASS : "mt-2 h-11 w-full rounded-xl border border-input bg-transparent px-3 text-sm text-foreground outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 aria-invalid:border-red-400 dark:bg-input/30"}
+            className={CREATE_CONTROL_CLASS}
           >
             <option value="" disabled={Boolean(currentOffering)}>
               {isOfferingLoading
@@ -481,32 +719,44 @@ export function AssessmentMetadataForm({
                   </option>
                 ))}
           </select>
-          {mode === "create" && isOfferingLoading ? (
+          {isOfferingLoading ? (
             <p id="curriculum-offering-state" role="status" className="mt-2 text-sm text-muted-foreground">Loading subjects by grade…</p>
           ) : null}
           {noOfferings ? (
             <p id="curriculum-offering-state" className="mt-2 text-sm text-muted-foreground">An administrator must configure an active Subject by grade before a new Assessment can be created.</p>
           ) : null}
           {offeringLoadError ? (
-            <div className={mode === "create" ? "mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive" : "mt-2 flex items-center gap-3 text-sm text-red-700"}>
-              <span id="curriculum-offering-state" role={mode === "create" ? "alert" : undefined}>{offerings.state.status === "error" ? offerings.state.message : "We could not load subjects by grade."}</span>
-              <Button type="button" variant="outline" size="sm" className={mode === "create" ? "max-sm:min-h-touch" : undefined} onClick={offerings.reload}>Retry</Button>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive [overflow-wrap:anywhere]">
+              <span id="curriculum-offering-state" role="alert">{offerings.state.status === "error" ? offerings.state.message : "We could not load subjects by grade."}</span>
+              <Button type="button" variant="outline" size="sm" className="max-sm:min-h-touch" onClick={offerings.reload}>Retry</Button>
             </div>
           ) : null}
           {offeringMutationLocked ? (
-            <p className="mt-2 text-sm text-amber-900 dark:text-amber-200">
+            <p id="curriculum-offering-lock" className="mt-2 text-sm text-muted-foreground">
               Curriculum context cannot be linked or changed after questions have been added.
             </p>
+          ) : null}
+          {invalidOfferingChange ? (
+            <Button type="button" variant="outline" className="mt-2 max-sm:min-h-touch pointer-coarse:min-h-touch"
+              disabled={isPending || unresolvedSubmission !== null} onClick={keepSavedCurriculum}>
+              Keep saved curriculum
+            </Button>
           ) : null}
           {fieldError("curriculum_subject") ? (
             <p id="curriculum-offering-error" className={fieldErrorClass}>{fieldError("curriculum_subject")}</p>
           ) : null}
           <p className="mt-2 text-xs text-muted-foreground">Subject and grade level come from the selected subject by grade.</p>
-          <div aria-live="polite" className="mt-2 text-sm text-foreground [overflow-wrap:anywhere]">
-            {values.curriculum_subject ? `${values.subject} — ${values.grade_level}` : mode === "edit" ? "Select a subject by grade to see its subject and grade level." : null}
-          </div>
-          {fieldError("subject") ? <p id="curriculum-derived-subject-error" className={fieldErrorClass}>{fieldError("subject")}</p> : null}
-          {fieldError("grade_level") ? <p id="curriculum-derived-grade-error" className={fieldErrorClass}>{fieldError("grade_level")}</p> : null}
+          {mode === "create" ? (
+            <div aria-live="polite" className="mt-2 text-sm text-foreground [overflow-wrap:anywhere]">
+              {values.curriculum_subject ? `${values.subject} — ${values.grade_level}` : null}
+            </div>
+          ) : currentOffering && !currentOffering.is_active ? (
+            <p className="mt-2 text-sm text-muted-foreground">The inactive offering remains linked to the draft until you choose an eligible replacement.</p>
+          ) : !currentOffering ? (
+            <p className="mt-2 text-sm text-muted-foreground">This legacy assessment is not linked to a configured Subject by grade.</p>
+          ) : null}
+          {(mode === "create" || values.curriculum_subject) && fieldError("subject") ? <p id="curriculum-derived-subject-error" className={fieldErrorClass}>{fieldError("subject")}</p> : null}
+          {(mode === "create" || values.curriculum_subject) && fieldError("grade_level") ? <p id="curriculum-derived-grade-error" className={fieldErrorClass}>{fieldError("grade_level")}</p> : null}
         </div>
       ) : null}
     </>
@@ -519,8 +769,8 @@ export function AssessmentMetadataForm({
         <textarea
           id="assessment-description"
           name="description"
-          aria-invalid={mode === "create" ? Boolean(fieldError("description")) : undefined}
-          aria-describedby={mode === "create" && fieldError("description") ? "description-error" : undefined}
+          aria-invalid={Boolean(fieldError("description"))}
+          aria-describedby={fieldError("description") ? "description-error" : undefined}
           value={values.description}
           disabled={isPending}
           onChange={(event) =>
@@ -528,7 +778,7 @@ export function AssessmentMetadataForm({
           }
           className={descriptionClass}
         />
-        {mode === "create" && fieldError("description") ? (
+        {fieldError("description") ? (
           <p id="description-error" className={fieldErrorClass}>{fieldError("description")}</p>
         ) : null}
       </div>
@@ -538,8 +788,8 @@ export function AssessmentMetadataForm({
         <textarea
           id="assessment-instructions"
           name="instructions"
-          aria-invalid={mode === "create" ? Boolean(fieldError("instructions")) : undefined}
-          aria-describedby={mode === "create" && fieldError("instructions") ? "instructions-error" : undefined}
+          aria-invalid={Boolean(fieldError("instructions"))}
+          aria-describedby={fieldError("instructions") ? "instructions-error" : undefined}
           value={values.instructions}
           disabled={isPending}
           onChange={(event) =>
@@ -547,7 +797,7 @@ export function AssessmentMetadataForm({
           }
           className={descriptionClass}
         />
-        {mode === "create" && fieldError("instructions") ? (
+        {fieldError("instructions") ? (
           <p id="instructions-error" className={fieldErrorClass}>{fieldError("instructions")}</p>
         ) : null}
       </div>
@@ -574,10 +824,10 @@ export function AssessmentMetadataForm({
         onChange={(event) =>
           updateField("duration_minutes", event.target.value)
         }
-        className={mode === "create" ? "mt-2 max-w-40 max-sm:min-h-touch" : EDIT_INPUT_CLASS}
+        className={mode === "create" ? "mt-2 max-w-40 max-sm:min-h-touch" : `${EDIT_INPUT_CLASS} max-w-40`}
       />
       <p id="duration-help" className="mt-2 text-xs text-muted-foreground">
-        {mode === "create" ? "Leave blank for an untimed assessment, or enter 1 to 600 minutes." : "Optional. Enter a whole number from 1 through 600."}
+        Leave blank for an untimed assessment, or enter 1 to 600 minutes.
       </p>
       {fieldError("duration_minutes") ? (
         <p id="duration-error" className={fieldErrorClass}>
@@ -592,20 +842,22 @@ export function AssessmentMetadataForm({
       <Label htmlFor="answer-review-policy">Correct-answer review</Label>
       <select id="answer-review-policy" disabled={isPending} value={values.answer_review_policy}
         aria-invalid={Boolean(fieldError("answer_review_policy"))}
-        aria-describedby={mode === "create" ? `answer-review-policy-help${fieldError("answer_review_policy") ? " answer-review-policy-error" : ""}` : fieldError("answer_review_policy") ? "answer-review-policy-error" : undefined}
-        onChange={(event) => setValues((current) => ({ ...current, answer_review_policy: event.target.value as FormValues["answer_review_policy"] }))}
-        className={mode === "create" ? CREATE_CONTROL_CLASS : "mt-2 min-h-11 w-full rounded-xl border border-input bg-background px-3 focus-visible:outline-2 focus-visible:outline-sky-500"}>
+        aria-describedby={`answer-review-policy-help${fieldError("answer_review_policy") ? " answer-review-policy-error" : ""}`}
+        onChange={(event) => updateField("answer_review_policy", event.target.value)}
+        className={CREATE_CONTROL_CLASS}>
         <option value="IMMEDIATE">Immediate after submission</option>
         <option value="AFTER_CLOSE">After assessment closes</option>
         <option value="HIDDEN">Hidden</option>
       </select>
       {fieldError("answer_review_policy") ? <p id="answer-review-policy-error" className={fieldErrorClass}>{fieldError("answer_review_policy")}</p> : null}
-      <p id={mode === "create" ? "answer-review-policy-help" : undefined} className="mt-2 text-sm text-muted-foreground">Review also requires a released, finalized result and no remaining usable retake.</p>
+      <p id="answer-review-policy-help" className="mt-2 text-sm text-muted-foreground">Review also requires a released, finalized result and no remaining usable retake.</p>
     </div>
   );
 
   const resultRelease = (
-    <fieldset className="min-w-0" disabled={isPending} aria-describedby={mode === "create" && fieldError("result_release_mode") ? "result-release-error" : undefined}>
+    <fieldset className="min-w-0" disabled={isPending}
+      aria-invalid={Boolean(fieldError("result_release_mode"))}
+      aria-describedby={fieldError("result_release_mode") ? "result-release-error" : undefined}>
       <legend className="text-sm font-medium text-foreground">
         Result release
       </legend>
@@ -617,7 +869,6 @@ export function AssessmentMetadataForm({
             value="IMMEDIATE"
             checked={values.result_release_mode === "IMMEDIATE"}
             onChange={() => updateReleaseMode("IMMEDIATE")}
-            aria-invalid={mode === "create" ? Boolean(fieldError("result_release_mode")) : undefined}
             className={choiceClass}
           />
           <span>
@@ -634,7 +885,6 @@ export function AssessmentMetadataForm({
             value="MANUAL"
             checked={values.result_release_mode === "MANUAL"}
             onChange={() => updateReleaseMode("MANUAL")}
-            aria-invalid={mode === "create" ? Boolean(fieldError("result_release_mode")) : undefined}
             className={choiceClass}
           />
           <span>
@@ -645,7 +895,7 @@ export function AssessmentMetadataForm({
           </span>
         </label>
       </div>
-      {mode === "create" && fieldError("result_release_mode") ? (
+      {fieldError("result_release_mode") ? (
         <p id="result-release-error" className={fieldErrorClass}>{fieldError("result_release_mode")}</p>
       ) : null}
     </fieldset>
@@ -662,8 +912,8 @@ export function AssessmentMetadataForm({
           name="randomize_delivery_order"
           checked={values.randomize_delivery_order}
           aria-labelledby="randomize-delivery-label"
-          aria-describedby={`randomize-delivery-help${mode === "create" && fieldError("randomize_delivery_order") ? " randomize-delivery-error" : ""}`}
-          aria-invalid={mode === "create" ? Boolean(fieldError("randomize_delivery_order")) : undefined}
+          aria-describedby={`randomize-delivery-help${fieldError("randomize_delivery_order") ? " randomize-delivery-error" : ""}`}
+          aria-invalid={Boolean(fieldError("randomize_delivery_order"))}
           onChange={(event) => updateRandomization(event.target.checked)}
           className={choiceClass}
         />
@@ -683,7 +933,7 @@ export function AssessmentMetadataForm({
           </span>
         </span>
       </label>
-      {mode === "create" && fieldError("randomize_delivery_order") ? (
+      {fieldError("randomize_delivery_order") ? (
         <p id="randomize-delivery-error" className={fieldErrorClass}>{fieldError("randomize_delivery_order")}</p>
       ) : null}
     </fieldset>
@@ -705,10 +955,10 @@ export function AssessmentMetadataForm({
         onChange={(event) =>
           updateField("grade_level", event.target.value)
         }
-        className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
+        className={EDIT_INPUT_CLASS}
       />
       {fieldError("grade_level") ? (
-        <p id="grade-level-error" className="mt-2 text-sm text-red-700">
+        <p id="grade-level-error" className={fieldErrorClass}>
           {fieldError("grade_level")}
         </p>
       ) : null}
@@ -719,17 +969,28 @@ export function AssessmentMetadataForm({
 
   return (
     <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+      {mode === "edit" && currentConflicts.length ? (
+        <div role="status" className="op-surface mb-4 px-4 py-3 text-sm [overflow-wrap:anywhere]">
+          <p>The saved draft changed while you were editing. Review these fields before saving your entries.</p>
+          <p>{currentConflicts.map((field) => editFieldLabels[field]).join(", ")}</p>
+          <Button type="button" variant="outline" className="mt-2 max-sm:min-h-touch pointer-coarse:min-h-touch"
+            disabled={isPending || unresolvedSubmission !== null} onClick={() => {
+              const fields = currentConflicts.includes("curriculum_subject")
+                ? [...currentConflicts, ...curriculumFields] : currentConflicts;
+              setValues((current) => ({ ...current, ...Object.fromEntries(fields.map((field) => [field, savedValues[field]])) }));
+              setConflicts((current) => current.filter((field) => !fields.includes(field)));
+              setFieldErrors({});
+              setFormError(null);
+            }}>Use saved values for these fields</Button>
+        </div>
+      ) : null}
       {formError ? (
         <div
           ref={summaryRef}
           role="alert"
-          aria-live={mode === "edit" ? "assertive" : undefined}
           tabIndex={-1}
-          className={mode === "create"
-            ? "op-surface mb-4 border-destructive/30 px-4 py-3 text-sm leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere]"
-            : "mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-900 outline-none focus-visible:ring-3 focus-visible:ring-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"}
+          className="op-surface mb-4 border-destructive/30 px-4 py-3 text-sm leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring [overflow-wrap:anywhere]"
         >
-          {mode === "edit" ? <p className="font-semibold">We could not submit the form.</p> : null}
           <p>{formError}</p>
         </div>
       ) : null}
@@ -768,55 +1029,77 @@ export function AssessmentMetadataForm({
               </section>
             </div>
           ) : (
-            <div className="grid gap-6">
-              {details}
-              {mode === "edit" && !values.curriculum_subject ? (
-                <div>
-                  <Label htmlFor="assessment-subject">Subject</Label>
-                  <Input
-                    id="assessment-subject"
-                    name="subject"
-                    value={values.subject}
-                    maxLength={ASSESSMENT_METADATA_LIMITS.subject}
-                    required
-                    disabled={isPending}
-                    aria-invalid={Boolean(fieldError("subject"))}
-                    aria-describedby={fieldError("subject") ? "subject-error" : undefined}
-                    onChange={(event) => updateField("subject", event.target.value)}
-                    className="mt-2 h-11 rounded-xl border-slate-200 px-3 focus-visible:border-sky-500 focus-visible:ring-sky-500/20 dark:border-input"
-                  />
-                  {fieldError("subject") ? (
-                    <p id="subject-error" className="mt-2 text-sm text-red-700">
-                      {fieldError("subject")}
-                    </p>
+            <div className="space-y-4">
+              <section aria-labelledby="edit-assessment-details" className="op-surface">
+                <h2 id="edit-assessment-details" className="border-b border-border px-4 py-3 text-base font-semibold">
+                  Assessment details
+                </h2>
+                <div className="grid min-w-0 gap-x-6 gap-y-4 px-4 py-4 md:grid-cols-[repeat(2,minmax(0,1fr))]">
+                  {details}
+                  {!values.curriculum_subject ? (
+                    <div>
+                      <Label htmlFor="assessment-subject">Subject</Label>
+                      <Input
+                        id="assessment-subject"
+                        name="subject"
+                        value={values.subject}
+                        maxLength={ASSESSMENT_METADATA_LIMITS.subject}
+                        required
+                        disabled={isPending}
+                        aria-invalid={Boolean(fieldError("subject"))}
+                        aria-describedby={fieldError("subject") ? "subject-error" : undefined}
+                        onChange={(event) => updateField("subject", event.target.value)}
+                        className={EDIT_INPUT_CLASS}
+                      />
+                      {fieldError("subject") ? (
+                        <p id="subject-error" className={fieldErrorClass}>{fieldError("subject")}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {legacyGrade}
+                  {textFields}
+                </div>
+              </section>
+              <section aria-labelledby="edit-assessment-settings" className="op-surface">
+                <h2 id="edit-assessment-settings" className="border-b border-border px-4 py-3 text-base font-semibold">
+                  Assessment settings
+                </h2>
+                <div className="grid min-w-0 gap-x-6 gap-y-4 px-4 py-4 md:grid-cols-[repeat(2,minmax(0,1fr))]">
+                  <div className="grid min-w-0 content-start gap-4">
+                    {durationField}
+                    {showDraftSettings ? answerReview : null}
+                    <TeacherIntegritySetting assessmentId={assessmentId} ownerId={initialAssessment?.created_by}
+                      status={initialAssessment?.status} disabled={isPending} />
+                  </div>
+                  {showDraftSettings ? (
+                    <div className="grid min-w-0 content-start gap-4">
+                      {resultRelease}
+                      {randomization}
+                    </div>
                   ) : null}
                 </div>
-              ) : null}
-              {showDraftSettings ? answerReview : null}
-              {showDraftSettings ? resultRelease : null}
-              {showDraftSettings ? randomization : null}
-              <TeacherIntegritySetting assessmentId={assessmentId} ownerId={initialAssessment?.created_by}
-                status={initialAssessment?.status} disabled={isPending} />
-              <div className="grid gap-6 sm:grid-cols-2">
-                  {legacyGrade}
-                {durationField}
-              </div>
-              {textFields}
+              </section>
             </div>
           )}
-          <div className={mode === "create"
-            ? "op-actions mt-4 justify-end border-t border-border pt-4"
-            : "mt-8 flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-end"}>
+          <div className="op-actions mt-4 justify-end border-t border-border pt-4">
             {mode === "create" && isPending ? <span role="status" className="sr-only">Creating assessment draft.</span> : null}
+            {mode === "edit" ? (
+              <span role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">
+                {isPending ? "Saving assessment details…" : unresolvedSubmission
+                  ? "Save received. The saved details still need to be verified." : formError
+                  ? isDirty ? "Unsaved changes" : null
+                  : editConfirmation ?? (isDirty ? "Unsaved changes" : "Saved details")}
+              </span>
+            ) : null}
             <Button
               type="submit"
-              size={mode === "create" ? "default" : "lg"}
               disabled={
-                isPending ||
+                isPending || editSaveBlocked ||
+                (mode === "edit" && !showDraftSettings) ||
                 (mode === "create" &&
                   (isOfferingLoading || noOfferings || offeringLoadError))
               }
-              className={mode === "create" ? "max-sm:min-h-touch" : "h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"}
+              className={mode === "create" ? "max-sm:min-h-touch" : "max-sm:min-h-touch pointer-coarse:min-h-touch"}
             >
               {isPending ? (
                 <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />

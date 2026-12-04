@@ -121,7 +121,7 @@ const METADATA_FIELDS = new Set<AssessmentMetadataField>([
   "duration_minutes",
   "curriculum_subject",
 ]);
-const CREATE_METADATA_FIELDS = new Set<AssessmentMetadataField>([
+const WRITE_METADATA_FIELDS = new Set<AssessmentMetadataField>([
   ...METADATA_FIELDS,
   "result_release_mode",
   "randomize_delivery_order",
@@ -565,7 +565,7 @@ export function createAssessment(
     method: "POST",
     body: metadata,
     signal,
-    errorFields: CREATE_METADATA_FIELDS,
+    errorFields: WRITE_METADATA_FIELDS,
   });
 }
 
@@ -581,7 +581,7 @@ export function updateAssessment(
       method: "PATCH",
       body: metadata,
       signal,
-      errorFields: METADATA_FIELDS,
+      errorFields: WRITE_METADATA_FIELDS,
     },
   );
 }

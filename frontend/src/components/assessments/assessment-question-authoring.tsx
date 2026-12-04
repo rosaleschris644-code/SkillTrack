@@ -51,7 +51,9 @@ interface AssessmentQuestionAuthoringProps {
   skillLoadState: SkillLoadState;
   skillLoadError: string | null;
   onRetrySkillLoad: () => void;
-  onAssessmentChanged: (assessment: AssessmentDetail) => void;
+  onAssessmentChanged?: (assessment: AssessmentDetail) => void;
+  reloadAssessment?: (signal: AbortSignal) => Promise<AssessmentDetail | null>;
+  onQuestionInserted?: (question: QuestionRecord) => void;
   onPublish: () => void;
   isPublishing: boolean;
   publishReport: AssessmentValidationReport | null;
@@ -332,6 +334,8 @@ export function AssessmentQuestionAuthoring({
   skillLoadError,
   onRetrySkillLoad,
   onAssessmentChanged,
+  reloadAssessment,
+  onQuestionInserted,
   onPublish,
   isPublishing,
   publishReport,
@@ -535,7 +539,7 @@ export function AssessmentQuestionAuthoring({
 
   useEffect(() => {
     if (
-      reconciledAssessmentRef.current === assessment ||
+      reconciledAssessmentRef.current.questions === assessment.questions ||
       pendingOperation !== null
     ) {
       return;
@@ -719,28 +723,20 @@ export function AssessmentQuestionAuthoring({
   async function loadLatestAssessment(
     controller: AbortController,
   ): Promise<AssessmentDetail | null> {
-    const refreshed = await loadAssessment(
-      latestAssessmentRef.current.id,
-      controller.signal,
-    );
-    if (
-      !mountedRef.current ||
-      controller.signal.aborted ||
-      controllerRef.current !== controller
-    ) {
-      return null;
-    }
-    if (!refreshed.ok || refreshed.data.status !== "DRAFT") {
-      return null;
-    }
+    const readDraft = async () => {
+      const result = await loadAssessment(latestAssessmentRef.current.id, controller.signal);
+      return result.ok && result.data.status === "DRAFT" ? result.data : null;
+    };
+    const refreshed = await (reloadAssessment ? reloadAssessment(controller.signal) : readDraft());
+    if (!refreshed || !requestIsCurrent(controller)) return null;
 
-    latestAssessmentRef.current = refreshed.data;
-    reconciledAssessmentRef.current = refreshed.data;
-    setReconciledAssessmentForRender(refreshed.data);
-    onAssessmentChanged(refreshed.data);
-    syncRecoveryFromAssessment(refreshed.data);
+    latestAssessmentRef.current = refreshed;
+    reconciledAssessmentRef.current = refreshed;
+    setReconciledAssessmentForRender(refreshed);
+    if (!reloadAssessment) onAssessmentChanged?.(refreshed);
+    syncRecoveryFromAssessment(refreshed);
     updateReloadRequired(false);
-    return refreshed.data;
+    return refreshed;
   }
 
   async function reloadSavedAssessment(
@@ -1493,9 +1489,13 @@ export function AssessmentQuestionAuthoring({
         return;
       }
       try {
-        const refreshed = await loadAssessment(assessment.id, controller.signal);
-        if (refreshed.ok && refreshed.data.status === "DRAFT") {
-          onAssessmentChanged(refreshed.data);
+        if (reloadAssessment) {
+          await reloadAssessment(controller.signal);
+        } else {
+          const refreshed = await loadAssessment(assessment.id, controller.signal);
+          if (refreshed.ok && refreshed.data.status === "DRAFT" && requestIsCurrent(controller)) {
+            onAssessmentChanged?.(refreshed.data);
+          }
         }
       } catch {
         // The safe message below covers both the update and recovery reload.
@@ -1801,18 +1801,19 @@ export function AssessmentQuestionAuthoring({
           curriculumSubjectId={assessment.curriculum_subject.id}
           onOpenChange={setBankSelectorOpen}
           onInserted={(question) => {
-            const questions = orderedByPosition([
-              ...assessment.questions.filter((item) => item.id !== question.id),
-              question,
-            ]);
-            onAssessmentChanged({
-              ...assessment,
-              questions,
-              total_points: questions.reduce(
-                (total, item) => total + item.points,
-                0,
-              ),
-            });
+            if (onQuestionInserted) {
+              onQuestionInserted(question);
+            } else {
+              const questions = orderedByPosition([
+                ...assessment.questions.filter((item) => item.id !== question.id),
+                question,
+              ]);
+              onAssessmentChanged?.({
+                ...assessment,
+                questions,
+                total_points: questions.reduce((total, item) => total + item.points, 0),
+              });
+            }
             setSuccessMessage("Question added from Question Bank.");
             setActionError(null);
             setValidationReport(null);

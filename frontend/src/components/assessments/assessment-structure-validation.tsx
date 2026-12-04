@@ -51,10 +51,11 @@ export function AssessmentStructureValidation({
   const visibleError = publishError ?? error;
 
   return (
-    <section className="rounded-2xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
+    <section id="assessment-editor-publish" tabIndex={-1} aria-labelledby="assessment-publish-heading"
+      className="scroll-mt-24 rounded-2xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">
+          <h2 id="assessment-publish-heading" className="text-lg font-semibold text-foreground">
             Publish readiness
           </h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">

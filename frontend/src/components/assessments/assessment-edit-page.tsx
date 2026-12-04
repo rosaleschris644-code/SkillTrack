@@ -1,19 +1,21 @@
 "use client";
 
-import { CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
+import { ArrowLeft, CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   AssessmentAiQuestionAssistant,
   type AssessmentCurriculumContext,
 } from "@/components/assessments/assessment-ai-question-assistant";
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
-import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
 import { AssessmentQuestionAuthoring } from "@/components/assessments/assessment-question-authoring";
 import type { SkillLoadState } from "@/components/assessments/assessment-question-editor";
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
-import { Button } from "@/components/ui/button";
+import { useAuth } from "@/components/auth/use-auth";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { OperationalPage } from "@/components/workspace/operational-page";
 import { loadSkillList } from "@/lib/academics/client";
 import type { SkillRecord } from "@/lib/academics/types";
 import {
@@ -30,7 +32,7 @@ import type {
 function editLoadError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
-    return "Assessment authoring is available only to teachers and administrators.";
+    return "You do not have permission to edit this assessment.";
   }
   if (status === 404) {
     return "This draft assessment is unavailable or no longer editable.";
@@ -71,18 +73,55 @@ interface AssessmentEditPageProps {
   created: boolean;
 }
 
-export function AssessmentEditPage({
-  assessmentId: rawAssessmentId,
-  created,
-}: AssessmentEditPageProps) {
+export function AssessmentEditPage({ assessmentId, created }: AssessmentEditPageProps) {
+  const { status, user, isLoggingOut } = useAuth();
+  if (status !== "authenticated" || user?.role !== "TEACHER" || isLoggingOut) return null;
+
+  const id = parseAssessmentRouteId(assessmentId);
+  return <DraftEditor key={`${user.id}:${id ?? "invalid"}`} assessmentId={id} ownerId={user.id} created={created} />;
+}
+
+function isAccessFailure(status: number) {
+  return status === 401 || status === 403 || status === 404;
+}
+
+function compareMetadataVersions(incoming: string, saved: string) {
+  const iso = /T\d{2}:\d{2}:\d{2}(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/;
+  const left = iso.exec(incoming);
+  const right = iso.exec(saved);
+  if (!left || !right) return 0;
+  const elapsed = Date.parse(incoming) - Date.parse(saved);
+  return Number.isFinite(elapsed)
+    ? elapsed || Number((left[1] ?? "").padEnd(6, "0")) - Number((right[1] ?? "").padEnd(6, "0"))
+    : 0;
+}
+
+function detailMetadata(draft: AssessmentDetail) {
+  return JSON.stringify(draft, (key, value: unknown) =>
+    key === "questions" || key === "total_points" || key === "updated_at" ? undefined : value,
+  );
+}
+
+function sameQuestionSnapshot(left: AssessmentDetail, right: AssessmentDetail) {
+  return left.total_points === right.total_points && (
+    left.questions === right.questions || JSON.stringify(left.questions) === JSON.stringify(right.questions)
+  );
+}
+
+type DraftReadBasis = { draft: AssessmentDetail | null; questionObservation: number };
+
+function DraftEditor({ assessmentId, ownerId, created }: {
+  assessmentId: number | null;
+  ownerId: number;
+  created: boolean;
+}) {
   const router = useRouter();
-  const assessmentId = parseAssessmentRouteId(rawAssessmentId);
   const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(assessmentId));
   const [requestVersion, setRequestVersion] = useState(0);
   const [successMessage, setSuccessMessage] = useState<string | null>(
-    created ? "Assessment draft created." : null,
+    created ? "Draft ready for editing." : null,
   );
   const [manualSkills, setManualSkills] = useState<SkillRecord[]>([]);
   const [manualSkillState, setManualSkillState] =
@@ -94,12 +133,24 @@ export function AssessmentEditPage({
   const [manualSkillRetry, setManualSkillRetry] = useState(0);
   const [isPublishing, setIsPublishing] = useState(false);
   const [batchLocked, setBatchLocked] = useState(false);
+  const [isSavingMetadata, setIsSavingMetadata] = useState(false);
+  const [reconciliation, setReconciliation] = useState<"pending" | "failed" | null>(null);
   const batchRefreshControllerRef = useRef<AbortController | null>(null);
-  const activeAssessmentIdRef = useRef(assessmentId);
-  useEffect(() => {
-    activeAssessmentIdRef.current = assessmentId;
-    return () => batchRefreshControllerRef.current?.abort();
-  }, [assessmentId]);
+  const publishControllerRef = useRef<AbortController | null>(null);
+  const activeRef = useRef(true);
+  const editorAccessRef = useRef(true);
+  const accessEpochRef = useRef(0);
+  const savedDraftRef = useRef<AssessmentDetail | null>(null);
+  const questionObservationRef = useRef(0);
+  const metadataSaveBasisRef = useRef<DraftReadBasis | null>(null);
+  useLayoutEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+      batchRefreshControllerRef.current?.abort();
+      publishControllerRef.current?.abort();
+    };
+  }, []);
   const [publishReport, setPublishReport] =
     useState<AssessmentValidationReport | null>(null);
   const [publishFailure, setPublishFailure] = useState<string | null>(null);
@@ -120,6 +171,74 @@ export function AssessmentEditPage({
   const manualSkillErrorForCurrentContext =
     manualSkillStateContext === manualSkillContext ? manualSkillError : null;
 
+  const invalidateDraft = useCallback((status: number) => {
+    editorAccessRef.current = false;
+    accessEpochRef.current += 1;
+    generationRef.current += 1;
+    batchRefreshControllerRef.current?.abort();
+    publishControllerRef.current?.abort();
+    savedDraftRef.current = null;
+    setReconciliation(null);
+    setIsSavingMetadata(false);
+    setAssessment(null);
+    setIsLoading(false);
+    publishingRef.current = false;
+    setBatchLocked(false);
+    setIsPublishing(false);
+    setPublishReport(null);
+    setPublishFailure(null);
+    setSuccessMessage(null);
+    setLoadError({ status, message: editLoadError(status) });
+  }, []);
+
+  const commitDraft = useCallback((draft: AssessmentDetail) => {
+    savedDraftRef.current = draft;
+    setAssessment(draft);
+  }, []);
+
+  const captureBasis = useCallback((): DraftReadBasis => ({
+    draft: savedDraftRef.current,
+    questionObservation: questionObservationRef.current,
+  }), []);
+
+  // Assessment.updated_at describes row writes. Question edits and the
+  // separately saved tracking policy do not use it as a shared version.
+  const acceptDetail = useCallback((incoming: AssessmentDetail, basis: DraftReadBasis, source: "read" | "save" = "read") => {
+    const current = savedDraftRef.current;
+    if (!current) {
+      questionObservationRef.current += 1;
+      commitDraft(incoming);
+      return { draft: incoming, needsRead: false, metadataAmbiguous: false, questionsCurrent: true };
+    }
+
+    const versionOrder = compareMetadataVersions(incoming.updated_at, current.updated_at);
+    const metadataChanged = detailMetadata(incoming) !== detailMetadata(current);
+    const metadataAmbiguous = metadataChanged && versionOrder === 0 &&
+      (!basis.draft || basis.draft.updated_at !== current.updated_at ||
+        detailMetadata(basis.draft) !== detailMetadata(current));
+    const questionChanged = !sameQuestionSnapshot(incoming, current);
+    const questionsAmbiguous = questionChanged && basis.questionObservation !== questionObservationRef.current;
+    const metadata = versionOrder < 0 || metadataAmbiguous ? current : incoming;
+    const content = questionChanged && !questionsAmbiguous ? incoming : current;
+    const draft = { ...metadata, questions: content.questions, total_points: content.total_points };
+    if (!questionsAmbiguous && (source === "read" || questionChanged)) questionObservationRef.current += 1;
+    commitDraft(draft);
+    return {
+      draft,
+      needsRead: metadataAmbiguous || questionsAmbiguous,
+      metadataAmbiguous,
+      questionsCurrent: !questionsAmbiguous,
+    };
+  }, [commitDraft]);
+
+  const requestReconciliation = useCallback(() => {
+    setReconciliation((state) => state ?? "pending");
+  }, []);
+
+  const isOwnedDraft = useCallback((draft: AssessmentDetail) =>
+    draft.id === assessmentId && draft.created_by === ownerId && draft.status === "DRAFT",
+  [assessmentId, ownerId]);
+
   useEffect(() => {
     if (!assessmentId) {
       return;
@@ -128,17 +247,20 @@ export function AssessmentEditPage({
     const controller = new AbortController();
     const generation = generationRef.current + 1;
     generationRef.current = generation;
+    const basis = captureBasis();
     void loadAssessment(assessmentId, controller.signal)
       .then((result) => {
-        if (controller.signal.aborted || generationRef.current !== generation) {
+        if (controller.signal.aborted || !activeRef.current || generationRef.current !== generation) {
           return;
         }
-        if (result.ok && result.data.status === "DRAFT") {
-          setAssessment(result.data);
+        if (result.ok && isOwnedDraft(result.data)) {
+          editorAccessRef.current = true;
+          if (acceptDetail(result.data, basis).needsRead) requestReconciliation();
           setLoadError(null);
         } else {
           const status = result.ok ? 404 : result.status;
-          setLoadError({ status, message: editLoadError(status) });
+          if (isAccessFailure(status)) invalidateDraft(status);
+          else setLoadError({ status, message: editLoadError(status) });
         }
       })
       .catch((reason: unknown) => {
@@ -158,7 +280,37 @@ export function AssessmentEditPage({
       });
 
     return () => controller.abort();
-  }, [assessmentId, requestVersion]);
+  }, [assessmentId, requestVersion, invalidateDraft, isOwnedDraft, acceptDetail, captureBasis, requestReconciliation]);
+
+  const reloadDraft = useCallback(async (signal: AbortSignal, isCurrent: () => boolean = () => true) => {
+    if (!assessmentId || !editorAccessRef.current || !activeRef.current) return null;
+    const basis = captureBasis();
+    const accessEpoch = accessEpochRef.current;
+    const result = await loadAssessment(assessmentId, signal);
+    if (signal.aborted || !editorAccessRef.current || !activeRef.current ||
+        accessEpochRef.current !== accessEpoch || !isCurrent()) return null;
+    if (!result.ok || !isOwnedDraft(result.data)) {
+      const status = result.ok ? 404 : result.status;
+      if (isAccessFailure(status)) invalidateDraft(status);
+      return null;
+    }
+    return acceptDetail(result.data, basis);
+  }, [assessmentId, isOwnedDraft, acceptDetail, captureBasis, invalidateDraft]);
+
+  useEffect(() => {
+    if (reconciliation !== "pending" || isSavingMetadata) return;
+    const controller = new AbortController();
+    void Promise.resolve()
+      .then(() => controller.signal.aborted ? null : reloadDraft(controller.signal))
+      .then((result) => {
+        if (controller.signal.aborted || !editorAccessRef.current) return;
+        setReconciliation(result && !result.needsRead ? null : "failed");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && editorAccessRef.current) setReconciliation("failed");
+      });
+    return () => controller.abort();
+  }, [reconciliation, isSavingMetadata, reloadDraft]);
 
   useEffect(() => {
     if (!manualAssessmentId || !manualSkillContext) return;
@@ -175,6 +327,10 @@ export function AssessmentEditPage({
           controller.signal.aborted ||
           manualSkillGenerationRef.current !== generation
         ) {
+          return;
+        }
+        if (!result.ok && result.status === 401) {
+          invalidateDraft(result.status);
           return;
         }
         setManualSkillStateContext(manualSkillContext);
@@ -208,10 +364,11 @@ export function AssessmentEditPage({
     manualCurriculumSubjectId,
     manualSkillContext,
     manualSkillRetry,
+    invalidateDraft,
   ]);
 
   async function handlePublish() {
-    if (!assessment || publishingRef.current || batchLocked) {
+    if (!assessment || !editorAccessRef.current || publishingRef.current || batchLocked) {
       return;
     }
 
@@ -222,10 +379,16 @@ export function AssessmentEditPage({
     setSuccessMessage(null);
 
     const controller = new AbortController();
+    publishControllerRef.current = controller;
     try {
       const result = await publishAssessment(assessment.id, controller.signal);
+      if (controller.signal.aborted || !activeRef.current || !editorAccessRef.current) return;
       if (result.ok) {
         router.push("/workspace/assessments?published=1");
+        return;
+      }
+      if (isAccessFailure(result.status)) {
+        invalidateDraft(result.status);
         return;
       }
       if (result.report && !result.report.valid) {
@@ -234,33 +397,35 @@ export function AssessmentEditPage({
       }
       setPublishFailure(publishError(result.status));
     } catch (reason: unknown) {
-      if (reason instanceof DOMException && reason.name === "AbortError") {
+      if (controller.signal.aborted || !activeRef.current ||
+        (reason instanceof DOMException && reason.name === "AbortError")) {
         return;
       }
       setPublishFailure(publishError(0));
     } finally {
-      publishingRef.current = false;
-      setIsPublishing(false);
+      if (publishControllerRef.current === controller) {
+        publishingRef.current = false;
+        if (activeRef.current && !controller.signal.aborted) setIsPublishing(false);
+      }
     }
   }
 
   async function handleBatchAdded(targetId: number, count: number): Promise<QuestionRecord[] | null> {
-    if (!assessmentId || targetId !== assessmentId || activeAssessmentIdRef.current !== targetId) return null;
+    if (!assessmentId || targetId !== assessmentId || !activeRef.current || !editorAccessRef.current) return null;
     batchRefreshControllerRef.current?.abort();
     const controller = new AbortController();
     batchRefreshControllerRef.current = controller;
     const generation = ++generationRef.current;
     try {
-      const result = await loadAssessment(assessmentId, controller.signal);
-      if (controller.signal.aborted || activeAssessmentIdRef.current !== assessmentId ||
-          generation !== generationRef.current || !result.ok || result.data.id !== assessmentId ||
-          result.data.status !== "DRAFT") return null;
-      setAssessment(result.data);
+      const result = await reloadDraft(controller.signal, () => generation === generationRef.current);
+      if (!result) return null;
+      if (result.needsRead) requestReconciliation();
+      if (!result.questionsCurrent) return null;
       setLoadError(null);
       setSuccessMessage(`${count} question${count === 1 ? "" : "s"} added. Assessment refreshed.`);
       setPublishReport(null);
       setPublishFailure(null);
-      return result.data.questions;
+      return result.draft.questions;
     } catch { return null; }
   }
 
@@ -275,11 +440,11 @@ export function AssessmentEditPage({
       <div
         role="status"
         aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
+        className="op-surface flex min-h-32 items-center justify-center p-4 text-sm text-muted-foreground"
       >
         <LoaderCircle
           aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
+          className="mr-2 size-5 shrink-0 animate-spin text-primary"
         />
         Loading assessment details.
       </div>
@@ -289,10 +454,10 @@ export function AssessmentEditPage({
       <section
         data-assessment-unavailable
         role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
+        className="op-surface p-4"
       >
         <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-destructive" />
           <div>
             <h2 className="font-semibold">Draft unavailable</h2>
             <p className="mt-1 text-sm leading-6">
@@ -305,14 +470,14 @@ export function AssessmentEditPage({
           <Button
             type="button"
             variant="outline"
-            size="lg"
             onClick={() => {
+              savedDraftRef.current = null;
               setAssessment(null);
               setLoadError(null);
               setIsLoading(true);
               setRequestVersion((value) => value + 1);
             }}
-            className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
+            className="mt-4 max-sm:min-h-touch pointer-coarse:min-h-touch"
           >
             <RotateCw aria-hidden="true" className="size-4" />
             Try again
@@ -344,128 +509,53 @@ export function AssessmentEditPage({
               }}>Retry draft refresh</Button>
           </section>
         ) : null}
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
-          <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
-            {successMessage ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="mb-6 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200"
-              >
-                <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
-                {successMessage}
-              </div>
-            ) : null}
-            <h2 className="text-xl font-semibold text-foreground">
-              Assessment details
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Update the details for this draft.
-            </p>
-            <section
-              aria-labelledby="assessment-curriculum-context-heading"
-              className="mt-5 rounded-2xl border border-sky-100 bg-sky-50/70 p-4 dark:border-sky-900/40 dark:bg-sky-950/20"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h3
-                    id="assessment-curriculum-context-heading"
-                    className="text-sm font-semibold text-foreground"
-                  >
-                    Curriculum context
-                  </h3>
-                  {assessment.curriculum_subject ? (
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {assessment.curriculum_subject.framework.code} — {assessment.curriculum_subject.grade_level.name} — {assessment.curriculum_subject.subject.name}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      This legacy assessment is not linked to a configured Subject by grade.
-                    </p>
-                  )}
-                </div>
-                {assessment.curriculum_subject ? (
-                  <span
-                    className={
-                      assessment.curriculum_subject.is_active
-                        ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
-                        : "rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-200"
-                    }
-                  >
-                    {assessment.curriculum_subject.is_active ? "Active" : "Inactive"}
-                  </span>
-                ) : null}
-              </div>
-              {assessment.curriculum_subject ? (
-                <dl className="mt-4 grid gap-3 border-t border-sky-100 pt-4 text-sm sm:grid-cols-2 dark:border-sky-900/40">
-                  <div>
-                    <dt className="font-medium text-muted-foreground">Subject</dt>
-                    <dd className="mt-1 text-foreground">{assessment.curriculum_subject.subject.name}</dd>
-                  </div>
-                  <div>
-                    <dt className="font-medium text-muted-foreground">Grade level</dt>
-                    <dd className="mt-1 text-foreground">{assessment.curriculum_subject.grade_level.name}</dd>
-                  </div>
-                </dl>
-              ) : null}
-              {assessment.curriculum_subject && !assessment.curriculum_subject.is_active ? (
-                <p className="mt-4 text-xs leading-5 text-amber-900 dark:text-amber-200">
-                  This inactive offering remains linked to the draft and is shown for historical context.
-                </p>
-              ) : null}
-            </section>
-            <fieldset disabled={batchLocked} className="mt-6 min-w-0">
-              <AssessmentMetadataForm
-                key={assessment.id}
-                mode="edit"
-                assessmentId={assessment.id}
-                initialAssessment={assessment}
-                onSaved={(updated) => {
-                  if (
-                    updated.curriculum_subject?.id !==
-                    assessment.curriculum_subject?.id
-                  ) {
-                    setManualSkills([]);
-                    setManualSkillState("loading");
-                    setManualSkillError(null);
-                  }
-                  setAssessment(updated);
-                  setSuccessMessage("Assessment details saved.");
-                }}
-              />
-            </fieldset>
-          </section>
+        {successMessage ? (
+          <p role="status" className="flex items-start gap-2 text-sm text-foreground">
+            <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-primary" />
+            {successMessage}
+          </p>
+        ) : null}
+        {reconciliation ? (
+          <div role={reconciliation === "failed" ? "alert" : "status"} className="op-surface p-4 text-sm">
+            {reconciliation === "pending" ? "Checking the latest saved draft…" : (
+              <>
+                <p>We could not verify the latest saved draft. Your edits are still here.</p>
+                <Button type="button" variant="outline" className="mt-2 max-sm:min-h-touch"
+                  onClick={() => setReconciliation("pending")}>Retry saved draft check</Button>
+              </>
+            )}
+          </div>
+        ) : null}
+        <nav aria-label="Assessment editor sections" className="op-actions">
+          <a className={sectionLinkClass} href="#assessment-editor-details">Details and settings</a>
+          <a className={sectionLinkClass} href="#assessment-editor-questions">Questions</a>
+          <a className={sectionLinkClass} href="#assessment-editor-publish">Review and publish</a>
+        </nav>
+        <fieldset id="assessment-editor-details" tabIndex={-1} disabled={batchLocked} className="min-w-0 scroll-mt-24">
+          <AssessmentMetadataForm
+            mode="edit"
+            assessmentId={assessment.id}
+            initialAssessment={assessment}
+            onEditAccessLost={invalidateDraft}
+            onEditPendingChange={(pending) => {
+              metadataSaveBasisRef.current = pending ? captureBasis() : null;
+              setIsSavingMetadata(pending);
+            }}
+            editSaveBlocked={reconciliation !== null}
+            onSaved={(updated) => {
+              if (!activeRef.current || !editorAccessRef.current || !isOwnedDraft(updated)) return;
+              const basis = metadataSaveBasisRef.current;
+              if (!basis) return;
+              const result = acceptDetail(updated, basis, "save");
+              if (result.needsRead) requestReconciliation();
+              return result.metadataAmbiguous
+                ? { kind: "reconciling" }
+                : { kind: "confirmed", draft: result.draft };
+            }}
+          />
+        </fieldset>
 
-          <aside className="rounded-2xl border border-sky-200 bg-sky-100/70 p-5 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-semibold">Assessment overview</h2>
-              <AssessmentStatusBadge status="DRAFT" />
-            </div>
-            <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-sky-200 pt-5 lg:grid-cols-1 dark:border-sky-900/50">
-              <div>
-                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase dark:text-sky-300">
-                  Questions
-                </dt>
-                <dd className="mt-1 text-lg font-semibold">
-                  {assessment.questions.length}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold tracking-wide text-sky-800 uppercase dark:text-sky-300">
-                  Total points
-                </dt>
-                <dd className="mt-1 text-lg font-semibold">
-                  {assessment.total_points}
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-5 border-t border-sky-200 pt-5 text-sm leading-6 text-sky-900/80 dark:border-sky-900/50 dark:text-sky-200/80">
-              Add questions and answer choices below, then check publish
-              readiness when the draft is complete.
-            </p>
-          </aside>
-        </div>
-
+        <div id="assessment-editor-questions" tabIndex={-1} className="min-w-0 scroll-mt-24">
         <AssessmentAiQuestionAssistant
           key={assessment.id}
           assessmentId={assessment.id}
@@ -482,12 +572,14 @@ export function AssessmentEditPage({
           onBatchAdded={(count) => handleBatchAdded(assessment.id, count)}
           onBatchLockChange={setBatchLocked}
           onQuestionAdded={() => {
+            if (!activeRef.current || !editorAccessRef.current) return;
             setSuccessMessage("Question added.");
             setPublishReport(null);
             setPublishFailure(null);
             setRequestVersion((value) => value + 1);
           }}
         />
+        </div>
 
         {batchLocked ? <p role="status" className="text-sm text-muted-foreground">Resolve the reviewed-question batch before changing assessment content or publishing.</p> : null}
         <fieldset disabled={batchLocked} className="min-w-0">
@@ -502,8 +594,24 @@ export function AssessmentEditPage({
             setManualSkillError(null);
             setManualSkillRetry((value) => value + 1);
           }}
-          onAssessmentChanged={(updated) => {
-            setAssessment(updated);
+          reloadAssessment={async (signal) => {
+            const result = await reloadDraft(signal);
+            if (!result) return null;
+            if (result.needsRead) requestReconciliation();
+            if (!result.questionsCurrent) return null;
+            setSuccessMessage(null);
+            setPublishReport(null);
+            setPublishFailure(null);
+            return result.draft;
+          }}
+          onQuestionInserted={(question) => {
+            const current = savedDraftRef.current;
+            if (!current || !activeRef.current || !editorAccessRef.current) return;
+            const questions = [...current.questions.filter((item) => item.id !== question.id), question]
+              .sort((left, right) => left.position - right.position || left.id - right.id);
+            questionObservationRef.current += 1;
+            commitDraft({ ...current, questions, total_points: questions.reduce((sum, item) => sum + item.points, 0) });
+            requestReconciliation();
             setSuccessMessage(null);
             setPublishReport(null);
             setPublishFailure(null);
@@ -518,15 +626,31 @@ export function AssessmentEditPage({
     );
   }
 
+  const saved = isLoading || (loadError && !recoverableRefreshError) ? null : assessment;
   return (
-    <AssessmentPageShell
-      eyebrow="Assessment details"
-      title="Edit assessment details"
-      description="Update the details and questions before you publish this assessment."
-      backHref="/workspace/assessments"
-      backLabel="Back to assessments"
+    <OperationalPage
+      headingId="edit-assessment-heading"
+      title={saved?.title ?? "Edit assessment"}
+      description={saved ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
+          <AssessmentStatusBadge status={saved.status} />
+          <span className="min-w-0">{[saved.subject, saved.grade_level].filter(Boolean).join(" · ")}</span>
+          <span>{saved.questions.length} {saved.questions.length === 1 ? "question" : "questions"} · {saved.total_points} {saved.total_points === 1 ? "point" : "points"}</span>
+        </div>
+      ) : undefined}
+      actions={
+        <Link href="/workspace/assessments" className={sectionLinkClass}>
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          Back to assessments
+        </Link>
+      }
     >
       {content}
-    </AssessmentPageShell>
+    </OperationalPage>
   );
 }
+
+const sectionLinkClass = buttonVariants({
+  variant: "outline",
+  className: "max-sm:min-h-touch pointer-coarse:min-h-touch",
+});

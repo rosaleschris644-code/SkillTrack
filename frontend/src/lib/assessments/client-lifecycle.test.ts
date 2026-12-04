@@ -6,6 +6,7 @@ import {
   createAssessment,
   loadManagedAssessments,
   releaseAssessmentResults,
+  updateAssessment,
 } from "@/lib/assessments/client";
 
 afterEach(() => {
@@ -13,6 +14,40 @@ afterEach(() => {
 });
 
 describe("assessment lifecycle client", () => {
+  it("patches the exact draft and exposes safe metadata errors", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      instructions: ["Add clearer instructions."],
+      result_release_mode: ["Choose a release policy."],
+      randomize_delivery_order: ["Choose a delivery setting."],
+      non_field_errors: ["Check the draft settings."],
+      total_points: ["Unsupported field."],
+    }, { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = { title: "Updated draft", description: "", instructions: "", duration_minutes: null };
+    const signal = new AbortController().signal;
+    await expect(updateAssessment(7, payload, signal)).resolves.toEqual({
+      ok: false,
+      status: 400,
+      fieldErrors: {
+        instructions: "Add clearer instructions.",
+        result_release_mode: "Choose a release policy.",
+        randomize_delivery_order: "Choose a delivery setting.",
+      },
+      nonFieldError: "Check the draft settings.",
+    });
+    expect(fetchMock).toHaveBeenCalledWith("/api/assessments/7", expect.objectContaining({
+      method: "PATCH", credentials: "same-origin", signal, body: JSON.stringify(payload),
+    }));
+  });
+
+  it("reports an invalid successful PATCH body as unconfirmed", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ title: "Incomplete detail" })));
+    await expect(updateAssessment(7, {
+      title: "New title", description: "", instructions: "", duration_minutes: null,
+    }, new AbortController().signal))
+      .resolves.toEqual({ ok: false, status: 502, fieldErrors: {}, nonFieldError: null });
+  });
+
   it("posts the creation payload unchanged and recognizes settings field errors", async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({
       result_release_mode: ["Choose a release policy."],
