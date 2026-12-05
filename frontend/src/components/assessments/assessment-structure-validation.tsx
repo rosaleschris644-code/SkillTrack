@@ -3,13 +3,16 @@
 import {
   CircleAlert,
   CircleCheck,
+  ClipboardCheck,
   LoaderCircle,
   ScanSearch,
   Send,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
+import { questionTypeLabel } from "@/components/assessments/assessment-question-navigator";
 import { Button } from "@/components/ui/button";
-import type { AssessmentValidationReport } from "@/lib/assessments/types";
+import type { AssessmentValidationError, AssessmentValidationReport, QuestionRecord } from "@/lib/assessments/types";
 
 interface AssessmentStructureValidationProps {
   report: AssessmentValidationReport | null;
@@ -22,6 +25,8 @@ interface AssessmentStructureValidationProps {
   publishReport: AssessmentValidationReport | null;
   publishError: string | null;
   onReviewQuestion?: (questionId: number) => void;
+  questions?: QuestionRecord[];
+  feedback?: ReactNode;
 }
 
 function issueLabel(code: string): string | null {
@@ -44,26 +49,66 @@ export function AssessmentStructureValidation({
   publishReport,
   publishError,
   onReviewQuestion,
+  questions,
+  feedback,
 }: AssessmentStructureValidationProps) {
   // A rejected publish returns the same report shape, so the newer publish
   // result simply supersedes any earlier structure-check result.
   const visibleReport = publishReport ?? report;
   const visibleError = publishError ?? error;
+  const questionIssues = new Map<number, { position?: number; type?: string; issues: AssessmentValidationError[] }>();
+  const draftIssues: AssessmentValidationError[] = [];
+  const savedQuestions = new Map(questions?.map((question) => [question.id, question]));
+  for (const issue of visibleReport?.errors ?? []) {
+    const id = issue.question_id;
+    const question = id === undefined ? undefined : savedQuestions.get(id);
+    if (id === undefined || (questions && !question)) {
+      draftIssues.push(issue);
+      continue;
+    }
+    const group = questionIssues.get(id) ?? {
+      position: question?.position ?? issue.question_position,
+      type: question ? questionTypeLabel[question.question_type] : undefined,
+      issues: [],
+    };
+    group.issues.push(issue);
+    questionIssues.set(id, group);
+  }
+
+  function renderIssues(issues: AssessmentValidationError[]) {
+    return (
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 [overflow-wrap:anywhere]">
+        {issues.map((issue, index) => {
+          const label = issueLabel(issue.code);
+          return <li key={`${issue.code}-${issue.choice_id ?? "issue"}-${index}`}>
+            {label ? <strong>{label}. </strong> : null}{issue.message}
+          </li>;
+        })}
+      </ul>
+    );
+  }
 
   return (
     <section aria-labelledby="assessment-publish-heading"
-      className="scroll-mt-24 rounded-2xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 id="assessment-publish-heading" className="text-lg font-semibold text-foreground">
-            Publish readiness
-          </h2>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Check the saved questions and choices before publishing. This check
-            does not publish the assessment or change its status.
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
+      className="op-surface min-w-0 scroll-mt-24 p-4 sm:p-5">
+      <h3 id="assessment-publish-heading" className="text-base font-semibold">Publish readiness</h3>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">
+        Check the saved draft for issues. Publishing runs its own validation on the server.
+      </p>
+
+      {feedback}
+      {isPending || isPublishing ? (
+        <p role="status" className="mt-3 text-sm text-muted-foreground">
+          {isPublishing ? "Publishing the saved assessment…" : "Checking the saved draft…"}
+        </p>
+      ) : !isDisabled && !feedback && !visibleReport && !visibleError ? (
+        <p className="mt-3 flex items-center gap-2 rounded-lg bg-muted/55 px-3 py-2 text-sm text-muted-foreground">
+          <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
+          Readiness not checked.
+        </p>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-2 max-sm:[&>button]:w-full">
           <Button
             type="button"
             variant="outline"
@@ -93,7 +138,6 @@ export function AssessmentStructureValidation({
             )}
             {isPublishing ? "Publishing…" : "Publish assessment"}
           </Button>
-        </div>
       </div>
 
       {visibleError ? (
@@ -107,7 +151,7 @@ export function AssessmentStructureValidation({
         </div>
       ) : null}
 
-      {visibleReport?.valid ? (
+      {visibleReport?.valid && !visibleError && !isPublishing ? (
         <div
           role="status"
           aria-live="polite"
@@ -122,50 +166,36 @@ export function AssessmentStructureValidation({
       ) : null}
 
       {visibleReport && !visibleReport.valid ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-        >
-          <div className="flex items-start gap-3">
-            <CircleAlert
-              aria-hidden="true"
-              className="mt-0.5 size-5 shrink-0"
-            />
-            <div className="min-w-0">
-              <p className="font-semibold">Needs attention before publishing.</p>
-              <p className="mt-1 text-sm leading-6">
-                Correct the saved content below, then check readiness again.
-              </p>
-            </div>
+        <section aria-labelledby="assessment-readiness-issues" className="mt-4">
+          <div role="status" className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-950 dark:bg-amber-950/35 dark:text-amber-100">
+            <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+            <h4 id="assessment-readiness-issues">Needs attention before publishing.</h4>
           </div>
-          <ul className="mt-3 list-disc space-y-1 pl-9 text-sm leading-6">
-            {visibleReport.errors.map((issue, index) => (
-              <li
-                key={`${issue.code}-${issue.question_id ?? "assessment"}-${issue.choice_id ?? index}`}
-              >
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span>
-                    {issueLabel(issue.code) ? (
-                      <strong>{issueLabel(issue.code)}: </strong>
-                    ) : null}
-                    {issue.message}
-                  </span>
-                  {issue.question_id && onReviewQuestion ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onReviewQuestion(issue.question_id!)}
-                    >
-                      Review Question {issue.question_position ?? ""}
+          <div className="divide-y divide-border">
+            {draftIssues.length ? (
+              <div className="py-3">
+                <h5 className="text-sm font-semibold">Draft issues</h5>
+                {renderIssues(draftIssues)}
+              </div>
+            ) : null}
+            {[...questionIssues].sort(([, a], [, b]) => (a.position ?? Infinity) - (b.position ?? Infinity)).map(([id, group]) => (
+              <div className="min-w-0 py-3" key={id}>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <h5 className="text-sm font-semibold">
+                    Question{group.position ? ` ${group.position}` : ""}{group.type ? ` · ${group.type}` : ""}
+                  </h5>
+                  {onReviewQuestion ? (
+                    <Button type="button" variant="outline" size="sm" className="min-h-11"
+                      onClick={() => onReviewQuestion(id)}>
+                      Review Question{group.position ? ` ${group.position}` : ""}
                     </Button>
                   ) : null}
                 </div>
-              </li>
+                {renderIssues(group.issues)}
+              </div>
             ))}
-          </ul>
-        </div>
+          </div>
+        </section>
       ) : null}
     </section>
   );

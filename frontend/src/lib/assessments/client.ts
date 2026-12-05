@@ -1049,7 +1049,7 @@ export async function publishAssessment(
     return { ok: false, status: response.status, report };
   }
 
-  return report
+  return report?.valid
     ? { ok: true, status: response.status, report }
     : { ok: false, status: 502, report: null };
 }

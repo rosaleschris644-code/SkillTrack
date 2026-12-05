@@ -19,6 +19,7 @@ import {
   type SkillLoadState,
 } from "@/components/assessments/assessment-question-editor";
 import { AssessmentQuestionNavigator } from "@/components/assessments/assessment-question-navigator";
+import { AssessmentReviewOverview } from "@/components/assessments/assessment-review-overview";
 import { QuestionBankSelectorDialog } from "@/components/assessments/question-bank-selector-dialog";
 import { AssessmentStructureValidation } from "@/components/assessments/assessment-structure-validation";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,11 @@ import {
 
 interface AssessmentQuestionAuthoringProps {
   assessment: AssessmentDetail;
+  savedTracking?: boolean | null;
+  draftReviewNotice?: string | null;
+  draftReviewRecovery?: { label: string; onCheck: () => void };
+  draftUncertaintyRevision?: number;
+  readDraftReviewGate?: () => { isSaving: boolean; needsVerification: boolean; revision: number };
   savedStructureRevision?: number;
   readSavedStructure?: () => SavedStructureObservation;
   section?: AssessmentEditorSection;
@@ -295,6 +301,11 @@ function removalError(status: number, target: "question" | "choice") {
 
 export function AssessmentQuestionAuthoring({
   assessment,
+  savedTracking = null,
+  draftReviewNotice = null,
+  draftReviewRecovery,
+  draftUncertaintyRevision = 0,
+  readDraftReviewGate,
   savedStructureRevision,
   readSavedStructure,
   section = "questions",
@@ -343,7 +354,7 @@ export function AssessmentQuestionAuthoring({
     useState<AssessmentValidationReport | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [validationBasis, setValidationBasis] =
-    useState<SavedStructureObservation | null>(null);
+    useState<(SavedStructureObservation & { pendingMetadataRevision?: number }) | null>(null);
   const [readinessChanged, setReadinessChanged] = useState(false);
   const [reconciledAssessmentForRender, setReconciledAssessmentForRender] =
     useState(assessment);
@@ -389,6 +400,9 @@ export function AssessmentQuestionAuthoring({
       effectiveRecovery,
     );
   const canDisplayStoredValidation =
+    draftReviewNotice === null &&
+    (validationBasis?.pendingMetadataRevision === undefined ||
+      validationBasis.pendingMetadataRevision === draftUncertaintyRevision) &&
     validationMatchesRenderedStructure &&
     renderedStructureIsReconciled &&
     validationRecoveryIsCurrent &&
@@ -917,6 +931,14 @@ export function AssessmentQuestionAuthoring({
     controller: AbortController,
   ): Promise<AssessmentValidationReport | null> {
     const basis = currentSavedStructure();
+    const uncertaintyAtDispatch = readDraftReviewGate?.().revision;
+    const readinessBasis = () => {
+      const gate = readDraftReviewGate?.();
+      if (gate?.needsVerification || gate?.revision !== uncertaintyAtDispatch) return null;
+      // An ordinary save can settle without changing structure. Hold any result
+      // received during that save until its outcome is resolved.
+      return gate?.isSaving ? { ...basis, pendingMetadataRevision: gate.revision } : basis;
+    };
     const validationAssessment = basis.draft;
     if (!requestIsCurrent(controller) || !validationAssessment ||
         validationAssessment.id !== assessment.id ||
@@ -937,16 +959,18 @@ export function AssessmentQuestionAuthoring({
         controller.signal,
       );
       if (!responseIsCurrent()) return null;
+      const acceptedBasis = readinessBasis();
+      if (!acceptedBasis) return result.ok ? result.data : null;
       if (!result.ok) {
         setValidationReport(null);
         setValidationError(structureError(result.status));
-        setValidationBasis(basis);
+        setValidationBasis(acceptedBasis);
         return null;
       }
 
       setValidationReport(result.data);
       setValidationError(null);
-      setValidationBasis(basis);
+      setValidationBasis(acceptedBasis);
       return result.data;
     } catch (reason: unknown) {
       if (
@@ -955,9 +979,11 @@ export function AssessmentQuestionAuthoring({
       ) {
         return null;
       }
+      const acceptedBasis = readinessBasis();
+      if (!acceptedBasis) return null;
       setValidationReport(null);
       setValidationError(structureError(0));
-      setValidationBasis(basis);
+      setValidationBasis(acceptedBasis);
       return null;
     }
   }
@@ -1701,7 +1727,8 @@ export function AssessmentQuestionAuthoring({
   }
 
   async function checkStructure() {
-    if (reviewBlocked || bankWriteRef.current) return;
+    const gate = readDraftReviewGate?.();
+    if (decisionBlocked || bankWriteRef.current || gate?.isSaving || gate?.needsVerification) return;
     const controller = beginRequest("structure");
     if (!controller) return;
     invalidateValidation();
@@ -1715,6 +1742,7 @@ export function AssessmentQuestionAuthoring({
   }
 
   function reviewQuestion(questionId: number) {
+    if (pendingRef.current || unconfirmedCreation || !questions.some((question) => question.id === questionId)) return;
     onOpenQuestions?.();
     if (questionId === selectedQuestion?.id) {
       focusTargetRef.current = `assessment-question-${questionId}`;
@@ -1725,6 +1753,7 @@ export function AssessmentQuestionAuthoring({
 
   const canAddFromBank = assessment.status === "DRAFT" && Boolean(assessment.curriculum_subject);
   const reviewBlocked = batchLocked || isPending || bankWrite !== null || uncertainSave || isReloadRequired || activeEditor !== null;
+  const decisionBlocked = reviewBlocked || draftReviewNotice !== null;
   const manualAddBlocked = !editable || reviewBlocked;
   const recoveredDraft = unconfirmedCreation?.refreshed;
   const recoveryIsCurrent = Boolean(recoveredDraft && hasSameAuthoringStructure(recoveredDraft, assessment));
@@ -1760,6 +1789,15 @@ export function AssessmentQuestionAuthoring({
       ) : null}
     </div>
   ) : null;
+  const reviewHold = uncertainSave
+    ? "The last save could not be confirmed. Resolve it in Questions before checking readiness or publishing."
+    : isReloadRequired
+      ? "Verify the latest saved draft in Questions before checking readiness or publishing."
+      : batchLocked
+        ? "Resolve the reviewed-question batch in Questions before checking readiness or publishing."
+        : isPending
+          ? "Wait for the saved draft update before checking readiness or publishing."
+          : "Finish any open work in Questions before checking readiness or publishing.";
 
   return (
     <>
@@ -2103,37 +2141,42 @@ export function AssessmentQuestionAuthoring({
 
       <section id="assessment-section-publish" aria-label="Review and publish" tabIndex={-1}
         hidden={section !== "publish"} className="min-w-0 scroll-mt-24">
-        <div className="grid gap-4">
-        <div className="op-surface p-5">
-          <h2 className="text-xl font-semibold text-foreground">Review and publish</h2>
-          <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
-            <div><dt className="text-muted-foreground">Saved questions</dt><dd className="font-medium">{assessment.questions.length}</dd></div>
-            <div><dt className="text-muted-foreground">Total points</dt><dd className="font-medium">{assessment.total_points}</dd></div>
-            <div><dt className="text-muted-foreground">Time limit</dt><dd className="font-medium">{assessment.duration_minutes === null ? "Untimed" : `${assessment.duration_minutes} min`}</dd></div>
-          </dl>
-          {section === "publish" ? bankFeedback : null}
-          {reviewBlocked && !bankWrite && pendingOperation !== "structure" ? (
-            <p className="mt-3 text-sm text-muted-foreground">Finish any open work in Questions before checking readiness or publishing.</p>
-          ) : null}
-          {reviewNeedsCheck ? (
-            <p role="status" className="mt-3 text-sm text-muted-foreground">The saved draft changed. Check readiness again.</p>
-          ) : null}
-        </div>
-        <AssessmentStructureValidation
-        report={visibleValidationReport}
-        error={visibleValidationError}
-        isPending={pendingOperation === "structure"}
-        isDisabled={!editable || reviewBlocked}
-        onCheck={() => void checkStructure()}
-        onPublish={() => {
-          if (!editable || reviewBlocked || pendingRef.current || bankWriteRef.current || isPublishing) return;
-          onPublish();
-        }}
-        isPublishing={isPublishing}
-        publishReport={publishReportIsCurrent ? publishReport : null}
-        publishError={publishError}
-        onReviewQuestion={reviewQuestion}
-        />
+        <h2 className="text-xl font-semibold text-foreground">Review and publish</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Review the saved draft and delivery settings before publishing.</p>
+        <div className="@container mt-4">
+          <div className="grid min-w-0 items-start gap-4 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <AssessmentReviewOverview assessment={assessment} savedTracking={savedTracking}
+              deliveryUnverified={draftReviewNotice !== null} />
+            <AssessmentStructureValidation
+              report={visibleValidationReport}
+              error={visibleValidationError}
+              isPending={pendingOperation === "structure" && draftReviewNotice === null}
+              isDisabled={!editable || decisionBlocked}
+              onCheck={() => void checkStructure()}
+              onPublish={() => {
+                if (!editable || decisionBlocked || pendingRef.current || bankWriteRef.current || isPublishing) return;
+                onPublish();
+              }}
+              isPublishing={isPublishing}
+              publishReport={draftReviewNotice === null && publishReportIsCurrent ? publishReport : null}
+              publishError={publishError}
+              onReviewQuestion={reviewQuestion}
+              questions={questions}
+              feedback={section === "publish" && (draftReviewNotice || bankWrite || reviewNeedsCheck ||
+                (decisionBlocked && pendingOperation !== "structure")) ? (
+                <div className="mt-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                  {bankFeedback}
+                  {draftReviewNotice ? <p role="status">{draftReviewNotice}</p> : null}
+                  {draftReviewRecovery ? (
+                    <Button type="button" variant="outline" className="mt-2 min-h-11"
+                      onClick={draftReviewRecovery.onCheck}>{draftReviewRecovery.label}</Button>
+                  ) : null}
+                  {reviewBlocked && !bankWrite && pendingOperation !== "structure" ? <p role="status">{reviewHold}</p> : null}
+                  {reviewNeedsCheck && draftReviewNotice === null ? <p role="status">The saved draft changed. Check readiness again.</p> : null}
+                </div>
+              ) : null}
+            />
+          </div>
         </div>
       </section>
     </>

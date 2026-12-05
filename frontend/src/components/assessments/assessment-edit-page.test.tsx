@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -366,6 +366,91 @@ describe("Assessment readiness follows accepted draft observations", () => {
 function directSection(section: "questions" | "publish" | "details") {
   window.history.replaceState(null, "", `#assessment-editor-${section}`);
 }
+
+describe("Saved review workspace", () => {
+  const openReview = () => screen.findByRole("region", { name: "Review and publish" });
+
+  beforeEach(() => {
+    integration.realAuthoring = true;
+    directSection("publish");
+  });
+
+  it.each([0, 1])("shows a saved composition for a draft with %s questions", async (count) => {
+    mockLoadAssessment.mockResolvedValue({ ok: true, status: 200, data: {
+      ...baseAssessment, questions: count ? [savedQuestion] : [], total_points: count,
+      duration_minutes: null,
+    } });
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    const review = within(await openReview());
+    expect(review.getByRole("list", { name: "Question composition" })).toHaveTextContent(
+      count ? "1 question · 1 pt" : "0 questions · 0 pts",
+    );
+    expect(review.getAllByRole("listitem")).toHaveLength(5);
+    expect(review.getByText("Untimed")).toBeVisible();
+    expect(review.getByText("Readiness not checked.")).toBeVisible();
+    expect(mockValidate).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it("uses saved delivery policies and observes tracking receipts without a second read or a metadata write", async () => {
+    const draft = {
+      ...baseAssessment, duration_minutes: 45, result_release_mode: "MANUAL" as const,
+      answer_review_policy: "HIDDEN" as const, randomize_delivery_order: true,
+      questions: [savedQuestion], total_points: 1,
+    };
+    mockLoadAssessment.mockResolvedValue({ ok: true, status: 200, data: draft });
+    const tracking = (enabled: boolean) => ({ ok: true, status: 200, data: { tracking_enabled: enabled } });
+    mockLoadIntegrity.mockResolvedValue(tracking(true));
+    const update = deferred<ReturnType<typeof tracking>>();
+    mockUpdateIntegrity.mockReturnValueOnce(update.promise);
+    const authValue: AuthContextValue = {
+      status: "authenticated", user: { id: 2, role: "TEACHER", username: "preview", first_name: "", last_name: "" },
+      isLoggingOut: false, sessionError: null, acceptUser: vi.fn(), reloadSession: vi.fn(), logout: vi.fn(),
+    };
+    render(<AuthContext.Provider value={authValue}><AssessmentEditPage assessmentId="1" created={false} /></AuthContext.Provider>);
+    const review = within(await openReview());
+    const delivery = within(review.getByRole("region", { name: "Delivery settings" }));
+    expect(delivery.getByText("45 min")).toBeVisible();
+    expect(delivery.getByText("Randomized")).toBeVisible();
+    expect(delivery.getByText("Release results after closing")).toBeVisible();
+    expect(delivery.getByText("Hidden")).toBeVisible();
+    expect(await delivery.findByText("On")).toBeVisible();
+    fireEvent.click(delivery.getByRole("link", { name: "Open Details" }));
+    await screen.findByRole("region", { name: "Details and settings" });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Retained local edit" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Track when students leave the assessment page" }));
+    await switchEditorPage("Review and publish");
+    expect(delivery.getByText("On")).toBeVisible();
+    await act(async () => update.resolve(tracking(false)));
+    expect(await delivery.findByText("Off")).toBeVisible();
+    fireEvent.click(delivery.getByRole("link", { name: "Open Details" }));
+    expect(await screen.findByLabelText("Description")).toHaveValue("Retained local edit");
+    expect(mockLoadIntegrity).toHaveBeenCalledTimes(1);
+    expect(mockUpdateIntegrity).toHaveBeenCalledExactlyOnceWith(1, { tracking_enabled: false }, expect.any(AbortSignal));
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, /changed before publication/],
+    [503, /could not confirm publication/],
+  ] as const)("preserves explicit publication and reports HTTP %s without automatic retry", async (status, message) => {
+    const pending = deferred<{ ok: false; status: number; report: null }>();
+    mockLoadAssessment.mockResolvedValue({ ok: true, status: 200, data: baseAssessment });
+    mockPublish.mockReturnValueOnce(pending.promise);
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    const review = within(await openReview());
+    const publish = review.getByRole("button", { name: "Publish assessment" });
+    fireEvent.click(publish);
+    fireEvent.click(publish);
+    expect(review.getByRole("button", { name: "Check readiness" })).toBeDisabled();
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockValidate).not.toHaveBeenCalled();
+    await act(async () => pending.resolve({ ok: false, status, report: null }));
+    expect(await review.findByRole("alert")).toHaveTextContent(message);
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+  });
+});
 
 async function switchEditorPage(name: "Details and settings" | "Questions" | "Review and publish") {
   const link = await screen.findByRole("link", { name });
@@ -783,6 +868,191 @@ describe("AssessmentEditPage curriculum context", () => {
 
 describe("AssessmentEditPage saved state and access", () => {
   const ok = (data: AssessmentDetail) => ({ ok: true as const, status: 200, data });
+
+  it.each([45, 30])("holds Review until the unconfirmed save is checked and %s minutes are verified", async (savedDuration) => {
+    integration.realAuthoring = true;
+    directSection("publish");
+    const original = { ...baseAssessment, duration_minutes: 30 };
+    const saved = savedDuration === 30 ? original : {
+      ...original, duration_minutes: savedDuration, updated_at: "2026-01-01T00:01:00Z",
+    };
+    const failure = { ok: false, status: 503, fieldErrors: {}, nonFieldError: null };
+    const receipt = deferred<typeof failure>();
+    let server = original;
+    mockLoadAssessment.mockImplementationOnce(async () => ok(server))
+      .mockResolvedValueOnce(failure).mockImplementationOnce(async () => ok(server));
+    mockUpdate.mockReturnValueOnce(receipt.promise);
+    mockValidate.mockResolvedValue({ ok: true, status: 200, data: { valid: true, errors: [] } });
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+    await screen.findByText("Ready to publish.");
+    await switchEditorPage("Details and settings");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Duration in minutes" }), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await switchEditorPage("Review and publish");
+
+    const review = within(screen.getByRole("region", { name: "Review and publish" }));
+    const readiness = review.getByRole("button", { name: "Check readiness" });
+    const publish = review.getByRole("button", { name: "Publish assessment" });
+    expect(readiness).toBeDisabled();
+    expect(publish).toBeDisabled();
+    expect(review.queryByText("Ready to publish.")).not.toBeInTheDocument();
+    server = saved;
+    await act(async () => receipt.resolve(failure));
+    expect(review.getByRole("heading", { name: "Last confirmed delivery settings" })).toBeVisible();
+    expect(review.getByText("30 min")).toBeVisible();
+    expect(review.getByText(/could not confirm the details save/i)).toBeVisible();
+    expect(readiness).toBeDisabled();
+    expect(publish).toBeDisabled();
+    fireEvent.click(readiness);
+    fireEvent.click(publish);
+    expect(mockValidate).toHaveBeenCalledTimes(1);
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(review.getByRole("button", { name: "Check saved draft" }));
+    await review.findByRole("button", { name: "Retry saved draft check" });
+    expect(readiness).toBeDisabled();
+    expect(publish).toBeDisabled();
+    await switchEditorPage("Details and settings");
+    fireEvent.change(screen.getByLabelText("Instructions"), { target: { value: "Keep this later teacher edit." } });
+    await switchEditorPage("Review and publish");
+    fireEvent.click(review.getByRole("button", { name: "Retry saved draft check" }));
+    await waitFor(() => expect(publish).toBeEnabled());
+    expect(readiness).toBeEnabled();
+    expect(review.getByRole("heading", { name: "Delivery settings" })).toBeVisible();
+    expect(review.getByText(`${savedDuration} min`)).toBeVisible();
+    if (savedDuration === 45) {
+      expect(review.queryByText("Ready to publish.")).not.toBeInTheDocument();
+      expect(review.getByText(/Check readiness again/)).toBeVisible();
+    } else {
+      expect(review.getByText("Ready to publish.")).toBeVisible();
+    }
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(3);
+    expect(mockValidate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    await switchEditorPage("Details and settings");
+    expect(screen.getByLabelText("Instructions")).toHaveValue("Keep this later teacher edit.");
+    expect(screen.getByRole("spinbutton", { name: "Duration in minutes" })).toHaveValue(45);
+    expect(screen.queryByText("Saved details verified.")).not.toBeInTheDocument();
+  });
+
+  it.each(["during the save", "after recovery"])("discards readiness received %s when that save had an uncertain outcome", async (when) => {
+    integration.realAuthoring = true;
+    directSection("publish");
+    const ready = { ok: true, status: 200, data: { valid: true, errors: [] } };
+    const validation = deferred<typeof ready>();
+    const patch = deferred<never>();
+    mockValidate.mockReturnValueOnce(validation.promise).mockResolvedValueOnce(ready);
+    mockLoadAssessment.mockResolvedValue(ok({ ...baseAssessment, duration_minutes: 30 }));
+    mockUpdate.mockReturnValueOnce(patch.promise);
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+    await switchEditorPage("Details and settings");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Duration in minutes" }), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await switchEditorPage("Review and publish");
+    if (when === "during the save") {
+      await act(async () => validation.resolve(ready));
+      expect(screen.queryByText("Ready to publish.")).not.toBeInTheDocument();
+    }
+    await act(async () => patch.reject(new TypeError("Synthetic lost connection")));
+    fireEvent.click(await screen.findByRole("button", { name: "Check saved draft" }));
+    await screen.findByRole("heading", { name: "Delivery settings" });
+    if (when === "after recovery") await act(async () => validation.resolve(ready));
+    expect(screen.queryByText("Ready to publish.")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+    expect(await screen.findByText("Ready to publish.")).toBeVisible();
+    expect(mockValidate).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts an unconfirmed-save verification when the editor switches owner and assessment", async () => {
+    integration.realAuthoring = true;
+    const original = { ...baseAssessment, duration_minutes: 30 };
+    const newerDraft = { ...baseAssessment, id: 2, created_by: 5, duration_minutes: 60, title: "New owner's draft" };
+    const read = deferred<ReturnType<typeof ok>>();
+    mockLoadAssessment.mockResolvedValueOnce(ok(original)).mockReturnValueOnce(read.promise)
+      .mockResolvedValueOnce(ok(newerDraft));
+    mockUpdate.mockResolvedValueOnce({ ok: false, status: 503, fieldErrors: {}, nonFieldError: null });
+    const view = render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Old owner's local edit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await switchEditorPage("Review and publish");
+    fireEvent.click(await screen.findByRole("button", { name: "Check saved draft" }));
+    await waitFor(() => expect(mockLoadAssessment).toHaveBeenCalledTimes(2));
+    const signal = mockLoadAssessment.mock.calls[1][1] as AbortSignal;
+    auth.user = { id: 5, role: "TEACHER" };
+    view.rerender(<AssessmentEditPage assessmentId="2" created={false} />);
+    expect(signal.aborted).toBe(true);
+    await act(async () => read.resolve(ok({ ...original, duration_minutes: 45 })));
+    expect(await screen.findByRole("heading", { name: "New owner's draft" })).toBeVisible();
+    expect(screen.getByText("60 min")).toBeVisible();
+    expect(screen.queryByText("45 min")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish assessment" })).toBeEnabled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it("keeps the parent publish handler blocked after an uncertain save and releases it after a definitive rejection", async () => {
+    const receipt = deferred<{ ok: false; status: number; fieldErrors: Record<string, never>; nonFieldError: string | null }>();
+    mockLoadAssessment.mockResolvedValue(ok(baseAssessment));
+    mockPublish.mockResolvedValue({ ok: true });
+    mockUpdate.mockReturnValueOnce(receipt.promise).mockResolvedValueOnce({
+      ok: false, status: 400, fieldErrors: { title: "Use a different title." }, nonFieldError: null,
+    });
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    const title = await screen.findByLabelText("Title");
+    fireEvent.change(title, { target: { value: "Different local title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await switchEditorPage("Review and publish");
+    const publish = screen.getByRole("button", { name: "Simulate publish" });
+    fireEvent.click(publish);
+    await act(async () => receipt.resolve({ ok: false, status: 503, fieldErrors: {}, nonFieldError: null }));
+    fireEvent.click(publish);
+    expect(mockPublish).not.toHaveBeenCalled();
+    await switchEditorPage("Details and settings");
+    fireEvent.click(screen.getByRole("button", { name: "Check saved draft" }));
+    const save = screen.getByRole("button", { name: "Save details" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    expect(await screen.findByText("Use a different title.")).toBeVisible();
+    await switchEditorPage("Review and publish");
+    fireEvent.click(publish);
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [200, { valid: false, errors: [{ code: "assessment.no_questions", message: "Add a saved question." }] }, "unconfirmed"],
+    [200, { unexpected: "response" }, "unconfirmed"],
+    [200, { valid: true, errors: [] }, "confirmed"],
+    [400, { valid: false, errors: [{ code: "assessment.no_questions", message: "Add a saved question." }] }, "rejected"],
+  ] as const)("handles publication HTTP %s with %j through the real client", async (status, body, outcome) => {
+    integration.realAuthoring = true;
+    directSection("publish");
+    mockLoadAssessment.mockResolvedValue(ok(baseAssessment));
+    const { publishAssessment } = await vi.importActual<typeof import("@/lib/assessments/client")>("@/lib/assessments/client");
+    mockPublish.mockImplementation(publishAssessment);
+    const request = vi.fn(async () => Response.json(body, { status }));
+    vi.stubGlobal("fetch", request);
+    try {
+      render(<AssessmentEditPage assessmentId="1" created={false} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Publish assessment" }));
+      if (outcome === "confirmed") {
+        await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace/assessments?published=1"));
+      } else if (outcome === "rejected") {
+        expect(await screen.findByText("Add a saved question.")).toBeVisible();
+      } else {
+        expect(await screen.findByText(/could not confirm publication/i)).toBeVisible();
+      }
+      if (outcome !== "confirmed") expect(push).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledExactlyOnceWith("/api/assessments/1/publish", expect.objectContaining({ method: "POST" }));
+      expect(mockValidate).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it.each(["patch first", "refresh first"])(
     "keeps newer metadata from an overlapping authoritative refresh with %s",
@@ -1317,10 +1587,11 @@ describe("AssessmentEditPage saved state and access", () => {
     mockPublish.mockReturnValue(publish.promise);
     const view = render(<AssessmentEditPage assessmentId="1" created={false} />);
     const title = await screen.findByLabelText("Title");
-    fireEvent.change(title, { target: { value: "Old teacher edits" } });
-    fireEvent.submit(title.closest("form")!);
     await switchEditorPage("Review and publish");
     fireEvent.click(screen.getByRole("button", { name: "Simulate publish" }));
+    await switchEditorPage("Details and settings");
+    fireEvent.change(title, { target: { value: "Old teacher edits" } });
+    fireEvent.submit(title.closest("form")!);
     auth.user = { id: 5, role: "TEACHER" };
     view.rerender(<AssessmentEditPage assessmentId="1" created={false} />);
     expect(title).not.toBeInTheDocument();

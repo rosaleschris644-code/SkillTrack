@@ -46,6 +46,7 @@ type FormField = keyof FormValues;
 type UnresolvedSubmission = {
   submitted: FormValues;
   editedFields: ReadonlySet<FormField>;
+  unconfirmedReceipt?: true;
 };
 
 type OfferingOption = CurriculumSubjectRecord | AssessmentCurriculumSubject;
@@ -61,6 +62,8 @@ interface AssessmentMetadataFormProps {
   onSaved: (assessment: AssessmentDetail) => EditSaveOutcome | void;
   onEditAccessLost?: (status: number) => void;
   onEditPendingChange?: (pending: boolean) => void;
+  onEditSaveUnconfirmed?: () => void;
+  onSavedTrackingChange?: (enabled: boolean | null) => void;
   editSaveBlocked?: boolean;
 }
 
@@ -326,6 +329,8 @@ export function AssessmentMetadataForm({
   onSaved,
   onEditAccessLost,
   onEditPendingChange,
+  onEditSaveUnconfirmed,
+  onSavedTrackingChange,
   editSaveBlocked = false,
 }: AssessmentMetadataFormProps) {
   const [values, setValues] = useState<FormValues>(() =>
@@ -377,7 +382,9 @@ export function AssessmentMetadataForm({
       setUnresolvedSubmission(null);
       setEditConfirmation(sameValues(rebased.values, savedValues) ? "Saved details verified." : null);
     }
-    if (formError === UNCERTAIN_UPDATE && sameValues(rebased.values, savedValues)) setFormError(null);
+    if (formError === UNCERTAIN_UPDATE && (unresolvedSubmission || sameValues(rebased.values, savedValues))) {
+      setFormError(null);
+    }
   }
   const offerings = useCurriculumList(
     `${mode}-curriculum-offerings`,
@@ -541,6 +548,11 @@ export function AssessmentMetadataForm({
     requestGenerationRef.current = generation;
 
     let creationConfirmed = false;
+    function retainUnconfirmedEdit() {
+      if (mode !== "edit" || !onEditSaveUnconfirmed) return;
+      setUnresolvedSubmission({ submitted: values, editedFields: new Set(), unconfirmedReceipt: true });
+      onEditSaveUnconfirmed();
+    }
     try {
       const result =
         mode === "create"
@@ -598,8 +610,10 @@ export function AssessmentMetadataForm({
         onEditAccessLost(status);
         return;
       }
+      const unconfirmed = status === 0 || status === 408 || status >= 500;
+      if (unconfirmed) retainUnconfirmedEdit();
       setFormError(
-        status >= 500 || status === 408
+        unconfirmed
           ? mode === "create" ? UNCERTAIN_CREATION : UNCERTAIN_UPDATE
           : status !== 401 && status !== 403 && !result.ok && result.nonFieldError
             ? result.nonFieldError
@@ -609,13 +623,9 @@ export function AssessmentMetadataForm({
       );
       focusSummary();
     } catch (reason: unknown) {
-      if (
-        controller.signal.aborted ||
-        (reason instanceof DOMException && reason.name === "AbortError")
-      ) {
-        return;
-      }
-      if (mountedRef.current && requestGenerationRef.current === generation) {
+      if (mode === "create" && reason instanceof DOMException && reason.name === "AbortError") return;
+      if (!controller.signal.aborted && mountedRef.current && requestGenerationRef.current === generation) {
+        retainUnconfirmedEdit();
         setFormError(mode === "create" ? UNCERTAIN_CREATION : UNCERTAIN_UPDATE);
         focusSummary();
       }
@@ -1069,7 +1079,7 @@ export function AssessmentMetadataForm({
                     {durationField}
                     {showDraftSettings ? answerReview : null}
                     <TeacherIntegritySetting assessmentId={assessmentId} ownerId={initialAssessment?.created_by}
-                      status={initialAssessment?.status} disabled={isPending} />
+                      status={initialAssessment?.status} disabled={isPending} onSavedTrackingChange={onSavedTrackingChange} />
                   </div>
                   {showDraftSettings ? (
                     <div className="grid min-w-0 content-start gap-4">
@@ -1086,7 +1096,10 @@ export function AssessmentMetadataForm({
             {mode === "edit" ? (
               <span role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">
                 {isPending ? "Saving assessment details…" : unresolvedSubmission
-                  ? "Save received. The saved details still need to be verified." : formError
+                  ? unresolvedSubmission.unconfirmedReceipt
+                    ? "The saved details still need to be verified."
+                    : "Save received. The saved details still need to be verified."
+                  : formError
                   ? isDirty ? "Unsaved changes" : null
                   : editConfirmation ?? (isDirty ? "Unsaved changes" : "Saved details")}
               </span>

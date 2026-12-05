@@ -20,7 +20,13 @@ function loadError(status: number) {
   return "Integrity information could not be loaded. Please try again.";
 }
 
-type SettingProps = { assessmentId?: number; ownerId?: number; status?: AssessmentStatus; disabled?: boolean };
+type SettingProps = {
+  assessmentId?: number;
+  ownerId?: number;
+  status?: AssessmentStatus;
+  disabled?: boolean;
+  onSavedTrackingChange?: (enabled: boolean | null) => void;
+};
 
 export function TeacherIntegritySetting(props: SettingProps) {
   const auth = useContext(AuthContext);
@@ -34,7 +40,7 @@ export function TeacherIntegritySetting(props: SettingProps) {
   return <IntegritySetting key={`${auth.user.id}:${props.assessmentId}:${props.status}`} {...props} assessmentId={props.assessmentId} />;
 }
 
-function IntegritySetting({ assessmentId, status, disabled }: SettingProps & { assessmentId: number }) {
+function IntegritySetting({ assessmentId, status, disabled, onSavedTrackingChange }: SettingProps & { assessmentId: number }) {
   const [phase, setPhase] = useState<
     { kind: "loading" } | { kind: "ready" | "saving"; enabled: boolean } | { kind: "error"; message: string }
   >({ kind: "loading" });
@@ -47,13 +53,17 @@ function IntegritySetting({ assessmentId, status, disabled }: SettingProps & { a
     controllerRef.current = controller;
     void loadTeacherIntegrityPolicy(assessmentId, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
+      onSavedTrackingChange?.(result.ok ? result.data.tracking_enabled : null);
       setPhase(result.ok ? { kind: "ready", enabled: result.data.tracking_enabled }
         : { kind: "error", message: loadError(result.status) });
     }).catch(() => {
-      if (!controller.signal.aborted) setPhase({ kind: "error", message: loadError(0) });
+      if (!controller.signal.aborted) {
+        onSavedTrackingChange?.(null);
+        setPhase({ kind: "error", message: loadError(0) });
+      }
     });
     return () => controllerRef.current?.abort();
-  }, [assessmentId, version]);
+  }, [assessmentId, version, onSavedTrackingChange]);
 
   async function change(enabled: boolean) {
     if (phase.kind !== "ready" || status !== "DRAFT" || disabled || pendingRef.current) return;
@@ -64,10 +74,16 @@ function IntegritySetting({ assessmentId, status, disabled }: SettingProps & { a
     setPhase({ kind: "saving", enabled: phase.enabled });
     try {
       const result = await updateTeacherIntegrityPolicy(assessmentId, { tracking_enabled: enabled }, controller.signal);
-      if (!controller.signal.aborted) setPhase(result.ok ? { kind: "ready", enabled: result.data.tracking_enabled }
-        : { kind: "error", message: result.status === 409 ? "This setting is no longer editable. Reload to check its current value." : loadError(result.status) });
+      if (!controller.signal.aborted) {
+        onSavedTrackingChange?.(result.ok ? result.data.tracking_enabled : null);
+        setPhase(result.ok ? { kind: "ready", enabled: result.data.tracking_enabled }
+          : { kind: "error", message: result.status === 409 ? "This setting is no longer editable. Reload to check its current value." : loadError(result.status) });
+      }
     } catch {
-      if (!controller.signal.aborted) setPhase({ kind: "error", message: "The save could not be confirmed. Reload the setting before changing it again." });
+      if (!controller.signal.aborted) {
+        onSavedTrackingChange?.(null);
+        setPhase({ kind: "error", message: "The save could not be confirmed. Reload the setting before changing it again." });
+      }
     } finally {
       pendingRef.current = false;
     }

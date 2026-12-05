@@ -54,9 +54,10 @@ function publishError(status: number): string {
   if (status === 404) {
     return "This draft assessment is unavailable or no longer editable.";
   }
-  if (status === 503) {
-    return "SkillTrack is temporarily unavailable. Please try again.";
+  if (status === 0 || status === 408 || status >= 500) {
+    return "We could not confirm publication. Check the assessment status in Assessments before trying again.";
   }
+  if (status === 409) return "The assessment changed before publication. Check its current status in Assessments.";
   return "We could not publish this assessment. Please try again.";
 }
 
@@ -112,6 +113,8 @@ function sameQuestionSnapshot(left: AssessmentDetail, right: AssessmentDetail) {
 }
 
 type DraftReadBasis = { draft: AssessmentDetail | null; questionObservation: number };
+type ReconciliationState = "unconfirmed" | "pending" | "failed" | null;
+type DraftReconciliation = { phase: ReconciliationState; revision: number };
 
 const editorSections = [
   { id: "details", label: "Details and settings" },
@@ -173,7 +176,9 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   const [isPublishing, setIsPublishing] = useState(false);
   const [batchLocked, setBatchLocked] = useState(false);
   const [isSavingMetadata, setIsSavingMetadata] = useState(false);
-  const [reconciliation, setReconciliation] = useState<"pending" | "failed" | null>(null);
+  const [savedTracking, setSavedTracking] = useState<boolean | null>(null);
+  const [draftReconciliation, setDraftReconciliation] = useState<DraftReconciliation>({ phase: null, revision: 0 });
+  const reconciliation = draftReconciliation.phase;
   const batchRefreshControllerRef = useRef<AbortController | null>(null);
   const publishControllerRef = useRef<AbortController | null>(null);
   const activeRef = useRef(true);
@@ -182,6 +187,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   const savedStructureRef = useRef(savedStructure);
   const questionObservationRef = useRef(0);
   const metadataSaveBasisRef = useRef<DraftReadBasis | null>(null);
+  const reconciliationRef = useRef(draftReconciliation);
   useLayoutEffect(() => {
     activeRef.current = true;
     return () => {
@@ -213,6 +219,21 @@ function DraftEditor({ assessmentId, ownerId, created }: {
 
   const readSavedStructure = useCallback(() => savedStructureRef.current, []);
 
+  // This gate tracks metadata work separately from accepted structure revisions.
+  const readDraftReviewGate = useCallback(() => ({
+    isSaving: metadataSaveBasisRef.current !== null,
+    needsVerification: reconciliationRef.current.phase !== null,
+    revision: reconciliationRef.current.revision,
+  }), []);
+
+  const updateReconciliation = useCallback((phase: ReconciliationState) => {
+    const previous = reconciliationRef.current;
+    const revision = previous.phase === null && phase !== null ? previous.revision + 1 : previous.revision;
+    const next = { phase, revision };
+    reconciliationRef.current = next;
+    setDraftReconciliation(next);
+  }, []);
+
   const commitDraft = useCallback((draft: AssessmentDetail | null) => {
     // Observe each accepted draft before React can batch it with a later one.
     const observation = observeSavedStructure(savedStructureRef.current, draft);
@@ -227,8 +248,10 @@ function DraftEditor({ assessmentId, ownerId, created }: {
     batchRefreshControllerRef.current?.abort();
     publishControllerRef.current?.abort();
     commitDraft(null);
-    setReconciliation(null);
+    updateReconciliation(null);
+    metadataSaveBasisRef.current = null;
     setIsSavingMetadata(false);
+    setSavedTracking(null);
     setIsLoading(false);
     publishingRef.current = false;
     setBatchLocked(false);
@@ -237,7 +260,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
     setPublishFailure(null);
     setSuccessMessage(null);
     setLoadError({ status, message: editLoadError(status) });
-  }, [commitDraft]);
+  }, [commitDraft, updateReconciliation]);
 
   const captureBasis = useCallback((): DraftReadBasis => ({
     draft: savedStructureRef.current.draft,
@@ -251,7 +274,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
     if (!current) {
       questionObservationRef.current += 1;
       commitDraft(incoming);
-      return { draft: incoming, needsRead: false, metadataAmbiguous: false, questionsCurrent: true };
+      return { draft: incoming, needsRead: false, metadataAmbiguous: false, metadataOlder: false, questionsCurrent: true };
     }
 
     const versionOrder = compareMetadataVersions(incoming.updated_at, current.updated_at);
@@ -270,13 +293,21 @@ function DraftEditor({ assessmentId, ownerId, created }: {
       draft,
       needsRead: metadataAmbiguous || questionsAmbiguous,
       metadataAmbiguous,
+      metadataOlder: versionOrder < 0,
       questionsCurrent: !questionsAmbiguous,
     };
   }, [commitDraft]);
 
   const requestReconciliation = useCallback(() => {
-    setReconciliation((state) => state ?? "pending");
-  }, []);
+    if (reconciliationRef.current.phase === null) updateReconciliation("pending");
+  }, [updateReconciliation]);
+
+  function verifySavedDraft() {
+    if (!activeRef.current || !editorAccessRef.current || metadataSaveBasisRef.current) return;
+    if (reconciliationRef.current.phase === "unconfirmed" || reconciliationRef.current.phase === "failed") {
+      updateReconciliation("pending");
+    }
+  }
 
   const isOwnedDraft = useCallback((draft: AssessmentDetail) =>
     draft.id === assessmentId && draft.created_by === ownerId && draft.status === "DRAFT",
@@ -347,13 +378,13 @@ function DraftEditor({ assessmentId, ownerId, created }: {
       .then(() => controller.signal.aborted ? null : reloadDraft(controller.signal))
       .then((result) => {
         if (controller.signal.aborted || !editorAccessRef.current) return;
-        setReconciliation(result && !result.needsRead ? null : "failed");
+        updateReconciliation(result && !result.needsRead && !result.metadataOlder ? null : "failed");
       })
       .catch(() => {
-        if (!controller.signal.aborted && editorAccessRef.current) setReconciliation("failed");
+        if (!controller.signal.aborted && editorAccessRef.current) updateReconciliation("failed");
       });
     return () => controller.abort();
-  }, [reconciliation, isSavingMetadata, reloadDraft]);
+  }, [reconciliation, isSavingMetadata, reloadDraft, updateReconciliation]);
 
   useEffect(() => {
     if (!manualAssessmentId || !manualSkillContext) return;
@@ -411,7 +442,8 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   ]);
 
   async function handlePublish() {
-    if (!assessment || !editorAccessRef.current || publishingRef.current || batchLocked) {
+    if (!assessment || !activeRef.current || !editorAccessRef.current || publishingRef.current || batchLocked ||
+        metadataSaveBasisRef.current || reconciliationRef.current.phase !== null) {
       return;
     }
 
@@ -479,6 +511,12 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   // Initial loads and authorization/non-DRAFT failures still fail closed.
   const recoverableRefreshError = assessment?.id === assessmentId && loadError !== null &&
     (loadError.status === 0 || loadError.status >= 500);
+  const reviewRecoveryLabel = reconciliation === "unconfirmed" ? "Check saved draft"
+    : reconciliation === "failed" ? "Retry saved draft check" : null;
+  const draftReviewNotice = isSavingMetadata ? "Wait for the details save before checking readiness or publishing."
+    : reconciliation === "unconfirmed" ? "We could not confirm the details save. Check the saved draft before checking readiness or publishing."
+      : reconciliation === "failed" ? "We could not verify the latest saved draft. Your edits are still here."
+        : reconciliation === "pending" ? "Wait while the latest saved draft is verified." : null;
   let content: React.ReactNode;
   if (isLoading) {
     content = (
@@ -559,15 +597,15 @@ function DraftEditor({ assessmentId, ownerId, created }: {
             {successMessage}
           </p>
         ) : null}
-        {reconciliation ? (
-          <div role={reconciliation === "failed" ? "alert" : "status"} className="op-surface p-4 text-sm">
-            {reconciliation === "pending" ? "Checking the latest saved draft…" : (
+        {reconciliation && section !== "publish" ? (
+          <div role={reconciliation === "pending" ? "status" : "alert"} className="op-surface p-4 text-sm">
+            {reconciliation === "pending" ? "Checking the latest saved draft…" : reviewRecoveryLabel ? (
               <>
-                <p>We could not verify the latest saved draft. Your edits are still here.</p>
+                <p>{draftReviewNotice}</p>
                 <Button type="button" variant="outline" className="mt-2 max-sm:min-h-touch"
-                  onClick={() => setReconciliation("pending")}>Retry saved draft check</Button>
+                  onClick={verifySavedDraft}>{reviewRecoveryLabel}</Button>
               </>
-            )}
+            ) : null}
           </div>
         ) : null}
         <nav aria-label="Assessment editor pages" className="op-actions">
@@ -586,9 +624,15 @@ function DraftEditor({ assessmentId, ownerId, created }: {
             assessmentId={assessment.id}
             initialAssessment={assessment}
             onEditAccessLost={invalidateDraft}
+            onSavedTrackingChange={setSavedTracking}
             onEditPendingChange={(pending) => {
               metadataSaveBasisRef.current = pending ? captureBasis() : null;
               setIsSavingMetadata(pending);
+            }}
+            onEditSaveUnconfirmed={() => {
+              if (activeRef.current && editorAccessRef.current && metadataSaveBasisRef.current) {
+                updateReconciliation("unconfirmed");
+              }
             }}
             editSaveBlocked={reconciliation !== null}
             onSaved={(updated) => {
@@ -608,6 +652,11 @@ function DraftEditor({ assessmentId, ownerId, created }: {
         {batchLocked ? <p role="status" className="text-sm text-muted-foreground">Resolve the reviewed-question batch before changing assessment content or publishing.</p> : null}
         <AssessmentQuestionAuthoring
           assessment={assessment}
+          savedTracking={savedTracking}
+          draftReviewNotice={draftReviewNotice}
+          draftReviewRecovery={reviewRecoveryLabel ? { label: reviewRecoveryLabel, onCheck: verifySavedDraft } : undefined}
+          draftUncertaintyRevision={draftReconciliation.revision}
+          readDraftReviewGate={readDraftReviewGate}
           savedStructureRevision={savedStructure.revision}
           readSavedStructure={readSavedStructure}
           section={section}
