@@ -91,6 +91,7 @@ export interface RubricCriterionInput {
 export interface QuestionInput {
   questionType: QuestionType;
   prompt: string;
+  explanation?: string;
   position: number;
   points: number;
   skillIds: number[];
@@ -100,6 +101,7 @@ export interface QuestionInput {
 
 export interface QuestionUpdateInput {
   prompt: string;
+  explanation?: string;
   points: number;
   skillIds: number[];
   acceptedAnswerGroups?: AcceptedAnswerGroupInput[];
@@ -294,6 +296,58 @@ export interface AssessmentDetail {
   created_at: string;
   updated_at: string;
   questions: QuestionRecord[];
+}
+
+export interface SavedStructureObservation {
+  draft: AssessmentDetail | null;
+  revision: number;
+}
+
+export function orderedByPosition<T extends { id: number; position: number }>(
+  items: T[],
+): T[] {
+  return [...items].sort(
+    (left, right) => left.position - right.position || left.id - right.id,
+  );
+}
+
+function validationStructure(draft: AssessmentDetail) {
+  return JSON.stringify([
+    draft.id, draft.created_by, draft.status, draft.title, draft.subject,
+    draft.grade_level, draft.duration_minutes, draft.curriculum_subject?.id,
+    draft.result_release_mode, draft.results_released_at,
+    orderedByPosition(draft.questions).map((question) => [
+      question.id, question.position, question.question_type, question.prompt, question.points,
+      orderedByPosition(question.choices).map((choice) => [
+        choice.id, choice.position, choice.text, choice.is_correct,
+      ]),
+      [...question.skills].sort((left, right) => left.id - right.id)
+        .map((skill) => [skill.id, skill.is_active]),
+      orderedByPosition(question.accepted_answer_groups).map((group) => [
+        group.position, group.alternatives.map(({ text }) => text).sort(),
+      ]),
+      orderedByPosition(question.rubric_criteria).map((criterion) => [
+        criterion.position, criterion.title, criterion.description, criterion.max_points,
+      ]),
+    ]),
+  ]);
+}
+
+export function hasSameAuthoringStructure(
+  left: AssessmentDetail,
+  right: AssessmentDetail,
+): boolean {
+  return left === right || validationStructure(left) === validationStructure(right);
+}
+
+export function observeSavedStructure(
+  previous: SavedStructureObservation,
+  draft: AssessmentDetail | null,
+): SavedStructureObservation {
+  if (previous.draft === draft) return previous;
+  const equivalent = previous.draft !== null && draft !== null &&
+    hasSameAuthoringStructure(previous.draft, draft);
+  return { draft, revision: equivalent ? previous.revision : previous.revision + 1 };
 }
 
 export interface StudentAssignmentListItem {

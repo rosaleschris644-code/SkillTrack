@@ -7,8 +7,10 @@ import {
   LoaderCircle,
   RotateCw,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import type { QuestionDraftMode } from "@/components/assessments/assessment-ai-question-assistant";
+import type { AssessmentEditorSection } from "@/components/assessments/assessment-edit-page";
 import {
   AssessmentQuestionEditor,
   type ActiveContentEditor,
@@ -16,6 +18,7 @@ import {
   NewQuestionEditor,
   type SkillLoadState,
 } from "@/components/assessments/assessment-question-editor";
+import { AssessmentQuestionNavigator } from "@/components/assessments/assessment-question-navigator";
 import { QuestionBankSelectorDialog } from "@/components/assessments/question-bank-selector-dialog";
 import { AssessmentStructureValidation } from "@/components/assessments/assessment-structure-validation";
 import { Button } from "@/components/ui/button";
@@ -34,29 +37,42 @@ import {
   type AuthoringClientResult,
 } from "@/lib/assessments/client";
 import type { SkillRecord } from "@/lib/academics/types";
-import type {
-  AssessmentDetail,
-  AssessmentValidationReport,
-  ChoiceInputField,
-  ChoiceRecord,
-  QuestionInputField,
-  QuestionRecord,
-  QuestionType,
-  RubricCriterionInput,
+import {
+  hasSameAuthoringStructure,
+  observeSavedStructure,
+  orderedByPosition,
+  type AssessmentDetail,
+  type AssessmentValidationReport,
+  type ChoiceInputField,
+  type ChoiceRecord,
+  type QuestionInput,
+  type QuestionInputField,
+  type QuestionRecord,
+  type RubricCriterionInput,
+  type SavedStructureObservation,
 } from "@/lib/assessments/types";
 
 interface AssessmentQuestionAuthoringProps {
   assessment: AssessmentDetail;
+  savedStructureRevision?: number;
+  readSavedStructure?: () => SavedStructureObservation;
+  section?: AssessmentEditorSection;
+  batchLocked?: boolean;
+  aiAssistant?: ReactNode;
+  onOpenAi?: (method: QuestionDraftMode) => void;
+  onOpenQuestions?: () => void;
   availableSkills: SkillRecord[];
   skillLoadState: SkillLoadState;
   skillLoadError: string | null;
   onRetrySkillLoad: () => void;
   onAssessmentChanged?: (assessment: AssessmentDetail) => void;
-  reloadAssessment?: (signal: AbortSignal) => Promise<AssessmentDetail | null>;
+  reloadAssessment?: (signal: AbortSignal, requireComplete?: boolean) => Promise<AssessmentDetail | null>;
   onQuestionInserted?: (question: QuestionRecord) => void;
   onPublish: () => void;
+  onCheckReadiness?: () => void;
   isPublishing: boolean;
   publishReport: AssessmentValidationReport | null;
+  publishReportBasis?: SavedStructureObservation | null;
   publishError: string | null;
 }
 
@@ -68,6 +84,13 @@ type PendingOperation =
   | "remove-question"
   | "remove-choice"
   | "position-repair";
+
+type BankWrite = { phase: "inserting" | "reconciling" | "unverified"; receiptId?: number };
+type UnconfirmedCreation = {
+  beforeIds: ReadonlySet<number>;
+  submitted: Omit<QuestionInput, "position">;
+  refreshed: AssessmentDetail | null;
+};
 
 type PositionRecovery =
   | { kind: "questions" }
@@ -126,69 +149,12 @@ function existingGapMessage(assessment: AssessmentDetail): string | null {
     : null;
 }
 
-function orderedByPosition<T extends { id: number; position: number }>(
-  items: T[],
-): T[] {
-  return [...items].sort(
-    (left, right) => left.position - right.position || left.id - right.id,
-  );
-}
-
 function positionsAreContiguous<T extends { position: number }>(
   items: T[],
 ): boolean {
   return [...items]
     .sort((left, right) => left.position - right.position)
     .every((item, index) => item.position === index + 1);
-}
-
-function hasSameAuthoringStructure(
-  left: AssessmentDetail,
-  right: AssessmentDetail,
-): boolean {
-  if (left.id !== right.id || left.questions.length !== right.questions.length) {
-    return false;
-  }
-
-  const leftQuestions = [...left.questions].sort(
-    (first, second) => first.id - second.id,
-  );
-  const rightQuestions = [...right.questions].sort(
-    (first, second) => first.id - second.id,
-  );
-
-  return leftQuestions.every((question, questionIndex) => {
-    const otherQuestion = rightQuestions[questionIndex];
-    if (
-      !otherQuestion ||
-      question.id !== otherQuestion.id ||
-      question.prompt !== otherQuestion.prompt ||
-      question.position !== otherQuestion.position ||
-      question.points !== otherQuestion.points ||
-      question.explanation !== otherQuestion.explanation ||
-      question.choices.length !== otherQuestion.choices.length
-    ) {
-      return false;
-    }
-
-    const choices = [...question.choices].sort(
-      (first, second) => first.id - second.id,
-    );
-    const otherChoices = [...otherQuestion.choices].sort(
-      (first, second) => first.id - second.id,
-    );
-
-    return choices.every((choice, choiceIndex) => {
-      const otherChoice = otherChoices[choiceIndex];
-      return Boolean(
-        otherChoice &&
-          choice.id === otherChoice.id &&
-          choice.text === otherChoice.text &&
-          choice.position === otherChoice.position &&
-          choice.is_correct === otherChoice.is_correct,
-      );
-    });
-  });
 }
 
 function pendingAnnouncement(operation: PendingOperation | null): string {
@@ -329,6 +295,13 @@ function removalError(status: number, target: "question" | "choice") {
 
 export function AssessmentQuestionAuthoring({
   assessment,
+  savedStructureRevision,
+  readSavedStructure,
+  section = "questions",
+  batchLocked = false,
+  aiAssistant,
+  onOpenAi,
+  onOpenQuestions,
   availableSkills,
   skillLoadState,
   skillLoadError,
@@ -337,12 +310,25 @@ export function AssessmentQuestionAuthoring({
   reloadAssessment,
   onQuestionInserted,
   onPublish,
+  onCheckReadiness,
   isPublishing,
   publishReport,
+  publishReportBasis,
   publishError,
 }: AssessmentQuestionAuthoringProps) {
   const [activeEditor, setActiveEditor] = useState<ActiveContentEditor>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [switchToId, setSwitchToId] = useState<number | null>(null);
+  const [editingSnapshot, setEditingSnapshot] = useState<QuestionRecord | null>(null);
+  const [uncertainSave, setUncertainSave] = useState(false);
+  const [unconfirmedCreation, setUnconfirmedCreation] = useState<UnconfirmedCreation | null>(null);
+  const [recoveryQuestionId, setRecoveryQuestionId] = useState<number | null>(null);
+  const [addOptionsOpen, setAddOptionsOpen] = useState(false);
+  const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const confirmedCreation = useRef<{ questionId: number; choiceId?: number } | null>(null);
   const [bankSelectorOpen, setBankSelectorOpen] = useState(false);
+  const [bankWrite, setBankWrite] = useState<BankWrite | null>(null);
+  const bankWriteRef = useRef<BankWrite | null>(null);
   const [pendingOperation, setPendingOperation] =
     useState<PendingOperation | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -357,7 +343,8 @@ export function AssessmentQuestionAuthoring({
     useState<AssessmentValidationReport | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [validationBasis, setValidationBasis] =
-    useState<AssessmentDetail | null>(null);
+    useState<SavedStructureObservation | null>(null);
+  const [readinessChanged, setReadinessChanged] = useState(false);
   const [reconciledAssessmentForRender, setReconciledAssessmentForRender] =
     useState(assessment);
   const controllerRef = useRef<AbortController | null>(null);
@@ -371,9 +358,11 @@ export function AssessmentQuestionAuthoring({
   );
   const reloadRequiredRef = useRef(isReloadRequired);
   const latestAssessmentRef = useRef(assessment);
+  const localSavedStructureRef = useRef<SavedStructureObservation>({ draft: assessment, revision: 0 });
   const reconciledAssessmentRef = useRef(assessment);
   const curriculumSubjectIdRef = useRef(assessment.curriculum_subject?.id ?? null);
   const isPending = pendingOperation !== null;
+  const questionsVisible = section === "questions";
   const emptySkillsMessage =
     assessment.curriculum_subject && skillLoadState === "loaded"
       ? "No active Skills are configured for this Subject by grade."
@@ -386,17 +375,17 @@ export function AssessmentQuestionAuthoring({
       !recoveryMessage)
       ? existingGapMessage(assessment)
       : recoveryMessage;
-  const validationMatchesRenderedStructure =
-    validationBasis !== null &&
-    (validationBasis === assessment ||
-      hasSameAuthoringStructure(validationBasis, assessment));
+  const validationDraft = validationBasis?.draft ?? null;
+  const validationMatchesRenderedStructure = validationDraft !== null &&
+    (savedStructureRevision === undefined || validationBasis?.revision === savedStructureRevision) &&
+    hasSameAuthoringStructure(validationDraft, assessment);
   const renderedStructureIsReconciled =
     reconciledAssessmentForRender === assessment ||
     hasSameAuthoringStructure(reconciledAssessmentForRender, assessment);
   const validationRecoveryIsCurrent =
-    validationBasis !== null &&
+    validationDraft !== null &&
     recoveryTargetsAreEqual(
-      findPositionRecovery(validationBasis),
+      findPositionRecovery(validationDraft),
       effectiveRecovery,
     );
   const canDisplayStoredValidation =
@@ -410,6 +399,30 @@ export function AssessmentQuestionAuthoring({
   const visibleValidationError = canDisplayStoredValidation
     ? validationError
     : null;
+  const publishReportIsCurrent = !publishReportBasis || (
+    publishReportBasis.draft !== null &&
+    (savedStructureRevision === undefined || publishReportBasis.revision === savedStructureRevision) &&
+    hasSameAuthoringStructure(publishReportBasis.draft, assessment)
+  );
+  const reviewNeedsCheck = readinessChanged ||
+    (validationBasis !== null && !validationMatchesRenderedStructure) ||
+    (publishReport !== null && !publishReportIsCurrent);
+  const questions = orderedByPosition(assessment.questions);
+  const editingId = activeEditor && "questionId" in activeEditor ? activeEditor.questionId : null;
+  const currentQuestion = questions.find((question) => question.id === (editingId ?? selectedId));
+  const missingChoice = activeEditor?.kind === "choice" && currentQuestion &&
+    !currentQuestion.choices.some((choice) => choice.id === activeEditor.choiceId);
+  const missingEditTarget = editingId !== null && (!currentQuestion || Boolean(missingChoice));
+  const selectedQuestion = missingEditTarget && editingSnapshot?.id === editingId
+    ? editingSnapshot : currentQuestion ?? questions[0];
+  if (!activeEditor && (selectedQuestion?.id ?? null) !== selectedId) {
+    setSelectedId(selectedQuestion?.id ?? null);
+  }
+  const allIssues = visibleValidationReport?.errors ?? [];
+  const issuesFor = (question: QuestionRecord) => allIssues.filter((issue) =>
+    issue.question_id === question.id ||
+    (issue.question_id === undefined && issue.question_position === question.position));
+  const editable = assessment.status === "DRAFT";
 
   const updatePositionRecovery = useCallback(
     (
@@ -497,19 +510,26 @@ export function AssessmentQuestionAuthoring({
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestAssessmentRef.current = assessment;
-  }, [assessment]);
+    if (!readSavedStructure) {
+      localSavedStructureRef.current = observeSavedStructure(localSavedStructureRef.current, assessment);
+    }
+  }, [assessment, readSavedStructure]);
 
   useEffect(() => {
     const nextCurriculumSubjectId = assessment.curriculum_subject?.id ?? null;
     if (curriculumSubjectIdRef.current !== nextCurriculumSubjectId) {
       curriculumSubjectIdRef.current = nextCurriculumSubjectId;
+      if (bankWriteRef.current?.phase === "inserting") {
+        updateBankWrite({ phase: "unverified" });
+      }
       setBankSelectorOpen(false);
     }
   }, [assessment.curriculum_subject?.id]);
 
   useEffect(() => {
+    if (!questionsVisible) return;
     const target = focusTargetRef.current;
     if (!target) return;
     const frame = window.requestAnimationFrame(() => {
@@ -528,18 +548,21 @@ export function AssessmentQuestionAuthoring({
     return () => window.cancelAnimationFrame(frame);
   }, [
     activeEditor,
+    selectedId,
+    switchToId,
     assessment,
     actionError,
     isReloadRequired,
     pendingOperation,
     positionRecovery,
+    questionsVisible,
     recoveryMessage,
     successMessage,
   ]);
 
   useEffect(() => {
     if (
-      reconciledAssessmentRef.current.questions === assessment.questions ||
+      reconciledAssessmentRef.current === assessment ||
       pendingOperation !== null
     ) {
       return;
@@ -555,12 +578,19 @@ export function AssessmentQuestionAuthoring({
       }
 
       const previousAssessment = reconciledAssessmentRef.current;
+      if (previousAssessment.questions === assessment.questions) {
+        if (validationBasis && !validationMatchesRenderedStructure) {
+          setReadinessChanged(true);
+          setValidationReport(null);
+          setValidationError(null);
+          setValidationBasis(null);
+        }
+        reconciledAssessmentRef.current = assessment;
+        setReconciledAssessmentForRender(assessment);
+        return;
+      }
       const previousRecovery = findPositionRecovery(previousAssessment);
       const detectedRecovery = findPositionRecovery(assessment);
-      const structureChanged = !hasSameAuthoringStructure(
-        previousAssessment,
-        assessment,
-      );
       const recoveryChanged = !recoveryTargetsAreEqual(
         previousRecovery,
         detectedRecovery,
@@ -578,8 +608,13 @@ export function AssessmentQuestionAuthoring({
       reloadRequiredRef.current = false;
       syncRecoveryFromAssessment(assessment);
       setIsReloadRequired(false);
-      if (wasReloadRequired) setActionError(null);
-      if (structureChanged || recoveryChanged || !targetExists) {
+      if (wasReloadRequired && !uncertainSave) setActionError(null);
+      const storedStructureChanged = validationBasis !== null &&
+        !validationMatchesRenderedStructure;
+      if (storedStructureChanged || (recoveryChanged && !validationRecoveryIsCurrent) || !targetExists) {
+        if (storedStructureChanged) {
+          setReadinessChanged(true);
+        }
         setValidationReport(null);
         setValidationError(null);
         setValidationBasis(null);
@@ -603,7 +638,7 @@ export function AssessmentQuestionAuthoring({
       focusTargetRef.current = "assessment-authoring-action-error";
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [activeEditor, assessment, pendingOperation, syncRecoveryFromAssessment]);
+  }, [activeEditor, assessment, pendingOperation, syncRecoveryFromAssessment, uncertainSave, validationBasis, validationMatchesRenderedStructure, validationRecoveryIsCurrent]);
 
   function updateReloadRequired(required: boolean) {
     reloadRequiredRef.current = required;
@@ -614,6 +649,67 @@ export function AssessmentQuestionAuthoring({
     setValidationReport(null);
     setValidationError(null);
     setValidationBasis(null);
+  }
+
+  function updateBankWrite(next: BankWrite | null) {
+    bankWriteRef.current = next;
+    setBankWrite(next);
+  }
+
+  function startBankInsert() {
+    if (bankWriteRef.current || pendingRef.current || manualAddBlocked || isPublishing) return false;
+    updateBankWrite({ phase: "inserting" });
+    return true;
+  }
+
+  function settleBankFailure(uncertain: boolean) {
+    if (!mountedRef.current || bankWriteRef.current?.phase !== "inserting") return;
+    updateBankWrite(uncertain ? { phase: "unverified" } : null);
+  }
+
+  async function reconcileBankWrite(receiptId = bankWriteRef.current?.receiptId) {
+    const controller = beginRequest("reload", true);
+    if (!controller) return;
+    updateBankWrite({ phase: "reconciling", receiptId });
+    try {
+      const latest = await safelyLoadLatestAssessment(controller, true);
+      if (!requestIsCurrent(controller)) return;
+      if (!latest || (receiptId !== undefined && !latest.questions.some((question) => question.id === receiptId))) {
+        updateBankWrite({ phase: "unverified", receiptId });
+        return;
+      }
+      updateBankWrite(null);
+      setSuccessMessage(receiptId === undefined
+        ? "Latest draft reloaded. Review the saved questions before adding again."
+        : "Question added from Question Bank.");
+    } finally {
+      endRequest(controller);
+    }
+  }
+
+  function acceptBankReceipt(question: QuestionRecord) {
+    if (!mountedRef.current || bankWriteRef.current?.phase !== "inserting") return;
+    if (reloadAssessment) {
+      void reconcileBankWrite(question.id);
+      return;
+    }
+    if (onQuestionInserted) {
+      onQuestionInserted(question);
+    } else {
+      const questions = orderedByPosition([
+        ...assessment.questions.filter((item) => item.id !== question.id),
+        question,
+      ]);
+      onAssessmentChanged?.({
+        ...assessment,
+        questions,
+        total_points: questions.reduce((total, item) => total + item.points, 0),
+      });
+    }
+    invalidateValidation();
+    setActionError(null);
+    setSuccessMessage("Question added from Question Bank.");
+    updateBankWrite(null);
   }
 
   function requestIsCurrent(controller: AbortController): boolean {
@@ -645,8 +741,9 @@ export function AssessmentQuestionAuthoring({
     return false;
   }
 
-  function beginRequest(operation: PendingOperation) {
-    if (pendingRef.current) return null;
+  function beginRequest(operation: PendingOperation, reconcileBank = false) {
+    if (pendingRef.current || isPublishing || !editable || (bankWriteRef.current && !reconcileBank) ||
+        (operation !== "reload" && uncertainSave)) return null;
     pendingRef.current = true;
     setPendingOperation(operation);
     if (operation !== "reload") setActionError(null);
@@ -664,6 +761,7 @@ export function AssessmentQuestionAuthoring({
   }
 
   function cancelActiveEditor() {
+    if (unconfirmedCreation) return;
     const hasUnreconciledProp =
       reconciledAssessmentRef.current !== assessment;
     const latestAssessment = hasUnreconciledProp
@@ -704,8 +802,35 @@ export function AssessmentQuestionAuthoring({
         : question
           ? `question-${question.id}-add-choice`
           : "assessment-add-question";
+    } else {
+      focusTargetRef.current = editingId ? `assessment-question-${editingId}` : "assessment-add-question";
     }
     setActiveEditor(null);
+  }
+
+  function finishEdit() {
+    focusTargetRef.current = editingId ? `assessment-question-${editingId}` : "assessment-add-question";
+    setActiveEditor(null);
+  }
+
+  function beginEdit(editor: NonNullable<ActiveContentEditor>, question?: QuestionRecord) {
+    setEditingSnapshot(question ?? null);
+    if (question) setSelectedId(question.id);
+    if (editor.kind === "question") focusTargetRef.current = `question-${editor.questionId}-prompt`;
+    if (editor.kind === "choice") focusTargetRef.current = `choice-${editor.choiceId}-text`;
+    if (editor.kind === "new-choice") focusTargetRef.current = `question-${editor.questionId}-new-choice-text`;
+    setActiveEditor(editor);
+  }
+
+  function selectQuestion(id: number) {
+    if (pendingRef.current || unconfirmedCreation || id === currentQuestion?.id) return;
+    if (activeEditor) {
+      focusTargetRef.current = "assessment-keep-editing";
+      setSwitchToId(id);
+      return;
+    }
+    focusTargetRef.current = `assessment-question-${id}`;
+    setSelectedId(id);
   }
 
   function startQuestionRemoval(questionId: number) {
@@ -722,14 +847,25 @@ export function AssessmentQuestionAuthoring({
 
   async function loadLatestAssessment(
     controller: AbortController,
+    requireComplete = false,
   ): Promise<AssessmentDetail | null> {
     const readDraft = async () => {
       const result = await loadAssessment(latestAssessmentRef.current.id, controller.signal);
       return result.ok && result.data.status === "DRAFT" ? result.data : null;
     };
-    const refreshed = await (reloadAssessment ? reloadAssessment(controller.signal) : readDraft());
-    if (!refreshed || !requestIsCurrent(controller)) return null;
+    const refreshed = await (reloadAssessment ? reloadAssessment(controller.signal, requireComplete) : readDraft());
+    if (!refreshed || !requestIsCurrent(controller) || refreshed.id !== assessment.id ||
+        refreshed.created_by !== assessment.created_by || refreshed.status !== "DRAFT") return null;
 
+    if (!readSavedStructure) {
+      localSavedStructureRef.current = observeSavedStructure(localSavedStructureRef.current, refreshed);
+    }
+    if (validationBasis?.draft &&
+        (validationBasis.revision !== currentSavedStructure().revision ||
+          !hasSameAuthoringStructure(validationBasis.draft, refreshed))) {
+      invalidateValidation();
+      setReadinessChanged(true);
+    }
     latestAssessmentRef.current = refreshed;
     reconciledAssessmentRef.current = refreshed;
     setReconciledAssessmentForRender(refreshed);
@@ -742,67 +878,86 @@ export function AssessmentQuestionAuthoring({
   async function reloadSavedAssessment(
     controller: AbortController,
     success: string,
-  ): Promise<boolean> {
-    const refreshed = await loadLatestAssessment(controller);
+  ): Promise<AssessmentDetail | null> {
+    const refreshed = await safelyLoadLatestAssessment(controller);
     if (!refreshed) {
-      setActionError(
-        "The change may have been saved, but the latest draft could not be reloaded. Please retry loading this page.",
-      );
-      return false;
+      if (requestIsCurrent(controller)) requireSaveVerification();
+      return null;
     }
 
-    setActiveEditor(null);
     if (findPositionRecovery(refreshed)) {
       await validateSavedAssessment(controller);
-      if (!requestIsCurrent(controller)) return false;
+      if (!requestIsCurrent(controller)) return null;
     } else {
       setValidationReport(null);
       setValidationError(null);
       setValidationBasis(null);
     }
-    setSuccessMessage(success);
-    return true;
+    if (success) setSuccessMessage(success);
+    return refreshed;
+  }
+
+  function requireSaveVerification() {
+    setUncertainSave(true);
+    setActionError("We could not verify the save. Reload the latest saved draft before saving again.");
+    focusTargetRef.current = "assessment-authoring-action-error";
+  }
+
+  function requireCreationVerification(snapshot: UnconfirmedCreation) {
+    setUnconfirmedCreation(snapshot);
+    setRecoveryQuestionId(null);
+    requireSaveVerification();
+  }
+
+  function currentSavedStructure() {
+    return readSavedStructure?.() ?? localSavedStructureRef.current;
   }
 
   async function validateSavedAssessment(
     controller: AbortController,
   ): Promise<AssessmentValidationReport | null> {
-    const validationAssessment = latestAssessmentRef.current;
+    const basis = currentSavedStructure();
+    const validationAssessment = basis.draft;
+    if (!requestIsCurrent(controller) || !validationAssessment ||
+        validationAssessment.id !== assessment.id ||
+        validationAssessment.created_by !== assessment.created_by || validationAssessment.status !== "DRAFT") return null;
+
+    const responseIsCurrent = () => {
+      if (!requestIsCurrent(controller)) return false;
+      const current = currentSavedStructure();
+      if (current.draft && current.revision === basis.revision &&
+          hasSameAuthoringStructure(validationAssessment, current.draft)) return true;
+      invalidateValidation();
+      setReadinessChanged(true);
+      return false;
+    };
     try {
       const result = await validateAssessmentStructure(
         assessment.id,
         controller.signal,
       );
-      if (
-        !mountedRef.current ||
-        controller.signal.aborted ||
-        controllerRef.current !== controller
-      ) {
-        return null;
-      }
+      if (!responseIsCurrent()) return null;
       if (!result.ok) {
         setValidationReport(null);
         setValidationError(structureError(result.status));
-        setValidationBasis(validationAssessment);
+        setValidationBasis(basis);
         return null;
       }
 
       setValidationReport(result.data);
       setValidationError(null);
-      setValidationBasis(validationAssessment);
+      setValidationBasis(basis);
       return result.data;
     } catch (reason: unknown) {
       if (
-        controller.signal.aborted ||
+        !responseIsCurrent() ||
         (reason instanceof DOMException && reason.name === "AbortError")
       ) {
         return null;
       }
-      if (mountedRef.current) {
-        setValidationReport(null);
-        setValidationError(structureError(0));
-        setValidationBasis(validationAssessment);
-      }
+      setValidationReport(null);
+      setValidationError(structureError(0));
+      setValidationBasis(basis);
       return null;
     }
   }
@@ -811,6 +966,10 @@ export function AssessmentQuestionAuthoring({
     result: Extract<AuthoringClientResult<unknown, TField>, { ok: false }>,
     action: "question" | "choice",
   ): EditorSubmitResult<TField> {
+    if (result.status === 0 || result.status === 408 || result.status >= 500) {
+      requireSaveVerification();
+      return { ok: false, fieldErrors: {}, message: null };
+    }
     return {
       ok: false,
       fieldErrors: result.fieldErrors,
@@ -819,18 +978,16 @@ export function AssessmentQuestionAuthoring({
     };
   }
 
-  async function saveNewQuestion(values: {
-    questionType: QuestionType;
-    prompt: string;
-    points: number;
-    skillIds: number[];
-    acceptedAnswerGroups?: { alternatives: string[] }[];
-    rubricCriteria?: RubricCriterionInput[];
-  }): Promise<EditorSubmitResult<QuestionInputField>> {
+  async function saveNewQuestion(values: Omit<QuestionInput, "position">): Promise<EditorSubmitResult<QuestionInputField>> {
     const controller = beginRequest("save");
     if (!controller) {
       return { ok: false, fieldErrors: {}, message: "A save is already in progress." };
     }
+    const snapshot: UnconfirmedCreation = {
+      beforeIds: new Set(assessment.questions.map(({ id }) => id)),
+      submitted: values,
+      refreshed: null,
+    };
     try {
       const nextPosition =
         Math.max(0, ...assessment.questions.map((item) => item.position)) + 1;
@@ -839,28 +996,37 @@ export function AssessmentQuestionAuthoring({
         { ...values, position: nextPosition },
         controller.signal,
       );
-      if (!result.ok) return failedSubmit(result, "question");
-      const reloaded = await reloadSavedAssessment(
-        controller,
-        "Question added.",
-      );
-      return reloaded
-        ? { ok: true, fieldErrors: {}, message: null }
-        : {
-            ok: false,
-            fieldErrors: {},
-            message:
-              "The question may have been saved, but the latest draft could not be reloaded.",
-          };
-    } catch (reason: unknown) {
-      if (reason instanceof DOMException && reason.name === "AbortError") {
+      if (!requestIsCurrent(controller)) return { ok: false, fieldErrors: {}, message: null };
+      if (!result.ok) {
+        if (result.status === 0 || result.status === 408 || result.status >= 500) {
+          requireCreationVerification(snapshot);
+          return { ok: false, fieldErrors: {}, message: null };
+        }
+        return failedSubmit(result, "question");
+      }
+      if (assessment.questions.some((question) => question.id === result.data.id) ||
+          result.data.question_type !== values.questionType) {
+        requireCreationVerification(snapshot);
         return { ok: false, fieldErrors: {}, message: null };
       }
-      return {
-        ok: false,
-        fieldErrors: {},
-        message: safeActionError(0, "question"),
-      };
+      confirmedCreation.current = { questionId: result.data.id };
+      const reloaded = await reloadSavedAssessment(
+        controller,
+        "",
+      );
+      if (!reloaded?.questions.some((question) => question.id === result.data.id)) {
+        if (requestIsCurrent(controller)) requireSaveVerification();
+        return { ok: false, fieldErrors: {}, message: null };
+      }
+      confirmedCreation.current = null;
+      focusTargetRef.current = `assessment-question-${result.data.id}`;
+      setSelectedId(result.data.id);
+      setActiveEditor(null);
+      setSuccessMessage("Question added.");
+      return { ok: true, fieldErrors: {}, message: null };
+    } catch {
+      if (requestIsCurrent(controller)) requireCreationVerification(snapshot);
+      return { ok: false, fieldErrors: {}, message: null };
     } finally {
       endRequest(controller);
     }
@@ -871,6 +1037,7 @@ export function AssessmentQuestionAuthoring({
     values: {
       prompt: string;
       points: number;
+      explanation?: string;
       skillIds: number[];
       acceptedAnswerGroups?: { alternatives: string[] }[];
       rubricCriteria?: RubricCriterionInput[];
@@ -887,7 +1054,12 @@ export function AssessmentQuestionAuthoring({
         values,
         controller.signal,
       );
+      if (!requestIsCurrent(controller)) return { ok: false, fieldErrors: {}, message: null };
       if (!result.ok) return failedSubmit(result, "question");
+      if (result.data.id !== questionId) {
+        requireSaveVerification();
+        return { ok: false, fieldErrors: {}, message: null };
+      }
       const reloaded = await reloadSavedAssessment(
         controller,
         "Question updated.",
@@ -904,11 +1076,8 @@ export function AssessmentQuestionAuthoring({
       if (reason instanceof DOMException && reason.name === "AbortError") {
         return { ok: false, fieldErrors: {}, message: null };
       }
-      return {
-        ok: false,
-        fieldErrors: {},
-        message: safeActionError(0, "question"),
-      };
+      if (requestIsCurrent(controller)) requireSaveVerification();
+      return { ok: false, fieldErrors: {}, message: null };
     } finally {
       endRequest(controller);
     }
@@ -939,28 +1108,31 @@ export function AssessmentQuestionAuthoring({
         { text, position: nextPosition, is_correct: false },
         controller.signal,
       );
+      if (!requestIsCurrent(controller)) return { ok: false, fieldErrors: {}, message: null };
       if (!result.ok) return failedSubmit(result, "choice");
+      if (question.choices.some((choice) => choice.id === result.data.id)) {
+        requireSaveVerification();
+        return { ok: false, fieldErrors: {}, message: null };
+      }
+      confirmedCreation.current = { questionId, choiceId: result.data.id };
       const reloaded = await reloadSavedAssessment(
         controller,
-        "Answer choice added.",
+        "",
       );
-      return reloaded
-        ? { ok: true, fieldErrors: {}, message: null }
-        : {
-            ok: false,
-            fieldErrors: {},
-            message:
-              "The choice may have been saved, but the latest draft could not be reloaded.",
-          };
+      if (!reloaded?.questions.find((item) => item.id === questionId)?.choices.some((choice) => choice.id === result.data.id)) {
+        if (requestIsCurrent(controller)) requireSaveVerification();
+        return { ok: false, fieldErrors: {}, message: null };
+      }
+      confirmedCreation.current = null;
+      finishEdit();
+      setSuccessMessage("Answer choice added.");
+      return { ok: true, fieldErrors: {}, message: null };
     } catch (reason: unknown) {
       if (reason instanceof DOMException && reason.name === "AbortError") {
         return { ok: false, fieldErrors: {}, message: null };
       }
-      return {
-        ok: false,
-        fieldErrors: {},
-        message: safeActionError(0, "choice"),
-      };
+      if (requestIsCurrent(controller)) requireSaveVerification();
+      return { ok: false, fieldErrors: {}, message: null };
     } finally {
       endRequest(controller);
     }
@@ -983,7 +1155,12 @@ export function AssessmentQuestionAuthoring({
         { text },
         controller.signal,
       );
+      if (!requestIsCurrent(controller)) return { ok: false, fieldErrors: {}, message: null };
       if (!result.ok) return failedSubmit(result, "choice");
+      if (result.data.id !== choiceId) {
+        requireSaveVerification();
+        return { ok: false, fieldErrors: {}, message: null };
+      }
       const reloaded = await reloadSavedAssessment(
         controller,
         "Answer choice updated.",
@@ -1000,11 +1177,8 @@ export function AssessmentQuestionAuthoring({
       if (reason instanceof DOMException && reason.name === "AbortError") {
         return { ok: false, fieldErrors: {}, message: null };
       }
-      return {
-        ok: false,
-        fieldErrors: {},
-        message: safeActionError(0, "choice"),
-      };
+      if (requestIsCurrent(controller)) requireSaveVerification();
+      return { ok: false, fieldErrors: {}, message: null };
     } finally {
       endRequest(controller);
     }
@@ -1065,9 +1239,10 @@ export function AssessmentQuestionAuthoring({
 
   async function safelyLoadLatestAssessment(
     controller: AbortController,
+    requireComplete = false,
   ): Promise<AssessmentDetail | null> {
     try {
-      return await loadLatestAssessment(controller);
+      return await loadLatestAssessment(controller, requireComplete);
     } catch (reason: unknown) {
       if (
         controller.signal.aborted ||
@@ -1087,6 +1262,7 @@ export function AssessmentQuestionAuthoring({
     const next =
       questions.find((item) => item.position >= deletedPosition) ??
       questions.at(-1);
+    setSelectedId(next?.id ?? null);
     focusTargetRef.current = next
       ? `question-${next.id}-remove`
       : "assessment-add-question";
@@ -1190,6 +1366,9 @@ export function AssessmentQuestionAuthoring({
       return;
     }
     setActiveEditor(null);
+    if (target.kind === "question") {
+      focusAfterQuestionRemoval(latest, target.question.position);
+    }
 
     if (!compacted || recoveryHasGap(latest, recovery)) {
       updatePartialRemovalRecovery(
@@ -1216,9 +1395,7 @@ export function AssessmentQuestionAuthoring({
     if (remainingRecovery) {
       focusTargetRef.current = "assessment-position-recovery";
     } else {
-      if (target.kind === "question") {
-        focusAfterQuestionRemoval(latest, target.question.position);
-      } else {
+      if (target.kind === "choice") {
         focusAfterChoiceRemoval(
           latest,
           target.question.id,
@@ -1414,6 +1591,7 @@ export function AssessmentQuestionAuthoring({
   async function reloadAuthoritativeDraft() {
     const controller = beginRequest("reload");
     if (!controller) return;
+    if (unconfirmedCreation) setUnconfirmedCreation({ ...unconfirmedCreation, refreshed: null });
     invalidateValidation();
     try {
       const latest = await safelyLoadLatestAssessment(controller);
@@ -1427,7 +1605,28 @@ export function AssessmentQuestionAuthoring({
         return;
       }
 
-      setActiveEditor(null);
+      if (unconfirmedCreation) {
+        setUnconfirmedCreation({ ...unconfirmedCreation, refreshed: latest });
+        setRecoveryQuestionId(null);
+        setActionError(null);
+        focusTargetRef.current = "assessment-create-recovery";
+        return;
+      }
+
+      const creation = confirmedCreation.current;
+      if (creation) {
+        const question = latest.questions.find((item) => item.id === creation.questionId);
+        if (!question || (creation.choiceId && !question.choices.some((choice) => choice.id === creation.choiceId))) {
+          requireSaveVerification();
+          return;
+        }
+        setSelectedId(creation.questionId);
+        setActiveEditor(null);
+        confirmedCreation.current = null;
+      } else if (!uncertainSave) {
+        setActiveEditor(null);
+      }
+      setUncertainSave(false);
       setActionError(null);
       await validateSavedAssessment(controller);
       if (!requestIsCurrent(controller)) return;
@@ -1438,7 +1637,9 @@ export function AssessmentQuestionAuthoring({
         return;
       }
       focusTargetRef.current = "assessment-authoring-success";
-      setSuccessMessage("Latest draft reloaded.");
+      setSuccessMessage(uncertainSave && !creation
+        ? "Latest draft reloaded. Review the saved content before deciding whether to save again."
+        : "Latest draft reloaded.");
     } finally {
       endRequest(controller);
     }
@@ -1465,7 +1666,9 @@ export function AssessmentQuestionAuthoring({
           { is_correct: false },
           controller.signal,
         );
-        if (!unset.ok) throw new Error("correct-choice-update-failed");
+        if (!unset.ok || unset.data.id !== currentCorrect.id || unset.data.is_correct) {
+          throw new Error("correct-choice-update-failed");
+        }
       }
 
       const set = await updateChoiceCorrectness(
@@ -1475,12 +1678,14 @@ export function AssessmentQuestionAuthoring({
         { is_correct: true },
         controller.signal,
       );
-      if (!set.ok) throw new Error("correct-choice-update-failed");
+      if (!set.ok || set.data.id !== selected.id || !set.data.is_correct) {
+        throw new Error("correct-choice-update-failed");
+      }
 
-      completed = await reloadSavedAssessment(
+      completed = Boolean(await reloadSavedAssessment(
         controller,
         "Correct answer updated.",
-      );
+      ));
     } catch (reason: unknown) {
       if (
         controller.signal.aborted ||
@@ -1488,24 +1693,7 @@ export function AssessmentQuestionAuthoring({
       ) {
         return;
       }
-      try {
-        if (reloadAssessment) {
-          await reloadAssessment(controller.signal);
-        } else {
-          const refreshed = await loadAssessment(assessment.id, controller.signal);
-          if (refreshed.ok && refreshed.data.status === "DRAFT" && requestIsCurrent(controller)) {
-            onAssessmentChanged?.(refreshed.data);
-          }
-        }
-      } catch {
-        // The safe message below covers both the update and recovery reload.
-      }
-      if (mountedRef.current && !controller.signal.aborted) {
-        setSuccessMessage(null);
-        setActionError(
-          "The correct-answer update did not complete. The latest available choices were reloaded when possible. Please try again.",
-        );
-      }
+      if (requestIsCurrent(controller)) requireSaveVerification();
     } finally {
       if (!completed && mountedRef.current) setSuccessMessage(null);
       endRequest(controller);
@@ -1513,9 +1701,12 @@ export function AssessmentQuestionAuthoring({
   }
 
   async function checkStructure() {
+    if (reviewBlocked || bankWriteRef.current) return;
     const controller = beginRequest("structure");
     if (!controller) return;
-    setValidationError(null);
+    invalidateValidation();
+    setReadinessChanged(false);
+    onCheckReadiness?.();
     try {
       await validateSavedAssessment(controller);
     } finally {
@@ -1524,61 +1715,100 @@ export function AssessmentQuestionAuthoring({
   }
 
   function reviewQuestion(questionId: number) {
-    const element = document.getElementById(`assessment-question-${questionId}`);
-    if (!element) return;
-    element.scrollIntoView({ block: "start", behavior: "smooth" });
-    (element as HTMLElement).focus({ preventScroll: true });
+    onOpenQuestions?.();
+    if (questionId === selectedQuestion?.id) {
+      focusTargetRef.current = `assessment-question-${questionId}`;
+    } else {
+      selectQuestion(questionId);
+    }
   }
 
+  const canAddFromBank = assessment.status === "DRAFT" && Boolean(assessment.curriculum_subject);
+  const reviewBlocked = batchLocked || isPending || bankWrite !== null || uncertainSave || isReloadRequired || activeEditor !== null;
+  const manualAddBlocked = !editable || reviewBlocked;
+  const recoveredDraft = unconfirmedCreation?.refreshed;
+  const recoveryIsCurrent = Boolean(recoveredDraft && hasSameAuthoringStructure(recoveredDraft, assessment));
+
+  function resolveCreation(choice: "saved" | "discard" | "retry") {
+    if (!editable || pendingRef.current || !unconfirmedCreation?.refreshed ||
+        !hasSameAuthoringStructure(unconfirmedCreation.refreshed, latestAssessmentRef.current)) return;
+    if (choice === "saved") {
+      if (!unconfirmedCreation.refreshed.questions.some((question) => question.id === recoveryQuestionId)) return;
+      setSelectedId(recoveryQuestionId);
+    }
+    if (choice === "retry") {
+      focusTargetRef.current = "new-question-prompt";
+    } else {
+      finishEdit();
+      if (choice === "saved") focusTargetRef.current = `assessment-question-${recoveryQuestionId}`;
+    }
+    setUnconfirmedCreation(null);
+    setRecoveryQuestionId(null);
+    setUncertainSave(false);
+    setActionError(null);
+  }
+
+  const bankFeedback = bankWrite ? (
+    <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+      <p role="status">{bankWrite.phase === "unverified"
+        ? "The Question Bank insertion could not be verified. Reload the saved draft before adding questions, checking readiness, or publishing."
+        : "Wait for the Question Bank insertion and saved draft verification before checking readiness or publishing."}</p>
+      {bankWrite.phase === "unverified" ? (
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => void reconcileBankWrite()}>
+          Reload latest draft
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
-    <div className="grid gap-6">
+    <>
+      <section id="assessment-section-questions" aria-label="Questions" tabIndex={-1}
+        hidden={!questionsVisible} className="min-w-0 scroll-mt-24">
+      <div className="grid gap-6">
       <section className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-xl font-semibold text-foreground">
-              Questions
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Add and manage Multiple Choice and True / False questions for
-              this draft. Questions and choices stay in their server-provided
-              order.
-            </p>
-          </div>
-          {activeEditor?.kind !== "new-question" ? (
-            <div className="flex flex-wrap gap-2 sm:justify-end">
-              {assessment.status === "DRAFT" && assessment.curriculum_subject ? (
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  disabled={
-                    isPending ||
-                    isReloadRequired ||
-                    activeEditor !== null
-                  }
-                  onClick={() => setBankSelectorOpen(true)}
-                  className="h-11 shrink-0 rounded-xl"
-                >
-                  Add from Question Bank
-                </Button>
-              ) : null}
-              <Button
-                id="assessment-add-question"
-                type="button"
-                size="lg"
-                disabled={
-                  isPending || isReloadRequired || activeEditor !== null
-                }
-                onClick={() => setActiveEditor({ kind: "new-question" })}
-                className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-              >
-                <ListPlus aria-hidden="true" className="size-4" />
-                Add blank question
-              </Button>
-            </div>
+          <h2 className="text-xl font-semibold text-foreground">Questions</h2>
+          {assessment.status === "DRAFT" ? (
+            <Button ref={addTriggerRef} id="assessment-add-question" type="button" size="lg"
+              aria-expanded={addOptionsOpen} aria-controls="assessment-add-options"
+              onClick={() => setAddOptionsOpen((open) => !open)}
+              className="h-11 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400">
+              <ListPlus aria-hidden="true" className="size-4" />
+              Add questions
+            </Button>
           ) : null}
         </div>
+        <div id="assessment-add-options" hidden={!addOptionsOpen}>
+          <div className="mt-4 flex flex-wrap gap-2 rounded-xl border border-border bg-muted/30 p-3"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              setAddOptionsOpen(false);
+              addTriggerRef.current?.focus();
+            }}>
+            <Button type="button" variant="outline" className="min-h-11" disabled={manualAddBlocked}
+              onClick={() => {
+                setAddOptionsOpen(false);
+                focusTargetRef.current = "assessment-new-question-heading";
+                beginEdit({ kind: "new-question" });
+              }}>Add blank question</Button>
+            {canAddFromBank ? (
+              <Button type="button" variant="outline" className="min-h-11" disabled={manualAddBlocked}
+                onClick={() => { setAddOptionsOpen(false); setBankSelectorOpen(true); }}>Add from Question Bank</Button>
+            ) : null}
+            {onOpenAi ? (
+              <>
+                <Button type="button" variant="outline" className="min-h-11"
+                  onClick={() => { setAddOptionsOpen(false); onOpenAi("topic"); }}>Generate with AI</Button>
+                <Button type="button" variant="outline" className="min-h-11"
+                  onClick={() => { setAddOptionsOpen(false); onOpenAi("document"); }}>Upload learning material</Button>
+              </>
+            ) : null}
+          </div>
+        </div>
 
+        <fieldset disabled={batchLocked} className="min-w-0">
+        {questionsVisible ? bankFeedback : null}
         {successMessage ? (
           <div
             id="assessment-authoring-success"
@@ -1603,7 +1833,7 @@ export function AssessmentQuestionAuthoring({
             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
             <div className="min-w-0">
               <p>{actionError}</p>
-              {isReloadRequired && !effectiveRecovery ? (
+              {uncertainSave || (isReloadRequired && !effectiveRecovery) ? (
                 <Button
                   id="assessment-reload-latest"
                   type="button"
@@ -1713,18 +1943,82 @@ export function AssessmentQuestionAuthoring({
           </p>
         ) : null}
 
-        <div className="mt-6 grid gap-5">
+        <div className={`mt-6 grid min-w-0 items-start gap-4 ${questions.length ? "lg:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]" : ""}`}>
+          {questions.length ? <AssessmentQuestionNavigator questions={questions}
+            selectedId={activeEditor?.kind === "new-question" ? null : selectedQuestion?.id ?? null}
+            disabled={isPending || switchToId !== null || unconfirmedCreation !== null}
+            issues={new Set(questions.filter((question) => issuesFor(question).length).map((question) => question.id))}
+            onSelect={selectQuestion} /> : null}
+          <div className="min-w-0">
+          {switchToId !== null ? (
+            <div className="mb-4 rounded-xl border border-border p-4" role="group" aria-label="Change question">
+              <p className="text-sm">Switching questions would discard the work in this editor.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button id="assessment-keep-editing" type="button" variant="outline" className="min-h-11" onClick={() => {
+                  focusTargetRef.current = editingId ? `assessment-question-${editingId}` : "assessment-new-question-heading";
+                  setSwitchToId(null);
+                }}>Keep editing</Button>
+                <Button type="button" className="min-h-11" onClick={() => {
+                  focusTargetRef.current = `assessment-question-${switchToId}`;
+                  setSelectedId(switchToId);
+                  setActiveEditor(null);
+                  setSwitchToId(null);
+                }}>Discard and switch</Button>
+              </div>
+            </div>
+          ) : null}
+          {missingEditTarget ? <p role="alert" className="mb-3 text-sm text-destructive">
+            This item is no longer in the saved draft. Your entries remain available until you cancel.
+          </p> : null}
           {activeEditor?.kind === "new-question" ? (
+            <>
+            {unconfirmedCreation ? (
+              <div id="assessment-create-recovery" aria-label="Question save recovery" role="region" tabIndex={-1}
+                className="mb-4 space-y-3 rounded-xl border border-border bg-muted/30 p-4 text-sm">
+                <p className="font-medium">{recoveryIsCurrent
+                  ? "Latest draft reloaded. Compare the submitted question with the saved questions."
+                  : "The question may already be saved. Reload the latest saved draft to review it."}</p>
+                <p className="whitespace-pre-wrap break-words">Submitted prompt: {unconfirmedCreation.submitted.prompt}</p>
+                {recoveryIsCurrent && recoveredDraft ? (
+                  <>
+                    <label htmlFor="assessment-recovered-question" className="block font-medium">Saved question</label>
+                    <select id="assessment-recovered-question" value={recoveryQuestionId ?? ""}
+                      className="block min-h-11 w-full rounded-xl border border-input bg-background px-3"
+                      onChange={(event) => setRecoveryQuestionId(Number(event.target.value) || null)}>
+                      <option value="">Select a saved question</option>
+                      {orderedByPosition(recoveredDraft.questions).map((question) => (
+                        <option key={question.id} value={question.id}>
+                          {question.position}. {question.prompt}{unconfirmedCreation.beforeIds.has(question.id) ? "" : " (new since save started)"}
+                        </option>
+                      ))}
+                    </select>
+                    <p>Starting a new attempt could create a duplicate. Your form entries are kept if you allow another attempt.</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={recoveryQuestionId === null}
+                        onClick={() => resolveCreation("saved")}>Use selected saved question and discard input</Button>
+                      <Button type="button" variant="outline" className="min-h-11" onClick={() => resolveCreation("discard")}>Discard local input</Button>
+                      <Button type="button" variant="outline" className="min-h-11" onClick={() => resolveCreation("retry")}>Allow a new attempt</Button>
+                    </div>
+                  </>
+                ) : !actionError ? (
+                  <Button type="button" variant="outline" className="min-h-11" disabled={isPending}
+                    onClick={() => void reloadAuthoritativeDraft()}>Reload latest draft</Button>
+                ) : null}
+              </div>
+            ) : null}
             <NewQuestionEditor
               availableSkills={availableSkills}
               emptySkillsMessage={emptySkillsMessage}
               isPending={isPending}
-              onCancel={() => setActiveEditor(null)}
+              isSaveBlocked={uncertainSave || switchToId !== null || !editable}
+              isCancelBlocked={unconfirmedCreation !== null}
+              onCancel={cancelActiveEditor}
               onSave={saveNewQuestion}
             />
+            </>
           ) : null}
 
-          {assessment.questions.length === 0 &&
+          {!selectedQuestion &&
           activeEditor?.kind !== "new-question" ? (
             <div className="rounded-2xl border border-dashed border-sky-200 bg-sky-50/60 px-5 py-10 text-center dark:border-sky-800/60 dark:bg-sky-950/20">
               <p className="font-semibold text-foreground">
@@ -1736,107 +2030,112 @@ export function AssessmentQuestionAuthoring({
             </div>
           ) : null}
 
-          {assessment.questions.map((question) => (
+          {selectedQuestion && activeEditor?.kind !== "new-question" ? (
             <AssessmentQuestionEditor
-              key={question.id}
-              question={question}
+              key={selectedQuestion.id}
+              question={selectedQuestion}
               availableSkills={availableSkills}
               skillLoadState={skillLoadState}
               emptySkillsMessage={emptySkillsMessage}
               activeEditor={activeEditor}
               isPending={isPending}
-              isContentDisabled={isReloadRequired}
+              isContentDisabled={!editable || isReloadRequired || uncertainSave || missingEditTarget || switchToId !== null}
               isRemovalDisabled={effectiveRecovery !== null}
-              structureIssues={
-                visibleValidationReport?.errors.filter(
-                  (issue) =>
-                    issue.question_id === question.id ||
-                    (issue.question_id === undefined &&
-                      issue.question_position === question.position),
-                ) ?? []
-              }
+              structureIssues={issuesFor(selectedQuestion)}
               onStartEditQuestion={() =>
-                setActiveEditor({ kind: "question", questionId: question.id })
+                beginEdit({ kind: "question", questionId: selectedQuestion.id }, selectedQuestion)
               }
               onStartRemoveQuestion={() =>
-                startQuestionRemoval(question.id)
+                startQuestionRemoval(selectedQuestion.id)
               }
               onStartAddChoice={() =>
-                setActiveEditor({ kind: "new-choice", questionId: question.id })
+                beginEdit({ kind: "new-choice", questionId: selectedQuestion.id }, selectedQuestion)
               }
               onStartEditChoice={(choiceId) =>
-                setActiveEditor({
+                beginEdit({
                   kind: "choice",
-                  questionId: question.id,
+                  questionId: selectedQuestion.id,
                   choiceId,
-                })
+                }, selectedQuestion)
               }
               onStartRemoveChoice={(choiceId) =>
-                startChoiceRemoval(question.id, choiceId)
+                startChoiceRemoval(selectedQuestion.id, choiceId)
               }
               onCancelEditor={cancelActiveEditor}
+              onFinishEdit={finishEdit}
               onConfirmRemoveQuestion={() =>
-                void removeSavedItem({ kind: "question", question })
+                void removeSavedItem({ kind: "question", question: selectedQuestion })
               }
               onConfirmRemoveChoice={(choice) =>
-                void removeSavedItem({ kind: "choice", question, choice })
+                void removeSavedItem({ kind: "choice", question: selectedQuestion, choice })
               }
-              onSaveQuestion={(values) => saveQuestion(question.id, values)}
-              onAddChoice={(text) => saveNewChoice(question.id, text)}
+              onSaveQuestion={(values) => saveQuestion(selectedQuestion.id, values)}
+              onAddChoice={(text) => saveNewChoice(selectedQuestion.id, text)}
               onSaveChoice={(choiceId, text) =>
-                saveChoice(question.id, choiceId, text)
+                saveChoice(selectedQuestion.id, choiceId, text)
               }
               onSetCorrect={(choice) =>
-                void setCorrectChoice(question.id, choice)
+                void setCorrectChoice(selectedQuestion.id, choice)
               }
             />
-          ))}
+          ) : null}
+          </div>
         </div>
+        </fieldset>
+      </section>
+      {aiAssistant}
+      </div>
       </section>
 
       {assessment.status === "DRAFT" && assessment.curriculum_subject ? (
         <QuestionBankSelectorDialog
           open={bankSelectorOpen}
+          visible={questionsVisible}
+          returnFocus={addTriggerRef}
           assessmentId={assessment.id}
           curriculumSubjectId={assessment.curriculum_subject.id}
           onOpenChange={setBankSelectorOpen}
-          onInserted={(question) => {
-            if (onQuestionInserted) {
-              onQuestionInserted(question);
-            } else {
-              const questions = orderedByPosition([
-                ...assessment.questions.filter((item) => item.id !== question.id),
-                question,
-              ]);
-              onAssessmentChanged?.({
-                ...assessment,
-                questions,
-                total_points: questions.reduce((total, item) => total + item.points, 0),
-              });
-            }
-            setSuccessMessage("Question added from Question Bank.");
-            setActionError(null);
-            setValidationReport(null);
-            setValidationError(null);
-            setValidationBasis(null);
-          }}
+          onInsertStart={startBankInsert}
+          onInsertFailure={settleBankFailure}
+          onInserted={acceptBankReceipt}
         />
       ) : null}
 
-      <AssessmentStructureValidation
+      <section id="assessment-section-publish" aria-label="Review and publish" tabIndex={-1}
+        hidden={section !== "publish"} className="min-w-0 scroll-mt-24">
+        <div className="grid gap-4">
+        <div className="op-surface p-5">
+          <h2 className="text-xl font-semibold text-foreground">Review and publish</h2>
+          <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+            <div><dt className="text-muted-foreground">Saved questions</dt><dd className="font-medium">{assessment.questions.length}</dd></div>
+            <div><dt className="text-muted-foreground">Total points</dt><dd className="font-medium">{assessment.total_points}</dd></div>
+            <div><dt className="text-muted-foreground">Time limit</dt><dd className="font-medium">{assessment.duration_minutes === null ? "Untimed" : `${assessment.duration_minutes} min`}</dd></div>
+          </dl>
+          {section === "publish" ? bankFeedback : null}
+          {reviewBlocked && !bankWrite && pendingOperation !== "structure" ? (
+            <p className="mt-3 text-sm text-muted-foreground">Finish any open work in Questions before checking readiness or publishing.</p>
+          ) : null}
+          {reviewNeedsCheck ? (
+            <p role="status" className="mt-3 text-sm text-muted-foreground">The saved draft changed. Check readiness again.</p>
+          ) : null}
+        </div>
+        <AssessmentStructureValidation
         report={visibleValidationReport}
         error={visibleValidationError}
         isPending={pendingOperation === "structure"}
-        isDisabled={
-          isPending || isReloadRequired || activeEditor !== null
-        }
+        isDisabled={!editable || reviewBlocked}
         onCheck={() => void checkStructure()}
-        onPublish={onPublish}
+        onPublish={() => {
+          if (!editable || reviewBlocked || pendingRef.current || bankWriteRef.current || isPublishing) return;
+          onPublish();
+        }}
         isPublishing={isPublishing}
-        publishReport={publishReport}
+        publishReport={publishReportIsCurrent ? publishReport : null}
         publishError={publishError}
         onReviewQuestion={reviewQuestion}
-      />
-    </div>
+        />
+        </div>
+      </section>
+    </>
   );
 }

@@ -68,16 +68,24 @@ function difficultyLabel(value: string | null): string {
 
 export function QuestionBankSelectorDialog({
   open,
+  visible = true,
+  returnFocus,
   assessmentId,
   curriculumSubjectId,
   onOpenChange,
   onInserted,
+  onInsertStart,
+  onInsertFailure,
 }: {
   open: boolean;
+  visible?: boolean;
+  returnFocus?: React.RefObject<HTMLButtonElement | null>;
   assessmentId: number;
   curriculumSubjectId: number;
   onOpenChange: (open: boolean) => void;
   onInserted: (question: QuestionRecord) => void;
+  onInsertStart?: () => boolean;
+  onInsertFailure?: (uncertain: boolean) => void;
 }) {
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
@@ -195,6 +203,7 @@ export function QuestionBankSelectorDialog({
 
   async function insertSelected() {
     if (selectedId === null || insertPendingRef.current) return;
+    if (onInsertStart && !onInsertStart()) return;
     insertPendingRef.current = true;
     const generation = insertGenerationRef.current + 1;
     insertGenerationRef.current = generation;
@@ -211,6 +220,12 @@ export function QuestionBankSelectorDialog({
         return;
       }
       if (!result.ok) {
+        const uncertain = result.status === 0 || result.status === 408 || result.status >= 500;
+        onInsertFailure?.(uncertain);
+        if (uncertain && onInsertFailure) {
+          close({ force: true });
+          return;
+        }
         setInsertState({
           contextKey,
           generation,
@@ -223,6 +238,11 @@ export function QuestionBankSelectorDialog({
       close({ force: true });
     } catch {
       if (!controller.signal.aborted && generation === insertGenerationRef.current) {
+        if (onInsertFailure) {
+          onInsertFailure(true);
+          close({ force: true });
+          return;
+        }
         setInsertState({
           contextKey,
           generation,
@@ -248,8 +268,9 @@ export function QuestionBankSelectorDialog({
   const filtered = Boolean(search || difficulty);
 
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && close()}>
-      <DialogContent className="max-w-3xl" closeDisabled={insertPending}>
+    <Dialog open={open && visible} onOpenChange={(nextOpen) => visible && !nextOpen && close()}>
+      <DialogContent className="max-w-3xl" closeDisabled={insertPending}
+        finalFocus={returnFocus ? (visible ? returnFocus : false) : undefined}>
         <DialogHeader>
           <DialogTitle>Add from Question Bank</DialogTitle>
           <DialogDescription>

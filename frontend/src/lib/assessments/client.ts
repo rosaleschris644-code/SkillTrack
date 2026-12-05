@@ -295,6 +295,7 @@ type QuestionWireField =
 
 const QUESTION_FIELDS = new Set<QuestionWireField>([
   "prompt",
+  "explanation",
   "position",
   "points",
   BACKEND_QUESTION_TYPE_FIELD,

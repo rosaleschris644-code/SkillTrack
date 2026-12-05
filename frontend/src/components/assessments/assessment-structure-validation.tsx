@@ -51,7 +51,7 @@ export function AssessmentStructureValidation({
   const visibleError = publishError ?? error;
 
   return (
-    <section id="assessment-editor-publish" tabIndex={-1} aria-labelledby="assessment-publish-heading"
+    <section aria-labelledby="assessment-publish-heading"
       className="scroll-mt-24 rounded-2xl border border-sky-200 bg-sky-50/70 p-5 sm:p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -70,7 +70,7 @@ export function AssessmentStructureValidation({
             size="lg"
             disabled={isPending || isPublishing || isDisabled}
             onClick={onCheck}
-            className="h-11 shrink-0 rounded-xl border-sky-300 bg-white px-4 text-sky-950 hover:bg-sky-100 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-100 dark:hover:bg-sky-950/40"
+            className="h-11 shrink-0 rounded-xl px-4 focus-visible:ring-sky-500/30 disabled:border-border enabled:border-sky-300 enabled:bg-white enabled:text-sky-950 enabled:hover:bg-sky-100 dark:enabled:border-sky-800/60 dark:enabled:bg-card dark:enabled:text-sky-100 dark:enabled:hover:bg-sky-950/40"
           >
             {isPending ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -84,7 +84,7 @@ export function AssessmentStructureValidation({
             size="lg"
             disabled={isPending || isPublishing || isDisabled}
             onClick={onPublish}
-            className="h-11 shrink-0 rounded-xl bg-sky-900 px-4 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            className="h-11 shrink-0 rounded-xl px-4 enabled:bg-sky-900 enabled:text-white enabled:hover:bg-sky-800 dark:enabled:bg-sky-500 dark:enabled:text-sky-950 dark:enabled:hover:bg-sky-400"
           >
             {isPublishing ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -116,7 +116,7 @@ export function AssessmentStructureValidation({
           <CircleCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <p>
             <span className="font-semibold">Ready to publish.</span> The saved
-            MCQ content passed the current structural checks.
+            questions passed the current structural checks.
           </p>
         </div>
       ) : null}

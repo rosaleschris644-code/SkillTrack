@@ -15,10 +15,16 @@ const mockBatch = vi.fn();
 const mockUpdate = vi.fn();
 const mockPublish = vi.fn();
 const mockDeleteQuestion = vi.fn();
+const mockUpdateQuestion = vi.fn();
+const mockValidate = vi.fn();
 const mockLoadIntegrity = vi.fn();
 const mockUpdateIntegrity = vi.fn();
 const push = vi.fn();
-const integration = vi.hoisted(() => ({ realAssistant: false, realAuthoring: false }));
+const integration = vi.hoisted(() => ({
+  realAssistant: false,
+  realAuthoring: false,
+  refreshBatch: undefined as ((count: number) => Promise<QuestionRecord[] | null>) | undefined,
+}));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 const auth = { status: "authenticated", isLoggingOut: false, user: { id: 2, role: "TEACHER" } };
@@ -36,6 +42,8 @@ vi.mock("@/lib/assessments/client", async () => ({
   loadAssessment: (...args: unknown[]) => mockLoadAssessment(...args),
   updateAssessment: (...args: unknown[]) => mockUpdate(...args),
   deleteQuestion: (...args: unknown[]) => mockDeleteQuestion(...args),
+  updateQuestion: (...args: unknown[]) => mockUpdateQuestion(...args),
+  validateAssessmentStructure: (...args: unknown[]) => mockValidate(...args),
   publishAssessment: (...args: unknown[]) => mockPublish(...args),
   generateAiQuestionDrafts: (...args: unknown[]) => mockGenerate(...args),
   generateAssessmentQuestionDraftsFromDocument: vi.fn(),
@@ -50,6 +58,7 @@ vi.mock("@/components/assessments/assessment-ai-question-assistant", async () =>
     AssessmentAiQuestionAssistant: (props: ComponentProps<typeof actual.AssessmentAiQuestionAssistant>) => {
       if (integration.realAssistant) return <actual.AssessmentAiQuestionAssistant {...props} />;
       const { availableSkills, skillLoadState, onQuestionAdded, onBatchAdded } = props;
+      integration.refreshBatch = onBatchAdded;
       return (
         <section>
           <button type="button">Upload learning material</button>
@@ -77,13 +86,18 @@ vi.mock(
     return {
       AssessmentQuestionAuthoring: (props: ComponentProps<typeof actual.AssessmentQuestionAuthoring>) => {
         if (integration.realAuthoring) return <actual.AssessmentQuestionAuthoring {...props} />;
-        const { assessment, availableSkills, skillLoadState, skillLoadError, onRetrySkillLoad, reloadAssessment, onPublish } = props;
+        const { assessment, section, aiAssistant, onOpenAi, availableSkills, skillLoadState, skillLoadError, onRetrySkillLoad, reloadAssessment, onPublish } = props;
         const question = assessment.questions[0];
         return (
-          <section>
+          <>
+          <section id="assessment-section-publish" tabIndex={-1} hidden={section !== "publish"}>
+            <button type="button" onClick={onPublish}>Simulate publish</button>
+          </section>
+          <section id="assessment-section-questions" tabIndex={-1} hidden={section !== "questions"}>
             <output data-testid="authoritative-question-ids">{assessment.questions.map((q) => q.id).join(",")}</output>
             <button type="button" onClick={() => void reloadAssessment?.(new AbortController().signal)}>Simulate question save</button>
-            <button type="button" onClick={onPublish}>Simulate publish</button>
+            {integration.realAssistant ? <button type="button" onClick={() => onOpenAi?.("topic")}>Open AI assistant</button> : null}
+            {aiAssistant}
             <output data-testid="authoring-skill-state">
               {skillLoadState}:{availableSkills.map((skill) => skill.name).join(",")}
             </output>
@@ -132,6 +146,7 @@ vi.mock(
               />
             ) : null}
           </section>
+          </>
         );
       },
     };
@@ -197,7 +212,175 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+describe("Assessment readiness follows accepted draft observations", () => {
+  const ok = <T,>(data: T) => ({ ok: true as const, status: 200, data });
+  const validDraft = { ...baseAssessment, questions: [savedQuestion], total_points: 1 };
+  const invalidQuestion = {
+    ...savedQuestion,
+    choices: savedQuestion.choices.map((choice) => ({ ...choice, is_correct: false })),
+  };
+  const invalidDraft = { ...validDraft, questions: [invalidQuestion] };
+  const ready = ok({ valid: true, errors: [] });
+
+  function notReady(message: string) {
+    return ok({
+      valid: false,
+      errors: [{
+        code: "question.missing_correct_choice", message, question_id: savedQuestion.id,
+        question_position: savedQuestion.position,
+      }],
+    });
+  }
+
+  async function saveDescription(description: string) {
+    await switchEditorPage("Details and settings");
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: description } });
+    fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+    await screen.findByText("Assessment details saved.");
+  }
+
+  beforeEach(() => {
+    integration.realAuthoring = true;
+    directSection("publish");
+  });
+
+  it.each([false, true])("discards a delayed intervening report with valid=%s after restoring the original structure", async (interveningValid) => {
+    const initial = interveningValid ? invalidDraft : validDraft;
+    const intervening = {
+      ...(interveningValid ? validDraft : invalidDraft),
+      description: "First observed save",
+      questions: [{ ...(interveningValid ? savedQuestion : invalidQuestion), prompt: "Intervening saved prompt" }],
+      updated_at: "2026-01-01T00:00:01Z",
+    };
+    const restored = { ...initial, description: "Second observed save", updated_at: "2026-01-01T00:00:02Z" };
+    const pending = deferred<ReturnType<typeof notReady> | typeof ready>();
+    mockLoadAssessment.mockResolvedValueOnce(ok(initial));
+    mockUpdate.mockResolvedValueOnce(ok(intervening)).mockResolvedValueOnce(ok(restored));
+    mockValidate.mockReturnValueOnce(pending.promise);
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+
+    await saveDescription(intervening.description);
+    await switchEditorPage("Questions");
+    expect(screen.getByRole("heading", { name: "Intervening saved prompt" })).toBeVisible();
+    await saveDescription(restored.description);
+    await switchEditorPage("Questions");
+    expect(screen.getByRole("heading", { name: savedQuestion.prompt })).toBeVisible();
+    await switchEditorPage("Review and publish");
+    expect(screen.getByRole("button", { name: /Checking readiness/ })).toBeDisabled();
+    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    expect(mockValidate).toHaveBeenCalledTimes(1);
+
+    const obsolete = interveningValid ? "Ready to publish." : "The intervening draft had no correct answer.";
+    await act(async () => pending.resolve(interveningValid ? ready : notReady(obsolete)));
+    expect(screen.queryAllByText(obsolete)).toHaveLength(0);
+    expect(screen.getByText(/Check readiness again/)).toBeVisible();
+
+    const currentIssue = "The restored draft needs a correct answer.";
+    mockValidate.mockResolvedValueOnce(interveningValid ? notReady(currentIssue) : ready);
+    fireEvent.click(screen.getByRole("button", { name: "Check readiness" }));
+    const review = screen.getByRole("region", { name: "Review and publish" });
+    await waitFor(() => expect(review).toHaveTextContent(interveningValid ? currentIssue : "Ready to publish."));
+    expect(screen.queryByText(/Check readiness again/)).not.toBeInTheDocument();
+    expect(mockValidate).toHaveBeenCalledTimes(2);
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it("retains a pending check across an equivalent read and an irrelevant saved metadata change", async () => {
+    const pending = deferred<typeof ready>();
+    const equivalent = { ...validDraft, questions: [{ ...savedQuestion, explanation: "Revised explanation" }] };
+    const metadataEdit = {
+      ...equivalent, description: "Revised description", updated_at: "2026-01-01T00:00:02Z",
+    };
+    mockLoadAssessment.mockResolvedValueOnce(ok(validDraft)).mockResolvedValueOnce(ok(equivalent));
+    mockUpdate.mockResolvedValueOnce(ok(metadataEdit));
+    mockValidate.mockReturnValueOnce(pending.promise);
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+    const refresh = integration.refreshBatch!;
+    await act(async () => {
+      expect(await refresh(1)).toEqual(equivalent.questions);
+    });
+    await saveDescription(metadataEdit.description);
+    await switchEditorPage("Review and publish");
+
+    await act(async () => pending.resolve(ready));
+    expect(await screen.findByText("Ready to publish.")).toBeVisible();
+    expect(screen.queryByText(/Check readiness again/)).not.toBeInTheDocument();
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(2);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockValidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("records both accepted reads when React batches the intervening structure away", async () => {
+    const pending = deferred<typeof ready>();
+    const intervening = {
+      ...invalidDraft,
+      questions: [{ ...invalidQuestion, prompt: "Batched intervening prompt" }],
+    };
+    mockLoadAssessment.mockResolvedValueOnce(ok(validDraft)).mockResolvedValueOnce(ok(intervening))
+      .mockResolvedValueOnce(ok(validDraft));
+    mockValidate.mockReturnValueOnce(pending.promise);
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+    const refresh = integration.refreshBatch!;
+
+    await act(async () => {
+      expect(await refresh(1)).toEqual(intervening.questions);
+      expect(screen.queryAllByText("Batched intervening prompt")).toHaveLength(0);
+      expect(await refresh(1)).toEqual(validDraft.questions);
+      pending.reject(new Error("Obsolete readiness request failed"));
+    });
+
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(3);
+    expect(screen.queryAllByText("Batched intervening prompt")).toHaveLength(0);
+    expect(screen.getByText(/Check readiness again/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Check readiness" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([false, true])("ignores a prior assessment's failed check when the new check has completed=%s", async (completed) => {
+    const previous = deferred<typeof ready>();
+    const current = deferred<typeof ready>();
+    mockLoadAssessment.mockResolvedValueOnce(ok(validDraft)).mockResolvedValueOnce(ok({ ...validDraft, id: 2 }));
+    mockValidate.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise);
+    const view = render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+    const oldSignal = mockValidate.mock.calls[0][1] as AbortSignal;
+    view.rerender(<AssessmentEditPage assessmentId="2" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Check readiness" }));
+    expect(oldSignal.aborted).toBe(true);
+    expect(mockValidate.mock.calls.map(([id]) => id)).toEqual([1, 2]);
+
+    if (completed) await act(async () => current.resolve(ready));
+    await act(async () => previous.reject(new Error("Obsolete assessment check failed")));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    if (!completed) {
+      expect(screen.getByRole("button", { name: /Checking readiness/ })).toBeDisabled();
+      await act(async () => current.resolve(ready));
+    }
+    expect(await screen.findByText("Ready to publish.")).toBeVisible();
+  });
+});
+
+function directSection(section: "questions" | "publish" | "details") {
+  window.history.replaceState(null, "", `#assessment-editor-${section}`);
+}
+
+async function switchEditorPage(name: "Details and settings" | "Questions" | "Review and publish") {
+  const link = await screen.findByRole("link", { name });
+  fireEvent.click(link);
+  await waitFor(() => expect(link).toHaveAttribute("aria-current", "page"));
+}
+
+async function clickQuestionActionAndReturn(name: string) {
+  await switchEditorPage("Questions");
+  fireEvent.click(screen.getByRole("button", { name }));
+  await switchEditorPage("Details and settings");
+}
+
 beforeEach(() => {
+  window.history.replaceState(null, "", "/workspace/assessments/1/edit");
   mockLoadAssessment.mockReset();
   mockLoadSkills.mockReset();
   mockGenerate.mockReset();
@@ -206,11 +389,14 @@ beforeEach(() => {
   mockUpdate.mockReset();
   mockPublish.mockReset();
   mockDeleteQuestion.mockReset();
+  mockUpdateQuestion.mockReset();
+  mockValidate.mockReset();
   mockLoadIntegrity.mockReset();
   mockUpdateIntegrity.mockReset();
   push.mockReset();
   integration.realAssistant = false;
   integration.realAuthoring = false;
+  integration.refreshBatch = undefined;
   auth.status = "authenticated";
   auth.isLoggingOut = false;
   auth.user = { id: 2, role: "TEACHER" };
@@ -219,6 +405,7 @@ beforeEach(() => {
 
 describe("AssessmentEditPage curriculum context", () => {
   it("retries a recoverable background refresh without remounting the editor", async () => {
+    directSection("questions");
     mockLoadAssessment.mockResolvedValueOnce({ ok: true, status: 200, data: baseAssessment })
       .mockResolvedValueOnce({ ok: false, status: 503, error: null })
       .mockResolvedValueOnce({ ok: true, status: 200, data: { ...baseAssessment, title: "Refreshed assessment" } });
@@ -235,6 +422,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it.each([401, 403, 404, "PUBLISHED"])("still fails closed for a background %s response", async (failure) => {
+    directSection("questions");
     mockLoadAssessment.mockResolvedValueOnce({ ok: true, status: 200, data: baseAssessment })
       .mockResolvedValueOnce(failure === "PUBLISHED"
         ? { ok: true, status: 200, data: { ...baseAssessment, status: "PUBLISHED" } }
@@ -247,6 +435,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it.each(["503", "network"])("retains the real assistant's committed-but-lost batch after a background %s failure", async (failure) => {
+    directSection("questions");
     integration.realAssistant = true;
     const background = deferred<{ ok: false; status: number; error: null }>();
     const drafts = Array.from({ length: 3 }, (_, index) => ({
@@ -278,6 +467,7 @@ describe("AssessmentEditPage curriculum context", () => {
       } };
     });
     render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open AI assistant" }));
     fireEvent.change(await screen.findByLabelText("Topic"), { target: { value: "Grammar" } });
     fireEvent.change(screen.getByLabelText("Number of drafts"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
@@ -312,6 +502,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it("refreshes authoritative questions once per batch without appending receipt snapshots", async () => {
+    directSection("questions");
     const questions = [savedQuestion, { ...savedQuestion, id: 12, position: 2, prompt: "Current second question" }];
     mockLoadAssessment.mockResolvedValueOnce({ ok: true, status: 200, data: baseAssessment })
       .mockResolvedValueOnce({ ok: true, status: 200, data: { ...baseAssessment, questions, total_points: 2 } });
@@ -338,7 +529,9 @@ describe("AssessmentEditPage curriculum context", () => {
       screen.getByRole("heading", { name: "Assessment", level: 1 }),
     ).toBeInTheDocument();
 
-    expect(await screen.findByRole("option", { name: "QA-FW — Grade 7 — English" })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "QA-FW — Grade 7 — English" })).toBeEnabled(),
+    );
     expect(screen.getByText("Draft")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /subject by grade/i })).toHaveValue("17");
     await waitFor(() =>
@@ -349,6 +542,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it("preserves compatible Skills after an AI approval refreshes the same offering", async () => {
+    directSection("questions");
     mockLoadAssessment
       .mockResolvedValueOnce({
         ok: true,
@@ -393,6 +587,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it("keeps the retained warning for a genuinely incompatible active Skill", async () => {
+    directSection("questions");
     const incompatibleQuestion: QuestionRecord = {
       ...savedQuestion,
       skills: [{ id: 8, name: "Historical grammar", is_active: true }],
@@ -425,6 +620,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it("reloads Skills for a changed offering and ignores the older response", async () => {
+    directSection("questions");
     const olderSkillResponse = deferred<{
       ok: true;
       status: 200;
@@ -497,6 +693,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it("retries the current offering's Skill request after a failure", async () => {
+    directSection("questions");
     mockLoadAssessment.mockResolvedValue({
       ok: true,
       status: 200,
@@ -531,6 +728,7 @@ describe("AssessmentEditPage curriculum context", () => {
   });
 
   it("exposes document authoring only after an editable Draft loads", async () => {
+    directSection("questions");
     mockLoadAssessment.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -597,7 +795,7 @@ describe("AssessmentEditPage saved state and access", () => {
       const title = await screen.findByLabelText("Title");
       fireEvent.change(title, { target: { value: "First accepted title" } });
       fireEvent.submit(title.closest("form")!);
-      fireEvent.click(screen.getByRole("button", { name: "Simulate AI approval" }));
+      await clickQuestionActionAndReturn("Simulate AI approval");
       await waitFor(() => expect(mockLoadAssessment).toHaveBeenCalledTimes(2));
 
       // Two row writes within one millisecond, with a read after both commits.
@@ -662,7 +860,7 @@ describe("AssessmentEditPage saved state and access", () => {
       const enteredTitle = kind === "equal" ? "  Teacher entered title  " : submitted.title;
       fireEvent.change(title, { target: { value: enteredTitle } });
       fireEvent.submit(title.closest("form")!);
-      fireEvent.click(screen.getByRole("button", { name: "Simulate AI approval" }));
+      await clickQuestionActionAndReturn("Simulate AI approval");
       await act(async () => read.resolve(ok(competing)));
       expect(screen.getByRole("heading", { name: competing.title })).toBeInTheDocument();
       expect(title).toHaveValue(enteredTitle);
@@ -722,7 +920,7 @@ describe("AssessmentEditPage saved state and access", () => {
       const title = await screen.findByLabelText("Title");
       fireEvent.change(title, { target: { value: submitted.title } });
       fireEvent.submit(title.closest("form")!);
-      fireEvent.click(screen.getByRole("button", { name: "Simulate AI approval" }));
+      await clickQuestionActionAndReturn("Simulate AI approval");
       await act(async () => overlap.resolve(ok(competing)));
       expect(screen.getByRole("heading", { name: competing.title })).toBeInTheDocument();
       await act(async () => patch.resolve(ok(submitted)));
@@ -779,9 +977,11 @@ describe("AssessmentEditPage saved state and access", () => {
     render(<AssessmentEditPage assessmentId="1" created={false} />);
     const description = await screen.findByLabelText("Description");
     fireEvent.change(description, { target: { value: "Locally edited description" } });
+    await switchEditorPage("Questions");
     fireEvent.click(screen.getByRole("button", { name: "Remove question" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
     expect(await screen.findByRole("heading", { name: refreshed.title })).toBeInTheDocument();
+    await switchEditorPage("Details and settings");
     expect(description).toHaveValue("Locally edited description");
     expect(screen.getByLabelText("Instructions")).toHaveValue("Updated server instructions");
     expect(screen.getByText("0 questions · 0 points")).toBeInTheDocument();
@@ -808,7 +1008,7 @@ describe("AssessmentEditPage saved state and access", () => {
       const title = await screen.findByLabelText("Title");
       fireEvent.change(title, { target: { value: saved.title } });
       fireEvent.submit(title.closest("form")!);
-      fireEvent.click(screen.getByRole("button", { name: "Simulate question save" }));
+      await clickQuestionActionAndReturn("Simulate question save");
       const confirmation = ok({ ...saved, questions: oldQuestions, total_points: 1 });
       const questionRead = ok({ ...baseAssessment, questions: newQuestions, total_points: 2 });
       if (order === "patch first") {
@@ -851,7 +1051,7 @@ describe("AssessmentEditPage saved state and access", () => {
     await waitFor(() => expect(tracking).toBeChecked());
     const title = screen.getByLabelText("Title");
     fireEvent.submit(title.closest("form")!);
-    fireEvent.click(screen.getByRole("button", { name: "Simulate question save" }));
+    await clickQuestionActionAndReturn("Simulate question save");
     const latest = { ...baseAssessment, title: "Title from overlapping read", questions: [savedQuestion], total_points: 1 };
     await act(async () => read.resolve(ok(latest)));
     await act(async () => patch.resolve(ok({ ...baseAssessment, title: "Saved before retry" })));
@@ -880,6 +1080,7 @@ describe("AssessmentEditPage saved state and access", () => {
 
   it("keeps metadata and local question input mounted while navigating and reconciling a save", async () => {
     integration.realAuthoring = true;
+    integration.realAssistant = true;
     mockLoadAssessment.mockResolvedValue(ok({ ...baseAssessment, curriculum_subject: activeOffering }));
     mockUpdate.mockResolvedValue(ok({ ...baseAssessment, curriculum_subject: activeOffering, title: "Confirmed title" }));
     render(<AssessmentEditPage assessmentId="1" created />);
@@ -888,27 +1089,174 @@ describe("AssessmentEditPage saved state and access", () => {
     fireEvent.change(title, { target: { value: "Entered title" } });
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Assessment");
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add questions" })).not.toBeInTheDocument();
+    await switchEditorPage("Questions");
+    expect(title).not.toBeVisible();
+    expect(screen.getByRole("region", { name: "Questions" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Add questions" }));
     expect(screen.getByRole("button", { name: "Add from Question Bank" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Upload learning material" })).toBeEnabled();
-    const questions = screen.getByRole("link", { name: "Questions" });
-    expect(document.querySelector(questions.getAttribute("href")!)).toBeInTheDocument();
-    fireEvent.click(questions);
     fireEvent.click(screen.getByRole("button", { name: "Add blank question" }));
     const prompt = screen.getByLabelText("Question prompt");
     fireEvent.change(prompt, { target: { value: "Locally edited question" } });
-    const review = screen.getByRole("link", { name: "Review and publish" });
-    expect(document.querySelector(review.getAttribute("href")!)).toHaveTextContent("Publish readiness");
-    fireEvent.click(review);
-    fireEvent.click(screen.getByRole("link", { name: "Details and settings" }));
+    await switchEditorPage("Review and publish");
+    expect(prompt).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Check readiness" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Publish assessment" })).toBeDisabled();
+    await switchEditorPage("Details and settings");
     expect(title).toHaveValue("Entered title");
     fireEvent.click(screen.getByRole("button", { name: "Save details" }));
     await screen.findByText("Assessment details saved.");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Confirmed title");
     expect(title).toHaveValue("Confirmed title");
-    expect(prompt).toBeInTheDocument();
+    await switchEditorPage("Questions");
+    expect(prompt).toBeVisible();
     expect(prompt).toHaveValue("Locally edited question");
+  });
+
+  it.each([
+    ["details", "Details and settings"],
+    ["questions", "Questions"],
+    ["publish", "Review and publish"],
+  ] as const)("resolves the existing %s link on direct entry and reload", async (section, label) => {
+    integration.realAuthoring = true;
+    integration.realAssistant = true;
+    directSection(section);
+    mockLoadAssessment.mockResolvedValue(ok({ ...baseAssessment, questions: [savedQuestion], total_points: 1 }));
+    const editor = <AssessmentEditPage assessmentId="1" created={false} />;
+    function expectOnlyActiveSection() {
+      expect(screen.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("region", { name: label })).toHaveFocus();
+      for (const name of ["Details and settings", "Questions", "Review and publish"]) {
+        if (name === label) expect(screen.getByRole("region", { name })).toBeVisible();
+        else expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
+      }
+    }
+    const view = render(editor);
+    await screen.findByRole("region", { name: label });
+    expectOnlyActiveSection();
+    view.unmount();
+    render(editor);
+    await screen.findByRole("region", { name: label });
+    expectOnlyActiveSection();
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(2);
+    expect(mockValidate).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it("uses native history without refetching or losing unsaved details", async () => {
+    integration.realAuthoring = true;
+    window.history.replaceState(null, "", "/workspace/assessments/1/edit?created=1");
+    mockLoadAssessment.mockResolvedValue(ok(baseAssessment));
+    render(<AssessmentEditPage assessmentId="1" created />);
+    expect(await screen.findByText("Draft ready for editing.")).toBeVisible();
+    const title = screen.getByRole("textbox", { name: "Title" });
+    fireEvent.change(title, { target: { value: "Retained through history" } });
+    await switchEditorPage("Questions");
+    await switchEditorPage("Review and publish");
+    window.history.back();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Questions" })).toHaveFocus());
+    window.history.back();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Details and settings" })).toHaveFocus());
+    expect(title).toHaveValue("Retained through history");
+    window.history.forward();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Questions" })).toHaveFocus());
+    expect(window.location.search).toBe("?created=1");
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the selected question and newer edits across a pending save on another page", async () => {
+    integration.realAuthoring = true;
+    directSection("questions");
+    const second = { ...savedQuestion, id: 12, position: 2, prompt: "Original second prompt" };
+    const savedSecond = { ...second, prompt: "Submitted prompt" };
+    const draft = { ...baseAssessment, questions: [savedQuestion, second], total_points: 2 };
+    const receipt = deferred<{ ok: true; status: number; data: QuestionRecord }>();
+    mockUpdateQuestion.mockReturnValue(receipt.promise);
+    mockLoadAssessment.mockResolvedValueOnce(ok(draft)).mockResolvedValueOnce(ok({ ...draft, questions: [savedQuestion, savedSecond] }));
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Question 2.*Original second prompt/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit question" }));
+    const prompt = screen.getByRole("textbox", { name: "Question prompt" });
+    fireEvent.change(prompt, { target: { value: savedSecond.prompt } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.change(prompt, { target: { value: second.prompt } });
+    await switchEditorPage("Review and publish");
+    expect(prompt).not.toBeVisible();
     expect(screen.getByRole("button", { name: "Check readiness" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Publish assessment" })).toBeDisabled();
+    await act(async () => receipt.resolve({ ok: true, status: 200, data: savedSecond }));
+    await switchEditorPage("Questions");
+    expect(screen.getByRole("button", { name: /Question 2.*Submitted prompt/ })).toHaveAttribute("aria-current", "true");
+    expect(prompt).toBeVisible();
+    expect(prompt).toHaveValue(second.prompt);
+    expect(mockUpdateQuestion).toHaveBeenCalledExactlyOnceWith(
+      1, 12, expect.objectContaining({ prompt: savedSecond.prompt }), expect.any(AbortSignal),
+    );
+  });
+
+  it("opens an AI method on demand and retains a pending draft across pages", async () => {
+    integration.realAuthoring = true;
+    integration.realAssistant = true;
+    directSection("questions");
+    mockLoadAssessment.mockResolvedValue(ok({ ...baseAssessment, curriculum_subject: activeOffering }));
+    mockLoadSkills.mockResolvedValue({ ok: true, status: 200, data: [compatibleSkill] });
+    const generation = deferred<{ ok: true; status: number; data: unknown }>();
+    mockGenerate.mockReturnValue(generation.promise);
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    const add = await screen.findByRole("button", { name: "Add questions" });
+    expect(screen.queryByRole("heading", { name: "Draft with AI" })).not.toBeInTheDocument();
+    fireEvent.click(add);
+    fireEvent.click(screen.getByRole("button", { name: "Upload learning material" }));
+    expect(screen.getByLabelText("Learning material")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Hide AI assistant" }));
+    expect(add).toHaveFocus();
+    fireEvent.click(add);
+    fireEvent.click(screen.getByRole("button", { name: "Generate with AI" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Topic" }), { target: { value: "Grammar" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    await switchEditorPage("Details and settings");
+    expect(screen.queryByRole("textbox", { name: "Topic" })).not.toBeInTheDocument();
+    const signal = mockGenerate.mock.calls[0][2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    const draftPrompt = "Which example illustrates that rule?";
+    await act(async () => generation.resolve({ ok: true, status: 200, data: {
+      source: "GEMINI",
+      drafts: [{
+        draft_id: "draft-1", prompt: draftPrompt, points: 1, explanation: "Example",
+        difficulty: "easy", skill: { id: 7, code: "SK-7", name: compatibleSkill.name },
+        choices: ["One", "Two", "Three", "Four"].map((text, index) => ({ text, is_correct: index === 0 })),
+      }],
+    } }));
+    await switchEditorPage("Questions");
+    expect(screen.getByRole("textbox", { name: "Topic" })).toHaveValue("Grammar");
+    expect(screen.getByText(draftPrompt)).toBeVisible();
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks readiness only on request, links an issue to its question, and preserves explicit publication", async () => {
+    integration.realAuthoring = true;
+    directSection("publish");
+    const second = { ...savedQuestion, id: 12, position: 2, prompt: "Second question" };
+    const draft = { ...baseAssessment, questions: [savedQuestion, second], total_points: 2 };
+    mockLoadAssessment.mockResolvedValue(ok(draft));
+    mockValidate.mockResolvedValue({ ok: true, status: 200, data: {
+      valid: false, errors: [{ code: "question.missing_skill", message: "Add a Skill.", question_id: 12, question_position: 2 }],
+    } });
+    mockPublish.mockResolvedValue(ok({ ...draft, status: "PUBLISHED" }));
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    const check = await screen.findByRole("button", { name: "Check readiness" });
+    expect(mockValidate).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+    fireEvent.click(check);
+    fireEvent.click(await screen.findByRole("button", { name: "Review Question 2" }));
+    expect(await screen.findByRole("heading", { name: second.prompt })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Question 2.*Needs attention/ })).toHaveAttribute("aria-current", "true");
+    await switchEditorPage("Review and publish");
+    expect(mockValidate).toHaveBeenCalledTimes(1);
+    expect(mockPublish).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Publish assessment" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workspace/assessments?published=1"));
+    expect(mockPublish).toHaveBeenCalledExactlyOnceWith(1, expect.any(AbortSignal));
   });
 
   it("keeps newer questions and totals when a metadata response arrives late", async () => {
@@ -924,7 +1272,7 @@ describe("AssessmentEditPage saved state and access", () => {
     render(<AssessmentEditPage assessmentId="1" created={false} />);
     const title = await screen.findByLabelText("Title");
     fireEvent.change(title, { target: { value: "Changed metadata" } });
-    fireEvent.click(screen.getByRole("button", { name: "Simulate question save" }));
+    await clickQuestionActionAndReturn("Simulate question save");
     await screen.findByText("1 question · 1 point");
     expect(title).toHaveValue("Changed metadata");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Assessment");
@@ -932,23 +1280,25 @@ describe("AssessmentEditPage saved state and access", () => {
     fireEvent.submit(title.closest("form")!);
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(title).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Simulate question save" }));
+    await clickQuestionActionAndReturn("Simulate question save");
     await screen.findByText("2 questions · 2 points");
     await act(async () => update.resolve(ok({ ...oneQuestion, title: confirmed.title, updated_at: confirmed.updated_at })));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Changed metadata");
     expect(screen.getByTestId("authoritative-question-ids")).toHaveTextContent("11,12");
     expect(screen.getByText("2 questions · 2 points")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Save details" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Simulate question save" }));
+    await clickQuestionActionAndReturn("Simulate question save");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Changed metadata");
   });
 
   it("merges a late AI refresh without rolling back confirmed metadata", async () => {
+    directSection("questions");
     const refresh = deferred<ReturnType<typeof ok>>();
     mockLoadAssessment.mockResolvedValueOnce(ok(baseAssessment)).mockReturnValueOnce(refresh.promise);
     mockUpdate.mockResolvedValue(ok({ ...baseAssessment, title: "New saved title", updated_at: "2026-01-01T00:01:00Z" }));
     render(<AssessmentEditPage assessmentId="1" created={false} />);
     fireEvent.click(await screen.findByRole("button", { name: "Simulate AI approval" }));
+    await switchEditorPage("Details and settings");
     await waitFor(() => expect(mockLoadAssessment).toHaveBeenCalledTimes(2));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New saved title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save details" }));
@@ -969,6 +1319,7 @@ describe("AssessmentEditPage saved state and access", () => {
     const title = await screen.findByLabelText("Title");
     fireEvent.change(title, { target: { value: "Old teacher edits" } });
     fireEvent.submit(title.closest("form")!);
+    await switchEditorPage("Review and publish");
     fireEvent.click(screen.getByRole("button", { name: "Simulate publish" }));
     auth.user = { id: 5, role: "TEACHER" };
     view.rerender(<AssessmentEditPage assessmentId="1" created={false} />);

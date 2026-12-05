@@ -9,7 +9,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -63,7 +63,11 @@ const DOCUMENT_MIME_TYPES = {
   ".pdf": new Set(["application/pdf", "application/octet-stream"]),
 } as const;
 
-type QuestionDraftMode = "topic" | "document";
+export type QuestionDraftMode = "topic" | "document";
+
+export interface AssessmentAiQuestionAssistantHandle {
+  openMethod: (method: QuestionDraftMode) => void;
+}
 type AssistantAvailability = "Not checked" | "Available" | "Limited" | "Unavailable";
 const AVAILABILITY_DETAIL: Record<AssistantAvailability, string> = {
   "Not checked": "Question-generation availability is unknown until a request has a reliable outcome.",
@@ -319,6 +323,8 @@ function bankSaveErrorMessage(status: number, code?: string): string {
 }
 
 interface AssessmentAiQuestionAssistantProps {
+  ref?: Ref<AssessmentAiQuestionAssistantHandle>;
+  onHide?: () => void;
   assessmentId: number;
   availableSkills: SkillRecord[];
   skillLoadState: SkillLoadState;
@@ -339,6 +345,8 @@ export interface AssessmentCurriculumContext {
 }
 
 export function AssessmentAiQuestionAssistant({
+  ref,
+  onHide,
   assessmentId,
   availableSkills,
   skillLoadState,
@@ -350,6 +358,7 @@ export function AssessmentAiQuestionAssistant({
   onBatchLockChange,
 }: AssessmentAiQuestionAssistantProps) {
   const [mode, setMode] = useState<QuestionDraftMode>("topic");
+  const [isOpen, setIsOpen] = useState(!onHide);
   const [availability, setAvailability] = useState<AssistantAvailability>("Not checked");
   const [topic, setTopic] = useState("");
   const [learnerLevel, setLearnerLevel] = useState("");
@@ -512,7 +521,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function changeMode(nextMode: QuestionDraftMode) {
-    if (batchRef.current) return;
+    if (batchRef.current || documentControlsDisabled) return;
     if (nextMode === modeRef.current) return;
 
     topicGenerationVersionRef.current += 1;
@@ -534,6 +543,14 @@ export function AssessmentAiQuestionAssistant({
     modeRef.current = nextMode;
     setMode(nextMode);
   }
+
+  useImperativeHandle(ref, () => ({
+    openMethod(method) {
+      changeMode(method);
+      setIsOpen(true);
+      window.requestAnimationFrame(() => assistantHeadingRef.current?.focus());
+    },
+  }));
 
   function handleDocumentFileChange(file: File | null) {
     if (batchRef.current) return;
@@ -1201,18 +1218,26 @@ export function AssessmentAiQuestionAssistant({
 
   return (
     <section
+      hidden={!isOpen}
       aria-labelledby="ai-question-assistant-heading"
       className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none"
     >
-      <h2
-        id="ai-question-assistant-heading"
-        ref={assistantHeadingRef}
-        tabIndex={-1}
-        className="flex items-center gap-2 text-xl font-semibold text-foreground"
-      >
-        <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
-        Draft with AI
-      </h2>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2
+          id="ai-question-assistant-heading"
+          ref={assistantHeadingRef}
+          tabIndex={-1}
+          className="flex items-center gap-2 text-xl font-semibold text-foreground"
+        >
+          <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
+          Draft with AI
+        </h2>
+        {onHide ? (
+          <Button type="button" variant="ghost" disabled={batch !== null} onClick={() => { setIsOpen(false); onHide(); }}>
+            Hide AI assistant
+          </Button>
+        ) : null}
+      </div>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
         Generate reviewable question drafts for this assessment. Nothing is
         added until you review a draft and choose to add it.
@@ -1224,7 +1249,7 @@ export function AssessmentAiQuestionAssistant({
         <p className="text-xs text-muted-foreground">{AVAILABILITY_DETAIL[availability]}</p>
       </div>
 
-      <div
+      {!onHide ? <div
         aria-label="Question creation method"
         className="mt-5 flex flex-wrap gap-2"
       >
@@ -1252,7 +1277,7 @@ export function AssessmentAiQuestionAssistant({
           <FileUp aria-hidden="true" className="size-4" />
           Upload learning material
         </Button>
-      </div>
+      </div> : null}
 
       {curriculumContext ? (
         <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-950 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-100">

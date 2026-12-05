@@ -3,10 +3,11 @@
 import { ArrowLeft, CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   AssessmentAiQuestionAssistant,
+  type AssessmentAiQuestionAssistantHandle,
   type AssessmentCurriculumContext,
 } from "@/components/assessments/assessment-ai-question-assistant";
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
@@ -23,10 +24,12 @@ import {
   parseAssessmentRouteId,
   publishAssessment,
 } from "@/lib/assessments/client";
-import type {
-  AssessmentDetail,
-  AssessmentValidationReport,
-  QuestionRecord,
+import {
+  observeSavedStructure,
+  type AssessmentDetail,
+  type AssessmentValidationReport,
+  type QuestionRecord,
+  type SavedStructureObservation,
 } from "@/lib/assessments/types";
 
 function editLoadError(status: number): string {
@@ -110,13 +113,49 @@ function sameQuestionSnapshot(left: AssessmentDetail, right: AssessmentDetail) {
 
 type DraftReadBasis = { draft: AssessmentDetail | null; questionObservation: number };
 
+const editorSections = [
+  { id: "details", label: "Details and settings" },
+  { id: "questions", label: "Questions" },
+  { id: "publish", label: "Review and publish" },
+] as const;
+
+export type AssessmentEditorSection = (typeof editorSections)[number]["id"];
+
+function editorSectionHref(section: AssessmentEditorSection) {
+  return `#assessment-editor-${section}`;
+}
+
+function readEditorSection(): AssessmentEditorSection {
+  return editorSections.find(({ id }) => editorSectionHref(id) === window.location.hash)?.id ?? "details";
+}
+
+function subscribeToEditorSection(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  window.addEventListener("popstate", onChange);
+  return () => {
+    window.removeEventListener("hashchange", onChange);
+    window.removeEventListener("popstate", onChange);
+  };
+}
+
 function DraftEditor({ assessmentId, ownerId, created }: {
   assessmentId: number | null;
   ownerId: number;
   created: boolean;
 }) {
   const router = useRouter();
-  const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
+  const section = useSyncExternalStore(subscribeToEditorSection, readEditorSection, () => "details" as const);
+  const lastVisibleSection = useRef<AssessmentEditorSection | null>(null);
+  const aiAssistantRef = useRef<AssessmentAiQuestionAssistantHandle>(null);
+  const [savedStructure, setSavedStructure] = useState<SavedStructureObservation>({ draft: null, revision: 0 });
+  const assessment = savedStructure.draft;
+  useLayoutEffect(() => {
+    if (!assessment || lastVisibleSection.current === section) return;
+    if (lastVisibleSection.current !== null || window.location.hash === editorSectionHref(section)) {
+      document.getElementById(`assessment-section-${section}`)?.focus();
+    }
+    lastVisibleSection.current = section;
+  }, [section, assessment]);
   const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(assessmentId));
   const [requestVersion, setRequestVersion] = useState(0);
@@ -140,7 +179,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   const activeRef = useRef(true);
   const editorAccessRef = useRef(true);
   const accessEpochRef = useRef(0);
-  const savedDraftRef = useRef<AssessmentDetail | null>(null);
+  const savedStructureRef = useRef(savedStructure);
   const questionObservationRef = useRef(0);
   const metadataSaveBasisRef = useRef<DraftReadBasis | null>(null);
   useLayoutEffect(() => {
@@ -153,6 +192,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   }, []);
   const [publishReport, setPublishReport] =
     useState<AssessmentValidationReport | null>(null);
+  const [publishReportBasis, setPublishReportBasis] = useState<SavedStructureObservation | null>(null);
   const [publishFailure, setPublishFailure] = useState<string | null>(null);
   const generationRef = useRef(0);
   const manualSkillGenerationRef = useRef(0);
@@ -171,16 +211,24 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   const manualSkillErrorForCurrentContext =
     manualSkillStateContext === manualSkillContext ? manualSkillError : null;
 
+  const readSavedStructure = useCallback(() => savedStructureRef.current, []);
+
+  const commitDraft = useCallback((draft: AssessmentDetail | null) => {
+    // Observe each accepted draft before React can batch it with a later one.
+    const observation = observeSavedStructure(savedStructureRef.current, draft);
+    savedStructureRef.current = observation;
+    setSavedStructure(observation);
+  }, []);
+
   const invalidateDraft = useCallback((status: number) => {
     editorAccessRef.current = false;
     accessEpochRef.current += 1;
     generationRef.current += 1;
     batchRefreshControllerRef.current?.abort();
     publishControllerRef.current?.abort();
-    savedDraftRef.current = null;
+    commitDraft(null);
     setReconciliation(null);
     setIsSavingMetadata(false);
-    setAssessment(null);
     setIsLoading(false);
     publishingRef.current = false;
     setBatchLocked(false);
@@ -189,22 +237,17 @@ function DraftEditor({ assessmentId, ownerId, created }: {
     setPublishFailure(null);
     setSuccessMessage(null);
     setLoadError({ status, message: editLoadError(status) });
-  }, []);
-
-  const commitDraft = useCallback((draft: AssessmentDetail) => {
-    savedDraftRef.current = draft;
-    setAssessment(draft);
-  }, []);
+  }, [commitDraft]);
 
   const captureBasis = useCallback((): DraftReadBasis => ({
-    draft: savedDraftRef.current,
+    draft: savedStructureRef.current.draft,
     questionObservation: questionObservationRef.current,
   }), []);
 
   // Assessment.updated_at describes row writes. Question edits and the
   // separately saved tracking policy do not use it as a shared version.
   const acceptDetail = useCallback((incoming: AssessmentDetail, basis: DraftReadBasis, source: "read" | "save" = "read") => {
-    const current = savedDraftRef.current;
+    const current = savedStructureRef.current.draft;
     if (!current) {
       questionObservationRef.current += 1;
       commitDraft(incoming);
@@ -372,6 +415,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
       return;
     }
 
+    const savedAtDispatch = readSavedStructure();
     publishingRef.current = true;
     setIsPublishing(true);
     setPublishReport(null);
@@ -392,6 +436,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
         return;
       }
       if (result.report && !result.report.valid) {
+        setPublishReportBasis(savedAtDispatch);
         setPublishReport(result.report);
         return;
       }
@@ -471,8 +516,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
             type="button"
             variant="outline"
             onClick={() => {
-              savedDraftRef.current = null;
-              setAssessment(null);
+              commitDraft(null);
               setLoadError(null);
               setIsLoading(true);
               setRequestVersion((value) => value + 1);
@@ -526,12 +570,17 @@ function DraftEditor({ assessmentId, ownerId, created }: {
             )}
           </div>
         ) : null}
-        <nav aria-label="Assessment editor sections" className="op-actions">
-          <a className={sectionLinkClass} href="#assessment-editor-details">Details and settings</a>
-          <a className={sectionLinkClass} href="#assessment-editor-questions">Questions</a>
-          <a className={sectionLinkClass} href="#assessment-editor-publish">Review and publish</a>
+        <nav aria-label="Assessment editor pages" className="op-actions">
+          {editorSections.map(({ id, label }) => (
+            <a key={id} href={editorSectionHref(id)} aria-current={section === id ? "page" : undefined}
+              className={section === id ? activeSectionLinkClass : sectionLinkClass}>
+              {label}
+            </a>
+          ))}
         </nav>
-        <fieldset id="assessment-editor-details" tabIndex={-1} disabled={batchLocked} className="min-w-0 scroll-mt-24">
+        <section id="assessment-section-details" aria-label="Details and settings" tabIndex={-1}
+          hidden={section !== "details"} className="min-w-0 scroll-mt-24">
+        <fieldset disabled={batchLocked} className="min-w-0">
           <AssessmentMetadataForm
             mode="edit"
             assessmentId={assessment.id}
@@ -554,37 +603,43 @@ function DraftEditor({ assessmentId, ownerId, created }: {
             }}
           />
         </fieldset>
-
-        <div id="assessment-editor-questions" tabIndex={-1} className="min-w-0 scroll-mt-24">
-        <AssessmentAiQuestionAssistant
-          key={assessment.id}
-          assessmentId={assessment.id}
-          availableSkills={manualSkillsForCurrentContext}
-          skillLoadState={manualSkillStateForCurrentContext}
-          skillLoadError={manualSkillErrorForCurrentContext}
-          onRetrySkillLoad={() => {
-            setManualSkills([]);
-            setManualSkillState("loading");
-            setManualSkillError(null);
-            setManualSkillRetry((value) => value + 1);
-          }}
-          curriculumContext={curriculumContext}
-          onBatchAdded={(count) => handleBatchAdded(assessment.id, count)}
-          onBatchLockChange={setBatchLocked}
-          onQuestionAdded={() => {
-            if (!activeRef.current || !editorAccessRef.current) return;
-            setSuccessMessage("Question added.");
-            setPublishReport(null);
-            setPublishFailure(null);
-            setRequestVersion((value) => value + 1);
-          }}
-        />
-        </div>
+        </section>
 
         {batchLocked ? <p role="status" className="text-sm text-muted-foreground">Resolve the reviewed-question batch before changing assessment content or publishing.</p> : null}
-        <fieldset disabled={batchLocked} className="min-w-0">
         <AssessmentQuestionAuthoring
           assessment={assessment}
+          savedStructureRevision={savedStructure.revision}
+          readSavedStructure={readSavedStructure}
+          section={section}
+          batchLocked={batchLocked}
+          onOpenAi={(method) => aiAssistantRef.current?.openMethod(method)}
+          onOpenQuestions={() => { window.location.hash = editorSectionHref("questions"); }}
+          aiAssistant={
+            <AssessmentAiQuestionAssistant
+              ref={aiAssistantRef}
+              onHide={() => document.getElementById("assessment-add-question")?.focus()}
+              assessmentId={assessment.id}
+              availableSkills={manualSkillsForCurrentContext}
+              skillLoadState={manualSkillStateForCurrentContext}
+              skillLoadError={manualSkillErrorForCurrentContext}
+              onRetrySkillLoad={() => {
+                setManualSkills([]);
+                setManualSkillState("loading");
+                setManualSkillError(null);
+                setManualSkillRetry((value) => value + 1);
+              }}
+              curriculumContext={curriculumContext}
+              onBatchAdded={(count) => handleBatchAdded(assessment.id, count)}
+              onBatchLockChange={setBatchLocked}
+              onQuestionAdded={() => {
+                if (!activeRef.current || !editorAccessRef.current) return;
+                setSuccessMessage("Question added.");
+                setPublishReport(null);
+                setPublishFailure(null);
+                setRequestVersion((value) => value + 1);
+              }}
+            />
+          }
           availableSkills={manualSkillsForCurrentContext}
           skillLoadState={manualSkillStateForCurrentContext}
           skillLoadError={manualSkillErrorForCurrentContext}
@@ -594,34 +649,25 @@ function DraftEditor({ assessmentId, ownerId, created }: {
             setManualSkillError(null);
             setManualSkillRetry((value) => value + 1);
           }}
-          reloadAssessment={async (signal) => {
+          reloadAssessment={async (signal, requireComplete) => {
             const result = await reloadDraft(signal);
             if (!result) return null;
             if (result.needsRead) requestReconciliation();
-            if (!result.questionsCurrent) return null;
+            if (!result.questionsCurrent || (requireComplete && result.needsRead)) return null;
             setSuccessMessage(null);
-            setPublishReport(null);
             setPublishFailure(null);
             return result.draft;
           }}
-          onQuestionInserted={(question) => {
-            const current = savedDraftRef.current;
-            if (!current || !activeRef.current || !editorAccessRef.current) return;
-            const questions = [...current.questions.filter((item) => item.id !== question.id), question]
-              .sort((left, right) => left.position - right.position || left.id - right.id);
-            questionObservationRef.current += 1;
-            commitDraft({ ...current, questions, total_points: questions.reduce((sum, item) => sum + item.points, 0) });
-            requestReconciliation();
-            setSuccessMessage(null);
+          onCheckReadiness={() => {
             setPublishReport(null);
             setPublishFailure(null);
           }}
           onPublish={() => void handlePublish()}
           isPublishing={isPublishing}
           publishReport={publishReport}
+          publishReportBasis={publishReportBasis}
           publishError={publishFailure}
         />
-        </fieldset>
       </div>
     );
   }
@@ -652,5 +698,10 @@ function DraftEditor({ assessmentId, ownerId, created }: {
 
 const sectionLinkClass = buttonVariants({
   variant: "outline",
+  className: "max-sm:min-h-touch pointer-coarse:min-h-touch",
+});
+
+const activeSectionLinkClass = buttonVariants({
+  variant: "default",
   className: "max-sm:min-h-touch pointer-coarse:min-h-touch",
 });

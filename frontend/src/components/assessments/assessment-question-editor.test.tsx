@@ -66,6 +66,22 @@ function renderEditor(
 }
 
 describe("AssessmentQuestionEditor manual Skill alignment", () => {
+  it("round-trips saved Short Answer variants as separate answers", () => {
+    const { onSaveQuestion } = renderEditor({
+      question: {
+        ...question, question_type: "SHORT_ANSWER",
+        accepted_answer_groups: [{
+          id: 31, position: 1,
+          alternatives: [{ id: 32, text: "one half" }, { id: 33, text: "0.5" }],
+        }],
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(onSaveQuestion).toHaveBeenCalledWith(expect.objectContaining({
+      acceptedAnswerGroups: [{ alternatives: ["one half", "0.5"] }],
+    }));
+  });
+
   it("creates a True / False question through the accessible type selector", () => {
     const onSave = vi.fn().mockResolvedValue({
       ok: true,

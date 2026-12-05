@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { questionTypeLabel } from "@/components/assessments/assessment-question-navigator";
 import type { SkillRecord } from "@/lib/academics/types";
 import {
   QUESTION_LIMITS,
@@ -51,6 +52,7 @@ export interface EditorSubmitResult<TField extends string> {
 interface QuestionValues {
   questionType: QuestionType;
   prompt: string;
+  explanation: string;
   points: string;
   skillIds: number[];
   acceptedAnswersText: string;
@@ -62,6 +64,40 @@ interface QuestionValues {
   }>;
 }
 
+// Overrides are local to the mounted question or choice. A submission records
+// later edits separately so a value changed back during a save still survives.
+function useAuthoringDraft<T extends object>(saved: T) {
+  const [overrides, setOverrides] = useState<Partial<T>>({});
+  const laterEdits = useRef<Set<keyof T> | null>(null);
+  const values = { ...saved, ...overrides };
+
+  function edit<K extends keyof T>(field: K, value: T[K]) {
+    laterEdits.current?.add(field);
+    setOverrides((current) => ({ ...current, [field]: value }));
+  }
+
+  function begin() {
+    if (laterEdits.current) return false;
+    laterEdits.current = new Set();
+    return true;
+  }
+
+  function settle(confirmed: boolean) {
+    const newer = laterEdits.current;
+    laterEdits.current = null;
+    if (confirmed && newer) {
+      setOverrides((current) => {
+        const retained: Partial<T> = {};
+        for (const field of newer) retained[field] = current[field];
+        return retained;
+      });
+    }
+    return confirmed && newer?.size === 0;
+  }
+
+  return { values, edit, begin, settle, hasEntries: Object.keys(overrides).length > 0 };
+}
+
 interface QuestionFormProps {
   idPrefix: string;
   initialValues: QuestionValues;
@@ -70,13 +106,17 @@ interface QuestionFormProps {
   skillLoadState: SkillLoadState;
   emptySkillsMessage: string;
   isPending: boolean;
+  isSaveBlocked?: boolean;
+  isCancelBlocked?: boolean;
   submitLabel: string;
   pendingLabel: string;
   allowQuestionTypeSelection?: boolean;
   onCancel: () => void;
+  onFinished?: () => void;
   onSubmit: (values: {
     questionType: QuestionType;
     prompt: string;
+    explanation?: string;
     points: number;
     skillIds: number[];
     acceptedAnswerGroups?: { alternatives: string[] }[];
@@ -92,13 +132,18 @@ function QuestionForm({
   skillLoadState,
   emptySkillsMessage,
   isPending,
+  isSaveBlocked,
+  isCancelBlocked,
   submitLabel,
   pendingLabel,
   allowQuestionTypeSelection = false,
   onCancel,
+  onFinished,
   onSubmit,
 }: QuestionFormProps) {
-  const [values, setValues] = useState(initialValues);
+  const draft = useAuthoringDraft(initialValues);
+  const { values } = draft;
+  const inputsLocked = isPending && allowQuestionTypeSelection;
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<QuestionInputField, string>>
   >({});
@@ -120,28 +165,22 @@ function QuestionForm({
   }
 
   function updateValue(
-    field: "prompt" | "points" | "acceptedAnswersText",
+    field: "prompt" | "points" | "explanation" | "acceptedAnswersText",
     value: string,
   ) {
-    setValues((current) => ({ ...current, [field]: value }));
+    draft.edit(field, value);
     clearFieldError(
       field === "acceptedAnswersText" ? "acceptedAnswerGroups" : field,
     );
   }
 
   function updateQuestionType(questionType: QuestionType) {
-    setValues((current) => ({ ...current, questionType }));
+    draft.edit("questionType", questionType);
     clearFieldError("questionType");
   }
 
   function addRubricCriterion() {
-    setValues((current) => ({
-      ...current,
-      rubricCriteria: [
-        ...current.rubricCriteria,
-        { title: "", description: "", maxPoints: "1" },
-      ],
-    }));
+    draft.edit("rubricCriteria", [...values.rubricCriteria, { title: "", description: "", maxPoints: "1" }]);
     clearFieldError("rubricCriteria");
   }
 
@@ -150,38 +189,29 @@ function QuestionForm({
     field: "title" | "description" | "maxPoints",
     value: string,
   ) {
-    setValues((current) => ({
-      ...current,
-      rubricCriteria: current.rubricCriteria.map((criterion, criterionIndex) =>
+    draft.edit("rubricCriteria", values.rubricCriteria.map((criterion, criterionIndex) =>
         criterionIndex === index ? { ...criterion, [field]: value } : criterion,
-      ),
-    }));
+      ));
     clearFieldError("rubricCriteria");
   }
 
   function removeRubricCriterion(index: number) {
-    setValues((current) => ({
-      ...current,
-      rubricCriteria: current.rubricCriteria.filter(
+    draft.edit("rubricCriteria", values.rubricCriteria.filter(
         (_, criterionIndex) => criterionIndex !== index,
-      ),
-    }));
+      ));
     clearFieldError("rubricCriteria");
   }
 
   function toggleSkill(skillId: number) {
-    setValues((current) => ({
-      ...current,
-      skillIds: current.skillIds.includes(skillId)
-        ? current.skillIds.filter((item) => item !== skillId)
-        : [...current.skillIds, skillId],
-    }));
+    draft.edit("skillIds", values.skillIds.includes(skillId)
+      ? values.skillIds.filter((item) => item !== skillId)
+      : [...values.skillIds, skillId]);
     clearFieldError("skillIds");
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isPending) return;
+    if (isPending || isSaveBlocked) return;
 
     const errors: Partial<Record<QuestionInputField, string>> = {};
     const prompt = values.prompt.trim();
@@ -257,14 +287,17 @@ function QuestionForm({
       return;
     }
 
+    if (!draft.begin()) return;
     const result = await onSubmit({
       questionType: values.questionType,
       prompt,
       points,
       skillIds: values.skillIds,
+      ...(values.explanation !== initialValues.explanation ? { explanation: values.explanation.trim() } : {}),
       ...(acceptedAnswerGroups ? { acceptedAnswerGroups } : {}),
       ...(rubricCriteria ? { rubricCriteria } : {}),
     });
+    if (draft.settle(result.ok)) onFinished?.();
     if (!result.ok) {
       setFieldErrors(result.fieldErrors);
       setFormError(result.message);
@@ -321,7 +354,7 @@ function QuestionForm({
           <select
             id={`${idPrefix}-question-type`}
             value={values.questionType}
-            disabled={isPending}
+            disabled={inputsLocked}
             aria-invalid={Boolean(questionTypeError)}
             aria-describedby={
               questionTypeError ? `${idPrefix}-question-type-error` : undefined
@@ -370,7 +403,7 @@ function QuestionForm({
                   <Button
                     type="button"
                     variant="ghost"
-                    disabled={isPending}
+                    disabled={inputsLocked}
                     onClick={() => removeRubricCriterion(index)}
                     className="min-h-11 text-red-700 dark:text-red-300"
                   >
@@ -386,7 +419,7 @@ function QuestionForm({
                     <Input
                       id={`${idPrefix}-rubric-${index}-title`}
                       value={criterion.title}
-                      disabled={isPending}
+                      disabled={inputsLocked}
                       onChange={(event) =>
                         updateRubricCriterion(index, "title", event.target.value)
                       }
@@ -405,7 +438,7 @@ function QuestionForm({
                       step={1}
                       inputMode="numeric"
                       value={criterion.maxPoints}
-                      disabled={isPending}
+                      disabled={inputsLocked}
                       onChange={(event) =>
                         updateRubricCriterion(
                           index,
@@ -424,7 +457,7 @@ function QuestionForm({
                   <textarea
                     id={`${idPrefix}-rubric-${index}-description`}
                     value={criterion.description}
-                    disabled={isPending}
+                    disabled={inputsLocked}
                     onChange={(event) =>
                       updateRubricCriterion(
                         index,
@@ -446,7 +479,7 @@ function QuestionForm({
           <Button
             type="button"
             variant="outline"
-            disabled={isPending}
+            disabled={inputsLocked}
             onClick={addRubricCriterion}
             className="mt-4 min-h-11"
           >
@@ -463,7 +496,7 @@ function QuestionForm({
             id={`${idPrefix}-prompt`}
             value={values.prompt}
             required
-            disabled={isPending}
+            disabled={inputsLocked}
             aria-invalid={Boolean(promptError)}
             aria-describedby={promptError ? `${idPrefix}-prompt-error` : undefined}
             onChange={(event) => updateValue("prompt", event.target.value)}
@@ -487,7 +520,7 @@ function QuestionForm({
             step={1}
             value={values.points}
             required
-            disabled={isPending}
+            disabled={inputsLocked}
             aria-invalid={Boolean(pointsError)}
             aria-describedby={pointsError ? `${idPrefix}-points-error` : undefined}
             onChange={(event) => updateValue("points", event.target.value)}
@@ -517,7 +550,7 @@ function QuestionForm({
           <textarea
             id={`${idPrefix}-accepted-answers`}
             value={values.acceptedAnswersText}
-            disabled={isPending}
+            disabled={inputsLocked}
             aria-invalid={Boolean(acceptedAnswersError)}
             aria-describedby={
               acceptedAnswersError
@@ -571,7 +604,7 @@ function QuestionForm({
                   key={skill.id}
                   type="button"
                   aria-pressed={selected}
-                  disabled={isPending}
+                  disabled={inputsLocked}
                   onClick={() => toggleSkill(skill.id)}
                   className={cn(
                     badgeVariants({ variant: "outline" }),
@@ -602,11 +635,22 @@ function QuestionForm({
         ) : null}
       </div>
 
+      <div className="mt-4">
+        <Label htmlFor={`${idPrefix}-explanation`}>Explanation (optional)</Label>
+        <textarea id={`${idPrefix}-explanation`} value={values.explanation} disabled={inputsLocked}
+          aria-invalid={Boolean(fieldErrors.explanation)}
+          aria-describedby={fieldErrors.explanation ? `${idPrefix}-explanation-error` : undefined}
+          onChange={(event) => updateValue("explanation", event.target.value)}
+          className="mt-2 min-h-20 w-full resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring" />
+        {fieldErrors.explanation ? <p id={`${idPrefix}-explanation-error`} className="mt-2 text-sm text-destructive">{fieldErrors.explanation}</p> : null}
+      </div>
+      {draft.hasEntries && !isPending ? <p className="mt-3 text-sm text-muted-foreground">Unsaved changes</p> : null}
+
       <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button
           type="button"
           variant="outline"
-          disabled={isPending}
+          disabled={isPending || isCancelBlocked}
           onClick={onCancel}
           className="h-11 rounded-xl"
         >
@@ -615,8 +659,8 @@ function QuestionForm({
         </Button>
         <Button
           type="submit"
-          disabled={isPending}
-          className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+          disabled={isPending || isSaveBlocked}
+          className="h-11 rounded-xl enabled:bg-sky-900 enabled:text-white enabled:hover:bg-sky-800 dark:enabled:bg-sky-500 dark:enabled:text-sky-950 dark:enabled:hover:bg-sky-400"
         >
           {isPending ? (
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -633,6 +677,9 @@ function QuestionForm({
 interface ChoiceFormProps {
   idPrefix: string;
   initialText: string;
+  allowPendingEdits?: boolean;
+  isSaveBlocked?: boolean;
+  onFinished?: () => void;
   isPending: boolean;
   submitLabel: string;
   pendingLabel: string;
@@ -645,13 +692,17 @@ interface ChoiceFormProps {
 function ChoiceForm({
   idPrefix,
   initialText,
+  allowPendingEdits = false,
+  isSaveBlocked,
+  onFinished,
   isPending,
   submitLabel,
   pendingLabel,
   onCancel,
   onSubmit,
 }: ChoiceFormProps) {
-  const [text, setText] = useState(initialText);
+  const draft = useAuthoringDraft({ text: initialText });
+  const { text } = draft.values;
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -662,7 +713,7 @@ function ChoiceForm({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isPending) return;
+    if (isPending || isSaveBlocked) return;
     const trimmed = text.trim();
     if (!trimmed) {
       setFieldError("Enter answer-choice text.");
@@ -671,7 +722,9 @@ function ChoiceForm({
       return;
     }
 
+    if (!draft.begin()) return;
     const result = await onSubmit(trimmed);
+    if (draft.settle(result.ok)) onFinished?.();
     if (!result.ok) {
       setFieldError(result.fieldErrors.text ?? null);
       setFormError(result.message);
@@ -698,11 +751,11 @@ function ChoiceForm({
         id={`${idPrefix}-text`}
         value={text}
         required
-        disabled={isPending}
+        disabled={isPending && !allowPendingEdits}
         aria-invalid={Boolean(fieldError)}
         aria-describedby={fieldError ? `${idPrefix}-text-error` : undefined}
         onChange={(event) => {
-          setText(event.target.value);
+          draft.edit("text", event.target.value);
           setFieldError(null);
           setFormError(null);
         }}
@@ -713,6 +766,7 @@ function ChoiceForm({
           {fieldError}
         </p>
       ) : null}
+      {draft.hasEntries && !isPending ? <p className="mt-3 text-sm text-muted-foreground">Unsaved changes</p> : null}
       <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button
           type="button"
@@ -726,7 +780,7 @@ function ChoiceForm({
         </Button>
         <Button
           type="submit"
-          disabled={isPending}
+          disabled={isPending || isSaveBlocked}
           className="h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
         >
           {isPending ? (
@@ -745,10 +799,13 @@ interface NewQuestionEditorProps {
   availableSkills: SkillRecord[];
   emptySkillsMessage?: string;
   isPending: boolean;
+  isSaveBlocked?: boolean;
+  isCancelBlocked?: boolean;
   onCancel: () => void;
   onSave: (values: {
     questionType: QuestionType;
     prompt: string;
+    explanation?: string;
     points: number;
     skillIds: number[];
     acceptedAnswerGroups?: { alternatives: string[] }[];
@@ -761,12 +818,14 @@ export function NewQuestionEditor({
   emptySkillsMessage =
     "No active skills are available yet. An administrator adds skills in the Django admin.",
   isPending,
+  isSaveBlocked,
+  isCancelBlocked,
   onCancel,
   onSave,
 }: NewQuestionEditorProps) {
   return (
     <section className="rounded-2xl border border-sky-200 bg-card p-5 shadow-sm sm:p-6 dark:border-sky-900/50 dark:shadow-none">
-      <h3 className="text-lg font-semibold text-foreground">Add question</h3>
+      <h3 id="assessment-new-question-heading" tabIndex={-1} className="text-lg font-semibold text-foreground">Add question</h3>
       <p className="mt-1 text-sm leading-6 text-muted-foreground">
         Choose a question type, then add the prompt, points, and skill tags.
         Multiple-choice answers can be added after saving; True / False uses
@@ -779,6 +838,7 @@ export function NewQuestionEditor({
           initialValues={{
             questionType: "MCQ",
             prompt: "",
+            explanation: "",
             points: "1",
             skillIds: [],
             acceptedAnswersText: "",
@@ -789,6 +849,8 @@ export function NewQuestionEditor({
           skillLoadState="loaded"
           emptySkillsMessage={emptySkillsMessage}
           isPending={isPending}
+          isSaveBlocked={isSaveBlocked}
+          isCancelBlocked={isCancelBlocked}
           submitLabel="Save question"
           allowQuestionTypeSelection
           pendingLabel="Saving question…"
@@ -816,10 +878,12 @@ interface AssessmentQuestionEditorProps {
   onStartEditChoice: (choiceId: number) => void;
   onStartRemoveChoice: (choiceId: number) => void;
   onCancelEditor: () => void;
+  onFinishEdit?: () => void;
   onConfirmRemoveQuestion: () => void;
   onConfirmRemoveChoice: (choice: ChoiceRecord) => void;
   onSaveQuestion: (values: {
     prompt: string;
+    explanation?: string;
     points: number;
     skillIds: number[];
     acceptedAnswerGroups?: { alternatives: string[] }[];
@@ -852,6 +916,7 @@ export function AssessmentQuestionEditor({
   onStartEditChoice,
   onStartRemoveChoice,
   onCancelEditor,
+  onFinishEdit,
   onConfirmRemoveQuestion,
   onConfirmRemoveChoice,
   onSaveQuestion,
@@ -877,23 +942,15 @@ export function AssessmentQuestionEditor({
   const isEssay = question.question_type === "ESSAY";
 
   return (
-    <article id={`assessment-question-${question.id}`} tabIndex={-1} className="rounded-2xl border border-slate-200 bg-card p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6 dark:border-border dark:shadow-none">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <article id={`assessment-question-${question.id}`} tabIndex={-1} aria-label={`Question ${question.position} editor`} className="@container min-w-0 scroll-mt-24 rounded-2xl border border-slate-200 bg-card p-5 shadow-[0_16px_38px_-34px_rgba(15,23,42,0.45)] outline-none focus-visible:ring-3 focus-visible:ring-sky-300 sm:p-6 dark:border-border dark:shadow-none">
+      <div className="flex flex-col gap-4 @xl:flex-row @xl:items-start @xl:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
               Question {question.position}
             </Badge>
             <Badge variant="outline">
-              {question.question_type === "TRUE_FALSE"
-                ? "True / False"
-                : question.question_type === "SHORT_ANSWER"
-                  ? "Short Answer"
-                  : question.question_type === "ENUMERATION"
-                    ? "Enumeration"
-                    : question.question_type === "ESSAY"
-                      ? "Essay"
-                    : "Multiple choice"}
+              {questionTypeLabel[question.question_type]}
             </Badge>
             <span className="text-sm font-semibold text-muted-foreground">
               {question.points} {question.points === 1 ? "point" : "points"}
@@ -913,7 +970,7 @@ export function AssessmentQuestionEditor({
                   <Badge
                     key={skill.id}
                     variant="outline"
-                    className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
+                    className="max-w-full whitespace-normal [overflow-wrap:anywhere] border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
                   >
                     {skill.name}
                   </Badge>
@@ -1000,13 +1057,14 @@ export function AssessmentQuestionEditor({
             initialValues={{
               questionType: question.question_type,
               prompt: question.prompt,
+              explanation: question.explanation,
               points: question.points.toString(),
               skillIds: question.skills.map((skill) => skill.id),
               acceptedAnswersText: question.accepted_answer_groups
                 .map((group) =>
                   group.alternatives
                     .map((alternative) => alternative.text)
-                    .join(" | "),
+                    .join(question.question_type === "SHORT_ANSWER" ? "\n" : " | "),
                 )
                 .join("\n"),
               rubricCriteria: question.rubric_criteria.map((criterion) => ({
@@ -1021,6 +1079,8 @@ export function AssessmentQuestionEditor({
             skillLoadState={skillLoadState}
             emptySkillsMessage={emptySkillsMessage}
             isPending={isPending}
+            isSaveBlocked={isContentDisabled}
+            onFinished={onFinishEdit}
             submitLabel="Save changes"
             pendingLabel="Saving changes…"
             onCancel={onCancelEditor}
@@ -1029,6 +1089,7 @@ export function AssessmentQuestionEditor({
                 prompt: values.prompt,
                 points: values.points,
                 skillIds: values.skillIds,
+                ...(values.explanation === undefined ? {} : { explanation: values.explanation }),
                 ...(values.acceptedAnswerGroups
                   ? { acceptedAnswerGroups: values.acceptedAnswerGroups }
                   : {}),
@@ -1038,6 +1099,13 @@ export function AssessmentQuestionEditor({
               })
             }
           />
+        </div>
+      ) : null}
+
+      {!editingQuestion && question.explanation ? (
+        <div className="mt-4 text-sm">
+          <h4 className="font-medium">Explanation</h4>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground">{question.explanation}</p>
         </div>
       ) : null}
 
@@ -1102,6 +1170,7 @@ export function AssessmentQuestionEditor({
               idPrefix={`question-${question.id}-new-choice`}
               initialText=""
               isPending={isPending}
+              isSaveBlocked={isContentDisabled}
               submitLabel="Save choice"
               pendingLabel="Saving choice…"
               onCancel={onCancelEditor}
@@ -1176,6 +1245,9 @@ export function AssessmentQuestionEditor({
                     <ChoiceForm
                       idPrefix={`choice-${choice.id}`}
                       initialText={choice.text}
+                      allowPendingEdits
+                      onFinished={onFinishEdit}
+                      isSaveBlocked={isContentDisabled}
                       isPending={isPending}
                       submitLabel="Save changes"
                       pendingLabel="Saving changes…"
@@ -1183,7 +1255,7 @@ export function AssessmentQuestionEditor({
                       onSubmit={(text) => onSaveChoice(choice.id, text)}
                     />
                   ) : (
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="flex flex-col gap-4 @xl:flex-row @xl:items-start @xl:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
