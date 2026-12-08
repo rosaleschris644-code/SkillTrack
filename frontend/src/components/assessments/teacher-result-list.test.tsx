@@ -58,6 +58,11 @@ describe("TeacherResultList", () => {
     const scoredLink = screen.getByRole("link", { name: "View Attempt 1 result for Amy Alpha" });
     expect(scoredLink).toHaveTextContent("View result");
     expect(scoredLink).toHaveAttribute("href", "/workspace/assessments/assign/6/results/60?submissionId=202");
+    for (const link of [reviewLink, scoredLink]) {
+      expect(link).toHaveClass("border-input", "min-h-touch", "whitespace-nowrap", "focus-visible:ring-2");
+      expect(link).not.toHaveClass("border-transparent");
+      expect(link.querySelector("svg.lucide-chevron-right")).toHaveAttribute("aria-hidden", "true");
+    }
     expect(rows()[0].querySelector("time")).toHaveAttribute("datetime", RESULTS[1].submitted_at);
     expect(rows()[0].querySelector("time")).not.toHaveTextContent("Date unavailable");
     expect(screen.getByRole("status")).toHaveTextContent("3 of 3 submissions shown");
@@ -238,19 +243,19 @@ describe("TeacherResultList", () => {
     expect(headers[2]).toHaveAttribute("aria-sort", "descending");
     expect(within(table.querySelector("thead")!).queryByRole("button")).not.toBeInTheDocument();
     expect(table.parentElement).toHaveClass("@container");
-    expect(table).toHaveClass("block", "@min-[64rem]:table");
+    expect(table).toHaveClass("block", "@min-[50rem]:table");
     const row = rows()[0];
-    expect(row).toHaveClass("grid", "@min-[64rem]:table-row");
+    expect(row).toHaveClass("grid", "@min-[50rem]:table-row");
     const cells = within(row).getAllByRole("cell");
     expect(cells).toHaveLength(5);
     cells.forEach((cell) => {
-      expect(cell).toHaveClass("@min-[64rem]:table-cell");
-      expect(cell.querySelector('[aria-hidden="true"]')).toHaveClass("@min-[64rem]:hidden");
+      expect(cell).toHaveClass("@min-[50rem]:table-cell");
+      expect(cell.querySelector('[aria-hidden="true"]')).toHaveClass("@min-[50rem]:hidden");
     });
     expect(screen.getByText(`${longName} Zulu`)).toHaveClass("[overflow-wrap:anywhere]");
     expect(screen.getByText(username)).toHaveClass("break-all");
     const action = within(row).getByRole("link");
-    expect(action).toHaveClass("focus-visible:ring-3");
+    expect(action).toHaveClass("focus-visible:ring-2");
     action.focus();
     expect(action).toHaveFocus();
     expect(row.querySelectorAll("a")).toHaveLength(1);

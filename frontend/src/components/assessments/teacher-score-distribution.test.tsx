@@ -20,8 +20,8 @@ function result(
     student_last_name: String(assignmentId),
     status: "SCORED",
     submitted_at: "2026-10-01T09:00:00Z",
-    earned_points: 1,
-    total_points: 1,
+    earned_points: Number.isInteger(percentage) && percentage !== null && percentage >= 0 ? percentage : 0,
+    total_points: 100,
     percentage,
     attempt_number: 1,
     is_official: true,
@@ -31,17 +31,14 @@ function result(
 }
 
 describe("TeacherScoreDistribution", () => {
-  it("shows an accurate empty state and zero for each range when no results exist", () => {
+  it("shows an accurate empty state without drawing an empty chart", () => {
     render(<TeacherScoreDistribution results={[]} />);
 
     expect(screen.getByText("0 results")).toBeInTheDocument();
     expect(
       screen.getByText("No official scored results are available for this distribution yet."),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(5);
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "0–19%0", "20–39%0", "40–59%0", "60–79%0", "80–100%0",
-    ]);
+    expect(screen.queryByRole("list", { name: "Official results by score range" })).not.toBeInTheDocument();
   });
 
   it("excludes pending, nonofficial, null, noninteger, and out-of-range scores", () => {
@@ -55,6 +52,9 @@ describe("TeacherScoreDistribution", () => {
           result(5, 101),
           result(6, -1),
           result(7, 50.5),
+          result(8, 0, { total_points: 0 }),
+          result(9, 100, { total_points: 5, earned_points: 6 }),
+          result(10, 0, { status: "IN_PROGRESS" }),
         ]}
       />,
     );
@@ -78,7 +78,18 @@ describe("TeacherScoreDistribution", () => {
     ]);
     expect(screen.getByRole("region", { name: "Official score distribution" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Official results by score range" })).toBeInTheDocument();
-    expect(screen.getByText(/not a class-wide mastery measure/)).toBeInTheDocument();
+    expect(screen.getByText(/including scores awaiting release/)).toBeInTheDocument();
+  });
+
+  it.each([1, 3])("distinguishes %i genuine zero scores from missing scores", (size) => {
+    render(<TeacherScoreDistribution results={Array.from({ length: size }, (_, index) => result(index + 1, 0, {
+      total_points: 6, status: "RESULT_PUBLISHED",
+    }))} />);
+
+    expect(screen.getByText(size + (size === 1 ? " result" : " results"))).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "0–19%" + size, "20–39%0", "40–59%0", "60–79%0", "80–100%0",
+    ]);
   });
 
   it("counts at most one eligible official result per assignment", () => {

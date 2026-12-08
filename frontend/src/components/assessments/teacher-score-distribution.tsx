@@ -8,20 +8,26 @@ const SCORE_RANGES = [
   { label: "80–100%", min: 80, max: 100 },
 ] as const;
 
+export function hasFinalizedPoints(result: TeacherResultListItem): boolean {
+  return !result.grading_pending
+    && (result.status === "SCORED" || result.status === "RESULT_PUBLISHED")
+    && Number.isSafeInteger(result.total_points) && result.total_points > 0
+    && Number.isSafeInteger(result.earned_points) && result.earned_points >= 0
+    && result.earned_points <= result.total_points;
+}
+
+export function finalizedPercentage(result: TeacherResultListItem): number | null {
+  const percentage = result.percentage;
+  return hasFinalizedPoints(result) && percentage !== null && Number.isInteger(percentage)
+    && percentage >= 0 && percentage <= 100 ? percentage : null;
+}
+
 export function eligibleOfficialResults(
   results: TeacherResultListItem[],
 ): TeacherResultListItem[] {
   const seenAssignments = new Set<number>();
   return results.filter((result) => {
-    if (
-      !result.is_official ||
-      result.grading_pending ||
-      !Number.isInteger(result.percentage) ||
-      result.percentage === null ||
-      result.percentage < 0 ||
-      result.percentage > 100 ||
-      seenAssignments.has(result.assignment_id)
-    ) {
+    if (!result.is_official || finalizedPercentage(result) === null || seenAssignments.has(result.assignment_id)) {
       return false;
     }
     seenAssignments.add(result.assignment_id);
@@ -31,8 +37,10 @@ export function eligibleOfficialResults(
 
 export function TeacherScoreDistribution({
   results,
+  snapshotOnly = false,
 }: {
   results: TeacherResultListItem[];
+  snapshotOnly?: boolean;
 }) {
   const eligible = eligibleOfficialResults(results);
   const counts = SCORE_RANGES.map(({ min, max }) =>
@@ -44,50 +52,42 @@ export function TeacherScoreDistribution({
   return (
     <section
       aria-labelledby="teacher-score-distribution-heading"
-      className="mb-6 rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] dark:border-sky-900/40 dark:shadow-none sm:p-6"
+      className="min-w-0 rounded-xl border border-border bg-card p-3.5 sm:p-4"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2
-          id="teacher-score-distribution-heading"
-          className="text-xl font-semibold tracking-tight text-foreground"
-        >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id="teacher-score-distribution-heading" className="text-base font-semibold">
           Official score distribution
         </h2>
-        <p className="text-sm font-medium text-muted-foreground">
+        <p className="text-xs font-medium text-muted-foreground">
           {eligible.length} {eligible.length === 1 ? "result" : "results"}
         </p>
       </div>
-      <p className="mt-1 text-sm leading-6 text-muted-foreground">
-        Official scored results for this assessment. This is not a class-wide mastery measure.
+      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+        {snapshotOnly ? "Official finalized scores in the loaded Results snapshot, including scores awaiting release."
+          : "Official finalized scores for this assessment, including scores awaiting release."}
       </p>
       {eligible.length === 0 ? (
-        <p className="mt-4 rounded-xl border border-dashed border-sky-200 px-4 py-3 text-sm text-muted-foreground dark:border-sky-900/60">
-          No official scored results are available for this distribution yet.
+        <p className="mt-3 text-sm text-muted-foreground">
+          {snapshotOnly ? "The loaded Results snapshot contains no eligible official scores."
+            : "No official scored results are available for this distribution yet."}
         </p>
-      ) : null}
-      <ul aria-label="Official results by score range" className="mt-5 space-y-3">
-        {SCORE_RANGES.map((range, index) => {
-          const count = counts[index];
-          const width = eligible.length === 0 ? 0 : (count / eligible.length) * 100;
-          return (
-            <li key={range.label} className="grid grid-cols-[5.5rem_minmax(0,1fr)_2.5rem] items-center gap-3 text-sm">
-              <span className="font-medium tabular-nums text-foreground">{range.label}</span>
-              <span
-                aria-hidden="true"
-                className="h-2.5 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950/70"
-              >
-                <span
-                  className="block h-full rounded-full bg-sky-700 transition-[width] dark:bg-sky-400"
-                  style={{ width: `${width}%` }}
-                />
-              </span>
-              <span className="text-right font-semibold tabular-nums text-foreground">
-                {count}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      ) : (
+        <ul aria-label="Official results by score range" className="mt-2.5 space-y-1.5">
+          {SCORE_RANGES.map((range, index) => {
+            const count = counts[index];
+            const width = (count / eligible.length) * 100;
+            return (
+              <li key={range.label} className="grid grid-cols-[4.5rem_minmax(0,1fr)_2rem] items-center gap-2 text-xs">
+                <span className="font-medium tabular-nums">{range.label}</span>
+                <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-muted">
+                  <span className="block h-full rounded-full bg-primary" style={{ width: width + "%" }} />
+                </span>
+                <span className="text-right font-semibold tabular-nums">{count}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }
