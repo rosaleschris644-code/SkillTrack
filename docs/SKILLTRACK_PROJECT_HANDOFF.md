@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint** is R7-D implementation commit `79b2dc293cb3338a624af57ce7fddae9c1c376a2`. The owner accepted the interface and pushed the implementation after independent IR4 clearance. The R7-D documentation checkpoint awaits the owner's review, commit, and push. R7-E is the next proposed checkpoint after R7-D closes and the owner separately authorizes it. [R7-D completion record](#1267-r7-d--teacher-question-bank-integration-reconstruction)
+**Current verified source checkpoint** is the owner-accepted and independently cleared R7-E implementation at `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778`. The owner committed and pushed it to `main`. The R7-E documentation checkpoint awaits owner review, commit, and push. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -4794,7 +4794,7 @@ At the R7-C handoff, **R7-D — Question Bank Integration Reconstruction** was t
 
 ### 12.67 R7-D — Teacher Question Bank Integration Reconstruction
 
-The owner accepted the actual interface and committed and pushed the implementation after IR4 independently cleared both retained-selection defects. Formal R7-D closure awaits the owner's separate documentation checkpoint.
+The owner accepted the actual interface and committed and pushed the implementation after IR4 independently cleared both retained-selection defects. The owner subsequently secured its documentation at `dc5241c03d4b052784ae303b58916e03077d4250`, closing R7-D. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 
 #### Implemented Teacher Draft integration
 
@@ -4851,7 +4851,7 @@ Final rendered Chrome samples at 1440 and 360 CSS pixels covered light and dark 
 | Parent and secured R7-C documentation | `707991f53340d4646457f2b85522a51ec5a80613` |
 | Owner terminal evidence | Exact four-file staging, clean staged whitespace, successful commit, and push `707991f..79b2dc2 main -> main` |
 
-Before this documentation edit, local `main`, HEAD, and local `origin/main` matched the R7-D implementation commit. The tracked tree and index were clean. The existing untracked `.vscode/settings.json` and the separate security remediation worktree were preserved. Production deployment and verification remain unverified for this checkpoint.
+At the R7-D documentation handoff, local `main`, HEAD, and local `origin/main` matched the R7-D implementation commit. The tracked tree and index were clean. The existing untracked `.vscode/settings.json` and the separate security remediation worktree were preserved. Production deployment and verification remain unverified for that checkpoint.
 
 Paths are relative to `frontend/src/components/assessments/`. The implementation diff is measured from the secured R7-C documentation parent.
 
@@ -4875,7 +4875,77 @@ Paths are relative to `frontend/src/components/assessments/`. The implementation
 - Bank reuse remains Teacher-owned, Multiple Choice, and single-copy, with the existing page-1, 50-record boundary. Standalone Bank interface work, shared banks, bulk insertion, picker pagination expansion, and additional Bank question types remain outside this checkpoint. Broader Area 12 status remains unchanged.
 - Timestamp comparison protects observations the picker received. External edits after the last accepted observation can affect the server copy. The receipt snapshot detects already known assessment question IDs. Causal attribution for unobserved external writes and server-side version preconditions remain outside this contract.
 - IR4 reused the matching build and prior Django evidence. A fresh cold build and backend suite were outside IR4. Full-system regression, comprehensive accessibility and screen-reader testing, physical-device QA, production verification, the Complete Interface Coverage Gate, and final Gate D remain outstanding as applicable.
-- The owner-controlled R7-D documentation commit and push are pending. The bounded R1–R7-E reconstruction sequence remains **9 of 11 formally closed** and becomes **10 of 11** after that checkpoint. R7-E is proposed next and requires separate owner authorization. [Phase 2 roadmap and R7-E scope](#141-current-phase-2-status-and-next-task)
+- At the R7-D handoff, formal closure stood at 9 of 11. The owner then committed and pushed R7-D documentation, bringing the bounded sequence to 10 of 11 before the separately authorized R7-E implementation. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
+
+
+### 12.68 R7-E — Teacher AI Generation Integration Reconstruction
+
+#### Secured implementation and formal closure
+
+The owner accepted the VFIX1 interface and personally committed and pushed the implementation after independent IR2 clearance. The secured commit is `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778` (`feat(frontend): reconstruct Teacher AI generation integration`). Its parent is the secured R7-D documentation checkpoint `dc5241c03d4b052784ae303b58916e03077d4250`, which follows R7-D implementation `79b2dc293cb3338a624af57ce7fddae9c1c376a2`.
+
+The owner's terminal evidence records a seven-file unstaged tracked diff of +938/−514, with the typed receipt regression test initially untracked. Exact staging brought the inventory to eight files and +1,107/−514. The whitespace check passed and Git reported LF-to-CRLF conversion warnings. The commit and push succeeded with `dc5241c..ba3f6ec main -> main`. Before this documentation edit, local `main`, HEAD, and local `origin/main` matched the full implementation SHA. The tracked tree and index were clean, and `.vscode/settings.json` remained untracked. The owner terminal record establishes the GitHub push. Production deployment and workflow verification for this checkpoint remain pending.
+
+| Committed file | Insertions | Deletions |
+| --- | ---: | ---: |
+| `frontend/src/components/assessments/assessment-ai-question-assistant.tsx` | 746 | 476 |
+| `frontend/src/components/assessments/assessment-ai-question-assistant.test.tsx` | 96 | 3 |
+| `frontend/src/components/assessments/assessment-ai-typed-receipts.test.tsx` (new) | 169 | 0 |
+| `frontend/src/components/assessments/assessment-edit-page.tsx` | 26 | 10 |
+| `frontend/src/components/assessments/assessment-edit-page.test.tsx` | 30 | 12 |
+| `frontend/src/components/assessments/assessment-question-authoring.tsx` | 14 | 3 |
+| `frontend/src/lib/assessments/typed-document-question.ts` | 12 | 5 |
+| `frontend/src/lib/assessments/types.ts` | 14 | 5 |
+| **Total** | **1,107** | **514** |
+
+The bounded R1–R7-E reconstruction sequence remains **10 of 11 formally closed** while this handoff awaits the owner's documentation commit and push. That separate checkpoint brings the bounded sequence to **11 of 11**. The wider interface and functional roadmap remains open. [Continuation and remaining gates](#141-current-phase-2-status-and-next-task)
+
+#### Accepted Teacher authoring workflow
+
+In **Edit Assessment → Questions → Add questions**, **Generate with AI** and **Upload learning material** open the responsive **Generate questions** dialog in the existing authorized Draft editor. It shows compact saved curriculum context, groups learning content and question settings, and keeps the generation action in a fixed footer. Document upload shows the selected filename with **Replace file** and **Remove file**. The generated-draft navigator focuses one type-specific editor at a time and keeps Teacher edits as the selection changes. Replacing unsaved drafts requires an explicit choice. Review acknowledgment, supported regeneration and removal, and explicit insertion remain part of the workflow. The Ocean Blue semantic primary tokens retain light `#024A70` and dark `#73C0DC`. Generated suggestions remain temporary until the Teacher adds them. Publication remains a separate Teacher action.
+
+| Workflow | Existing contract preserved by R7-E |
+| --- | --- |
+| Topic | Topic up to 200 characters, with an optional learner level up to 80 characters for applicable unlinked legacy assessments. Eligible Skill, Easy/Medium/Hard difficulty, and one to three MCQ drafts. The existing eligible provider pilot and rule-based fallback apply. Rule-based drafts require **Review and edit**. Individual and reviewed atomic batch insertion remain available. |
+| Legacy Document | One DOCX or text-readable PDF up to 4 MiB, with limits of 100 PDF pages, 100,000 normalized characters, and 24,000 characters of generation context. Eligible Skill, difficulty, and one to three MCQ drafts. Source-grounded generation and the existing grounding presentation, individual editing, regeneration, removal, individual insertion, and reviewed batch insertion remain available. Provider failure produces an explicit error without a template fallback. |
+| Typed Document | The same applicable upload and extraction limits. True/False, Short Answer, Enumeration, and Essay use validated source quotations and their supported answer, alternative, group, or rubric fields. Existing regeneration and insertion remain available. Essay remains Teacher-graded. |
+
+Both Document methods use the shared assistant. Teacher ownership, Draft status, curriculum and Skill eligibility, provider availability, and rollout remain governed by existing application rules. Document provider routing keeps the existing per-flow eligibility and configured Gemini path with rollout off. Topic retains the existing provider pilot and rule-based fallback. Rationale and Thinking Level remain draft guidance. Area 14 explainability scope remains a separate decision, and this checkpoint adds no live-provider evidence or rollout approval. [Provider policy and recovery](#1257-ssd-recovery-and-frontend-security-remediation)
+
+#### Operation ownership and recovery
+
+Generation uses request and context identities and snapshots the submitted settings. Superseded responses are rejected, duplicate dispatch is guarded, and hiding and reopening protects request freshness while preserving applicable existing drafts. Individual regeneration belongs to its draft. Stable draft IDs preserve navigation and edits, and applicable edits invalidate review acknowledgment. Dialog dismissal, editor-section navigation, and browser history preserve the mounted editor's pending mutation and recovery state. Teacher or assessment identity changes isolate the previous editor state.
+
+Individual insertion captures the submitted draft and the set of confirmed saved assessment question IDs before dispatch. Receipt validation compares the content with the submitted payload and rejects contradictions and IDs already known before dispatch. A genuine ID first observed after dispatch can still be confirmed. The authoritative saved-Draft read establishes the saved identity, order, count, and points before success and draft consumption. Other uninserted drafts and their edits remain available. If an outcome is genuinely ambiguous, **Check saved draft after AI addition** reads the saved Draft without repeating insertion. A failed read retains the hold. An acceptable read allows deliberate continuation under the existing contract without claiming that it identified the original mutation or reporting an unverified success.
+
+Reviewed batch insertion freezes the reviewed subset and payload under one operation UUID. Django inserts atomically, rejects a changed payload under the same UUID, and replays the committed receipt for a deliberate identical retry. The verified synthetic exchange returned HTTP 201 followed by an identical HTTP 200 replay and one saved addition. Explicit MCQ-only Bank reuse requires an authoritative saved assessment question ID and preserves its existing creation request identity. The saved assessment question and Bank record remain independent.
+
+AI, Bank, and metadata holds have separate ownership. Reciprocal dispatch guards block concurrent writes where the editor disallows them. Readiness and publication stay protected through pending insertion, authoritative reconciliation, and failed recovery. These safeguards apply to observed requests and saved state. Causal attribution of unresolved individual mutations and server-wide exactly-once behavior remain outside the contract.
+
+#### Reconstruction, remediation, and verification evidence
+
+| Stage | Recorded evidence and qualification |
+| --- | --- |
+| Initial implementation report | Six tracked files, +522/−156, with four new repository regression cases. The final verbose rerun passed 443 cases across 14 focused suites after the JSON-reporting run exhausted its heap. Both original individual-receipt defects reproduced against the secured predecessor. Separate runs covered 23 historical R7-A–R7-C reproductions and 19 R7-D controls. All 595 build inputs matched. Earlier browser harness corrections addressed scroll timing, regeneration assertions, and the Chrome Enter payload. |
+| VFIX1 implementation report and owner acceptance | The owner rejected the initial configuration appearance because it retained the old inline composition. The port 3338 preview matched all 595 build inputs. VFIX1 moved both methods into the focused dialog while keeping operation state mounted. The work resumed after a usage-limit interruption. The complete six-file candidate was +917/−509 and VFIX1 alone was +444/−402. The focused run passed 443 across 14 suites and the historical run passed 32 across nine suites, both exit 0. The 595-input build `opmYOyt70to8eUx2cN3Ce` ran on port 3340 and received actual owner visual acceptance. IR1 later executed the complete 23-plus-19 historical inventory separately. |
+| Independent IR1 | `NEEDS FIXES`. One Medium-severity R7-E frontend regression affected Essay rubric text, Short Answer alternatives, and Enumeration alternatives with boundary whitespace. Django saved normalized content, while the frontend compared the valid receipt with untrimmed input. The UI reported uncertainty, then left the original generated draft available after a read-only recovery. A second deliberate insertion created a duplicate in the synthetic reproduction. Actual Django serializer normalization was established with an authorized dummy-database harness. Canonical Essay and duplicate-click controls passed, and the other reviewed dialog, workflow, receipt, batch, Bank, and recovery boundaries passed. The reproduced behavior was synthetic. |
+| IR1 execution record | 462 directly affected cases across 18 suites in splits of 185, 79, and 198, and 35 additional cases across three suites, all exit 0. IR1 passed all 23 historical authoring reproductions, 19 R7-D controls, and both original individual-receipt regressions on the candidate. The combined Vitest attempt was excluded following bookkeeping errors and a stall. Temporary harness corrections covered the generated Skill response shape, the serializer's answer-group format, and the Bank menu action. The served manifest and editor bundle matched the 595 build inputs. Sampled Chrome flows at 1440, 1024, and 360 CSS pixels in both themes produced zero uncaught browser exceptions. |
+| FIX1 implementation report | `READY FOR R7-E INDEPENDENT RE-REVIEW`. Individual typed insertion now captures one canonical payload for dispatch and strict comparison. Django-compatible boundary trimming preserves internal spacing, answer grouping and order, correctness, Skill, points, rubric structure, and U+FEFF. Generated-draft parsing, document response validation, local eligibility, and batch construction retain the shared parser's existing default. The visible draft stays as entered during pending dispatch. FIX1 changed three files, +191/−6. The final candidate comprised eight files, +1,107/−514. |
+| FIX1 execution record | The pre-fix five-case harness exited 0 by reproducing the three known defects and passing the canonical Essay and duplicate-click controls. The corrected candidate passed 471 cases across 19 suites, including nine new tests, in splits of 194, 79, and 198, all exit 0. All 23 historical authoring reproductions and 19 R7-D controls passed. TypeScript, targeted ESLint, whitespace, and the isolated production-mode build passed. All 596 inputs matched build `_tUEzeXnIF-7M1pFsHKXC` on port 3342. After temporary alternative-schema and textarea-selector corrections, each rendered whitespace case advanced from 24 to 25 questions and 70 to 71 points, consumed its draft, and showed ordinary success. The contradictory control used read-only recovery. |
+
+#### Final independent clearance
+
+IR2 returned `READY FOR OWNER R7-E GIT CHECKPOINT AUTHORIZATION`. The exact sealed VFIX1 predecessor again reproduced the three defects, and its five-case harness exited 0 with the two passing controls. IR2 independently reran the actual Django serializer and matched the helper against Python `str.strip()` membership across all 1,114,112 Unicode code points. It verified U+FEFF preservation, rejection of whitespace-only alternatives, and compatibility for every shared typed parser consumer. Both original individual-receipt safeguards and the canonical Essay and duplicate-click controls passed. A genuine ID first observed after dispatch was accepted. An Enumeration receipt with the same alternatives in different groups was rejected.
+
+The corrected Chrome cases confirmed fictional saved IDs `200083` (Essay), `200085` (Short Answer), and `200088` (Enumeration). Each used one approval POST, confirmed the authoritative saved question, showed ordinary success, consumed the original draft, and advanced from 24 to 25 questions and 70 to 71 points. In a separate two-draft run, the second draft retained the Teacher's edits. A contradictory receipt remained unconfirmed. Failed-read holds survived dismissal, and a later valid read released the applicable hold without a second POST or false success. Synthetic batch HTTP 201 and identical HTTP 200 replay produced one saved addition. The changed-payload rejection was verified in backend source. Explicit Bank reuse used an authoritative saved MCQ ID. All recorded IDs and totals are fictional fixtures.
+
+IR2 independently covered **471 distinct cases across 19 suites**, including the nine new regression cases. Initial concurrent runs had two Edit Assessment timeouts, one Bank dispatch assertion failure, and one historical readiness timeout. The serial Edit Assessment run cleared both Bank cases and still timed out once on a batch recovery case. Both batch recovery variants passed in isolation. The historical sequencing rerun passed all four cases. Assertions and timeouts remained unchanged. All 23 R7-A–R7-C reproductions and 19 R7-D controls passed across the completed runs. The two Bank revision variants overlap in display coverage, and the extended variant also verifies dispatch. The two original secured-predecessor receipt failures are reused IR1 evidence. IR2 independently reran the candidate controls.
+
+TypeScript, targeted ESLint, tracked and applicable untracked whitespace checks passed. IR2 verified all 596 inputs, including the new receipt test, against the FIX1 build and matched its served manifest and assessment editor bundle by SHA-256. Rendered checks at 1440, 1024, and 360 CSS pixels used both themes and reported zero uncaught browser exceptions. The direct Node import emitted a module-type warning and completed successfully. All 13 candidate and protected before-and-after integrity hashes matched. The review found no remaining reproducible blocker in the scoped remediation.
+
+#### Remaining verification and scope
+
+No live AI operation, fresh full Django suite, independent IR2 cold build, production deployment or workflow, real assessment publication, comprehensive full-system regression, physical-device matrix, or specialized accessibility verification was performed for this checkpoint. IR2 verified the matching FIX1 build. Standalone Question Bank reconstruction, wider Bank type support, Area 14 explainability approval, and the limits on causal attribution during ambiguous insertion remain separate. Preserve the R7-A through R7-D reconciliation, saved-structure and metadata revision, readiness, publication, and Bank acceptance safeguards in subsequent work.
 
 ---
 
@@ -4885,7 +4955,9 @@ Paths are relative to `frontend/src/components/assessments/`. The implementation
 
 #### Current state
 
-R0 and R0-R1 planning are complete. R1–R6 and R7-A through R7-C have secured implementation and documentation checkpoints. The owner accepted and pushed R7-D after independent IR4 clearance. The R7-D implementation is secured, and its owner-controlled documentation checkpoint is pending. Formal closure remains at 9 of 11 in the bounded R1–R7-E sequence. [R7-D scope and outstanding QA](#1267-r7-d--teacher-question-bank-integration-reconstruction)
+R0 and R0-R1 planning are complete. R1–R6 and R7-A through R7-D have secured implementation and documentation checkpoints. R7-E is implemented, owner-accepted, independently cleared through IR2, and secured on `main`. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
+
+The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), and Create Assessment (R6). The five Edit Assessment checkpoints cover the shell and metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), and AI Generation Integration (R7-E). Sections 12.58–12.68 preserve their individual records.
 
 Phase 2 Areas 2 and 6 retain their bounded completion records in Sections 12.51–12.56. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 retain their recorded milestones. Phase 2 reconciliation identifies remaining work beyond those milestones.
 
@@ -4929,11 +5001,13 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Completed R7-C design scope.** Review and Publish is implemented in the established three-page workspace, including saved composition and delivery settings, explicit readiness, grouped issues, and direct publication with saved-state recovery. [Section 12.66](#1266-r7-c--teacher-review-and-publish-experience) records the owner acceptance, technical clearance, and source checkpoint.
 
-**Secured R7-D design scope.** The Teacher Draft Question Bank picker is owner-accepted, independently cleared, and pushed. Its single-item copy, accepted detail and selection behavior, and authoritative recovery preserve the existing owned Draft and Bank contracts. Closing its documentation checkpoint moves the bounded R1–R7-E sequence from 9 of 11 to 10 of 11 formally closed. Overall project completion continues to follow the original Phase 2 roadmap and verification gates. [R7-D verification and scope](#1267-r7-d--teacher-question-bank-integration-reconstruction)
+**Completed R7-D design scope.** The Teacher Draft Question Bank picker preserves the established owned Draft and Bank contracts for single-item copy, accepted selection and detail, and authoritative recovery. The owner secured implementation and documentation. [R7-D verification and scope](#1267-r7-d--teacher-question-bank-integration-reconstruction)
 
-**Next proposed UI checkpoint.** **R7-E — AI Generation Integration Reconstruction** follows formal R7-D closure and separate owner authorization. Inspect the current source and contracts before implementation. Preserve **Generate with AI** and **Upload learning material**, the actual Topic and Document workflows, and the supported skill, difficulty, question count, question type, and input requirements. Preserve upload type, size, extraction, and text constraints, typed and legacy rollout compatibility, provider availability and failure feedback, retry, and manual fallback. Keep Teacher review, editing, selection, and insertion explicit, and publication under separate Teacher control. Use only metrics established by the current contracts for confidence, alignment, readiness, or provider performance. Preserve existing authoring reconciliation and recovery safeguards.
+**Secured R7-E design scope.** Topic and Document generation now use the shared focused Teacher dialog and existing explicit review and insertion controls. FIX1 corrected individual typed receipt normalization. IR2 cleared the implementation, and the owner committed and pushed it. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 
-Standalone Question Bank and the remaining Teacher, Admin, Student, and Parent interfaces retain their separate scope. Complete Interface Coverage, outstanding security remediation, and final Gate D remain governed by their existing records.
+**Proposed next bounded Teacher checkpoint.** Teacher Assign Students and assignment management is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner approval. Start the inspection at `/workspace/assessments/assign/[assessmentId]` and trace the Teacher-only assignable assessment, learner or class eligibility, scheduling, and assignment management contracts before proposing a visual scope. This surface connects published assessments to learner delivery and the subsequent Results and Individual Result workflows. Select scope and numbering only after a separate owner decision.
+
+Preserve the owner's remaining nested Teacher priorities for Assign Students, Results, Individual Result and subjective grading or review, and Recommendation Review. Remaining Teacher dashboards and operational surfaces, the standalone Question Bank, and Parent Requests retain separate scope. Admin, Student, Parent, authentication, and shared interface states remain in the coverage inventory. The Complete Interface Coverage Gate, separate security remediation, specialized Gate D QA, and open functional decisions including Area 14 remain governed by their existing records.
 
 #### Historical roadmap through Section 12.39
 
@@ -6077,7 +6151,9 @@ See [Section 12.57](#1257-ssd-recovery-and-frontend-security-remediation) for re
 
 [Section 12.65](#1265-r7-b--teacher-question-navigator-and-focused-question-editor) records the R7-B implementation and independent runs separately, including the IR3 timeout and serial rerun. [Section 12.66](#1266-r7-c--teacher-review-and-publish-experience) records the R7-C implementation runs, independent verification, and test-selection differences.
 
-R7-D FIX3 and the independent IR4 review each passed 201 focused cases across 12 files. IR4 separately ran 23 historical authoring reproductions and the targeted Bank controls. Its static checks, 595 build-input hash comparisons, synthetic HTTP, and rendered Chrome evidence apply to the secured R7-D source. Full-system, production, physical-device, and comprehensive accessibility verification remain open as applicable. [R7-D verification record](#1267-r7-d--teacher-question-bank-integration-reconstruction)
+R7-D FIX3 and the independent IR4 review each passed 201 focused cases across 12 files. IR4 separately ran 23 historical authoring reproductions and the targeted Bank controls. Its static checks, 595 build-input comparisons, synthetic HTTP, and rendered Chrome evidence apply to R7-D. [R7-D verification record](#1267-r7-d--teacher-question-bank-integration-reconstruction)
+
+R7-E FIX1 reported 471 focused cases across 19 suites. Independent IR2 covered the same distinct total, including nine new repository cases, across completed split runs and serial reruns. The separate historical inventory includes 23 R7-A–R7-C reproductions and 19 R7-D controls. IR2 reran Django normalization and synthetic browser workflows and verified 596 inputs and the served FIX1 assets. The stage history records execution failures, reruns, and reused evidence. Full-system, production, physical-device, and comprehensive accessibility verification remain open as applicable. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 
 #### Frontend
 
@@ -6466,7 +6542,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest verified source checkpoint on `main` is R7-D at `79b2dc293cb3338a624af57ce7fddae9c1c376a2`. Before this handoff edit, HEAD and local `origin/main` matched, the tracked tree and index were clean, and `.vscode/settings.json` remained untracked. The owner verified the commit and push. Deployment remains unverified for this checkpoint. [R7-D checkpoint record](#1267-r7-d--teacher-question-bank-integration-reconstruction)
+The latest verified source checkpoint on `main` is R7-E at `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778`. Before this handoff edit, HEAD and local `origin/main` matched, the tracked tree and index were clean, and `.vscode/settings.json` remained untracked. The owner terminal evidence records the successful implementation commit and push. Production deployment and workflow verification remain pending for this checkpoint. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -6616,7 +6692,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The R7-D implementation is secured and the handoff is ready for owner review. Formal closure awaits the owner-controlled documentation commit and push. [R7-D checkpoint record](#1267-r7-d--teacher-question-bank-integration-reconstruction)
+R7-E implementation is secured and this handoff is ready for owner review. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -6626,7 +6702,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Complete the owner-controlled R7-D documentation checkpoint. R7-E AI Generation Integration Reconstruction is the next proposed task after formal closure and separate authorization. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Review this R7-E handoff for the owner-controlled documentation checkpoint. Teacher Assign Students and assignment management is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner approval. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6671,7 +6747,7 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 
 ### 22.6 Which commands must be executed now?
 
-Confirm the R7-D implementation SHA and review this handoff diff for the owner-controlled documentation checkpoint. [R7-D implementation evidence](#1267-r7-d--teacher-question-bank-integration-reconstruction) · [R7-E authorization boundary](#141-current-phase-2-status-and-next-task)
+Confirm the R7-E implementation SHA and review this handoff diff before the owner-controlled documentation checkpoint. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 ```cmd
 cd /d C:\Users\ADMIN\Projects\SkillTrack
@@ -6770,7 +6846,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.67, 14.1, and 18. Sections 12.57–12.66 preserve recovery, provider policy, and completed R1–R7-C. Verify the owner-controlled R7-D documentation checkpoint and explicit R7-E authorization before beginning the next implementation. The prompt below preserves earlier implementation evidence and its original checkpoint assumptions.
+For a new session, begin with Sections 12.68, 14.1, 18, and 22. Sections 12.57–12.67 preserve recovery, provider policy, and completed R1–R7-D. Verify the repository, the owner-controlled R7-E documentation checkpoint, and separate owner authorization before beginning a new implementation. The prompt below preserves earlier evidence and its original checkpoint assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -7118,7 +7194,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-The secured R7-D source checkpoint is `79b2dc293cb3338a624af57ce7fddae9c1c376a2`. The owner accepted the UI and pushed the independently cleared implementation. R7-D documentation closure is pending. Sections 12.57–12.66 preserve recovery, provider policy, and R1–R7-C. [R7-D evidence and outstanding QA](#1267-r7-d--teacher-question-bank-integration-reconstruction) · [Roadmap and R7-E scope](#141-current-phase-2-status-and-next-task)
+The secured R7-E checkpoint is `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778`. The owner accepted the dialog and pushed the independently cleared implementation. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -7206,7 +7282,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Complete the owner-controlled R7-D documentation checkpoint. **R7-E — AI Generation Integration Reconstruction** is proposed under §14.1 after R7-D closure and separate authorization. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
+Review the R7-E handoff for the owner's documentation checkpoint. Teacher Assign Students and assignment management is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner approval. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -7316,7 +7392,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Then review the R7-D documentation diff for the owner-controlled checkpoint. R7-E awaits formal R7-D closure and separate authorization. Reopen the committed assessment-removal or assessment-deletion milestones only for a confirmed defect.
+Then review the R7-E documentation diff for the owner-controlled checkpoint. Any later interface checkpoint needs separate owner authorization. Reopen the committed assessment-removal or assessment-deletion milestones only for a confirmed defect.
 
 ### Critical rules
 
