@@ -91,7 +91,9 @@ type PendingOperation =
   | "remove-choice"
   | "position-repair";
 
-type BankWrite = { phase: "inserting" | "reconciling" | "unverified"; receiptId?: number };
+type BankWrite =
+  | { phase: "inserting"; beforeIds: ReadonlySet<number>; receiptId?: undefined }
+  | { phase: "reconciling" | "unverified"; receiptId?: number; verificationFailed?: boolean };
 type UnconfirmedCreation = {
   beforeIds: ReadonlySet<number>;
   submitted: Omit<QuestionInput, "position">;
@@ -672,7 +674,11 @@ export function AssessmentQuestionAuthoring({
 
   function startBankInsert() {
     if (bankWriteRef.current || pendingRef.current || manualAddBlocked || isPublishing) return false;
-    updateBankWrite({ phase: "inserting" });
+    const saved = currentSavedStructure().draft;
+    if (!saved || saved.id !== assessment.id || saved.created_by !== assessment.created_by ||
+        saved.status !== "DRAFT" || saved.curriculum_subject?.id !== assessment.curriculum_subject?.id) return false;
+    updateBankWrite({ phase: "inserting", beforeIds: new Set(saved.questions.map(({ id }) => id)) });
+    setSuccessMessage(null);
     return true;
   }
 
@@ -689,7 +695,7 @@ export function AssessmentQuestionAuthoring({
       const latest = await safelyLoadLatestAssessment(controller, true);
       if (!requestIsCurrent(controller)) return;
       if (!latest || (receiptId !== undefined && !latest.questions.some((question) => question.id === receiptId))) {
-        updateBankWrite({ phase: "unverified", receiptId });
+        updateBankWrite({ phase: "unverified", receiptId, verificationFailed: true });
         return;
       }
       updateBankWrite(null);
@@ -702,7 +708,13 @@ export function AssessmentQuestionAuthoring({
   }
 
   function acceptBankReceipt(question: QuestionRecord) {
-    if (!mountedRef.current || bankWriteRef.current?.phase !== "inserting") return;
+    const operation = bankWriteRef.current;
+    if (!mountedRef.current || operation?.phase !== "inserting") return;
+    // An authoritative read can confirm the draft without confirming this copy.
+    if (operation.beforeIds.has(question.id)) {
+      settleBankFailure(true);
+      return;
+    }
     if (reloadAssessment) {
       void reconcileBankWrite(question.id);
       return;
@@ -1779,9 +1791,13 @@ export function AssessmentQuestionAuthoring({
 
   const bankFeedback = bankWrite ? (
     <div className="mt-3 space-y-2 text-sm text-muted-foreground">
-      <p role="status">{bankWrite.phase === "unverified"
-        ? "The Question Bank insertion could not be verified. Reload the saved draft before adding questions, checking readiness, or publishing."
-        : "Wait for the Question Bank insertion and saved draft verification before checking readiness or publishing."}</p>
+      <p role="status">{bankWrite.phase === "inserting"
+        ? "Copying the selected Question Bank item. Readiness and publishing are on hold."
+        : bankWrite.phase === "reconciling"
+          ? bankWrite.receiptId !== undefined ? "Copy received. Checking the saved draft for the new question." : "Checking the saved draft for the result of the insertion."
+          : bankWrite.verificationFailed
+            ? "The latest saved draft could not be verified. Reload the saved draft before adding questions, checking readiness, or publishing."
+            : "The Question Bank insertion could not be verified. Reload the saved draft before adding questions, checking readiness, or publishing."}</p>
       {bankWrite.phase === "unverified" ? (
         <Button type="button" variant="outline" className="min-h-11" onClick={() => void reconcileBankWrite()}>
           Reload latest draft

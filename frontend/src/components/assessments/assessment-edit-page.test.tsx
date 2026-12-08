@@ -488,6 +488,103 @@ beforeEach(() => {
   mockLoadSkills.mockResolvedValue({ ok: true, status: 200, data: [] });
 });
 
+describe("AssessmentEditPage Question Bank receipts", () => {
+  const bankItem = {
+    id: 611, curriculum_subject: { ...activeOffering, grade_level: { ...activeOffering.grade_level, position: 7 } },
+    question_type: "MCQ", difficulty: "medium", prompt: "Synthetic eligible Bank question", points: 2,
+    skills: [compatibleSkill], created_at: "2026-12-01T08:00:00Z", updated_at: "2026-12-01T08:00:00Z",
+  };
+  const original = { ...baseAssessment, curriculum_subject: activeOffering, questions: [savedQuestion], total_points: 1 };
+  const ok = (data: AssessmentDetail) => ({ ok: true as const, status: 200, data });
+
+  async function dispatchCopy(receipt: Promise<Response>) {
+    integration.realAuthoring = true;
+    directSection("questions");
+    const copy = vi.fn(() => receipt);
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.startsWith("/api/assessments/question-bank?")) {
+        return Response.json({ items: [bankItem], page: 1, page_size: 50, total: 1 });
+      }
+      if (path === "/api/assessments/1/questions/from-bank") {
+        expect(init?.method).toBe("POST");
+        expect(JSON.parse(String(init?.body))).toEqual({ bank_item_id: bankItem.id });
+        return copy();
+      }
+      return Response.json({ detail: "Unneeded synthetic endpoint" }, { status: 404 });
+    }));
+    render(<AssessmentEditPage assessmentId="1" created={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add questions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add from Question Bank" }));
+    fireEvent.click(await screen.findByRole("radio", { name: bankItem.prompt }));
+    fireEvent.click(screen.getByRole("button", { name: "Add selected question" }));
+    expect(copy).toHaveBeenCalledTimes(1);
+    return copy;
+  }
+
+  it("keeps a parseable receipt for a pre-dispatch ID unconfirmed across read-only recovery", async () => {
+    mockLoadAssessment.mockResolvedValueOnce(ok(original))
+      .mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValue(ok(original));
+    mockUpdate.mockResolvedValueOnce({ ok: false, status: 503, fieldErrors: {} });
+    try {
+      const copy = await dispatchCopy(Promise.resolve(Response.json({ ...savedQuestion, prompt: "Contradictory overwrite" }, { status: 201 })));
+      expect(await screen.findByText(/insertion could not be verified/)).toBeVisible();
+      expect(mockLoadAssessment).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Question added from Question Bank.")).not.toBeInTheDocument();
+      expect(screen.queryByText("Contradictory overwrite")).not.toBeInTheDocument();
+      await switchEditorPage("Review and publish");
+      expect(screen.getByRole("button", { name: "Check readiness" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Publish assessment" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Reload latest draft" }));
+      expect(await screen.findByText(/latest saved draft could not be verified/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Publish assessment" })).toBeDisabled();
+      await switchEditorPage("Details and settings");
+      fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Unconfirmed metadata" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save details" }));
+      await screen.findByText(/could not confirm the save/i);
+      await switchEditorPage("Review and publish");
+      fireEvent.click(screen.getByRole("button", { name: "Reload latest draft" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Reload latest draft" })).not.toBeInTheDocument());
+      expect(screen.getByRole("button", { name: "Publish assessment" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Check saved draft" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Publish assessment" })).toBeEnabled());
+      await switchEditorPage("Questions");
+      expect(screen.getByRole("heading", { name: savedQuestion.prompt })).toBeVisible();
+      expect(screen.queryByText("Question added from Question Bank.")).not.toBeInTheDocument();
+      expect(copy).toHaveBeenCalledTimes(1);
+      expect(mockLoadAssessment).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("accepts a new assessment ID already seen in a post-dispatch read, even when it equals the Bank ID", async () => {
+    const added = { ...savedQuestion, id: bankItem.id, position: 2, prompt: bankItem.prompt, points: bankItem.points };
+    const reconciled = { ...original, questions: [savedQuestion, added], total_points: 3 };
+    mockLoadAssessment.mockResolvedValueOnce(ok(original)).mockResolvedValue(ok(reconciled));
+    const receipt = deferred<Response>();
+    try {
+      const copy = await dispatchCopy(receipt.promise);
+      await act(async () => { expect(await integration.refreshBatch?.(1)).toEqual(reconciled.questions); });
+      await act(async () => receipt.resolve(Response.json(added, { status: 201 })));
+      expect(await screen.findByText("Question added from Question Bank.")).toBeVisible();
+      expect(screen.getByText("2 questions · 3 points")).toBeVisible();
+      expect(screen.getAllByRole("button", { name: /Question 2.*Synthetic eligible Bank question/ })).toHaveLength(1);
+      expect(copy).toHaveBeenCalledTimes(1);
+      copy.mockResolvedValueOnce(Response.json(added, { status: 201 }));
+      fireEvent.click(screen.getByRole("button", { name: "Add questions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add from Question Bank" }));
+      fireEvent.click(await screen.findByRole("radio", { name: bankItem.prompt }));
+      fireEvent.click(screen.getByRole("button", { name: "Add selected question" }));
+      expect(await screen.findByText(/insertion could not be verified/)).toBeVisible();
+      expect(screen.queryByText("Question added from Question Bank.")).not.toBeInTheDocument();
+      expect(screen.getByText("2 questions · 3 points")).toBeVisible();
+      expect(copy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("AssessmentEditPage curriculum context", () => {
   it("retries a recoverable background refresh without remounting the editor", async () => {
     directSection("questions");
