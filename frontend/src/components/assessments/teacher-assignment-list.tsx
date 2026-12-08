@@ -1,303 +1,226 @@
 "use client";
 
-import {
-  CalendarClock,
-  LoaderCircle,
-  Lock,
-  RotateCcw,
-  UserX,
-} from "lucide-react";
-
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { ClipboardList, Ellipsis, RotateCcw, UserX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import type { TeacherAssignmentListItem } from "@/lib/assessments/types";
-import type { AssignmentOverrides } from "@/lib/assessments/types";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import type { AssessmentStatus, AssignmentOverrides, TeacherAssignmentListItem } from "@/lib/assessments/types";
 import { AssignmentOverridesForm } from "./assignment-overrides-form";
 
-function formatLocalDateTime(value: string): string {
+type Row = TeacherAssignmentListItem;
+
+function formatTime(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return "Date unavailable";
-  return new Intl.DateTimeFormat("en", {
-    dateStyle: "medium",
-    timeStyle: "short",
+  return new Intl.DateTimeFormat(undefined, {
+    year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
   }).format(date);
 }
 
-function studentDisplayName(assignment: TeacherAssignmentListItem): string {
-  const fullName = [
-    assignment.student_first_name.trim(),
-    assignment.student_last_name.trim(),
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return fullName || assignment.student_username;
+function ScheduleTime({ value, unset }: { value: string | null; unset: string }) {
+  return value ? <time dateTime={value}>{formatTime(value)}</time> : <>{unset}</>;
 }
 
-function retakeStatusLabel(assignment: TeacherAssignmentListItem): string {
-  if (assignment.current_attempt_status === "ACTIVE") {
-    return "Retake in progress";
-  }
-  if (assignment.current_attempt_status === "EXPIRED") {
-    return "Retake expired";
-  }
-  if (assignment.current_attempt_status === "CANCELLED") {
-    return "Retake closed";
-  }
+function studentName(row: Row) {
+  return [row.student_first_name.trim(), row.student_last_name.trim()].filter(Boolean).join(" ") || row.student_username;
+}
+
+function retakeLabel(row: Row) {
+  if (row.current_attempt_status === "ACTIVE") return "Retake in progress";
+  if (row.current_attempt_status === "EXPIRED") return "Retake expired";
+  if (row.current_attempt_status === "CANCELLED") return "Retake closed";
   return "Retake ready";
 }
 
-function retakeStatusDescription(
-  assignment: TeacherAssignmentListItem,
-): string {
-  if (assignment.current_attempt_status === "ACTIVE") {
-    return "The retake is in progress.";
-  }
-  if (assignment.current_attempt_status === "EXPIRED") {
-    return "The retake has expired.";
-  }
-  if (assignment.current_attempt_status === "CANCELLED") {
-    return "The retake is no longer available.";
-  }
-  return "The retake is ready for the student.";
+function accessLabel(row: Row, status: AssessmentStatus | null | undefined, now: number) {
+  if (status === "CLOSED" || status === "ARCHIVED") return status === "CLOSED" ? "Assessment closed" : "Assessment archived";
+  if (status !== "PUBLISHED") return "Access status unavailable";
+  if (row.available_from && Date.parse(row.available_from) > now) return "Scheduled";
+  if (row.due_at && Date.parse(row.due_at) <= now) return "Deadline passed";
+  return row.due_at ? "Within schedule" : "No deadline";
 }
 
-interface TeacherAssignmentListProps {
-  onSaveOverrides?: (assignment: TeacherAssignmentListItem, value: AssignmentOverrides) => Promise<boolean>;
-  assignments: TeacherAssignmentListItem[];
+interface Props {
+  assignments: Row[];
+  assessmentStatus?: AssessmentStatus | null;
+  durationMinutes?: number | null;
   pendingUnassignId: number | null;
   pendingRetakeId: number | null;
   retakeConfirmationId: number | null;
   controlsDisabled: boolean;
   assignmentAllowed: boolean;
-  onUnassign: (assignment: TeacherAssignmentListItem) => void;
-  onRequestRetake: (assignment: TeacherAssignmentListItem) => void;
-  onConfirmRetake: (assignment: TeacherAssignmentListItem) => void;
+  onUnassign: (row: Row) => void | Promise<boolean>;
+  onRequestRetake: (row: Row) => void;
+  onConfirmRetake: (row: Row) => void;
   onCancelRetake: () => void;
+  exceptionTarget?: number | null;
+  exceptionFeedback?: ReactNode;
+  exceptionPending?: boolean;
+  onSaveOverrides?: (row: Row, value: Partial<AssignmentOverrides>) => Promise<boolean>;
 }
 
-export function TeacherAssignmentList({
-  onSaveOverrides,
-  assignments,
-  pendingUnassignId,
-  pendingRetakeId,
-  retakeConfirmationId,
-  controlsDisabled,
-  assignmentAllowed,
-  onUnassign,
-  onRequestRetake,
-  onConfirmRetake,
-  onCancelRetake,
-}: TeacherAssignmentListProps) {
-  if (assignments.length === 0) {
-    return (
-      <section className="rounded-2xl border border-dashed border-sky-300 bg-card px-6 py-12 text-center dark:border-sky-800/60">
-        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
-          <UserX aria-hidden="true" className="size-6" />
-        </span>
-        <h2 className="mt-5 text-xl font-semibold text-foreground sm:text-2xl">
-          No students assigned yet.
-        </h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-          {assignmentAllowed
-            ? "Assign an active student below to give them access to this assessment."
-            : "No students are currently assigned to this assessment."}
-        </p>
-      </section>
-    );
-  }
-
+export function TeacherAssignmentList(props: Props) {
+  const { assignments, assignmentAllowed, assessmentStatus } = props;
+  const [observedAt, setObservedAt] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setObservedAt(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   return (
-    <section aria-labelledby="assigned-students-heading">
-      <div className="flex items-end justify-between gap-4">
-        <h2
-          id="assigned-students-heading"
-          className="text-xl font-semibold text-foreground"
-        >
-          Assigned students
+    <section aria-labelledby="assigned-students-heading" className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+        <h2 id="assigned-students-heading" className="flex items-center gap-2 text-base font-semibold sm:text-lg">
+          <ClipboardList aria-hidden="true" className="size-4 text-primary" />Assigned students
         </h2>
-        <p className="text-sm text-muted-foreground">
-          {assignments.length}{" "}
-          {assignments.length === 1 ? "student" : "students"}
-        </p>
+        <p className="text-sm tabular-nums text-muted-foreground">{assignments.length} {assignments.length === 1 ? "assignment" : "assignments"}</p>
       </div>
-      <div className="mt-4 space-y-3">
-        {assignments.map((assignment) => {
-          const pending = pendingUnassignId === assignment.id;
-          const retakePending = pendingRetakeId === assignment.id;
-          const confirmingRetake = retakeConfirmationId === assignment.id;
-          return (
-            <Card
-              key={assignment.id}
-              className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] ring-0 dark:border-sky-900/40 dark:shadow-none"
-            >
-              <CardContent className="p-5 sm:p-6">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {assignment.is_submitted ? (
-                        <Badge
-                          data-assignment-status="SUBMITTED"
-                          variant="outline"
-                          className="border-emerald-200 bg-emerald-50 font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
-                        >
-                          <Lock aria-hidden="true" className="size-3" />
-                          Submitted - locked
-                        </Badge>
-                      ) : assignment.current_attempt_number === 2 ? (
-                        <Badge
-                          data-assignment-status={assignment.current_attempt_status}
-                          variant="outline"
-                          className="border-sky-200 bg-sky-50 font-semibold text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-200"
-                        >
-                          <RotateCcw aria-hidden="true" className="size-3" />
-                          {retakeStatusLabel(assignment)}
-                        </Badge>
-                      ) : (
-                        <Badge
-                          data-assignment-status="NOT_SUBMITTED"
-                          variant="outline"
-                          className="border-border bg-muted font-semibold text-muted-foreground"
-                        >
-                          Not submitted
-                        </Badge>
-                      )}
-                    </div>
-                    <h3 className="mt-2 break-words text-lg font-semibold tracking-tight text-foreground">
-                      {studentDisplayName(assignment)}
-                    </h3>
-                    <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                      <CalendarClock aria-hidden="true" className="size-4" />
-                      Assigned {formatLocalDateTime(assignment.assigned_at)}
-                    </p>
-                    {assignment.available_from || assignment.due_at ? (
-                      <dl className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
-                        {assignment.available_from ? (
-                          <div className="min-w-0">
-                            <dt className="font-medium text-foreground">Opens</dt>
-                            <dd className="mt-0.5 break-words">
-                              <time dateTime={assignment.available_from}>
-                                {formatLocalDateTime(assignment.available_from)}
-                              </time>
-                            </dd>
-                          </div>
-                        ) : null}
-                        {assignment.due_at ? (
-                          <div className="min-w-0">
-                            <dt className="font-medium text-foreground">
-                              Deadline
-                            </dt>
-                            <dd className="mt-0.5 break-words">
-                              <time dateTime={assignment.due_at}>
-                                {formatLocalDateTime(assignment.due_at)}
-                              </time>
-                            </dd>
-                          </div>
-                        ) : null}
-                      </dl>
-                    ) : null}
-                  </div>
-                  <div className="w-full shrink-0 sm:w-auto">
-                    {assignment.can_grant_retake ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={controlsDisabled}
-                        aria-label={`Grant retake to ${studentDisplayName(assignment)}`}
-                        onClick={() => onRequestRetake(assignment)}
-                        className="h-11 w-full rounded-xl border-sky-200 bg-white px-4 text-sky-800 hover:bg-sky-50 hover:text-sky-900 sm:w-auto dark:border-sky-900/50 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
-                      >
-                        <RotateCcw aria-hidden="true" className="size-4" />
-                        Grant retake
-                      </Button>
-                    ) : assignment.has_submission_history ? (
-                      <p className="text-sm text-muted-foreground">
-                        {assignment.current_attempt_number === 2 &&
-                        !assignment.is_submitted
-                          ? retakeStatusDescription(assignment)
-                          : "This assignment cannot be removed because the student has already submitted the assessment."}
-                      </p>
-                    ) : !assignmentAllowed ? (
-                      <p className="text-sm text-muted-foreground">
-                        This assignment is preserved while assignment management
-                        is read-only.
-                      </p>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={controlsDisabled}
-                        aria-label={`Unassign ${studentDisplayName(assignment)}`}
-                        onClick={() => onUnassign(assignment)}
-                        className="h-11 w-full rounded-xl border-red-200 bg-white px-4 text-red-800 hover:bg-red-50 hover:text-red-900 sm:w-auto dark:border-red-900/50 dark:bg-card dark:text-red-300 dark:hover:bg-red-950/40 dark:hover:text-red-200"
-                      >
-                        {pending ? (
-                          <LoaderCircle
-                            aria-hidden="true"
-                            className="size-4 animate-spin"
-                          />
-                        ) : (
-                          <UserX aria-hidden="true" className="size-4" />
-                        )}
-                        {pending ? "Unassigning..." : "Unassign"}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-                {confirmingRetake ? (
-                  <div
-                    role="group"
-                    aria-labelledby={`confirm-retake-${assignment.id}`}
-                    className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-                  >
-                    <h4
-                      id={`confirm-retake-${assignment.id}`}
-                      className="font-semibold"
-                    >
-                      Grant one final retake?
-                    </h4>
-                    <p className="mt-1 text-sm leading-6">
-                      {studentDisplayName(assignment)} will receive Attempt 2.
-                      This cannot be revoked.
-                    </p>
-                    <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={controlsDisabled}
-                        onClick={onCancelRetake}
-                        className="h-11 rounded-xl"
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={controlsDisabled}
-                        onClick={() => onConfirmRetake(assignment)}
-                        className="h-11 rounded-xl bg-sky-700 text-white hover:bg-sky-800 dark:bg-sky-600 dark:hover:bg-sky-500"
-                      >
-                        {retakePending ? (
-                          <LoaderCircle
-                            aria-hidden="true"
-                            className="size-4 animate-spin"
-                          />
-                        ) : (
-                          <RotateCcw aria-hidden="true" className="size-4" />
-                        )}
-                        {retakePending ? "Granting retake..." : "Confirm retake"}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-                {onSaveOverrides ? <AssignmentOverridesForm
-                  key={JSON.stringify(assignment.overrides)} value={assignment.overrides}
-                  disabled={controlsDisabled || !assignmentAllowed}
-                  onSave={(value) => onSaveOverrides(assignment, value)} /> : null}
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+      {assignments.length === 0 ? <div className="border-t border-border px-4 py-9 text-center">
+        <h3 className="font-semibold">No students assigned yet.</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{assignmentAllowed ? "Use Assign Students to give a class or student access."
+          : "No saved assignments are available for this assessment."}</p>
+      </div> : <>
+        <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.85fr)_13.25rem] gap-4 border-y border-border bg-muted/40 px-5 py-2 text-xs font-semibold text-muted-foreground xl:grid">
+          <span>Recipient</span><span>Schedule</span><span>Access window</span><span className="min-w-24 text-right">Actions</span>
+        </div>
+        <ul className="divide-y divide-border max-xl:border-t max-xl:border-border">
+          {assignments.map((row) => <li key={row.id} className="min-w-0 px-4 py-4 sm:px-5">
+            <AssignmentRow row={row} props={props} access={accessLabel(row, assessmentStatus, observedAt)} />
+          </li>)}
+        </ul>
+      </>}
     </section>
   );
+}
+
+function AssignmentRow({ row, props, access }: { row: Row; props: Props; access: string }) {
+  const { assignmentAllowed, controlsDisabled, durationMinutes, onSaveOverrides } = props;
+  const name = studentName(row);
+  const [details, setDetails] = useState(false);
+  const [unassignOpen, setUnassignOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const removalPending = useRef(false);
+  const removalOpen = useRef(false);
+  const allowRemove = assignmentAllowed && !row.has_submission_history && !row.is_submitted;
+  const allowRetake = assignmentAllowed && row.can_grant_retake;
+  const ownException = props.exceptionTarget === row.id;
+  const exceptionPending = ownException && props.exceptionPending;
+  const late = row.allow_late_submissions === undefined ? "Late policy unavailable" :
+    row.allow_late_submissions ? "Late submissions allowed" : "Late submissions disabled";
+
+  function changeRemoval(next: boolean) {
+    if (removalPending.current) return;
+    removalOpen.current = next;
+    setUnassignOpen(next);
+  }
+
+  async function confirmRemoval() {
+    if (!allowRemove || controlsDisabled || !removalOpen.current || removalPending.current) return;
+    removalPending.current = true;
+    setConfirming(true);
+    try {
+      await props.onUnassign(row);
+    } finally {
+      removalPending.current = false;
+      setConfirming(false);
+      changeRemoval(false);
+    }
+  }
+
+  return <>
+    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.85fr)_13.25rem] xl:items-start xl:gap-4">
+      <div className="min-w-0">
+        <h3 className="font-semibold [overflow-wrap:anywhere]">{name}</h3>
+        {name !== row.student_username ? <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.student_username}</p> : null}
+        <Badge variant="outline" data-assignment-status={row.is_submitted ? "SUBMITTED" :
+          row.current_attempt_number === 2 ? row.current_attempt_status : "NOT_SUBMITTED"} className="mt-2 bg-muted/50">
+          {row.is_submitted ? "Submitted - locked" : row.current_attempt_number === 2 ? retakeLabel(row) : "Not submitted"}
+        </Badge>
+      </div>
+      <dl className="grid min-w-0 gap-1 text-sm">
+        <div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground">Opens</dt>
+          <dd><ScheduleTime value={row.available_from} unset="No opening time" /></dd></div>
+        <div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground">Deadline</dt>
+          <dd><ScheduleTime value={row.due_at} unset="No deadline" />{row.overrides?.due_at_override ? <span className="ml-1 text-xs text-primary">Individual override</span> : null}</dd></div>
+      </dl>
+      <div className="min-w-0 text-sm">
+        <p className="font-medium">{access}</p>
+        <p className="text-muted-foreground">{late}</p>
+      </div>
+      <div className="flex flex-wrap gap-2 xl:justify-end">
+        <Dialog open={details} onOpenChange={(next) => { if (!exceptionPending) setDetails(next); }}>
+          <DialogTrigger render={<Button variant="outline" size="sm" aria-label={"Assignment details for " + name} />}>
+            <Ellipsis aria-hidden="true" />Details
+          </DialogTrigger>
+          <DialogContent className="flex max-w-lg flex-col" closeDisabled={!!exceptionPending}>
+            <DialogHeader><DialogTitle>Assignment details</DialogTitle>
+              <DialogDescription>{name} · Assignment #{row.id}</DialogDescription></DialogHeader>
+            <DialogBody className="space-y-4">
+              {ownException ? props.exceptionFeedback : null}
+              <dl className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
+                <div><dt className="text-muted-foreground">Assigned</dt><dd><ScheduleTime value={row.assigned_at} unset="Unavailable" /></dd></div>
+                <div><dt className="text-muted-foreground">Opens</dt><dd><ScheduleTime value={row.available_from} unset="No opening time" /></dd></div>
+                <div><dt className="text-muted-foreground">Effective deadline</dt><dd><ScheduleTime value={row.due_at} unset="No deadline" />
+                  <span className="block text-xs text-muted-foreground">{row.overrides?.due_at_override
+                    ? "Individual override · original deadline unavailable" : row.overrides ? "Saved assignment schedule" : "Schedule provenance unavailable"}</span>
+                </dd></div>
+                <div><dt className="text-muted-foreground">Late access</dt><dd>{late}</dd></div>
+                <div><dt className="text-muted-foreground">Effective time limit</dt>
+                  <dd>{row.overrides?.duration_minutes_override != null ? row.overrides.duration_minutes_override + " min · individual override"
+                    : !row.overrides || durationMinutes === undefined ? "Unavailable"
+                    : durationMinutes === null ? "Untimed · assessment default" : durationMinutes + " min · assessment default"}</dd></div>
+                <div><dt className="text-muted-foreground">Effective attempt policy</dt>
+                  <dd>{row.overrides?.attempt_limit_override === 1 ? "1 attempt · individual override"
+                    : row.overrides ? "Up to 2 · second attempt requires a Teacher grant" + (row.overrides.attempt_limit_override ? " · individual override" : "")
+                    : "Unavailable"}</dd></div>
+                <div><dt className="text-muted-foreground">Current attempt</dt>
+                  <dd>Attempt {row.current_attempt_number} · {row.current_attempt_status.toLowerCase()}</dd></div>
+              </dl>
+              <p className="text-muted-foreground">Class source and original roster snapshot are unavailable in this saved record.</p>
+              {row.has_submission_history ? <p className="text-muted-foreground">This assignment cannot be removed because the student has already submitted the assessment.</p> : null}
+              {assignmentAllowed && onSaveOverrides && row.overrides ? <AssignmentOverridesForm
+                key={JSON.stringify(row.overrides)} value={row.overrides} embedded disabled={controlsDisabled}
+                onSave={async (value) => {
+                  const accepted = await onSaveOverrides(row, value);
+                  if (accepted) setDetails(false);
+                  return accepted;
+                }} /> : null}
+            </DialogBody>
+            <DialogFooter><Button type="button" variant="outline" disabled={!!exceptionPending} onClick={() => setDetails(false)}>Done</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
+        {allowRetake ? <Button type="button" variant="outline" size="sm" disabled={controlsDisabled}
+          aria-label={"Grant retake to " + name} onClick={() => props.onRequestRetake(row)}>
+          <RotateCcw aria-hidden="true" />Grant retake
+        </Button> : null}
+        {allowRemove ? <Dialog open={unassignOpen} onOpenChange={changeRemoval}>
+          <DialogTrigger render={<Button variant="outline" size="sm" disabled={controlsDisabled} aria-label={"Unassign " + name} />}>
+            <UserX aria-hidden="true" />Unassign
+          </DialogTrigger>
+          <DialogContent className="flex flex-col" closeDisabled={confirming}>
+            <DialogHeader><DialogTitle>Unassign student?</DialogTitle>
+              <DialogDescription>{name} will lose access through assignment #{row.id}.</DialogDescription></DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={confirming} onClick={() => changeRemoval(false)}>Cancel</Button>
+              <Button type="button" variant="destructive" disabled={confirming || controlsDisabled} onClick={() => void confirmRemoval()}>
+                {props.pendingUnassignId === row.id ? "Unassigning…" : "Confirm unassignment"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog> : null}
+        {!assignmentAllowed ? <p className="self-center text-xs text-muted-foreground">Read-only</p> : null}
+      </div>
+    </div>
+    {allowRetake && props.retakeConfirmationId === row.id ? <div role="group" aria-label="Confirm retake" className="mt-3 rounded-xl border border-border bg-muted/40 p-3">
+      <h4 className="font-semibold">Grant one final retake?</h4>
+      <p className="mt-1 text-sm text-muted-foreground">{name} will receive Attempt 2. This cannot be revoked.</p>
+      <div className="op-actions mt-3">
+        <Button type="button" disabled={controlsDisabled} onClick={() => props.onConfirmRetake(row)}>
+          {props.pendingRetakeId === row.id ? "Granting retake…" : "Confirm retake"}
+        </Button>
+        <Button type="button" variant="outline" disabled={controlsDisabled} onClick={props.onCancelRetake}>Cancel</Button>
+      </div>
+    </div> : null}
+  </>;
 }

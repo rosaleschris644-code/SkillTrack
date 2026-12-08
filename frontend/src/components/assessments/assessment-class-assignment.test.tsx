@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ classes: vi.fn(), assignClasses: vi.fn(), assignments: vi.fn(), metadata: vi.fn(),
-  students: vi.fn(), assignStudent: vi.fn(), unassign: vi.fn(), retake: vi.fn() }));
-vi.mock("@/lib/academics/client", () => ({ loadTeacherMyClasses: (...args: unknown[]) => mocks.classes(...args) }));
-vi.mock("@/lib/accounts/client", () => ({ loadStudentPicker: (...args: unknown[]) => mocks.students(...args) }));
+  roster: vi.fn(), assignStudent: vi.fn(), unassign: vi.fn(), retake: vi.fn() }));
+vi.mock("@/lib/academics/client", () => ({
+  loadTeacherMyClasses: (...args: unknown[]) => mocks.classes(...args),
+  loadTeacherClassRoster: (...args: unknown[]) => mocks.roster(...args),
+}));
 vi.mock("@/lib/assessments/client", async (original) => ({ ...await original<typeof import("@/lib/assessments/client")>(),
   assignClassesToAssessment: (...args: unknown[]) => mocks.assignClasses(...args), loadTeacherAssignments: (...args: unknown[]) => mocks.assignments(...args),
   loadAssignableAssessments: (...args: unknown[]) => mocks.metadata(...args), assignStudentToAssessment: (...args: unknown[]) => mocks.assignStudent(...args),
@@ -31,6 +33,13 @@ function form(props: Partial<React.ComponentProps<typeof AssignClassesForm>> = {
   return { ...view, onAssign };
 }
 async function selectRizal() { fireEvent.click(await screen.findByRole("checkbox", { name: /^(?!Allow Late Submissions).*Rizal/ })); }
+async function openClasses() {
+  fireEvent.click(await screen.findByRole("button", { name: "Assign Students" }));
+  await selectRizal();
+}
+function customize(name = "Rizal") {
+  fireEvent.click(screen.getByRole("button", { name: "Customize schedule for " + name }));
+}
 function prepare() { fireEvent.click(screen.getByRole("button", { name: "Assign selected classes" })); }
 function confirm() { fireEvent.click(screen.getByRole("button", { name: "Confirm class assignment" })); }
 beforeEach(() => {
@@ -38,7 +47,8 @@ beforeEach(() => {
   mocks.classes.mockResolvedValue(page());
   mocks.assignments.mockResolvedValue({ ok: true, status: 200, data: [assignment] });
   mocks.metadata.mockResolvedValue({ ok: true, status: 200, data: [{ id: 7, title: "Published quiz", subject: "Mathematics", assigned_student_count: 1 }] });
-  mocks.students.mockResolvedValue({ ok: true, status: 200, data: [{ id: 32, username: "student-two", first_name: "Student", last_name: "Two" }] });
+  mocks.roster.mockResolvedValue({ ok: true, status: 200, data: { page: 1, page_size: 25, total: 1,
+    teaching_class: item(), results: [{ id: 32, username: "student-two", first_name: "Student", last_name: "Two" }] } });
   mocks.assignClasses.mockResolvedValue({ ok: true, status: 201, data: { assessment_id: 7, roster_reference_date: "2026-10-13", class_assignments_created: 1, student_assignments_created: 2, classes: [{ class_assignment_id: 3, teaching_class_id: 12, recipient_count: 2, available_from: null, due_at: null }] } });
   mocks.assignStudent.mockResolvedValue({ ok: true, status: 201, data: assignment });
   mocks.unassign.mockResolvedValue({ ok: true, status: 204 });
@@ -47,6 +57,7 @@ beforeEach(() => {
 describe("class selector and schedules", () => {
   it("sends late-submission opt-in only for the selected class", async () => {
     const { onAssign } = form(); await selectRizal();
+    customize();
     const checkbox = screen.getByRole("checkbox", { name: "Allow Late Submissions — Rizal" });
     expect(checkbox).not.toBeChecked();
     fireEvent.click(checkbox); prepare(); confirm();
@@ -58,6 +69,7 @@ describe("class selector and schedules", () => {
     mocks.classes.mockResolvedValueOnce(page([item()], 1, 51))
       .mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
     const { onAssign } = form(); await selectRizal();
+    customize();
     fireEvent.change(screen.getByLabelText("Deadline — Rizal (optional)"), { target: { value: "2026-10-16T09:00" } });
     prepare();
     fireEvent.click(screen.getByRole("button", { name: "Next classes" }));
@@ -75,6 +87,7 @@ describe("class selector and schedules", () => {
     mocks.classes.mockResolvedValueOnce(page([item(), item(13, "Bonifacio")]));
     const view = render(<AssignClassesForm {...props} />); await selectRizal();
     fireEvent.click(screen.getByRole("checkbox", { name: /^(?!Allow Late Submissions).*Bonifacio/ }));
+    customize();
     fireEvent.change(screen.getByLabelText("Deadline — Rizal (optional)"), { target: { value: "2026-10-16T09:00" } }); prepare();
     let resolve!: (value: ReturnType<typeof page>) => void;
     mocks.classes.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
@@ -104,6 +117,7 @@ describe("class selector and schedules", () => {
   });
   it("Cancel restores trigger focus after removal and preserves all edits", async () => {
     const { onAssign } = form(); const user = userEvent.setup(); await selectRizal();
+    customize();
     const deadline = screen.getByLabelText("Deadline — Rizal (optional)");
     fireEvent.change(deadline, { target: { value: "2026-10-16T09:00" } }); prepare();
     await user.tab(); expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -148,6 +162,22 @@ describe("class selector and schedules", () => {
     prepare(); confirm();
     expect(onAssign).toHaveBeenCalledExactlyOnceWith({ classes: [{ teaching_class_id: 1, available_from: null, due_at: null }, { teaching_class_id: 51, available_from: null, due_at: null }] });
   });
+  it.each([0, 50])("recovers an empty later bulk page with total %s and keeps the draft", async (total) => {
+    mocks.classes.mockResolvedValueOnce(page([item()], 1, 51))
+      .mockResolvedValueOnce(page([], 2, total)).mockResolvedValueOnce(page([item()]));
+    const { onAssign } = form();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Rizal/ }));
+    fireEvent.change(screen.getByLabelText("Deadline (optional)"), { target: { value: "2027-01-12T09:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next classes" }));
+    expect(await screen.findByText("No teaching classes on this page.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next classes" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Previous classes" }));
+    expect(await screen.findByRole("checkbox", { name: /Rizal/ })).toBeChecked();
+    expect(screen.getByLabelText("Deadline (optional)")).toHaveValue("2027-01-12T09:30");
+    expect(screen.queryByRole("navigation", { name: "Class selection pages" })).not.toBeInTheDocument();
+    expect(onAssign).not.toHaveBeenCalled();
+  });
+
   it("limits selection to 50 and permits deselection", async () => {
     const first = Array.from({ length: 50 }, (_, i) => item(i + 1, `Section ${i + 1}`));
     mocks.classes.mockResolvedValueOnce(page(first, 1, 51)).mockResolvedValueOnce(page([item(51, "Last section")], 2, 51));
@@ -166,8 +196,10 @@ describe("class selector and schedules", () => {
     mocks.classes.mockResolvedValue(page([item(), item(13, "Bonifacio")]));
     const { onAssign } = form(); await selectRizal();
     fireEvent.click(screen.getByRole("checkbox", { name: /^(?!Allow Late Submissions).*Bonifacio/ }));
+    customize();
     fireEvent.change(screen.getByLabelText("Opens at — Rizal (optional)"), { target: { value: "2026-10-16T09:00" } });
     fireEvent.change(screen.getByLabelText("Deadline — Rizal (optional)"), { target: { value: "2026-10-16T10:00" } });
+    customize("Bonifacio");
     fireEvent.change(screen.getByLabelText("Deadline — Bonifacio (optional)"), { target: { value: "2026-10-17T11:00" } });
     prepare(); expect(onAssign).not.toHaveBeenCalled(); confirm();
     expect(onAssign).toHaveBeenCalledExactlyOnceWith({ classes: [
@@ -175,8 +207,37 @@ describe("class selector and schedules", () => {
       { teaching_class_id: 13, available_from: null, due_at: new Date(2026, 9, 17, 11).toISOString() },
     ] });
   });
+  it("applies shared times and late access with an independent class override", async () => {
+    mocks.classes.mockResolvedValue(page([item(), item(13, "Bonifacio")]));
+    const { onAssign } = form();
+    await selectRizal();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^(?!Allow Late Submissions).*Bonifacio/ }));
+    fireEvent.change(screen.getByLabelText("Opens at (optional)"), { target: { value: "2026-10-16T09:00" } });
+    fireEvent.change(screen.getByLabelText("Deadline (optional)"), { target: { value: "2026-10-16T10:00" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Allow Late Submissions" }));
+    customize("Bonifacio");
+    fireEvent.change(screen.getByLabelText("Deadline — Bonifacio (optional)"), { target: { value: "2026-10-17T11:00" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Allow Late Submissions — Bonifacio" }));
+    prepare();
+    expect(screen.getByRole("group", { name: "Confirm class assignment" })).toHaveTextContent("Late disabled");
+    confirm();
+    expect(onAssign).toHaveBeenCalledExactlyOnceWith({ classes: [
+      { teaching_class_id: 12, available_from: new Date(2026, 9, 16, 9).toISOString(), due_at: new Date(2026, 9, 16, 10).toISOString(), allow_late_submissions: true },
+      { teaching_class_id: 13, available_from: new Date(2026, 9, 16, 9).toISOString(), due_at: new Date(2026, 9, 17, 11).toISOString() },
+    ] });
+  });
+
+  it("does not use names to infer curriculum eligibility", async () => {
+    mocks.classes.mockResolvedValue(page([item(), { ...item(13, "Same name"), subject: { id: 8, name: "Mathematics" } }]));
+    form({ curriculum: { id: 8, is_active: true, framework: { id: 1, code: "F", name: "Framework" },
+      grade_level: { id: 7, name: "Grade 7" }, subject: { id: 1, name: "Mathematics" }, course_type: null, track: null, cluster: "" } });
+    expect(await screen.findByRole("checkbox", { name: /Rizal/ })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /Same name.*Curriculum does not match/ })).toBeDisabled();
+  });
+
   it("rejects reversed schedules without replacing entered values", async () => {
     const { onAssign } = form(); await selectRizal();
+    customize();
     const opens = screen.getByLabelText("Opens at — Rizal (optional)"); const deadline = screen.getByLabelText("Deadline — Rizal (optional)");
     fireEvent.change(opens, { target: { value: "2026-10-17T09:00" } }); fireEvent.change(deadline, { target: { value: "2026-10-16T09:00" } });
     prepare(); expect(screen.getByRole("alert")).toHaveTextContent("The deadline must be after the opening time.");
@@ -185,6 +246,7 @@ describe("class selector and schedules", () => {
   });
   it("rejects a local datetime that the scheduling utility cannot represent", async () => {
     const { onAssign } = form(); await selectRizal();
+    customize();
     fireEvent.change(screen.getByLabelText("Deadline — Rizal (optional)"), { target: { value: "0099-10-16T09:00" } });
     prepare(); expect(screen.getByRole("alert")).toHaveTextContent("Enter a valid local date and time."); expect(onAssign).not.toHaveBeenCalled();
   });
@@ -202,7 +264,7 @@ describe("class selector and schedules", () => {
     screen.getByRole("button", { name: "Assign selected classes" }).focus(); await user.keyboard("{Enter}");
     expect(screen.getByRole("button", { name: "Confirm class assignment" })).toHaveFocus(); await user.keyboard("{Enter}");
     expect(onAssign).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText(`Deadline — ${name} (optional)`)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Confirm class assignment" })).toHaveTextContent(name);
   });
   it.each([401, 403, 503])("handles class-loading status %s and retry", async (status) => {
     mocks.classes.mockResolvedValueOnce({ ok: false, status }).mockResolvedValueOnce(page()); form();
@@ -232,65 +294,67 @@ describe("class selector and schedules", () => {
 });
 
 describe("multi-class integration in Manage Assignments", () => {
-  it("focuses confirmed success after completion and list refresh", async () => {
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
-    const success = await screen.findByText("1 class assigned to 2 students.");
-    await waitFor(() => expect(success).toHaveFocus());
+  it("returns focus to the assignment opener after completion and list refresh", async () => {
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
+    const opener = await screen.findByRole("button", { name: "Assign Students" });
+    expect(await screen.findByText("1 class assigned to 2 students.")).toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
     expect(mocks.assignments).toHaveBeenCalledTimes(2);
   });
   it("does not steal navigation focus after successful completion", async () => {
     let resolve!: (value: unknown) => void;
     mocks.assignClasses.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
-    const navigation = screen.getByRole("link", { name: "Back to assessments" }); navigation.focus();
-    await act(async () => resolve({ ok: true, status: 201, data: { class_assignments_created: 1, student_assignments_created: 2 } }));
-    expect(await screen.findByText("1 class assigned to 2 students.")).toBeInTheDocument(); expect(navigation).toHaveFocus();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
+    const navigation = screen.getByText("Back to assessments");
+    await act(async () => resolve({ ok: true, status: 201, data: { class_assignments_created: 1, student_assignments_created: 2, classes: [] } }));
+    expect(await screen.findByText("1 class assigned to 2 students.")).toBeInTheDocument(); expect(navigation).not.toHaveFocus();
   });
   it("recovers keyboard focus after a confirmed error and releases the shared lock", async () => {
     let resolve!: (value: unknown) => void;
     mocks.assignClasses.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
     // Native disabled controls may lose focus while the request is pending.
     screen.getByRole("button", { name: "Assigning classes..." }).blur();
-    await act(async () => resolve({ ok: false, status: 409, error: null }));
+    await act(async () => resolve({ ok: false, status: 400, error: null }));
     expect(screen.getByRole("button", { name: "Confirm class assignment" })).toHaveFocus();
     confirm(); expect(mocks.assignClasses).toHaveBeenCalledTimes(2);
   });
   it("uses confirmed counts and refreshes the teacher list", async () => {
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
     expect(await screen.findByText("1 class assigned to 2 students.")).toBeInTheDocument();
     expect(mocks.assignClasses).toHaveBeenCalledExactlyOnceWith(7, { classes: [{ teaching_class_id: 12, available_from: null, due_at: null }] }, expect.any(AbortSignal));
     await waitFor(() => expect(mocks.assignments).toHaveBeenCalledTimes(2));
   });
-  it.each([503, 404])("preserves success when the refresh fails with %s", async (status) => {
-    mocks.assignments.mockResolvedValueOnce({ ok: true, status: 200, data: [assignment] }).mockResolvedValueOnce({ ok: false, status });
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
-    expect(await screen.findByText(/Class assignment succeeded, but the visible assignment list could not be refreshed/)).toBeInTheDocument();
+  it.each([503, 404, 204])("preserves success when the refresh fails with %s", async (status) => {
+    mocks.assignments.mockResolvedValueOnce({ ok: true, status: 200, data: [assignment] }).mockResolvedValueOnce({ ok: status === 204, status });
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
+    expect(await screen.findByText(/The change was confirmed, but the saved view could not be verified/)).toBeInTheDocument();
     expect(screen.getByText("1 class assigned to 2 students.")).toBeInTheDocument(); expect(screen.getByText("Student One")).toBeInTheDocument();
   });
   it("preserves schedules after an atomic conflict", async () => {
     mocks.assignClasses.mockResolvedValue({ ok: false, status: 409, error: { code: "class_assignment.conflict", detail: "Assignment conflicts with existing records or changed eligibility. Refresh and try again." } });
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses();
+    customize();
     const deadline = screen.getByLabelText("Deadline — Rizal (optional)"); fireEvent.change(deadline, { target: { value: "2026-10-16T09:00" } }); prepare(); confirm();
     expect(await screen.findByText(/No classes were assigned/)).toBeInTheDocument(); expect(deadline).toHaveValue("2026-10-16T09:00");
-    expect(mocks.assignments).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.assignments).toHaveBeenCalledTimes(2));
   });
   it("does not claim atomic failure when the response is unavailable", async () => {
     mocks.assignClasses.mockResolvedValue({ ok: false, status: 503, error: null });
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
-    expect(await screen.findByText(/We could not confirm class assignment/)).toBeInTheDocument();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
+    expect(await screen.findByText(/The server outcome could not be confirmed/)).toBeInTheDocument();
     expect(screen.queryByText(/No classes were assigned/)).not.toBeInTheDocument();
   });
   it.each([400, 401, 403, 404])("handles a rejected mutation with status %s without clearing selection", async (status) => {
     mocks.assignClasses.mockResolvedValue({ ok: false, status, error: null });
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
     expect(await screen.findByText(/No classes were assigned/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /^(?!Allow Late Submissions).*Rizal/ })).toBeChecked();
-    expect(mocks.assignments).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.assignments).toHaveBeenCalledTimes(status === 404 ? 2 : 1));
   });
   it("switches to read-only only after a confirmed not-published rejection", async () => {
     mocks.assignClasses.mockResolvedValue({ ok: false, status: 409, error: { code: "class_assignment.assessment_not_published", detail: "Select a published assessment." } });
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
     expect(await screen.findByText(/Assignment management is read-only/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
@@ -299,29 +363,44 @@ describe("multi-class integration in Manage Assignments", () => {
     mocks[action].mockImplementation(() => new Promise((done) => { resolve = done; }));
     if (action === "retake") mocks.assignments.mockResolvedValue({ ok: true, status: 200, data: [{ ...assignment,
       is_submitted: true, has_submission_history: true, current_attempt_status: "SUBMITTED", can_grant_retake: true }] });
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare();
-    if (action === "unassign") fireEvent.click(screen.getByRole("button", { name: "Unassign Student One" }));
-    else { fireEvent.click(screen.getByRole("button", { name: "Grant retake to Student One" })); fireEvent.click(screen.getByRole("button", { name: "Confirm retake" })); }
-    expect(screen.getByRole("button", { name: "Confirm class assignment" })).toBeDisabled();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />);
+    if (action === "unassign") {
+      fireEvent.click(await screen.findByRole("button", { name: "Unassign Student One" }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm unassignment" }));
+    } else {
+      fireEvent.click(await screen.findByRole("button", { name: "Grant retake to Student One" }));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm retake" }));
+    }
+    const opener = screen.getByText("Assign Students").closest("button");
+    expect(opener).toBeDisabled();
+    fireEvent.click(opener!);
+    expect(screen.queryByRole("button", { name: "By class" })).not.toBeInTheDocument();
     expect(mocks.assignClasses).not.toHaveBeenCalled();
     await act(async () => resolve({ ok: false, status: 409, error: null }));
   });
   it("blocks duplicate and conflicting mutations while class assignment is pending", async () => {
     let resolve!: (value: unknown) => void; mocks.assignClasses.mockImplementation(() => new Promise((done) => { resolve = done; }));
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare();
     const confirmation = screen.getByRole("button", { name: "Confirm class assignment" });
     fireEvent.click(confirmation); fireEvent.click(confirmation);
     expect(mocks.assignClasses).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Unassign Student One" })).toBeDisabled();
-    expect(screen.getByLabelText("Student")).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Assign student" })); expect(mocks.assignStudent).not.toHaveBeenCalled();
+    expect(screen.getByText("Unassign").closest("button")).toBeDisabled();
+    const byStudent = screen.getByRole("button", { name: "By student" });
+    expect(byStudent).toBeDisabled();
+    fireEvent.click(byStudent);
+    expect(mocks.assignStudent).not.toHaveBeenCalled();
     await act(async () => resolve({ ok: false, status: 409, error: null }));
   });
   it("individual assignment locks class controls as well", async () => {
     let resolve!: (value: unknown) => void; mocks.assignStudent.mockImplementation(() => new Promise((done) => { resolve = done; }));
-    render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal();
-    fireEvent.change(screen.getByLabelText("Student"), { target: { value: "32" } }); fireEvent.click(screen.getByRole("button", { name: "Assign student" }));
-    expect(screen.getByRole("button", { name: "Assign selected classes" })).toBeDisabled();
+    render(<AssessmentAssignmentDetailPage assessmentId="7" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Assign Students" }));
+    fireEvent.click(screen.getByRole("button", { name: "By student" }));
+    await screen.findByRole("option", { name: /Rizal/ });
+    fireEvent.change(screen.getByLabelText("Teaching class"), { target: { value: "12" } });
+    fireEvent.change(await screen.findByLabelText("Student"), { target: { value: "32" } });
+    fireEvent.click(screen.getByRole("button", { name: "Assign student" }));
+    expect(screen.getByRole("button", { name: "By class" })).toBeDisabled();
     expect(mocks.assignClasses).not.toHaveBeenCalled(); await act(async () => resolve({ ok: false, status: 409, error: null }));
   });
   it("keeps lifecycle read-only and does not fetch classes for non-published assessments", async () => {
@@ -336,7 +415,7 @@ describe("multi-class integration in Manage Assignments", () => {
   });
   it("aborts a pending mutation and ignores its response after assessment navigation", async () => {
     let resolve!: (value: unknown) => void; mocks.assignClasses.mockImplementation(() => new Promise((done) => { resolve = done; }));
-    const view = render(<AssessmentAssignmentDetailPage assessmentId="7" />); await selectRizal(); prepare(); confirm();
+    const view = render(<AssessmentAssignmentDetailPage assessmentId="7" />); await openClasses(); prepare(); confirm();
     const signal = mocks.assignClasses.mock.calls[0][2]; view.rerender(<AssessmentAssignmentDetailPage assessmentId="8" />);
     expect(signal.aborted).toBe(true); await act(async () => resolve({ ok: true, status: 201, data: { class_assignments_created: 1, student_assignments_created: 2 } }));
     expect(screen.queryByText("1 class assigned to 2 students.")).not.toBeInTheDocument();

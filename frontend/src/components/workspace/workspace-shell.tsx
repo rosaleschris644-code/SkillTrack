@@ -283,6 +283,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const performanceClassId = /^\/workspace\/my-classes\/([1-9]\d*)\/performance$/.exec(pathname)?.[1];
   const assessmentDetailId = /^\/workspace\/assessments\/([^/]+)$/.exec(pathname)?.[1] ?? "";
   const assessmentEditorId = /^\/workspace\/assessments\/([^/]+)\/edit$/.exec(pathname)?.[1] ?? "";
+  const assessmentAssignmentId = /^\/workspace\/assessments\/assign\/([^/]+)$/.exec(pathname)?.[1] ?? "";
   const isWideOperationalPage = [
     "/workspace/users",
     "/workspace/school-setup",
@@ -293,8 +294,10 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     user.role === "TEACHER" && (
       pathname === "/workspace/my-classes" || pathname === "/workspace/assessments" ||
       pathname === "/workspace/assessments/new" ||
+      pathname === "/workspace/assessments/assign" ||
       parsePositiveResourceId(assessmentDetailId) !== null ||
       parsePositiveResourceId(assessmentEditorId) !== null ||
+      parsePositiveResourceId(assessmentAssignmentId) !== null ||
       Number.isSafeInteger(Number(rosterClassId ?? performanceClassId))
     )
   );

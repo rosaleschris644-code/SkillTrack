@@ -1,7 +1,7 @@
 "use client";
 
 import { LoaderCircle, UserPlus } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,10 +46,20 @@ function studentOptionLabel(student: StudentPickerRecord): string {
   return fullName ? `${fullName} (${student.username})` : student.username;
 }
 
+export type StudentAssignmentSchedule = { availableFrom: string; dueAt: string; allowLate: boolean };
+
+export const EMPTY_STUDENT_ASSIGNMENT_SCHEDULE: StudentAssignmentSchedule = {
+  availableFrom: "",
+  dueAt: "",
+  allowLate: false,
+};
+
 interface AssignStudentFormProps {
+  scheduleDraft?: { value: StudentAssignmentSchedule; onChange: (value: StudentAssignmentSchedule) => void };
   availableStudents: StudentPickerRecord[] | null;
   studentsLoading: boolean;
   studentsError: string | null;
+  emptyMessage?: string;
   assignmentDisabled: boolean;
   disabledReason: string | null;
   controlsDisabled: boolean;
@@ -59,8 +69,10 @@ interface AssignStudentFormProps {
 
 export function AssignStudentForm({
   availableStudents,
+  scheduleDraft,
   studentsLoading,
   studentsError,
+  emptyMessage = "All active students are already assigned to this assessment.",
   assignmentDisabled,
   disabledReason,
   controlsDisabled,
@@ -68,13 +80,19 @@ export function AssignStudentForm({
   onAssign,
 }: AssignStudentFormProps) {
   const [selectedStudentId, setSelectedStudentId] = useState("");
-  const [availableFrom, setAvailableFrom] = useState("");
-  const [dueAt, setDueAt] = useState("");
-  const [allowLate, setAllowLate] = useState(false);
+  const [localSchedule, setLocalSchedule] = useState(EMPTY_STUDENT_ASSIGNMENT_SCHEDULE);
+  const { availableFrom, dueAt, allowLate } = scheduleDraft?.value ?? localSchedule;
   const [availableFromError, setAvailableFromError] = useState<string | null>(
     null,
   );
   const [dueAtError, setDueAtError] = useState<string | null>(null);
+  const draft = useRef({ selectedStudentId, schedule: { availableFrom, dueAt, allowLate } });
+
+  function updateSchedule(change: Partial<StudentAssignmentSchedule>) {
+    const next = { ...draft.current.schedule, ...change };
+    draft.current.schedule = next;
+    (scheduleDraft?.onChange ?? setLocalSchedule)(next);
+  }
   const selectId = useId();
   const availableFromId = useId();
   const dueAtId = useId();
@@ -100,9 +118,9 @@ export function AssignStudentForm({
   return (
     <section
       aria-labelledby="assign-student-heading"
-      className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-6 dark:border-sky-900/40 dark:shadow-none"
+      className="min-w-0 rounded-xl border border-border bg-card p-4"
     >
-      <h2 id="assign-student-heading" className="text-xl font-semibold text-foreground">
+      <h2 id="assign-student-heading" className="text-base font-semibold text-foreground">
         Assign a student
       </h2>
 
@@ -119,14 +137,16 @@ export function AssignStudentForm({
         </p>
       ) : availableStudents === null || availableStudents.length === 0 ? (
         <p className="mt-4 text-sm leading-6 text-muted-foreground">
-          All active students are already assigned to this assessment.
+          {emptyMessage}
         </p>
       ) : (
         <form
           className="mt-4 grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
+            const { selectedStudentId, schedule: { availableFrom, dueAt, allowLate } } = draft.current;
             const studentId = Number(selectedStudentId);
+            if (controlsDisabled || assignmentDisabled || !availableStudents.some(({ id }) => id === studentId)) return;
             const parsedAvailableFrom = availableFrom
               ? parseLocalDateTime(availableFrom)
               : null;
@@ -176,8 +196,11 @@ export function AssignStudentForm({
               required
               disabled={controlsDisabled}
               value={selectedStudentId}
-              onChange={(event) => setSelectedStudentId(event.target.value)}
-              className="mt-2 h-11 w-full rounded-xl border border-input bg-transparent px-3 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30"
+              onChange={(event) => {
+                draft.current.selectedStudentId = event.target.value;
+                setSelectedStudentId(event.target.value);
+              }}
+              className="mt-2 h-11 w-full rounded-xl border border-input bg-transparent px-3 text-sm text-foreground outline-none transition focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30"
             >
               <option value="" disabled>
                 Choose a student
@@ -189,7 +212,9 @@ export function AssignStudentForm({
               ))}
             </select>
           </div>
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allowLate} disabled={controlsDisabled} onChange={(event) => setAllowLate(event.target.checked)} />Allow Late Submissions</label>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={allowLate} disabled={controlsDisabled} onChange={(event) => {
+            updateSchedule({ allowLate: event.target.checked });
+          }} />Allow Late Submissions</label>
           <div>
             <p id={timezoneHelpId} className="text-sm text-muted-foreground">
               Schedule times use your current local timezone.
@@ -208,11 +233,11 @@ export function AssignStudentForm({
                     availableFromError ? ` ${availableFromErrorId}` : ""
                   }`}
                   onChange={(event) => {
-                    setAvailableFrom(event.target.value);
+                    updateSchedule({ availableFrom: event.target.value });
                     setAvailableFromError(null);
                     setDueAtError(null);
                   }}
-                  className="mt-2 h-11 rounded-xl"
+                  className="mt-2 h-11 w-full min-w-0 rounded-xl"
                 />
                 {availableFromError ? (
                   <p
@@ -237,10 +262,10 @@ export function AssignStudentForm({
                     dueAtError ? ` ${dueAtErrorId}` : ""
                   }`}
                   onChange={(event) => {
-                    setDueAt(event.target.value);
+                    updateSchedule({ dueAt: event.target.value });
                     setDueAtError(null);
                   }}
-                  className="mt-2 h-11 rounded-xl"
+                  className="mt-2 h-11 w-full min-w-0 rounded-xl"
                 />
                 {dueAtError ? (
                   <p
@@ -258,7 +283,7 @@ export function AssignStudentForm({
             type="submit"
             size="lg"
             disabled={controlsDisabled || !selectedStudentId}
-            className="h-11 w-full rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 focus-visible:ring-sky-500/30 sm:w-fit dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            className="h-11 w-full sm:w-fit"
           >
             {isSubmitting ? (
               <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />

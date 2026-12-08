@@ -30,9 +30,20 @@ describe("student assignment exceptions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save exceptions" }));
     expect(screen.getByRole("alert")).toHaveTextContent("timezone"); expect(save).not.toHaveBeenCalled();
   });
+  it("omits an unchanged past deadline when only the time limit changes", async () => {
+    const save = vi.fn().mockResolvedValue(true);
+    render(<AssignmentOverridesForm embedded disabled={false} value={{
+      due_at_override: "2025-12-01T01:00:00Z", duration_minutes_override: 30, attempt_limit_override: null,
+    }} onSave={save} />);
+    fireEvent.change(screen.getByLabelText("Time limit override (minutes)"), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save exceptions" }));
+    await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith({ duration_minutes_override: 45 }));
+  });
   it("keeps errors explicit when server rejects a started or expired attempt", async () => {
     const save = vi.fn().mockResolvedValue(false); render(<AssignmentOverridesForm disabled={false} onSave={save} />);
-    fireEvent.click(screen.getByText("Student exceptions")); fireEvent.click(screen.getByRole("button", { name: "Save exceptions" }));
+    fireEvent.click(screen.getByText("Student exceptions"));
+    fireEvent.change(screen.getByLabelText("Time limit override (minutes)"), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save exceptions" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("started or expired");
   });
   it("validates Teacher metadata without broadening the 1 | 2 contract", () => {

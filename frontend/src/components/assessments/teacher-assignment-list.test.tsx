@@ -60,23 +60,21 @@ describe("TeacherAssignmentList schedules", () => {
     expect(screen.getByText("Deadline")).toBeInTheDocument();
     expect(document.querySelector(`time[datetime="${availableFrom}"]`)).toHaveTextContent(
       new Intl.DateTimeFormat("en", {
-        dateStyle: "medium",
-        timeStyle: "short",
+        year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
       }).format(new Date(availableFrom)),
     );
     expect(document.querySelector(`time[datetime="${dueAt}"]`)).toHaveTextContent(
       new Intl.DateTimeFormat("en", {
-        dateStyle: "medium",
-        timeStyle: "short",
+        year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
       }).format(new Date(dueAt)),
     );
   });
 
-  it("keeps unscheduled assignments free of schedule labels", () => {
+  it("states when schedule limits are unset", () => {
     renderList([baseAssignment]);
 
-    expect(screen.queryByText("Opens")).not.toBeInTheDocument();
-    expect(screen.queryByText("Deadline")).not.toBeInTheDocument();
+    expect(screen.getByText("No opening time")).toBeInTheDocument();
+    expect(screen.getByText("No deadline")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Unassign Student One" }),
     ).toBeEnabled();
@@ -90,7 +88,12 @@ describe("TeacherAssignmentList schedules", () => {
       screen.getByRole("button", { name: "Unassign Student One" }),
     );
 
-    expect(onUnassign).toHaveBeenCalledWith(baseAssignment);
+    expect(onUnassign).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onUnassign).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Unassign Student One" }));
+    await user.click(screen.getByRole("button", { name: "Confirm unassignment" }));
+    expect(onUnassign).toHaveBeenCalledExactlyOnceWith(baseAssignment);
   });
 
   it("requires explicit confirmation for an eligible one-time retake", async () => {
@@ -155,19 +158,17 @@ describe("TeacherAssignmentList schedules", () => {
     ]);
 
     expect(screen.getByText("Retake ready")).toBeInTheDocument();
-    expect(
-      screen.getByText("The retake is ready for the student."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Retake ready")).toHaveAttribute("data-assignment-status", "READY");
     expect(screen.queryByRole("button", { name: /grant retake/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /unassign/i })).not.toBeInTheDocument();
   });
 
   it.each([
-    ["ACTIVE", "Retake in progress", "The retake is in progress."],
-    ["EXPIRED", "Retake expired", "The retake has expired."],
+    ["ACTIVE", "Retake in progress"],
+    ["EXPIRED", "Retake expired"],
   ] as const)(
     "shows status-specific copy for an unsubmitted %s retake",
-    (currentAttemptStatus, statusLabel, description) => {
+    (currentAttemptStatus, statusLabel) => {
       renderList([
         {
           ...baseAssignment,
@@ -178,11 +179,8 @@ describe("TeacherAssignmentList schedules", () => {
         },
       ]);
 
-      expect(screen.getByText(statusLabel)).toBeInTheDocument();
-      expect(screen.getByText(description)).toBeInTheDocument();
-      expect(
-        screen.queryByText("The retake is ready for the student."),
-      ).not.toBeInTheDocument();
+      expect(screen.getByText(statusLabel)).toHaveAttribute("data-assignment-status", currentAttemptStatus);
+      expect(screen.queryByText("Retake ready")).not.toBeInTheDocument();
     },
   );
 });
