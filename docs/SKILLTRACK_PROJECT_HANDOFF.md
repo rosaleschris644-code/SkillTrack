@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint** is the owner-accepted and independently cleared R7-E implementation at `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778`. The owner committed and pushed it to `main`. The R7-E documentation checkpoint awaits owner review, commit, and push. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
+**Current verified source checkpoint** is the owner-accepted and independently cleared R8 implementation at `900d8bc60854b2dabe521dd0f69522d2f129e29a`. The owner committed and pushed it to `main`. The R8 documentation checkpoint awaits owner review, commit, and push. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -2236,8 +2236,8 @@ GET /workspace                                 -> protected role-aware workspace
 GET /workspace/assessments                     -> owned-draft assessment list
 GET /workspace/assessments/new                 -> assessment metadata creation
 GET /workspace/assessments/<assessment_id>/edit -> owned-draft metadata, question, choice, and structure editing
-GET /workspace/assessments/assign                -> teacher/admin assignable-assessment list (Teacher Assessment Assignment v1, Section 12.28)
-GET /workspace/assessments/assign/<assessmentId> -> assign/unassign students for one owned, published assessment
+GET /workspace/assessments/assign                -> Teacher-only published assignment index (Section 12.69)
+GET /workspace/assessments/assign/<assessmentId> -> Teacher-only management for one owned assessment, with Published mutations and Closed read-only access (Section 12.69)
 GET /workspace/assessments/assign/<assessmentId>/results -> submitted-results list for one owned assessment (Teacher Results Review v1, Section 12.29)
 GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId> -> one submitted result's detail, score, and skill breakdown
 GET /workspace/reports                          -> Parent's report request list: verified linked children, reportable submissions, and request status (Parent Report Request Workflow v1, Section 12.34)
@@ -4898,7 +4898,7 @@ The owner's terminal evidence records a seven-file unstaged tracked diff of +938
 | `frontend/src/lib/assessments/types.ts` | 14 | 5 |
 | **Total** | **1,107** | **514** |
 
-The bounded R1–R7-E reconstruction sequence remains **10 of 11 formally closed** while this handoff awaits the owner's documentation commit and push. That separate checkpoint brings the bounded sequence to **11 of 11**. The wider interface and functional roadmap remains open. [Continuation and remaining gates](#141-current-phase-2-status-and-next-task)
+At the R7-E handoff, the bounded sequence stood at 10 of 11 formally closed. The owner secured the R7-E documentation at `d075d71c64554c7e1b7e2ccbd646039c949c520d`, bringing R1–R7-E to **11 of 11 formally closed**. The wider roadmap remains open. [Continuation and remaining gates](#141-current-phase-2-status-and-next-task)
 
 #### Accepted Teacher authoring workflow
 
@@ -4949,13 +4949,70 @@ No live AI operation, fresh full Django suite, independent IR2 cold build, produ
 
 ---
 
+### 12.69 R8 — Teacher Assign Students and Assignment Management Reconstruction
+
+#### Secured implementation and closure status
+
+The owner accepted the rendered interface and usability, then personally committed and pushed the implementation after R8-IR2 clearance. The secured commit is `900d8bc60854b2dabe521dd0f69522d2f129e29a` (`feat(frontend): reconstruct Teacher assignment management`). Its parent is the R7-E documentation checkpoint `d075d71c64554c7e1b7e2ccbd646039c949c520d`, which follows R7-E implementation `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778`. The R1–R7-E sequence is formally closed at 11 of 11. R8 is the first checkpoint in the proposed R8–R11 Teacher assessment management sequence. R8 implementation is secured, with formal closure pending the owner's separate documentation commit and push.
+
+Owner terminal evidence records the starting refs at `d075d71`, 11 tracked modifications at +1,113/−1,195, and two initially untracked additions contributing 337 lines. Exact staging included the 13 files below at +1,450/−1,195. The whitespace check reported no errors and Git emitted LF-to-CRLF warnings. The commit and push succeeded with `d075d71..900d8bc main -> main`. Local verification before this handoff matched HEAD and local `origin/main` to the full SHA on `main`, with an empty index and clean tracked tree. The untracked `.vscode/settings.json`, ignored environment and dependency paths, and separate security worktree remained in place. Production deployment and assignment workflow verification remain open.
+
+| Committed file under `frontend/src/components/` | Insertions | Deletions |
+| --- | ---: | ---: |
+| `assessments/assessment-assignment-detail-lifecycle.test.tsx` | 112 | 42 |
+| `assessments/assessment-assignment-detail-page.tsx` | 363 | 692 |
+| `assessments/assessment-class-assignment.test.tsx` | 118 | 39 |
+| `assessments/assign-classes-form.tsx` | 204 | 102 |
+| `assessments/assign-student-form.tsx` | 40 | 15 |
+| `assessments/assignment-overrides-form.test.tsx` | 12 | 1 |
+| `assessments/assignment-overrides-form.tsx` | 44 | 13 |
+| `assessments/assignment-roster-picker.test.tsx` (new) | 145 | 0 |
+| `assessments/assignment-roster-picker.tsx` (new) | 192 | 0 |
+| `assessments/teacher-assignment-list.test.tsx` | 17 | 19 |
+| `assessments/teacher-assignment-list.tsx` | 194 | 271 |
+| `workspace/workspace-shell.test.tsx` | 6 | 1 |
+| `workspace/workspace-shell.tsx` | 3 | 0 |
+| **Total** | **1,450** | **1,195** |
+
+#### Accepted workflow and existing contracts
+
+The frontend reconstruction uses the existing Teacher authoring gate at `/workspace/assessments/assign` and `/workspace/assessments/assign/<assessmentId>`. The scoped wide layout accepts a canonical positive safe-integer ID on the exact management route. Nested Results and Individual Result routes retain their existing layouts. Saved assignments are the primary content, with compact assessment and lifecycle context, a focused **Assign Students** dialog, class and individual targeting, and contextual details and exception controls. The owner accepted the responsive Modern Academic-Tech direction, Ocean Blue Serenity, Geist typography, existing semantic theme tokens, and restrained borders and elevation. Loading, empty, conflict, and recovery states stay within that workflow.
+
+- **Class targeting.** The picker uses existing authorized teaching classes, current staffing and roster availability, and compatible curriculum grade and subject IDs. Teachers select one or more classes across paginated results. A shared opening, deadline, and late-submission policy can be customized per class. Confirmation reflects the composed schedule. The existing backend revalidates every selected class and its eligible roster, including active recipients, empty rosters, duplicates across classes and conflicts with saved assignments. The batch is atomic. The selected class count represents the intended scope. Confirmed recipient totals come from validated response counts. The saved-list count represents returned assignment records.
+- **Individual targeting and authorization.** The existing Teacher My Classes and class roster endpoints provide paginated current authorized discovery, with 50 classes and 25 students per page in the picker. The picker checks accepted class and page identities, excludes already assigned learners, and invalidates stale selections when the observed class, roster page, or eligibility changes. The backend individual POST continues to enforce assessment ownership, Published status, an active Student account, and duplicate restrictions. It does **not** enforce current roster membership. The picker narrows frontend discovery without changing this backend access boundary. Any server policy change remains separate from R8 and the existing frontend dependency security worktree.
+- **Scheduling and lifecycle.** Optional opening and deadline use the browser's local time and serialize to offset-aware timestamps. The deadline must follow the opening when both are set. Blank individual timestamps are omitted and blank class timestamps are sent as null. Saved details show effective settings and applicable inherited values. Independent Chrome verification converted Manila 09:30 to 01:30Z. Assignment mutations require PUBLISHED status. DRAFT lacks assignment mutations, CLOSED management is read-only, and ARCHIVED access follows existing historical routes and permissions. A passed deadline and a globally closed assessment are separate states. Existing late-submission and attempt timing rules remain in force.
+- **Saved details and history.** The flat saved-record API supplies recipient identity and effective settings. It omits original class provenance and the assigned roster snapshot. The details dialog labels those unavailable and avoids using current class membership to reconstruct historical provenance. This payload limitation leaves the R3 snapshot and performance contracts outside the R8 change.
+- **Exceptions, retake, and unassignment.** The form sends edited individual deadline, duration, and attempt limit fields. Untouched fields are omitted and explicit clears send null to inherit. The initial work reproduced the predecessor resending an untouched past deadline with a different edit and corrected that payload. Existing server restrictions cover future and after-opening deadlines, duration of 1–600 minutes, a one- or two-attempt limit, protected attempt timing, and applicable staffing and eligibility. An explicit Teacher grant remains necessary for Attempt 2, with existing official-result rules. Unassignment confirms a single eligible recipient removal, and cancellation dispatches nothing. Submission history remains protected by the existing backend.
+- **Operation ownership and recovery.** Assessment and Teacher context, request cancellation and epochs, accepted page references, and current selection constrain dispatch. A synchronous lock blocks duplicate operations. Existing receipts are checked for the operation-specific status, identity, settings, and counts where present. Saved rows are then read authoritatively. Definitive rejection, a confirmed write, a confirmed write with failed refresh, and an ambiguous result have distinct feedback. Failed reconciliation can retain the previous saved rows and keep writes held through dismissal. A later valid read releases the hold without automatically repeating the operation or attributing it to matching counts.
+
+#### Reconstruction, remediation, and independent evidence
+
+| Stage | Recorded result |
+| --- | --- |
+| Initial implementation and owner acceptance | A usage-limit interruption left partial work on authorized roster discovery, scoped width, saved records first, and the focused dialog. Work resumed from the actual candidate and returned `READY FOR OWNER R8 ASSIGNMENT MANAGEMENT RECONSTRUCTION REVIEW`. The 13-file candidate had 11 tracked modifications and two untracked files, +1,328/−1,190. The owner subsequently accepted the rendered appearance and usability. |
+| Initial implementation verification | 693 frontend cases across 21 suites, TypeScript, targeted ESLint, whitespace, and an isolated production build passed. The implementation run passed 101 isolated PostgreSQL cases under UTC. An overlapping Manila run passed 100 of 101. All 600 inputs and the served assignment bundle matched. Chrome sampled 1440, 1024, and 360 CSS pixels in both themes with zero uncaught browser exceptions in the reported runs. |
+| Independent R8-IR1 | `NEEDS FIXES`. One P2 defect removed Previous on an empty later page when totals shrank, affecting the individual roster, the individual teaching-class selector, and the bulk-class picker. The other P2 defect cleared the dates after a definitive duplicate HTTP 409 and successful eligibility refresh, although it correctly removed the rejected learner. The secured predecessor had retained those dates. Both findings used synthetic records. |
+| IR1 execution and timezone qualification | Independently passed 693 frontend cases in 21 suites and six separate override controls. Isolated PostgreSQL passed 130 of 131 cases. The one failed assertion compared `10:00+08:00` and `02:00Z`, equivalent instants from unchanged backend code and assertions. Independent Philippine-time serialization also passed. TypeScript, targeted ESLint, whitespace, 600 source inputs, 194 static assets and the served bundle matched the reviewed build. Sampled responsive, keyboard, history, and recovery controls passed. |
+| R8-FIX1 | `READY FOR R8 INDEPENDENT RE-REVIEW`. Reproduced all four original paths before editing. The pre-fix browser harnesses exited successfully by asserting the expected defects. Previous remains on accepted later pages, including zero-total responses, and Next follows server metadata. Page recovery performs no write and retains applicable class and schedule state. The individual schedule now lives at the picker-session boundary. Roster refresh can clear the obsolete learner while retaining opening, deadline, and late access. The next explicit choice and submit are required. A confirmed success starts the next assignment with a clean draft. FIX1 alone changed six files, +136/−19, against the reviewed predecessor. The full 13-file candidate against secured HEAD was +1,450/−1,195. |
+| FIX1 verification | 700 cases across 21 frontend suites, including seven added cases, and six separate override cases passed. TypeScript, targeted ESLint, whitespace, an isolated production build, 600 matching inputs, and served bundle SHA-256 correspondence passed. Historical synthetic preview port 3346 supported both themes at 1440, 1024, and 360 CSS pixels. Read-only recovery without replay passed, and 848 protected hashes matched. Backend evidence was reused. |
+| Independent R8-IR2 | `READY FOR OWNER R8 GIT CHECKPOINT AUTHORIZATION`. Independently reproduced the four predecessor failures and verified recovery in all three pagers in Chrome. Repository controls covered zero-record later pages and page 3 shrinking to one page. The duplicate fixture removed learner `305`, cleared the choice, and retained both dates and late access. A deliberate POST to learner `306` sent `allow_late_submissions: true`, opening `2027-01-10T01:00:00.000Z`, and deadline `2027-01-11T08:00:00.000Z`, equivalent to January 10 at 09:00 and January 11 at 16:00 in Manila. These are fictional fixture records. Unset timestamps stayed omitted and the next new assignment after success had blank dates. Failed reconciliation kept saved rows and held writes through dismissal, and a later valid read released the hold without replay. |
+| IR2 execution | Independently passed 700 frontend cases in 21 suites and six separate override cases. TypeScript, targeted ESLint, whitespace, 600 inputs for each reused build, both served bundle hashes, and Chrome light/dark desktop and narrow samples passed. All 854 before-and-after hashes matched. IR2 verified implementation build correspondence and reused IR1 backend evidence without a new cold build or backend suite. These overlapping verification counts describe each run separately. No substantive blocker remained in the reviewed scope. |
+
+#### Remaining verification and continuation
+
+The roster discovery boundary, unavailable saved API provenance, and equivalent-instant assertion remain recorded for the broader QA roadmap. Physical-device matrices, screen-reader verification, actual browser zoom, full-system regression, production deployment and assignment workflows, and real learner assignment or notification verification remain open. The owner push secured the source checkpoint. The separate documentation checkpoint is pending.
+
+R9 — Teacher Assessment Results Reconstruction is the proposed next bounded checkpoint and requires source and dependency inspection and separate owner authorization. Inspect Results navigation, assignment and submission records, participation, grading state and pending subjective grading, scored results and their actual denominators, existing pagination, filtering and search, lifecycle-specific access, and navigation to Individual Result. R10 — Individual Result and Grading and R11 — Recommendation Review remain proposed. [Phase 2 roadmap and remaining gates](#141-current-phase-2-status-and-next-task)
+
+---
+
 ## 13. Work Currently in Progress
 
 ### 13.1 Current Phase 2 status
 
 #### Current state
 
-R0 and R0-R1 planning are complete. R1–R6 and R7-A through R7-D have secured implementation and documentation checkpoints. R7-E is implemented, owner-accepted, independently cleared through IR2, and secured on `main`. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
+R0 and R0-R1 planning are complete. R1–R7-E is formally closed at 11 of 11. The owner accepted and pushed the independently cleared R8 implementation. R8 awaits the separate owner documentation checkpoint. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction)
 
 The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), and Create Assessment (R6). The five Edit Assessment checkpoints cover the shell and metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), and AI Generation Integration (R7-E). Sections 12.58–12.68 preserve their individual records.
 
@@ -5003,11 +5060,13 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Completed R7-D design scope.** The Teacher Draft Question Bank picker preserves the established owned Draft and Bank contracts for single-item copy, accepted selection and detail, and authoritative recovery. The owner secured implementation and documentation. [R7-D verification and scope](#1267-r7-d--teacher-question-bank-integration-reconstruction)
 
-**Secured R7-E design scope.** Topic and Document generation now use the shared focused Teacher dialog and existing explicit review and insertion controls. FIX1 corrected individual typed receipt normalization. IR2 cleared the implementation, and the owner committed and pushed it. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
+**Secured R7-E design scope.** Topic and Document generation use the shared focused Teacher dialog and existing explicit review and insertion controls. FIX1 corrected individual typed receipt normalization. The owner secured the independently cleared implementation and closed R7-E with documentation commit `d075d71c64554c7e1b7e2ccbd646039c949c520d`. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 
-**Proposed next bounded Teacher checkpoint.** Teacher Assign Students and assignment management is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner approval. Start the inspection at `/workspace/assessments/assign/[assessmentId]` and trace the Teacher-only assignable assessment, learner or class eligibility, scheduling, and assignment management contracts before proposing a visual scope. This surface connects published assessments to learner delivery and the subsequent Results and Individual Result workflows. Select scope and numbering only after a separate owner decision.
+**Secured R8 scope.** The owner accepted and pushed the independently cleared Teacher assignment management reconstruction at `900d8bc60854b2dabe521dd0f69522d2f129e29a`. Its separate documentation closure is pending. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction)
 
-Preserve the owner's remaining nested Teacher priorities for Assign Students, Results, Individual Result and subjective grading or review, and Recommendation Review. Remaining Teacher dashboards and operational surfaces, the standalone Question Bank, and Parent Requests retain separate scope. Admin, Student, Parent, authentication, and shared interface states remain in the coverage inventory. The Complete Interface Coverage Gate, separate security remediation, specialized Gate D QA, and open functional decisions including Area 14 remain governed by their existing records.
+**Proposed next bounded Teacher checkpoint.** R9 — Teacher Assessment Results Reconstruction is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner authorization. Begin with the existing Teacher Results routes and trace assignments, submissions, grading and participation states, result denominators, existing list controls, lifecycle access, and Individual Result navigation.
+
+The proposed follow-on checkpoints are R10 — Individual Result and Grading and R11 — Recommendation Review. Remaining Teacher dashboards and operational surfaces, the standalone Question Bank, and Parent Requests retain separate scope. Admin, Student, Parent, authentication, and shared interface states remain in the coverage inventory. The Complete Interface Coverage Gate, separate security remediation, specialized Gate D QA, and open functional decisions including Area 14 remain governed by their existing records.
 
 #### Historical roadmap through Section 12.39
 
@@ -6155,6 +6214,8 @@ R7-D FIX3 and the independent IR4 review each passed 201 focused cases across 12
 
 R7-E FIX1 reported 471 focused cases across 19 suites. Independent IR2 covered the same distinct total, including nine new repository cases, across completed split runs and serial reruns. The separate historical inventory includes 23 R7-A–R7-C reproductions and 19 R7-D controls. IR2 reran Django normalization and synthetic browser workflows and verified 596 inputs and the served FIX1 assets. The stage history records execution failures, reruns, and reused evidence. Full-system, production, physical-device, and comprehensive accessibility verification remain open as applicable. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
 
+R8 initial implementation and independent IR1 each ran 693 frontend cases across 21 suites. FIX1 and independent IR2 each ran 700 across 21 suites, including seven new regression cases, and six separate override controls. IR2 confirmed both reused production-mode builds against 600 inputs apiece and matched the served assignment assets. Backend coverage remains the initial UTC and Manila implementation runs and the independent IR1 result of 130 of 131 with a representation-only timestamp assertion failure. FIX1 and IR2 reused that backend evidence. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction)
+
 #### Frontend
 
 - Development server returned `GET / 200`
@@ -6542,7 +6603,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest verified source checkpoint on `main` is R7-E at `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778`. Before this handoff edit, HEAD and local `origin/main` matched, the tracked tree and index were clean, and `.vscode/settings.json` remained untracked. The owner terminal evidence records the successful implementation commit and push. Production deployment and workflow verification remain pending for this checkpoint. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
+The latest verified source checkpoint on `main` is R8 at `900d8bc60854b2dabe521dd0f69522d2f129e29a`. Before this handoff edit, HEAD and local `origin/main` matched, the tracked tree and index were clean, and `.vscode/settings.json` remained untracked. The owner terminal evidence records the implementation commit and GitHub push. Production deployment and workflow verification remain pending. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction)
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -6692,7 +6753,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-R7-E implementation is secured and this handoff is ready for owner review. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction)
+R1–R7-E is formally closed at 11 of 11. The owner accepted and pushed the independently cleared R8 implementation. R8 awaits the separate owner documentation checkpoint. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -6702,7 +6763,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review this R7-E handoff for the owner-controlled documentation checkpoint. Teacher Assign Students and assignment management is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner approval. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Review this R8 handoff for the owner-controlled documentation checkpoint. R9 — Teacher Assessment Results Reconstruction is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner authorization. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6747,7 +6808,7 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 
 ### 22.6 Which commands must be executed now?
 
-Confirm the R7-E implementation SHA and review this handoff diff before the owner-controlled documentation checkpoint. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Confirm the R8 implementation SHA and review this handoff diff before the owner-controlled documentation checkpoint. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 ```cmd
 cd /d C:\Users\ADMIN\Projects\SkillTrack
@@ -6846,7 +6907,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.68, 14.1, 18, and 22. Sections 12.57–12.67 preserve recovery, provider policy, and completed R1–R7-D. Verify the repository, the owner-controlled R7-E documentation checkpoint, and separate owner authorization before beginning a new implementation. The prompt below preserves earlier evidence and its original checkpoint assumptions.
+For a new session, begin with Sections 12.69, 14.1, 18, and 22. Sections 12.57–12.68 preserve recovery, provider policy, and the formally closed R1–R7-E sequence. Verify the repository, the owner-controlled R8 documentation checkpoint, and separate owner authorization before starting R9. The prompt below preserves earlier evidence and its original checkpoint assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -7194,7 +7255,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-The secured R7-E checkpoint is `ba3f6ec97e5d9ce1784240590de1fa29bc6e4778`. The owner accepted the dialog and pushed the independently cleared implementation. Formal closure is 10 of 11 for the bounded R1–R7-E sequence. The owner's documentation commit and push will close it at 11 of 11. [R7-E completion record](#1268-r7-e--teacher-ai-generation-integration-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+The secured R8 implementation is `900d8bc60854b2dabe521dd0f69522d2f129e29a`. R1–R7-E is formally closed at 11 of 11. The owner accepted and pushed the independently cleared R8 implementation. R8 awaits the separate owner documentation checkpoint. R9 — Teacher Assessment Results Reconstruction is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner authorization. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -7282,7 +7343,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review the R7-E handoff for the owner's documentation checkpoint. Teacher Assign Students and assignment management is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner approval. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
+Review the R8 handoff for the owner's documentation checkpoint. R9 — Teacher Assessment Results Reconstruction is the proposed next bounded checkpoint, subject to source and dependency inspection and separate owner authorization. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -7392,7 +7453,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Then review the R7-E documentation diff for the owner-controlled checkpoint. Any later interface checkpoint needs separate owner authorization. Reopen the committed assessment-removal or assessment-deletion milestones only for a confirmed defect.
+Then review the R8 documentation diff for the owner-controlled checkpoint. Any later interface checkpoint needs separate owner authorization. Reopen the committed assessment-removal or assessment-deletion milestones only for a confirmed defect.
 
 ### Critical rules
 
