@@ -24,6 +24,7 @@ const integration = vi.hoisted(() => ({
   realAssistant: false,
   realAuthoring: false,
   refreshBatch: undefined as ((count: number) => Promise<QuestionRecord[] | null>) | undefined,
+  notifyApproval: undefined as ((question: QuestionRecord) => void) | undefined,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -56,6 +57,7 @@ vi.mock("@/components/assessments/assessment-ai-question-assistant", async () =>
   );
   return {
     AssessmentAiQuestionAssistant: (props: ComponentProps<typeof actual.AssessmentAiQuestionAssistant>) => {
+      integration.notifyApproval = props.onQuestionAdded;
       if (integration.realAssistant) return <actual.AssessmentAiQuestionAssistant {...props} />;
       const { availableSkills, skillLoadState, onQuestionAdded, onBatchAdded } = props;
       integration.refreshBatch = onBatchAdded;
@@ -482,6 +484,7 @@ beforeEach(() => {
   integration.realAssistant = false;
   integration.realAuthoring = false;
   integration.refreshBatch = undefined;
+  integration.notifyApproval = undefined;
   auth.status = "authenticated";
   auth.isLoggingOut = false;
   auth.user = { id: 2, role: "TEACHER" };
@@ -632,6 +635,7 @@ describe("AssessmentEditPage curriculum context", () => {
     }));
     mockLoadSkills.mockResolvedValue({ ok: true, status: 200, data: [compatibleSkill] });
     mockLoadAssessment.mockResolvedValueOnce({ ok: true, status: 200, data: baseAssessment })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { ...baseAssessment, questions: questions.slice(0, 1), total_points: 1 } })
       .mockReturnValueOnce(background.promise)
       .mockResolvedValueOnce({ ok: true, status: 200, data: { ...baseAssessment, questions, total_points: 3 } });
     mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "GEMINI", drafts } });
@@ -653,11 +657,17 @@ describe("AssessmentEditPage curriculum context", () => {
     fireEvent.change(await screen.findByLabelText("Topic"), { target: { value: "Grammar" } });
     fireEvent.change(screen.getByLabelText("Number of drafts"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
-    await screen.findByText(drafts[0].prompt);
-    fireEvent.click(screen.getAllByRole("button", { name: "Add to assessment" })[0]);
+    await screen.findByRole("button", { name: /Draft 1: Reviewed question 1/ });
+    fireEvent.click(screen.getByRole("button", { name: "Add to assessment" }));
     await waitFor(() => expect(mockLoadAssessment).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Generate drafts" })).toBeEnabled());
-    screen.getAllByRole("checkbox", { name: /I reviewed this question for bulk addition/ }).forEach((box) => fireEvent.click(box));
+    await screen.findByRole("button", { name: "Save to Question Bank" });
+    act(() => integration.notifyApproval?.(questions[0]));
+    await waitFor(() => expect(mockLoadAssessment).toHaveBeenCalledTimes(3));
+    for (const draft of drafts.slice(1)) {
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Generated question drafts" }))
+        .getByRole("button", { name: (name) => name.endsWith(draft.prompt) }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed this question for bulk addition/ }));
+    }
     fireEvent.click(screen.getByRole("button", { name: "Add All Reviewed to Assessment" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm add reviewed questions" }));
     await screen.findByText(/The outcome or refresh could not be confirmed/);
@@ -668,16 +678,19 @@ describe("AssessmentEditPage curriculum context", () => {
       await background.promise.catch(() => undefined);
     });
     expect(screen.queryByRole("heading", { name: "Draft unavailable" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Draft with AI" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Generate questions" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide AI assistant" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Generate questions" })).not.toBeInTheDocument());
     expect(screen.getByText(/last loaded draft and batch retry information have been kept/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry draft refresh" })).toBeDisabled();
-    expect(screen.getAllByRole("checkbox", { name: /I reviewed this question for bulk addition/ })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Resume AI assistant" }));
+    expect(within(screen.getByRole("navigation", { name: "Generated question drafts" })).getAllByRole("button")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Retry same batch operation" }));
     await screen.findByText(/2 questions added in one confirmed operation/);
     expect(mockBatch).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(mockBatch.mock.calls[1][1])).toBe(frozen);
     expect(mockApprove).toHaveBeenCalledTimes(1);
-    expect(mockLoadAssessment).toHaveBeenCalledTimes(3);
+    expect(mockLoadAssessment).toHaveBeenCalledTimes(4);
     expect(screen.getByTestId("authoritative-question-ids")).toHaveTextContent("101,102,103");
     expect(screen.queryByText(/last loaded draft and batch retry information have been kept/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry same batch operation" })).not.toBeInTheDocument();
@@ -1571,18 +1584,22 @@ describe("AssessmentEditPage saved state and access", () => {
     mockGenerate.mockReturnValue(generation.promise);
     render(<AssessmentEditPage assessmentId="1" created={false} />);
     const add = await screen.findByRole("button", { name: "Add questions" });
-    expect(screen.queryByRole("heading", { name: "Draft with AI" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Generate questions" })).not.toBeInTheDocument();
     fireEvent.click(add);
     fireEvent.click(screen.getByRole("button", { name: "Upload learning material" }));
+    expect(screen.getByRole("dialog", { name: "Generate questions" })).toBeVisible();
     expect(screen.getByLabelText("Learning material")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Hide AI assistant" }));
-    expect(add).toHaveFocus();
+    await waitFor(() => expect(add).toHaveFocus());
     fireEvent.click(add);
     fireEvent.click(screen.getByRole("button", { name: "Generate with AI" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Topic" }), { target: { value: "Grammar" } });
     fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
-    await switchEditorPage("Details and settings");
-    expect(screen.queryByRole("textbox", { name: "Topic" })).not.toBeInTheDocument();
+    act(() => {
+      directSection("details");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Generate questions" })).not.toBeInTheDocument());
     const signal = mockGenerate.mock.calls[0][2] as AbortSignal;
     expect(signal.aborted).toBe(false);
     const draftPrompt = "Which example illustrates that rule?";
@@ -1595,8 +1612,9 @@ describe("AssessmentEditPage saved state and access", () => {
       }],
     } }));
     await switchEditorPage("Questions");
+    fireEvent.click(await screen.findByRole("button", { name: "Generation settings" }));
     expect(screen.getByRole("textbox", { name: "Topic" })).toHaveValue("Grammar");
-    expect(screen.getByText(draftPrompt)).toBeVisible();
+    expect(within(screen.getByRole("list", { name: "Selected generated draft" })).getByText(draftPrompt)).toBeVisible();
     expect(mockGenerate).toHaveBeenCalledTimes(1);
   });
 

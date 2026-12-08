@@ -11,7 +11,7 @@ import {
   type AssessmentCurriculumContext,
 } from "@/components/assessments/assessment-ai-question-assistant";
 import { AssessmentMetadataForm } from "@/components/assessments/assessment-metadata-form";
-import { AssessmentQuestionAuthoring } from "@/components/assessments/assessment-question-authoring";
+import { AssessmentQuestionAuthoring, type AssessmentQuestionAuthoringHandle } from "@/components/assessments/assessment-question-authoring";
 import type { SkillLoadState } from "@/components/assessments/assessment-question-editor";
 import { AssessmentStatusBadge } from "@/components/assessments/assessment-status-badge";
 import { useAuth } from "@/components/auth/use-auth";
@@ -150,6 +150,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   const section = useSyncExternalStore(subscribeToEditorSection, readEditorSection, () => "details" as const);
   const lastVisibleSection = useRef<AssessmentEditorSection | null>(null);
   const aiAssistantRef = useRef<AssessmentAiQuestionAssistantHandle>(null);
+  const questionAuthoringRef = useRef<AssessmentQuestionAuthoringHandle>(null);
   const [savedStructure, setSavedStructure] = useState<SavedStructureObservation>({ draft: null, revision: 0 });
   const assessment = savedStructure.draft;
   useLayoutEffect(() => {
@@ -175,6 +176,12 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   const [manualSkillRetry, setManualSkillRetry] = useState(0);
   const [isPublishing, setIsPublishing] = useState(false);
   const [batchLocked, setBatchLocked] = useState(false);
+  const aiMutationLock = useRef(false);
+  const updateAiMutationLock = useCallback((locked: boolean) => {
+    aiMutationLock.current = locked;
+    setBatchLocked(locked);
+  }, []);
+  const readAiMutationLock = useCallback(() => aiMutationLock.current, []);
   const [isSavingMetadata, setIsSavingMetadata] = useState(false);
   const [savedTracking, setSavedTracking] = useState<boolean | null>(null);
   const [draftReconciliation, setDraftReconciliation] = useState<DraftReconciliation>({ phase: null, revision: 0 });
@@ -254,13 +261,13 @@ function DraftEditor({ assessmentId, ownerId, created }: {
     setSavedTracking(null);
     setIsLoading(false);
     publishingRef.current = false;
-    setBatchLocked(false);
+    updateAiMutationLock(false);
     setIsPublishing(false);
     setPublishReport(null);
     setPublishFailure(null);
     setSuccessMessage(null);
     setLoadError({ status, message: editLoadError(status) });
-  }, [commitDraft, updateReconciliation]);
+  }, [commitDraft, updateAiMutationLock, updateReconciliation]);
 
   const captureBasis = useCallback((): DraftReadBasis => ({
     draft: savedStructureRef.current.draft,
@@ -442,7 +449,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
   ]);
 
   async function handlePublish() {
-    if (!assessment || !activeRef.current || !editorAccessRef.current || publishingRef.current || batchLocked ||
+    if (!assessment || !activeRef.current || !editorAccessRef.current || publishingRef.current || readAiMutationLock() ||
         metadataSaveBasisRef.current || reconciliationRef.current.phase !== null) {
       return;
     }
@@ -487,7 +494,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
     }
   }
 
-  async function handleBatchAdded(targetId: number, count: number): Promise<QuestionRecord[] | null> {
+  async function handleBatchAdded(targetId: number, count: number, expectedIds?: readonly number[]): Promise<QuestionRecord[] | null> {
     if (!assessmentId || targetId !== assessmentId || !activeRef.current || !editorAccessRef.current) return null;
     batchRefreshControllerRef.current?.abort();
     const controller = new AbortController();
@@ -497,9 +504,9 @@ function DraftEditor({ assessmentId, ownerId, created }: {
       const result = await reloadDraft(controller.signal, () => generation === generationRef.current);
       if (!result) return null;
       if (result.needsRead) requestReconciliation();
-      if (!result.questionsCurrent) return null;
+      if (!result.questionsCurrent || expectedIds?.some((id) => !result.draft.questions.some((question) => question.id === id))) return null;
       setLoadError(null);
-      setSuccessMessage(`${count} question${count === 1 ? "" : "s"} added. Assessment refreshed.`);
+      if (count > 0) setSuccessMessage(`${count} question${count === 1 ? "" : "s"} added. Assessment refreshed.`);
       setPublishReport(null);
       setPublishFailure(null);
       return result.draft.questions;
@@ -649,8 +656,10 @@ function DraftEditor({ assessmentId, ownerId, created }: {
         </fieldset>
         </section>
 
-        {batchLocked ? <p role="status" className="text-sm text-muted-foreground">Resolve the reviewed-question batch before changing assessment content or publishing.</p> : null}
+        {batchLocked ? <p role="status" className="text-sm text-muted-foreground">Resolve the AI question addition before changing assessment content or publishing.</p> : null}
         <AssessmentQuestionAuthoring
+          ref={questionAuthoringRef}
+          readAiMutationLock={readAiMutationLock}
           assessment={assessment}
           savedTracking={savedTracking}
           draftReviewNotice={draftReviewNotice}
@@ -667,6 +676,7 @@ function DraftEditor({ assessmentId, ownerId, created }: {
             <AssessmentAiQuestionAssistant
               ref={aiAssistantRef}
               onHide={() => document.getElementById("assessment-add-question")?.focus()}
+              workspaceVisible={section === "questions"}
               assessmentId={assessment.id}
               availableSkills={manualSkillsForCurrentContext}
               skillLoadState={manualSkillStateForCurrentContext}
@@ -678,8 +688,14 @@ function DraftEditor({ assessmentId, ownerId, created }: {
                 setManualSkillRetry((value) => value + 1);
               }}
               curriculumContext={curriculumContext}
-              onBatchAdded={(count) => handleBatchAdded(assessment.id, count)}
-              onBatchLockChange={setBatchLocked}
+              curriculumSubjectId={assessment.curriculum_subject?.id}
+              onBatchAdded={(count, expectedIds) => handleBatchAdded(assessment.id, count, expectedIds)}
+              onBatchLockChange={updateAiMutationLock}
+              readSavedQuestionIds={() => new Set(readSavedStructure().draft?.questions.map(({id}) => id))}
+              canStartMutation={() => activeRef.current && editorAccessRef.current &&
+                readSavedStructure().draft?.status === "DRAFT" && !publishingRef.current && !readAiMutationLock() &&
+                !metadataSaveBasisRef.current && reconciliationRef.current.phase === null &&
+                (questionAuthoringRef.current?.canStartAiMutation() ?? true)}
               onQuestionAdded={() => {
                 if (!activeRef.current || !editorAccessRef.current) return;
                 setSuccessMessage("Question added.");

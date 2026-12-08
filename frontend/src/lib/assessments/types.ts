@@ -4001,16 +4001,25 @@ export function parseAiQuestionBatchResult(
 ): AiQuestionBatchResult | null {
   if (!batchOwnKeys(value, ["operation_id", "assessment_id", "questions"]) ||
       value.operation_id !== input.operation_id || value.assessment_id !== assessmentId ||
-      !batchId(value.assessment_id) || !Array.isArray(value.questions) ||
-      value.questions.length !== input.drafts.length) return null;
+      !batchId(value.assessment_id)) return null;
+  const questions = parseAiApprovalQuestions(value.questions, input.drafts);
+  return questions ? { operation_id: input.operation_id, assessment_id: assessmentId, questions } : null;
+}
+
+export function parseAiQuestionApprovalReceipt(value: unknown, input: AiQuestionDraftApproveInput): QuestionRecord | null {
+  return parseAiApprovalQuestions([value], [input])?.[0] ?? null;
+}
+
+function parseAiApprovalQuestions(value: unknown, drafts: AiQuestionDraftApproveInput[]): QuestionRecord[] | null {
+  if (!Array.isArray(value) || value.length !== drafts.length) return null;
   const questions: QuestionRecord[] = [];
   const questionIds = new Set<number>();
   const choiceIds = new Set<number>();
-  for (const [index, raw] of value.questions.entries()) {
+  for (const [index, raw] of value.entries()) {
     if (!batchOwnKeys(raw, ["id", "question_type", "prompt", "position", "points", "explanation",
       "choices", "accepted_answer_groups", "rubric_criteria", "skills"])) return null;
     const question = parseQuestionRecord(raw);
-    const expected = input.drafts[index];
+    const expected = drafts[index];
     if (expected.question_data) {
       if (!question || !batchId(question.id) || questionIds.has(question.id) ||
           question.question_type !== expected.question_data.question_type ||
@@ -4046,7 +4055,7 @@ export function parseAiQuestionBatchResult(
     questionIds.add(question.id);
     questions.push(question);
   }
-  return { operation_id: input.operation_id, assessment_id: assessmentId, questions };
+  return questions;
 }
 
 const AI_BATCH_ERRORS: Record<string, { status: number; detail: string }> = {

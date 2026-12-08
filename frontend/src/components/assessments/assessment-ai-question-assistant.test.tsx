@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ComponentProps } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef, type ComponentProps } from "react";
 import type { AiQuestionBatchInput, QuestionRecord } from "@/lib/assessments/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,7 @@ vi.mock("@/lib/assessments/question-bank-client", () => ({
   saveQuestionToBank: (...args: unknown[]) => mockSaveToBank(...args),
 }));
 
-import { AssessmentAiQuestionAssistant } from "@/components/assessments/assessment-ai-question-assistant";
+import { AssessmentAiQuestionAssistant, type AssessmentAiQuestionAssistantHandle } from "@/components/assessments/assessment-ai-question-assistant";
 import { parseAiQuestionDraft } from "@/lib/assessments/types";
 
 const compatibleSkills = [{ id: 7, name: "Cells" }];
@@ -86,6 +86,99 @@ function renderAssistant(
     />,
   );
 }
+
+describe("Teacher Questions AI review and reconciliation", () => {
+  it("ignores the first response after hiding and reopening with identical settings", async () => {
+    const ref = createRef<AssessmentAiQuestionAssistantHandle>();
+    let finishOld!: (result: unknown) => void;
+    mockGenerate.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; }))
+      .mockResolvedValueOnce({ ok: true, status: 200, data: { source: "GEMINI", drafts: [generatedDraft] } });
+    renderAssistant({ onHide: vi.fn(), ref });
+    act(() => ref.current?.openMethod("topic"));
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide AI assistant" }));
+    expect(mockGenerate.mock.calls[0][2].aborted).toBe(true);
+    act(() => ref.current?.openMethod("topic"));
+    expect(screen.getByLabelText("Topic")).toHaveValue("Cells");
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    const navigation = await screen.findByRole("navigation", { name: "Generated question drafts" });
+    await act(async () => finishOld({ ok: true, status: 200, data: { source: "GEMINI", drafts: [
+      { ...generatedDraft, prompt: "Obsolete draft" },
+    ] } }));
+    expect(within(navigation).getByRole("button", { name: /Which organelle contains DNA/ })).toBeVisible();
+    expect(screen.queryByText("Obsolete draft")).not.toBeInTheDocument();
+    expect(mockApprove).not.toHaveBeenCalled();
+  });
+
+  it("keeps editing state while inspecting another unsaved draft", async () => {
+    const ref = createRef<AssessmentAiQuestionAssistantHandle>();
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "GEMINI", drafts: [
+      generatedDraft, { ...generatedDraft, draft_id: "draft-2", prompt: "Which structure surrounds the cell?" },
+    ] } });
+    renderAssistant({ onHide: vi.fn(), ref });
+    act(() => ref.current?.openMethod("topic"));
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    const navigator = await screen.findByRole("navigation", { name: "Generated question drafts" });
+    expect(screen.getAllByRole("button", { name: "Add to assessment" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Edit and add" }));
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Edited cell question" } });
+    fireEvent.click(within(navigator).getByRole("button", { name: /Draft 2/ }));
+    expect(screen.queryByLabelText("Prompt")).not.toBeInTheDocument();
+    fireEvent.click(within(navigator).getByRole("button", { name: /Draft 1/ }));
+    expect(screen.getByLabelText("Prompt")).toHaveValue("Edited cell question");
+    act(() => ref.current?.openMethod("document"));
+    fireEvent.click(screen.getByRole("button", { name: "Keep drafts" }));
+    expect(screen.getByLabelText("Prompt")).toHaveValue("Edited cell question");
+    expect(mockApprove).not.toHaveBeenCalled();
+    expect(mockGenerateFromDocument).not.toHaveBeenCalled();
+  });
+
+  it("holds a contradictory single approval and only checks saved state on retry", async () => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "GEMINI", drafts: [generatedDraft] } });
+    mockApprove.mockResolvedValue({ ok: true, status: 201, data: persistedQuestion });
+    const lock = vi.fn();
+    const refresh = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce([persistedQuestion]);
+    const onQuestionAdded = vi.fn();
+    renderAssistant({ readSavedQuestionIds: () => new Set([persistedQuestion.id]), onBatchLockChange: lock,
+      onBatchAdded: refresh, onQuestionAdded });
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to assessment" }));
+    const check = await screen.findByRole("button", { name: "Check saved draft after AI addition" });
+    expect(lock).toHaveBeenLastCalledWith(true);
+    expect(onQuestionAdded).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Save to Question Bank" })).not.toBeInTheDocument();
+    fireEvent.click(check);
+    await screen.findByText(/latest saved draft could not verify/);
+    expect(lock).toHaveBeenLastCalledWith(true);
+    fireEvent.click(check);
+    await screen.findByText(/addition is still unconfirmed/);
+    expect(lock).toHaveBeenLastCalledWith(false);
+    expect(refresh.mock.calls).toEqual([[0, undefined], [0, undefined]]);
+    expect(mockApprove).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Add to assessment" })).toBeEnabled();
+  });
+
+  it("waits for a confirmed new question to appear in the authoritative draft", async () => {
+    mockGenerate.mockResolvedValue({ ok: true, status: 200, data: { source: "GEMINI", drafts: [generatedDraft] } });
+    mockApprove.mockResolvedValue({ ok: true, status: 201, data: persistedQuestion });
+    const newerQuestion = { ...persistedQuestion, prompt: "Newer saved wording" };
+    const refresh = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([newerQuestion]);
+    renderAssistant({ readSavedQuestionIds: () => new Set(), onBatchAdded: refresh });
+    fireEvent.change(screen.getByLabelText("Topic"), { target: { value: "Cells" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to assessment" }));
+    await screen.findByText(/latest saved draft could not verify/);
+    expect(screen.queryByRole("button", { name: "Save to Question Bank" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check saved draft after AI addition" }));
+    expect(await screen.findByText(newerQuestion.prompt)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save to Question Bank" })).toBeVisible();
+    expect(refresh.mock.calls).toEqual([[1, [persistedQuestion.id]], [1, [persistedQuestion.id]]]);
+    expect(mockApprove).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("AssessmentAiQuestionAssistant curriculum alignment", () => {
   it.each([undefined, null, "unknown", {}, "apply"])("keeps valid draft content usable with optional Thinking Level %s", (thinking_level) => {

@@ -9,10 +9,11 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { SkillRecord } from "@/lib/academics/types";
@@ -24,10 +25,12 @@ import {
   generateAiQuestionDrafts,
 } from "@/lib/assessments/client";
 import { saveQuestionToBank } from "@/lib/assessments/question-bank-client";
+import { parseTypedDocumentQuestion, trimDjangoWhitespace } from "@/lib/assessments/typed-document-question";
 import {
   AI_QUESTION_DRAFT_COUNTS,
   AI_QUESTION_DRAFT_DIFFICULTIES,
   parseAiQuestionBatchInput,
+  parseAiQuestionApprovalReceipt,
   type AiQuestionBatchInput,
   type AiQuestionDraft,
   type AiQuestionDraftApiError,
@@ -42,10 +45,10 @@ import {
 } from "@/lib/assessments/types";
 
 const SELECT_CLASS =
-  "mt-2 h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
+  "mt-2 h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm text-foreground outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
 
 const TEXTAREA_CLASS =
-  "mt-2 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
+  "mt-2 w-full rounded-xl border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 dark:bg-input/30";
 
 const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
 const GENERATION_SOURCE_LABELS: Record<AiQuestionDraftSource, string> = {
@@ -69,6 +72,13 @@ export interface AssessmentAiQuestionAssistantHandle {
   openMethod: (method: QuestionDraftMode) => void;
 }
 type AssistantAvailability = "Not checked" | "Available" | "Limited" | "Unavailable";
+const DOCUMENT_TYPE_LABELS = {
+  MCQ: "Multiple Choice",
+  TRUE_FALSE: "True or False",
+  SHORT_ANSWER: "Short Answer",
+  ENUMERATION: "Enumeration",
+  ESSAY: "Essay",
+};
 const AVAILABILITY_DETAIL: Record<AssistantAvailability, string> = {
   "Not checked": "Question-generation availability is unknown until a request has a reliable outcome.",
   Available: "Your last AI generation request succeeded. Future availability is not guaranteed.",
@@ -291,6 +301,7 @@ interface BatchOperation {
   state: "confirm" | "pending" | "uncertain" | "conflict" | "confirmed" | "rejected";
   error: string | null;
   questionIds?: number[];
+  beforeIds?: ReadonlySet<number>;
 }
 
 type PendingAction =
@@ -298,6 +309,8 @@ type PendingAction =
   | { kind: "generate-document" }
   | { kind: "add"; draftId: string }
   | { kind: "save-to-bank"; questionId: number };
+
+type SingleRecovery = { draft: DraftForm; receiptId?: number; error: string };
 
 interface ApprovedQuestionBankSave {
   assessmentId: number;
@@ -325,15 +338,19 @@ function bankSaveErrorMessage(status: number, code?: string): string {
 interface AssessmentAiQuestionAssistantProps {
   ref?: Ref<AssessmentAiQuestionAssistantHandle>;
   onHide?: () => void;
+  workspaceVisible?: boolean;
   assessmentId: number;
   availableSkills: SkillRecord[];
   skillLoadState: SkillLoadState;
   skillLoadError: string | null;
   onRetrySkillLoad: () => void;
   curriculumContext: AssessmentCurriculumContext | null;
+  curriculumSubjectId?: number | null;
   onQuestionAdded: (question: QuestionRecord) => void;
-  onBatchAdded?: (count: number) => Promise<QuestionRecord[] | null>;
+  onBatchAdded?: (count: number, expectedIds?: readonly number[]) => Promise<QuestionRecord[] | null>;
   onBatchLockChange?: (locked: boolean) => void;
+  canStartMutation?: () => boolean;
+  readSavedQuestionIds?: () => ReadonlySet<number>;
 }
 
 export interface AssessmentCurriculumContext {
@@ -347,15 +364,19 @@ export interface AssessmentCurriculumContext {
 export function AssessmentAiQuestionAssistant({
   ref,
   onHide,
+  workspaceVisible = true,
   assessmentId,
   availableSkills,
   skillLoadState,
   skillLoadError,
   onRetrySkillLoad,
   curriculumContext,
+  curriculumSubjectId,
   onQuestionAdded,
   onBatchAdded,
   onBatchLockChange,
+  canStartMutation,
+  readSavedQuestionIds,
 }: AssessmentAiQuestionAssistantProps) {
   const [mode, setMode] = useState<QuestionDraftMode>("topic");
   const [isOpen, setIsOpen] = useState(!onHide);
@@ -366,7 +387,7 @@ export function AssessmentAiQuestionAssistant({
   const [difficulty, setDifficulty] = useState<AiQuestionDraftDifficulty>("medium");
   const [count, setCount] = useState<AiQuestionDraftCount>(1);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
-  const [documentType, setDocumentType] = useState<"MCQ" | "TRUE_FALSE" | "SHORT_ANSWER" | "ENUMERATION" | "ESSAY">("MCQ");
+  const [documentType, setDocumentType] = useState<keyof typeof DOCUMENT_TYPE_LABELS>("MCQ");
   const [documentFileError, setDocumentFileError] = useState<string | null>(null);
   const [documentResetMessage, setDocumentResetMessage] = useState<string | null>(
     null,
@@ -380,6 +401,11 @@ export function AssessmentAiQuestionAssistant({
   >({});
 
   const [drafts, setDrafts] = useState<DraftForm[]>([]);
+  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
+  const [configurationOpen, setConfigurationOpen] = useState(true);
+  const [submittedSummary, setSubmittedSummary] = useState<string | null>(null);
+  const [draftScope, setDraftScope] = useState<string | null>(null);
+  const [replacement, setReplacement] = useState<{ apply: () => void } | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [addErrors, setAddErrors] = useState<Record<string, string>>({});
   const [approvedQuestions, setApprovedQuestions] = useState<
@@ -388,6 +414,10 @@ export function AssessmentAiQuestionAssistant({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [reviewed, setReviewed] = useState<Record<string, string>>({});
   const [batch, setBatch] = useState<BatchOperation | null>(null);
+  const [singleRecovery, setSingleRecovery] = useState<SingleRecovery | null>(null);
+  const [singleNotice, setSingleNotice] = useState<string | null>(null);
+  const singleRecoveryRef = useRef<SingleRecovery | null>(null);
+  const singleControllerRef = useRef<AbortController | null>(null);
   const [batchSuccess, setBatchSuccess] = useState<string | null>(null);
   const batchRef = useRef<BatchOperation | null>(null);
   const approvalLockRef = useRef(false);
@@ -397,7 +427,10 @@ export function AssessmentAiQuestionAssistant({
   const batchConfirmRef = useRef<HTMLButtonElement>(null);
   const batchSuccessRef = useRef<HTMLParagraphElement>(null);
   const assistantHeadingRef = useRef<HTMLHeadingElement>(null);
-  const contextKey = JSON.stringify([assessmentId, curriculumContext,
+  const draftReviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const resumeRef = useRef<HTMLButtonElement>(null);
+  const scope = JSON.stringify([assessmentId, curriculumSubjectId ?? curriculumContext]);
+  const contextKey = JSON.stringify([scope, curriculumContext,
     availableSkills.map((skill) => skill.id), skillLoadState]);
   const [reviewContextKey, setReviewContextKey] = useState(contextKey);
   if (reviewContextKey !== contextKey) {
@@ -407,25 +440,25 @@ export function AssessmentAiQuestionAssistant({
     if (batch?.state === "confirm") setBatch(null);
   }
   const currentContextRef = useRef(contextKey);
+  const contextEpochRef = useRef(0);
   const currentAssessmentRef = useRef(assessmentId);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (currentContextRef.current !== contextKey) contextEpochRef.current += 1;
     currentContextRef.current = contextKey;
     currentAssessmentRef.current = assessmentId;
     if (batchRef.current?.state === "confirm" && batchRef.current.contextKey !== contextKey) {
       batchRef.current = null;
+      onBatchLockChange?.(false);
     }
-  }, [contextKey, assessmentId]);
-  useEffect(() => {
-    onBatchLockChange?.(batch !== null);
-    return () => onBatchLockChange?.(false);
-  }, [batch, onBatchLockChange]);
+  }, [contextKey, assessmentId, onBatchLockChange]);
+  useEffect(() => () => onBatchLockChange?.(false), [onBatchLockChange]);
   useEffect(() => {
     if (batch?.state === "confirm") batchConfirmRef.current?.focus();
-    if (!batch || batch.state === "confirm") return;
+    if ((!batch || batch.state === "confirm") && !singleRecovery && pendingAction?.kind !== "add") return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [batch]);
+  }, [batch, pendingAction, singleRecovery]);
 
   const mountedRef = useRef(true);
   const modeRef = useRef<QuestionDraftMode>("topic");
@@ -456,6 +489,7 @@ export function AssessmentAiQuestionAssistant({
       regenerationControllers.clear();
       bankSaveGenerationRef.current += 1;
       bankSaveControllerRef.current?.abort();
+      singleControllerRef.current?.abort();
     };
   }, []);
 
@@ -476,9 +510,9 @@ export function AssessmentAiQuestionAssistant({
     ? skillId
     : defaultSkillId;
 
-  const disabled = pendingAction !== null || batch !== null;
+  const disabled = pendingAction !== null || batch !== null || singleRecovery !== null;
   const documentControlsDisabled =
-    batch !== null || pendingAction?.kind === "add" || pendingAction?.kind === "save-to-bank";
+    batch !== null || singleRecovery !== null || pendingAction?.kind === "add" || pendingAction?.kind === "save-to-bank";
   const skillLoadBlocked =
     skillLoadState !== "loaded" || availableSkills.length === 0;
   const canGenerate =
@@ -504,10 +538,31 @@ export function AssessmentAiQuestionAssistant({
   function clearDraftReview(message: string | null = null) {
     originalsRef.current.clear();
     setDrafts([]);
+    setSelectedDraftId(null);
+    setSubmittedSummary(null);
+    setDraftScope(null);
+    setConfigurationOpen(true);
     setAddErrors({});
     setRegenerateErrors({});
     setDocumentReviewStarted(false);
     setDocumentResetMessage(message);
+  }
+
+  function confirmReplacement(apply: () => void, replacesDrafts = drafts.length > 0) {
+    if (approvalLockRef.current || batchRef.current || singleRecoveryRef.current || bankSavePendingRef.current) return;
+    if (onHide && replacesDrafts) {
+      setReplacement({ apply });
+      return;
+    }
+    apply();
+  }
+
+  function cancelGeneration() {
+    topicGenerationVersionRef.current += 1;
+    topicGenerationControllerRef.current?.abort();
+    topicGenerationControllerRef.current = null;
+    abortDocumentRequests();
+    setPendingAction((current) => current?.kind === "generate" || current?.kind === "generate-document" ? null : current);
   }
 
   function resetDocumentContext(message: string | null) {
@@ -546,11 +601,26 @@ export function AssessmentAiQuestionAssistant({
 
   useImperativeHandle(ref, () => ({
     openMethod(method) {
-      changeMode(method);
+      if (method !== modeRef.current && !documentControlsDisabled) confirmReplacement(() => changeMode(method));
       setIsOpen(true);
       window.requestAnimationFrame(() => assistantHeadingRef.current?.focus());
     },
   }));
+
+  function acceptGenerated(result: { source: AiQuestionDraftSource; drafts: AiQuestionDraft[] }, summary: string) {
+    const forms = result.drafts.map((draft) => toDraftForm(draft, result.source));
+    originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
+    setDrafts(forms);
+    setSelectedDraftId(forms[0]?.draftId ?? null);
+    setSubmittedSummary(summary);
+    setDraftScope(scope);
+    setConfigurationOpen(forms.length === 0);
+    setAddErrors({});
+    if (onHide && forms.length > 0) requestAnimationFrame(() => {
+      const heading = draftReviewHeadingRef.current;
+      if (heading && !heading.closest("[hidden]")) heading.focus();
+    });
+  }
 
   function handleDocumentFileChange(file: File | null) {
     if (batchRef.current) return;
@@ -600,7 +670,8 @@ export function AssessmentAiQuestionAssistant({
   }
 
   async function runGenerate() {
-    if (pendingAction || batchRef.current || approvalLockRef.current || topicGenerationControllerRef.current) return;
+    if (!canGenerate || pendingAction || batchRef.current || singleRecoveryRef.current ||
+        approvalLockRef.current || bankSavePendingRef.current || topicGenerationControllerRef.current) return;
     setReviewed({});
     setBatchSuccess(null);
     const trimmedTopic = topic.trim();
@@ -610,6 +681,8 @@ export function AssessmentAiQuestionAssistant({
     }
 
     const generation = topicGenerationVersionRef.current + 1;
+    const requestContext = contextEpochRef.current;
+    const summary = `${trimmedTopic} · ${availableSkills.find(({id}) => id === parsedSkillId)?.name ?? ""} · ${difficulty}`;
     topicGenerationVersionRef.current = generation;
     const controller = new AbortController();
     topicGenerationControllerRef.current = controller;
@@ -632,20 +705,22 @@ export function AssessmentAiQuestionAssistant({
       if (
         controller.signal.aborted ||
         !mountedRef.current ||
+        requestContext !== contextEpochRef.current ||
         generation !== topicGenerationVersionRef.current ||
         modeRef.current !== "topic"
       ) {
         return;
       }
-      if (result.ok) {
+      if (result.ok && result.data.drafts.length > 0 &&
+          new Set(result.data.drafts.map(({draft_id}) => draft_id)).size === result.data.drafts.length &&
+          result.data.drafts.every((draft) => !draft.question_data && draft.skill.id === parsedSkillId)) {
         setAvailability(generationAvailability(result.data.source));
-        const forms = result.data.drafts.map((draft) => toDraftForm(draft, result.data.source));
-        originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
-        setDrafts(forms);
-        setAddErrors({});
-      } else {
+        acceptGenerated(result.data, summary);
+      } else if (!result.ok) {
         setAvailability(failedGenerationAvailability(result.error?.code));
         setGenerateError(aiDraftErrorMessage(result.status, result.error));
+      } else {
+        setGenerateError("The generated questions could not be validated. Try again.");
       }
     } catch (reason: unknown) {
       if (reason instanceof DOMException && reason.name === "AbortError") {
@@ -653,6 +728,7 @@ export function AssessmentAiQuestionAssistant({
       }
       if (
         mountedRef.current &&
+        requestContext === contextEpochRef.current &&
         generation === topicGenerationVersionRef.current &&
         modeRef.current === "topic"
       ) {
@@ -677,8 +753,10 @@ export function AssessmentAiQuestionAssistant({
 
   async function runDocumentGenerate() {
     if (
-      pendingAction ||
+      !canGenerateFromDocument || pendingAction || singleRecoveryRef.current ||
       batchRef.current ||
+      approvalLockRef.current ||
+      bankSavePendingRef.current ||
       documentGenerationControllerRef.current ||
       !documentFile
     ) {
@@ -695,6 +773,8 @@ export function AssessmentAiQuestionAssistant({
 
     const controller = new AbortController();
     const contextVersion = documentContextVersionRef.current;
+    const requestContext = contextEpochRef.current;
+    const summary = `${documentFile.name} · ${availableSkills.find(({id}) => id === parsedSkillId)?.name ?? ""} · ${difficulty}`;
     documentGenerationControllerRef.current = controller;
     setAvailability("Not checked");
     setPendingAction({ kind: "generate-document" });
@@ -718,6 +798,7 @@ export function AssessmentAiQuestionAssistant({
       if (
         controller.signal.aborted ||
         !mountedRef.current ||
+        requestContext !== contextEpochRef.current ||
         contextVersion !== documentContextVersionRef.current ||
         modeRef.current !== "document"
       ) {
@@ -725,10 +806,7 @@ export function AssessmentAiQuestionAssistant({
       }
       if (result.ok) {
         setAvailability(generationAvailability(result.data.source));
-        const forms = result.data.drafts.map((draft) => toDraftForm(draft, result.data.source));
-        originalsRef.current = new Map(forms.map((form) => [form.draftId, form]));
-        setDrafts(forms);
-        setAddErrors({});
+        acceptGenerated(result.data, summary);
         setRegenerateErrors({});
         setDocumentReviewStarted(true);
       } else {
@@ -738,6 +816,7 @@ export function AssessmentAiQuestionAssistant({
     } catch (reason: unknown) {
       if (
         controller.signal.aborted ||
+        requestContext !== contextEpochRef.current ||
         (reason instanceof DOMException && reason.name === "AbortError") ||
         contextVersion !== documentContextVersionRef.current
       ) {
@@ -765,6 +844,11 @@ export function AssessmentAiQuestionAssistant({
       modeRef.current !== "document" ||
       pendingAction ||
       batchRef.current ||
+      singleRecoveryRef.current ||
+      approvalLockRef.current ||
+      bankSavePendingRef.current ||
+      documentGenerationControllerRef.current ||
+      draftScope !== scope ||
       regenerationControllersRef.current.has(draftId) ||
       !documentFile
     ) {
@@ -776,6 +860,7 @@ export function AssessmentAiQuestionAssistant({
 
     const parsedSkillId = target.skillId;
     const contextVersion = documentContextVersionRef.current;
+    const requestContext = contextEpochRef.current;
     const controller = new AbortController();
     regenerationControllersRef.current.set(draftId, controller);
     setAvailability("Not checked");
@@ -801,6 +886,7 @@ export function AssessmentAiQuestionAssistant({
       if (
         controller.signal.aborted ||
         !mountedRef.current ||
+        requestContext !== contextEpochRef.current ||
         contextVersion !== documentContextVersionRef.current ||
         regenerationControllersRef.current.get(draftId) !== controller ||
         modeRef.current !== "document"
@@ -817,7 +903,7 @@ export function AssessmentAiQuestionAssistant({
       }
 
       const generated = result.data.drafts[0];
-      if (!generated) {
+      if (!generated || drafts.some((draft) => draft.draftId === generated.draft_id && draft.draftId !== draftId)) {
         setRegenerateErrors((current) => ({
           ...current,
           [draftId]: "The generated question could not be validated. Try again.",
@@ -834,6 +920,7 @@ export function AssessmentAiQuestionAssistant({
           draft.draftId === draftId ? replacement : draft,
         );
       });
+      setSelectedDraftId((current) => current === draftId ? replacement.draftId : current);
       setRegenerateErrors((current) => {
         const next = { ...current };
         delete next[draftId];
@@ -847,6 +934,7 @@ export function AssessmentAiQuestionAssistant({
     } catch (reason: unknown) {
       if (
         controller.signal.aborted ||
+        requestContext !== contextEpochRef.current ||
         (reason instanceof DOMException && reason.name === "AbortError") ||
         contextVersion !== documentContextVersionRef.current ||
         regenerationControllersRef.current.get(draftId) !== controller ||
@@ -877,12 +965,83 @@ export function AssessmentAiQuestionAssistant({
     }
   }
 
-  async function handleAdd(draftId: string) {
-    if (pendingAction || batchRef.current || approvalLockRef.current || bankSavePendingRef.current) return;
-    const draft = drafts.find((item) => item.draftId === draftId);
-    if (!draft) return;
-    approvalLockRef.current = true;
+  function acceptAddedQuestion(question: QuestionRecord, draft: DraftForm) {
+    originalsRef.current.delete(draft.draftId);
+    setDrafts((current) => current.filter((item) => item.draftId !== draft.draftId));
+    setApprovedQuestions((current) => [
+      ...current.filter((item) => item.question.id !== question.id),
+      { assessmentId, question, difficulty: draft.difficulty,
+        creationRequestId: crypto.randomUUID(), state: "ready", error: null },
+    ]);
+  }
 
+  function updateSingleRecovery(recovery: SingleRecovery | null) {
+    singleRecoveryRef.current = recovery;
+    setSingleRecovery(recovery);
+    onBatchLockChange?.(recovery !== null || batchRef.current !== null);
+  }
+
+  async function verifySingle(recovery: SingleRecovery) {
+    const receiptId = recovery.receiptId;
+    const saved = await onBatchAdded?.(receiptId === undefined ? 0 : 1,
+      receiptId === undefined ? undefined : [receiptId]);
+    if (!mountedRef.current || currentAssessmentRef.current !== assessmentId ||
+        singleRecoveryRef.current !== recovery) return;
+    const savedQuestion = saved?.find(({ id }) => id === receiptId);
+    if (!saved || (receiptId !== undefined && !savedQuestion)) {
+      updateSingleRecovery({ ...recovery, error: "The latest saved draft could not verify this addition. Retry the saved draft check." });
+      return;
+    }
+    if (savedQuestion) {
+      acceptAddedQuestion(savedQuestion, recovery.draft);
+      setSingleNotice("Question added. Assessment refreshed.");
+    } else {
+      setSingleNotice("Latest draft reloaded. The addition is still unconfirmed. Review the saved questions before adding again.");
+    }
+    updateSingleRecovery(null);
+  }
+
+  async function retrySingleVerification() {
+    const recovery = singleRecoveryRef.current;
+    if (!recovery || approvalLockRef.current) return;
+    approvalLockRef.current = true;
+    setPendingAction({ kind: "add", draftId: recovery.draft.draftId });
+    try {
+      await verifySingle(recovery);
+    } catch {
+      if (mountedRef.current && singleRecoveryRef.current === recovery) {
+        updateSingleRecovery({ ...recovery, error: "The latest saved draft could not be checked. Try again." });
+      }
+    } finally {
+      approvalLockRef.current = false;
+      if (mountedRef.current) setPendingAction(null);
+    }
+  }
+
+  async function handleAdd(draftId: string) {
+    if (pendingAction || batchRef.current || singleRecoveryRef.current || approvalLockRef.current ||
+        bankSavePendingRef.current || topicGenerationControllerRef.current || documentGenerationControllerRef.current ||
+        regenerationControllersRef.current.has(draftId) || (canStartMutation && !canStartMutation())) return;
+    const draft = drafts.find((item) => item.draftId === draftId);
+    if (!draft || draftScope !== scope || !canSubmitDraft(draft) || skillLoadBlocked ||
+        !availableSkills.some(({ id }) => id === draft.skillId) ||
+        (draft.source === "RULE_BASED" && !draft.reviewOpened)) return;
+    const payload = draftPayload(draft);
+    const questionData = draft.questionData
+      ? parseTypedDocumentQuestion(draft.questionData, draft.points, trimDjangoWhitespace)
+      : null;
+    if (draft.questionData && !questionData) return;
+    // The receipt must describe the same normalized content sent to Django.
+    const input = questionData
+      ? { ...payload, prompt: trimDjangoWhitespace(draft.prompt), question_data: questionData }
+      : payload;
+    const beforeIds = readSavedQuestionIds?.();
+    const startRecovery = () => updateSingleRecovery({
+      draft, error: "The addition could not be confirmed. Check the saved draft before trying again.",
+    });
+    approvalLockRef.current = true;
+    onBatchLockChange?.(true);
+    setSingleNotice(null);
     setPendingAction({ kind: "add", draftId });
     setAddErrors((prev) => {
       const next = { ...prev };
@@ -890,38 +1049,27 @@ export function AssessmentAiQuestionAssistant({
       return next;
     });
     const controller = new AbortController();
+    singleControllerRef.current = controller;
+    let confirmation: SingleRecovery | null = null;
     try {
-      const result = await approveAiQuestionDraft(
-        assessmentId,
-        {
-          draft_id: draft.draftId,
-          ...(draft.questionData ? { question_data: draft.questionData } : {}),
-          prompt: draft.prompt.trim(),
-          points: draft.points,
-          skill_id: draft.skillId,
-          choices: draft.choices.map((choice) => ({
-            text: choice.text.trim(),
-            is_correct: choice.is_correct,
-          })),
-        },
-        controller.signal,
-      );
-      if (!mountedRef.current) return;
+      const result = await approveAiQuestionDraft(assessmentId, input, controller.signal);
+      if (!mountedRef.current || currentAssessmentRef.current !== assessmentId || controller.signal.aborted) return;
       if (result.ok) {
-        originalsRef.current.delete(draftId);
-        setDrafts((prev) => prev.filter((item) => item.draftId !== draftId));
-        setApprovedQuestions((prev) => [
-          ...prev.filter((item) => item.question.id !== result.data.id),
-          {
-            assessmentId,
-            question: result.data,
-            difficulty: draft.difficulty,
-            creationRequestId: globalThis.crypto.randomUUID(),
-            state: "ready",
-            error: null,
-          },
-        ]);
-        onQuestionAdded(result.data);
+        if (beforeIds && onBatchAdded) {
+          const receipt = parseAiQuestionApprovalReceipt(result.data, input);
+          if (result.status !== 201 || !receipt || beforeIds.has(result.data.id)) {
+            startRecovery();
+            return;
+          }
+          confirmation = { draft, receiptId: result.data.id, error: "Question received. Checking the saved draft." };
+          updateSingleRecovery(confirmation);
+          await verifySingle(confirmation);
+        } else {
+          acceptAddedQuestion(result.data, draft);
+          onQuestionAdded(result.data);
+        }
+      } else if (beforeIds && (result.status === 0 || result.status === 408 || result.status >= 500)) {
+        startRecovery();
       } else {
         setAddErrors((prev) => ({
           ...prev,
@@ -932,22 +1080,32 @@ export function AssessmentAiQuestionAssistant({
       if (reason instanceof DOMException && reason.name === "AbortError") {
         return;
       }
-      if (mountedRef.current) {
+      if (mountedRef.current && currentAssessmentRef.current === assessmentId) {
+        if (confirmation) {
+          updateSingleRecovery({ ...confirmation, error: "The latest saved draft could not be checked. Try again." });
+          return;
+        }
+        if (beforeIds) {
+          startRecovery();
+          return;
+        }
         setAddErrors((prev) => ({
           ...prev,
           [draftId]: aiDraftErrorMessage(0, null),
         }));
       }
     } finally {
+      if (singleControllerRef.current === controller) singleControllerRef.current = null;
       approvalLockRef.current = false;
       if (mountedRef.current) {
         setPendingAction(null);
+        if (!singleRecoveryRef.current) onBatchLockChange?.(false);
       }
     }
   }
 
   async function handleSaveToBank(questionId: number) {
-    if (bankSavePendingRef.current || pendingAction || batchRef.current || approvalLockRef.current) return;
+    if (bankSavePendingRef.current || pendingAction || batchRef.current || singleRecoveryRef.current || approvalLockRef.current) return;
     const candidate = approvedQuestions.find(
       (item) =>
         item.assessmentId === assessmentId &&
@@ -1046,7 +1204,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function handleDiscard(draftId: string) {
-    if (pendingAction || batchRef.current) return;
+    if (pendingAction || batchRef.current || singleRecoveryRef.current || approvalLockRef.current) return;
     invalidateReview(draftId);
     const regeneration = regenerationControllersRef.current.get(draftId);
     if (regeneration) {
@@ -1073,7 +1231,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function updateDraft(draftId: string, patch: Partial<DraftForm>) {
-    if (batchRef.current) return;
+    if (batchRef.current || singleRecoveryRef.current || approvalLockRef.current || regenerationControllersRef.current.has(draftId)) return;
     invalidateReview(draftId);
     setDrafts((prev) =>
       prev.map((item) => (item.draftId === draftId ? { ...item, ...patch,
@@ -1082,7 +1240,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function updateChoiceText(draftId: string, index: number, text: string) {
-    if (batchRef.current) return;
+    if (batchRef.current || singleRecoveryRef.current || approvalLockRef.current || regenerationControllersRef.current.has(draftId)) return;
     invalidateReview(draftId);
     setDrafts((prev) =>
       prev.map((item) => {
@@ -1096,7 +1254,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function setCorrectChoice(draftId: string, index: number) {
-    if (batchRef.current) return;
+    if (batchRef.current || singleRecoveryRef.current || approvalLockRef.current || regenerationControllersRef.current.has(draftId)) return;
     invalidateReview(draftId);
     setDrafts((prev) =>
       prev.map((item) => {
@@ -1111,7 +1269,7 @@ export function AssessmentAiQuestionAssistant({
   }
 
   function cancelEditing(draftId: string) {
-    if (batchRef.current) return;
+    if (batchRef.current || singleRecoveryRef.current || approvalLockRef.current || regenerationControllersRef.current.has(draftId)) return;
     invalidateReview(draftId);
     const original = originalsRef.current.get(draftId);
     if (!original) {
@@ -1131,7 +1289,7 @@ export function AssessmentAiQuestionAssistant({
   function reviewSignature(draft: DraftForm) {
     return JSON.stringify([contextKey, draftPayload(draft), draft.explanation, draft.difficulty]);
   }
-  const eligible = drafts.filter((draft) => !skillLoadBlocked &&
+  const eligible = drafts.filter((draft) => draftScope === scope && !skillLoadBlocked &&
     availableSkills.some((skill) => skill.id === draft.skillId) &&
     canSubmitDraft(draft) && !regeneratingDraftIds.has(draft.draftId) &&
     (draft.source !== "RULE_BASED" || draft.reviewOpened) && reviewed[draft.draftId] === reviewSignature(draft));
@@ -1139,9 +1297,11 @@ export function AssessmentAiQuestionAssistant({
   function updateBatch(operation: BatchOperation | null) {
     batchRef.current = operation;
     setBatch(operation);
+    onBatchLockChange?.(operation !== null || singleRecoveryRef.current !== null);
   }
   function prepareBatch() {
-    if (pendingAction || approvalLockRef.current || batchRef.current ||
+    if (pendingAction || approvalLockRef.current || batchRef.current || singleRecoveryRef.current ||
+        (canStartMutation && !canStartMutation()) ||
         bankSavePendingRef.current || topicGenerationControllerRef.current || documentGenerationControllerRef.current ||
         regenerationControllersRef.current.size || eligible.length < 1 || eligible.length > 3) return;
     const input = parseAiQuestionBatchInput({ operation_id: crypto.randomUUID(), drafts: eligible.map(draftPayload) });
@@ -1164,7 +1324,9 @@ export function AssessmentAiQuestionAssistant({
     try {
       let confirmed = operation;
       if (operation.state !== "confirmed") {
-        updateBatch({ ...operation, state: "pending", error: null });
+        const beforeIds = operation.beforeIds ?? readSavedQuestionIds?.();
+        const dispatched = { ...operation, beforeIds };
+        updateBatch({ ...dispatched, state: "pending", error: null });
         const result = await approveAiQuestionBatch(operation.assessmentId, operation.input, controller.signal);
         if (!mountedRef.current) return;
         if (!result.ok) {
@@ -1174,10 +1336,15 @@ export function AssessmentAiQuestionAssistant({
             : rejected ? "The server rejected this batch without adding questions. Retry the same operation or return to review and recheck the Skills and content."
             : result.status === 409 ? "The operation conflicts with current data. Retry only this same operation; do not submit a replacement batch."
             : "The outcome is not confirmed. Keep this page open and retry the same operation; questions may already have been added.";
-          updateBatch({ ...operation, state: rejected ? "rejected" : result.status === 409 ? "conflict" : "uncertain", error: message });
+          updateBatch({ ...dispatched, state: rejected ? "rejected" : result.status === 409 ? "conflict" : "uncertain", error: message });
           return;
         }
-        confirmed = { ...operation, state: "confirmed", questionIds: result.data.questions.map((question) => question.id), error: null };
+        const questionIds = result.data.questions.map((question) => question.id);
+        if (beforeIds && questionIds.some((id) => beforeIds.has(id))) {
+          updateBatch({ ...dispatched, state: "uncertain", error: "The receipt conflicts with the saved draft. Keep this operation and retry only the same batch." });
+          return;
+        }
+        confirmed = { ...dispatched, state: "confirmed", questionIds, error: null };
         updateBatch(confirmed);
       }
       if (currentAssessmentRef.current !== operation.assessmentId) {
@@ -1185,9 +1352,12 @@ export function AssessmentAiQuestionAssistant({
         return;
       }
       // Never insert receipt snapshots into the editor or Question Bank UI.
-      const currentQuestions = await onBatchAdded?.(operation.input.drafts.length);
+      const currentQuestions = await (readSavedQuestionIds
+        ? onBatchAdded?.(operation.input.drafts.length, confirmed.questionIds)
+        : onBatchAdded?.(operation.input.drafts.length));
       if (!mountedRef.current) return;
-      if (!currentQuestions) {
+      if (!currentQuestions || (readSavedQuestionIds &&
+          confirmed.questionIds?.some((id) => !currentQuestions.some((question) => question.id === id)))) {
         updateBatch({ ...confirmed, error: "The batch was confirmed, but the assessment could not be refreshed. Retry assessment refresh; do not add again." });
         return;
       }
@@ -1216,388 +1386,379 @@ export function AssessmentAiQuestionAssistant({
     }
   }
 
-  return (
-    <section
-      hidden={!isOpen}
-      aria-labelledby="ai-question-assistant-heading"
-      className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2
-          id="ai-question-assistant-heading"
-          ref={assistantHeadingRef}
-          tabIndex={-1}
-          className="flex items-center gap-2 text-xl font-semibold text-foreground"
-        >
-          <Sparkles aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
-          Draft with AI
-        </h2>
-        {onHide ? (
-          <Button type="button" variant="ghost" disabled={batch !== null} onClick={() => { setIsOpen(false); onHide(); }}>
-            Hide AI assistant
+  const inspectedDraft = drafts.find((draft) => draft.draftId === selectedDraftId) ?? drafts[0];
+  const shownDrafts = onHide && inspectedDraft ? [inspectedDraft] : drafts;
+  const showConfiguration = !onHide || configurationOpen || drafts.length === 0;
+  const generate = () => confirmReplacement(() => {
+    void (mode === "document" ? runDocumentGenerate() : runGenerate());
+  });
+
+  const generationFormId = useId();
+  const documentMode = mode === "document";
+  const generationPending = pendingAction?.kind === (documentMode ? "generate-document" : "generate");
+  const draftType = documentMode ? DOCUMENT_TYPE_LABELS[documentType] : DOCUMENT_TYPE_LABELS.MCQ;
+  const draftSummary = `${count} ${draftType.toLowerCase()} ${count === 1 ? "draft" : "drafts"}`;
+  const generateButton = (
+    <Button type="submit" form={generationFormId} size="lg"
+      disabled={documentMode ? !canGenerateFromDocument || pendingAction !== null : !canGenerate || disabled}>
+      {generationPending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+        : <Sparkles aria-hidden="true" className="size-4" />}
+      {documentMode ? (generationPending ? "Generating questions..." : "Generate questions")
+        : (generationPending ? "Generating drafts..." : "Generate drafts")}
+    </Button>
+  );
+  const addReviewedButton = (
+    <Button ref={batchTriggerRef} type="button"
+      disabled={disabled || eligible.length === 0 || regeneratingDraftIds.size > 0}
+      onClick={prepareBatch}>
+      Add All Reviewed to Assessment
+    </Button>
+  );
+  const curriculum = curriculumContext ? (
+    <>
+      AI drafts will align with {curriculumContext.frameworkCode} — {curriculumContext.gradeLevelName} — {curriculumContext.subjectName}.
+      {!curriculumContext.isActive ? (
+        <span className="block text-amber-900 dark:text-amber-200">
+          This inactive Subject by grade is retained; its configured context remains authoritative for generation.
+        </span>
+      ) : null}
+    </>
+  ) : "This legacy assessment is not linked to a configured Subject by grade. AI Skills use the active global Skill list.";
+
+  const content = (
+    <>
+      {onHide && drafts.length > 0 ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{submittedSummary}</p>
+          <Button type="button" variant="outline" aria-expanded={showConfiguration} disabled={disabled}
+            onClick={() => setConfigurationOpen((current) => !current)}>
+            {showConfiguration ? "Hide generation settings" : "Generation settings"}
           </Button>
-        ) : null}
-      </div>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Generate reviewable question drafts for this assessment. Nothing is
-        added until you review a draft and choose to add it.
-      </p>
-
-      <div role="status" aria-live="polite" aria-label="AI question-generation availability"
-        className="mt-3 text-sm leading-6">
-        <p className="font-semibold text-sky-900 dark:text-sky-200">AI Assistant — {availability}</p>
-        <p className="text-xs text-muted-foreground">{AVAILABILITY_DETAIL[availability]}</p>
-      </div>
-
-      {!onHide ? <div
-        aria-label="Question creation method"
-        className="mt-5 flex flex-wrap gap-2"
-      >
-        <Button
-          type="button"
-          variant={mode === "topic" ? "default" : "outline"}
-          size="lg"
-          aria-pressed={mode === "topic"}
-          disabled={documentControlsDisabled}
-          onClick={() => changeMode("topic")}
-          className="h-11 rounded-xl"
-        >
-          <Sparkles aria-hidden="true" className="size-4" />
-          Generate with AI
-        </Button>
-        <Button
-          type="button"
-          variant={mode === "document" ? "default" : "outline"}
-          size="lg"
-          aria-pressed={mode === "document"}
-          disabled={documentControlsDisabled}
-          onClick={() => changeMode("document")}
-          className="h-11 rounded-xl"
-        >
-          <FileUp aria-hidden="true" className="size-4" />
-          Upload learning material
-        </Button>
-      </div> : null}
-
-      {curriculumContext ? (
-        <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-3 text-sm text-sky-950 dark:border-sky-900/40 dark:bg-sky-950/20 dark:text-sky-100">
-          <p>
-            AI drafts will align with {curriculumContext.frameworkCode} —{" "}
-            {curriculumContext.gradeLevelName} — {curriculumContext.subjectName}.
-          </p>
-          {!curriculumContext.isActive ? (
-            <p className="mt-1 text-xs text-amber-900 dark:text-amber-200">
-              This inactive Subject by grade is retained; its configured context remains authoritative for generation.
-            </p>
-          ) : null}
         </div>
-      ) : (
-        <p className="mt-4 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-          This legacy assessment is not linked to a configured Subject by grade. AI Skills use the active global Skill list.
-        </p>
-      )}
-
-      {mode === "topic" ? (
-        <form
-          className="mt-5 grid gap-4 sm:grid-cols-2"
+      ) : null}
+      {showConfiguration ? (
+        <form id={generationFormId} className="@container"
           onSubmit={(event) => {
             event.preventDefault();
-            void runGenerate();
-          }}
-        >
-        <div className="sm:col-span-2">
-          <Label htmlFor="ai-draft-topic">Topic</Label>
-          <Input
-            id="ai-draft-topic"
-            value={topic}
-            maxLength={200}
-            disabled={disabled}
-            onChange={(event) => setTopic(event.target.value)}
-            placeholder="e.g. Enter the lesson topic or focus"
-            className="mt-2"
-          />
-        </div>
-
-        {!curriculumContext ? (
-          <div>
-            <Label htmlFor="ai-draft-learner-level">Learner level (optional)</Label>
-            <Input
-              id="ai-draft-learner-level"
-              value={learnerLevel}
-              maxLength={80}
-              disabled={disabled}
-              onChange={(event) => setLearnerLevel(event.target.value)}
-              placeholder="e.g. Grade 5"
-              className="mt-2"
-            />
-          </div>
-        ) : null}
-
-        <div>
-          <Label htmlFor="ai-draft-skill">Skill</Label>
-          {availableSkills.length === 0 ? (
-            <div className="mt-2 space-y-2">
-              <p role={skillLoadState === "error" ? "alert" : "status"} className="text-sm text-muted-foreground">
-                {skillLoadState === "loading"
-                  ? "Loading compatible Skills…"
-                  : curriculumContext
-                    ? skillLoadState === "error"
-                      ? skillLoadError ?? "We could not load compatible Skills. Please try again."
-                      : "No active Skills are configured for this Subject by grade."
-                    : "No active skills are available yet."}
-              </p>
-              {skillLoadState === "error" ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={disabled}
-                  onClick={onRetrySkillLoad}
-                >
-                  <RotateCw aria-hidden="true" className="size-3.5" />
-                  Retry
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <select
-              id="ai-draft-skill"
-              value={selectedSkillId}
-              disabled={disabled}
-              onChange={(event) => setSkillId(event.target.value)}
-              className={SELECT_CLASS}
-            >
-              {availableSkills.map((skill) => (
-                <option key={skill.id} value={skill.id}>
-                  {skill.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <div>
-          <Label htmlFor="ai-draft-difficulty">Difficulty</Label>
-          <select
-            id="ai-draft-difficulty"
-            value={difficulty}
-            disabled={disabled}
-            onChange={(event) =>
-              setDifficulty(event.target.value as AiQuestionDraftDifficulty)
-            }
-            className={SELECT_CLASS}
-          >
-            {AI_QUESTION_DRAFT_DIFFICULTIES.map((value) => (
-              <option key={value} value={value}>
-                {value.charAt(0).toUpperCase() + value.slice(1)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <Label htmlFor="ai-draft-count">Number of drafts</Label>
-          <select
-            id="ai-draft-count"
-            value={count}
-            disabled={disabled}
-            onChange={(event) =>
-              setCount(Number(event.target.value) as AiQuestionDraftCount)
-            }
-            className={SELECT_CLASS}
-          >
-            {AI_QUESTION_DRAFT_COUNTS.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="sm:col-span-2">
-          <Button
-            type="submit"
-            size="lg"
-            disabled={!canGenerate || disabled}
-            className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-          >
-            {pendingAction?.kind === "generate" ? (
-              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-            ) : (
+            generate();
+          }}>
+          <div role="group" aria-label="Question creation method"
+            className="mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-lg border border-border bg-muted/40 p-1">
+            <Button type="button" size="sm" variant={documentMode ? "ghost" : "default"}
+              aria-pressed={!documentMode} disabled={documentControlsDisabled} onClick={() => changeMode("topic")}>
               <Sparkles aria-hidden="true" className="size-4" />
-            )}
-            {pendingAction?.kind === "generate" ? "Generating drafts..." : "Generate drafts"}
-          </Button>
-        </div>
-        </form>
-      ) : (
-        <form
-          className="mt-5 grid gap-4 sm:grid-cols-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void runDocumentGenerate();
-          }}
-        >
-          <div className="sm:col-span-2">
-            <label className="mb-3 block text-sm">Question type
-              <select aria-label="Document question type" value={documentType} disabled={documentControlsDisabled}
-                className={SELECT_CLASS} onChange={(event) => {
-                  resetDocumentContext("Question type changed. Generate a new batch.");
-                  setDocumentType(event.target.value as typeof documentType);
-                }}>
-                <option value="MCQ">Multiple Choice</option><option value="TRUE_FALSE">True or False</option>
-                <option value="SHORT_ANSWER">Short Answer</option><option value="ENUMERATION">Enumeration</option>
-                <option value="ESSAY">Essay (Teacher-graded rubric)</option>
-              </select>
-            </label>
-            <Label htmlFor="document-draft-file">Learning material</Label>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Choose one DOCX or text-based PDF up to 4 MB. The document is used
-              only to generate reviewable question drafts. Do not include
-              unnecessary confidential Student or Parent information; selected
-              text is sent to an external AI provider.
-            </p>
-            <Input
-              id="document-draft-file"
-              type="file"
-              accept=".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf"
-              disabled={documentControlsDisabled}
-              aria-invalid={documentFileError ? true : undefined}
-              aria-describedby={
-                documentFileError ? "document-draft-file-error" : undefined
-              }
-              onChange={(event) =>
-                handleDocumentFileChange(event.target.files?.[0] ?? null)
-              }
-              className="mt-2 h-11 cursor-pointer file:mr-3 file:border-0 file:bg-transparent file:text-sm file:font-medium"
-            />
-            {documentFile ? (
-              <p className="mt-2 break-all text-sm text-foreground">
-                Selected: {documentFile.name}
-              </p>
-            ) : null}
-            {documentFileError ? (
-              <p
-                id="document-draft-file-error"
-                role="alert"
-                className="mt-2 text-sm text-red-800 dark:text-red-300"
-              >
-                {documentFileError}
-              </p>
-            ) : null}
-          </div>
-
-          <div>
-            <Label htmlFor="document-draft-skill">Skill</Label>
-            {availableSkills.length === 0 ? (
-              <div className="mt-2 space-y-2">
-                <p
-                  role={skillLoadState === "error" ? "alert" : "status"}
-                  className="text-sm text-muted-foreground"
-                >
-                  {skillLoadState === "loading"
-                    ? "Loading compatible Skills…"
-                    : curriculumContext
-                      ? skillLoadState === "error"
-                        ? skillLoadError ??
-                          "We could not load compatible Skills. Please try again."
-                        : "No active Skills are configured for this Subject by grade."
-                      : "No active skills are available yet."}
-                </p>
-                {skillLoadState === "error" ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={documentControlsDisabled}
-                    onClick={onRetrySkillLoad}
-                  >
-                    <RotateCw aria-hidden="true" className="size-3.5" />
-                    Retry
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <select
-                id="document-draft-skill"
-                value={selectedSkillId}
-                disabled={documentControlsDisabled}
-                onChange={(event) => changeDocumentSkill(event.target.value)}
-                className={SELECT_CLASS}
-              >
-                {availableSkills.map((skill) => (
-                  <option key={skill.id} value={skill.id}>
-                    {skill.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div>
-            <Label htmlFor="document-draft-difficulty">Difficulty</Label>
-            <select
-              id="document-draft-difficulty"
-              value={difficulty}
-              disabled={documentControlsDisabled}
-              onChange={(event) =>
-                changeDocumentDifficulty(
-                  event.target.value as AiQuestionDraftDifficulty,
-                )
-              }
-              className={SELECT_CLASS}
-            >
-              {AI_QUESTION_DRAFT_DIFFICULTIES.map((value) => (
-                <option key={value} value={value}>
-                  {value.charAt(0).toUpperCase() + value.slice(1)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <Label htmlFor="document-draft-count">Number of questions</Label>
-            <select
-              id="document-draft-count"
-              value={count}
-              disabled={documentControlsDisabled}
-              onChange={(event) =>
-                changeDocumentCount(
-                  Number(event.target.value) as AiQuestionDraftCount,
-                )
-              }
-              className={SELECT_CLASS}
-            >
-              {AI_QUESTION_DRAFT_COUNTS.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-end sm:col-span-2">
-            <Button
-              type="submit"
-              size="lg"
-              disabled={
-                !canGenerateFromDocument ||
-                pendingAction !== null
-              }
-              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-            >
-              {pendingAction?.kind === "generate-document" ? (
-                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-              ) : (
-                <FileUp aria-hidden="true" className="size-4" />
-              )}
-              {pendingAction?.kind === "generate-document"
-                ? "Generating questions..."
-                : "Generate questions"}
+              {onHide ? "Topic" : "Generate with AI"}
+            </Button>
+            <Button type="button" size="sm" variant={documentMode ? "default" : "ghost"}
+              aria-pressed={documentMode} disabled={documentControlsDisabled} onClick={() => changeMode("document")}>
+              <FileUp aria-hidden="true" className="size-4" />
+              {onHide ? "Learning material" : "Upload learning material"}
             </Button>
           </div>
+          <div className="grid items-start gap-4 @min-[38rem]:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]">
+            <div className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4" aria-labelledby="ai-learning-content">
+              <h3 id="ai-learning-content" className="font-semibold">Learning content</h3>
+              {documentMode ? (
+                <>
+                  <div>
+                    <Label id="document-draft-file-label" htmlFor="document-draft-file">Learning material</Label>
+                    <p id="document-draft-file-guidance" className="mt-1 text-sm text-muted-foreground">
+                      Use one DOCX or text-readable PDF up to 4 MiB. Selected text is sent to an external AI provider. Omit unnecessary confidential Student or Parent information.
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+                      <input
+                        id="document-draft-file"
+                        type="file"
+                        accept=".docx,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf"
+                        disabled={documentControlsDisabled}
+                        aria-labelledby="document-draft-file-label"
+                        aria-invalid={documentFileError ? true : undefined}
+                        aria-describedby={documentFileError
+                          ? "document-draft-file-guidance document-draft-file-error"
+                          : "document-draft-file-guidance"}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0] ?? null;
+                          event.target.value = "";
+                          confirmReplacement(() => handleDocumentFileChange(file));
+                        }}
+                        className="peer sr-only"
+                      />
+                      <Label htmlFor="document-draft-file"
+                        className="min-h-9 cursor-pointer rounded-control border border-input bg-control px-3 hover:bg-neutral-surface peer-focus-visible:outline-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-60 pointer-coarse:min-h-touch">
+                        <FileUp aria-hidden="true" className="size-4" />
+                        {documentFile ? "Replace file" : "Choose file"}
+                      </Label>
+                      {documentFile ? (
+                        <>
+                          <p className="min-w-0 flex-1 [overflow-wrap:anywhere]" role="status">Selected: {documentFile.name}</p>
+                          <Button type="button" variant="ghost" size="sm" disabled={documentControlsDisabled}
+                            onClick={() => confirmReplacement(() => handleDocumentFileChange(null))}>Remove file</Button>
+                        </>
+                      ) : null}
+                    </div>
+                    {documentFileError ? (
+                      <p
+                        id="document-draft-file-error"
+                        role="alert"
+                        className="mt-2 text-sm text-red-800 dark:text-red-300"
+                      >
+                        {documentFileError}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div>
+                    <Label htmlFor="document-draft-skill">Skill</Label>
+                    {availableSkills.length === 0 ? (
+                      <div className="mt-2 space-y-2">
+                        <p
+                          role={skillLoadState === "error" ? "alert" : "status"}
+                          className="text-sm text-muted-foreground"
+                        >
+                          {skillLoadState === "loading"
+                            ? "Loading compatible Skills…"
+                            : curriculumContext
+                              ? skillLoadState === "error"
+                                ? skillLoadError ??
+                                  "We could not load compatible Skills. Please try again."
+                                : "No active Skills are configured for this Subject by grade."
+                              : "No active skills are available yet."}
+                        </p>
+                        {skillLoadState === "error" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={documentControlsDisabled}
+                            onClick={onRetrySkillLoad}
+                          >
+                            <RotateCw aria-hidden="true" className="size-3.5" />
+                            Retry
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <select
+                        id="document-draft-skill"
+                        value={selectedSkillId}
+                        disabled={documentControlsDisabled}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value !== selectedSkillId) confirmReplacement(() => changeDocumentSkill(value));
+                      }}
+                        className={SELECT_CLASS}
+                      >
+                        {availableSkills.map((skill) => (
+                          <option key={skill.id} value={skill.id}>
+                            {skill.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <Label htmlFor="ai-draft-topic">Topic</Label>
+                    <Input
+                      id="ai-draft-topic"
+                      value={topic}
+                      maxLength={200}
+                      disabled={disabled}
+                      onChange={(event) => setTopic(event.target.value)}
+                      placeholder="e.g. Equivalent fractions"
+                      className="mt-2"
+                    />
+                  </div>
+
+                  {!curriculumContext ? (
+                    <div>
+                      <Label htmlFor="ai-draft-learner-level">Learner level (optional)</Label>
+                      <Input
+                        id="ai-draft-learner-level"
+                        value={learnerLevel}
+                        maxLength={80}
+                        disabled={disabled}
+                        onChange={(event) => setLearnerLevel(event.target.value)}
+                        placeholder="e.g. Grade 5"
+                        className="mt-2"
+                      />
+                    </div>
+                  ) : null}
+
+                  <div>
+                    <Label htmlFor="ai-draft-skill">Skill</Label>
+                    {availableSkills.length === 0 ? (
+                      <div className="mt-2 space-y-2">
+                        <p role={skillLoadState === "error" ? "alert" : "status"} className="text-sm text-muted-foreground">
+                          {skillLoadState === "loading"
+                            ? "Loading compatible Skills…"
+                            : curriculumContext
+                              ? skillLoadState === "error"
+                                ? skillLoadError ?? "We could not load compatible Skills. Please try again."
+                                : "No active Skills are configured for this Subject by grade."
+                              : "No active skills are available yet."}
+                        </p>
+                        {skillLoadState === "error" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={disabled}
+                            onClick={onRetrySkillLoad}
+                          >
+                            <RotateCw aria-hidden="true" className="size-3.5" />
+                            Retry
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <select
+                        id="ai-draft-skill"
+                        value={selectedSkillId}
+                        disabled={disabled}
+                        onChange={(event) => setSkillId(event.target.value)}
+                        className={SELECT_CLASS}
+                      >
+                        {availableSkills.map((skill) => (
+                          <option key={skill.id} value={skill.id}>
+                            {skill.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="min-w-0 space-y-3 rounded-xl border border-border bg-muted/30 p-4" aria-labelledby="ai-question-settings">
+              <h3 id="ai-question-settings" className="font-semibold">Question settings</h3>
+              {documentMode ? (
+                <>
+                  <label className="block text-sm font-medium">Question type
+                    <select aria-label="Document question type" value={documentType} disabled={documentControlsDisabled}
+                      className={SELECT_CLASS} onChange={(event) => {
+                        const value = event.target.value as typeof documentType;
+                        if (value === documentType) return;
+                        confirmReplacement(() => {
+                          resetDocumentContext("Question type changed. Generate a new batch.");
+                          setDocumentType(value);
+                        });
+                      }}>
+                      {Object.entries(DOCUMENT_TYPE_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>{value === "ESSAY" ? "Essay (Teacher-graded rubric)" : label}</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              ) : (
+                <dl className="space-y-1">
+                  <dt className="text-sm font-medium">Question type</dt>
+                  <dd className="rounded-lg border border-border bg-card px-3 py-2 text-sm">Multiple Choice</dd>
+                </dl>
+              )}
+              <div className="grid gap-3 @min-[20rem]:grid-cols-2">
+                {documentMode ? (
+                  <>
+                    <div>
+                      <Label htmlFor="document-draft-difficulty">Difficulty</Label>
+                      <select
+                        id="document-draft-difficulty"
+                        value={difficulty}
+                        disabled={documentControlsDisabled}
+                        onChange={(event) => {
+                          const value = event.target.value as AiQuestionDraftDifficulty;
+                          if (value !== difficulty) confirmReplacement(() => changeDocumentDifficulty(value));
+                        }}
+                        className={SELECT_CLASS}
+                      >
+                        {AI_QUESTION_DRAFT_DIFFICULTIES.map((value) => (
+                          <option key={value} value={value}>
+                            {value.charAt(0).toUpperCase() + value.slice(1)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <Label htmlFor="document-draft-count">Number of questions</Label>
+                      <select
+                        id="document-draft-count"
+                        value={count}
+                        disabled={documentControlsDisabled}
+                        onChange={(event) => {
+                          const value = Number(event.target.value) as AiQuestionDraftCount;
+                          if (value !== count) confirmReplacement(() => changeDocumentCount(value));
+                        }}
+                        className={SELECT_CLASS}
+                      >
+                        {AI_QUESTION_DRAFT_COUNTS.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <Label htmlFor="ai-draft-difficulty">Difficulty</Label>
+                      <select
+                        id="ai-draft-difficulty"
+                        value={difficulty}
+                        disabled={disabled}
+                        onChange={(event) =>
+                          setDifficulty(event.target.value as AiQuestionDraftDifficulty)
+                        }
+                        className={SELECT_CLASS}
+                      >
+                        {AI_QUESTION_DRAFT_DIFFICULTIES.map((value) => (
+                          <option key={value} value={value}>
+                            {value.charAt(0).toUpperCase() + value.slice(1)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <Label htmlFor="ai-draft-count">Number of drafts</Label>
+                      <select
+                        id="ai-draft-count"
+                        value={count}
+                        disabled={disabled}
+                        onChange={(event) =>
+                          setCount(Number(event.target.value) as AiQuestionDraftCount)
+                        }
+                        className={SELECT_CLASS}
+                      >
+                        {AI_QUESTION_DRAFT_COUNTS.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+          {!onHide ? <div className="mt-4">{generateButton}</div> : null}
         </form>
-      )}
+      ) : null}
+
+      {replacement ? (
+        <div role="group" aria-label="Replace generated drafts" className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-3">
+          <p className="basis-full text-sm">Replace the current unsaved drafts, including any edits?</p>
+          <Button type="button" size="sm" onClick={() => {
+            setReplacement(null);
+            replacement.apply();
+          }}>Replace drafts</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setReplacement(null)}>Keep drafts</Button>
+        </div>
+      ) : null}
 
       {pendingAction?.kind === "generate" ? (
         <div
@@ -1605,7 +1766,7 @@ export function AssessmentAiQuestionAssistant({
           aria-live="polite"
           className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
         >
-          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700 dark:text-sky-300" />
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary" />
           Generating question drafts.
         </div>
       ) : null}
@@ -1616,7 +1777,7 @@ export function AssessmentAiQuestionAssistant({
           aria-live="polite"
           className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"
         >
-          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-sky-700 dark:text-sky-300" />
+          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary" />
           Generating questions from the learning material.
         </div>
       ) : null}
@@ -1644,9 +1805,7 @@ export function AssessmentAiQuestionAssistant({
             variant="outline"
             size="sm"
             disabled={disabled}
-            onClick={() =>
-              void (mode === "document" ? runDocumentGenerate() : runGenerate())
-            }
+            onClick={generate}
             className="h-8 rounded-lg border-red-300 bg-white px-3 text-red-900 hover:bg-red-100 dark:border-red-900/50 dark:bg-card dark:text-red-200 dark:hover:bg-red-950/40"
           >
             <RotateCw aria-hidden="true" className="size-3.5" />
@@ -1679,20 +1838,25 @@ export function AssessmentAiQuestionAssistant({
       ) : null}
 
       {drafts.length > 0 ? (
-        <div className="mt-4 space-y-3 border-y border-border py-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-y border-border py-3">
           <p className="text-sm text-muted-foreground">{eligible.length} reviewed questions eligible. Review acknowledgments are not factual verification.</p>
-          <p className="text-sm text-muted-foreground">Review each prompt, choices, correct answer, points and Skill before checking its box. Edits clear acknowledgment.</p>
-          <Button ref={batchTriggerRef} type="button" disabled={disabled || eligible.length === 0 || regeneratingDraftIds.size > 0}
-            className="min-h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-            onClick={prepareBatch}>Add All Reviewed to Assessment</Button>
+          {!onHide ? addReviewedButton : null}
           {batchSuccess ? <p ref={batchSuccessRef} tabIndex={-1} role="status">{batchSuccess}</p> : null}
         </div>
       ) : batchSuccess ? <p ref={batchSuccessRef} tabIndex={-1} role="status" className="mt-4 text-sm">{batchSuccess}</p> : null}
+      {singleNotice ? <p role="status" className="mt-3 text-sm">{singleNotice}</p> : null}
+      {singleRecovery ? (
+        <div className="mt-4 space-y-2 rounded-lg border border-border bg-muted/40 p-3">
+          <p role="status" className="text-sm">{singleRecovery.error}</p>
+          <Button type="button" variant="outline" disabled={pendingAction !== null}
+            onClick={() => void retrySingleVerification()}>Check saved draft after AI addition</Button>
+        </div>
+      ) : null}
       {batch ? (
         <div role={batch.state === "confirm" ? "group" : "status"} aria-label="Reviewed question batch" className="mt-4 space-y-3 rounded-xl border border-border bg-muted/40 p-4">
           {batch.state === "confirm" ? <>
             <p>Add {batch.input.drafts.length} reviewed questions to this assessment in one atomic operation? Unreviewed questions are excluded.</p>
-            <Button ref={batchConfirmRef} type="button" className="min-h-11 rounded-xl bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            <Button ref={batchConfirmRef} type="button" className="min-h-11 rounded-xl"
               onClick={() => void submitBatch()}>Confirm add reviewed questions</Button>
             <Button type="button" variant="outline" onClick={() => {
               updateBatch(null);
@@ -1721,8 +1885,34 @@ export function AssessmentAiQuestionAssistant({
       ) : null}
 
       {drafts.length > 0 ? (
-        <ul className="mt-4 min-w-0 space-y-3">
-          {drafts.map((draft) => (
+        <div className={onHide ? "@container mt-4" : "mt-4"}>
+          <div className={onHide ? "grid min-w-0 gap-3 @min-[42rem]:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)]" : ""}>
+          {onHide ? (
+            <nav aria-label="Generated question drafts" className="min-w-0">
+              <h3 ref={draftReviewHeadingRef} tabIndex={-1} className="mb-2 text-sm font-semibold">Unsaved drafts ({drafts.length})</h3>
+              <ul className="grid gap-2">
+                {drafts.map((draft, index) => {
+                  const active = draft.draftId === inspectedDraft?.draftId;
+                  return (
+                    <li key={draft.draftId} className="min-w-0">
+                      <button type="button" aria-current={active ? "true" : undefined}
+                        aria-label={`Draft ${index + 1}: ${draft.prompt}`}
+                        onClick={() => setSelectedDraftId(draft.draftId)}
+                        className={`flex min-h-11 w-full min-w-0 items-start gap-2 rounded-lg border p-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring ${active ? "border-primary bg-selection" : "border-border hover:bg-muted"}`}>
+                        <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full text-xs font-semibold ${active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{index + 1}</span>
+                        <span className="min-w-0">
+                          <span className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">{draft.prompt}</span>
+                          <span className="block text-xs text-muted-foreground">{draft.points} {draft.points === 1 ? "point" : "points"}{reviewed[draft.draftId] === reviewSignature(draft) ? " · Reviewed" : ""}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          ) : null}
+          <ul aria-label={onHide ? "Selected generated draft" : undefined} className="min-w-0 space-y-3">
+          {shownDrafts.map((draft) => (
             <li key={draft.draftId}>
               <DraftCard
                 onChangeQuestionData={(questionData) => updateDraft(draft.draftId, { questionData })}
@@ -1738,9 +1928,9 @@ export function AssessmentAiQuestionAssistant({
                   regenerateErrors[draft.draftId] ??
                   null
                 }
-                canSubmit={canSubmitDraft(draft)}
+                canSubmit={draftScope === scope && canSubmitDraft(draft) && !skillLoadBlocked && availableSkills.some(({id}) => id === draft.skillId)}
                 reviewed={reviewed[draft.draftId] === reviewSignature(draft)}
-                canReview={canSubmitDraft(draft) && !skillLoadBlocked &&
+                canReview={draftScope === scope && canSubmitDraft(draft) && !skillLoadBlocked &&
                   availableSkills.some((skill) => skill.id === draft.skillId) &&
                   (draft.source !== "RULE_BASED" || draft.reviewOpened)}
                 onReview={(checked) => {
@@ -1751,11 +1941,10 @@ export function AssessmentAiQuestionAssistant({
                 onEdit={() => updateDraft(draft.draftId, { editing: true })}
                 onCancelEdit={() => cancelEditing(draft.draftId)}
                 onDiscard={() => handleDiscard(draft.draftId)}
-                onRegenerate={
-                  mode === "document"
-                    ? () => void regenerateDocumentDraft(draft.draftId)
-                    : undefined
-                }
+                onRegenerate={mode === "document" ? () => confirmReplacement(
+                  () => void regenerateDocumentDraft(draft.draftId),
+                  originalsRef.current.get(draft.draftId) !== draft,
+                ) : undefined}
                 onAdd={() => void handleAdd(draft.draftId)}
                 onChangePrompt={(value) => updateDraft(draft.draftId, { prompt: value })}
                 onChangePoints={(value) => updateDraft(draft.draftId, { points: value })}
@@ -1767,7 +1956,9 @@ export function AssessmentAiQuestionAssistant({
               />
             </li>
           ))}
-        </ul>
+          </ul>
+          </div>
+        </div>
       ) : null}
 
       {mode === "document" &&
@@ -1837,7 +2028,86 @@ export function AssessmentAiQuestionAssistant({
           </ul>
         </div>
       ) : null}
-    </section>
+    </>
+  );
+
+  if (!onHide) {
+    return (
+      <section aria-labelledby="ai-question-assistant-heading" className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+        <h2 id="ai-question-assistant-heading" ref={assistantHeadingRef} tabIndex={-1} className="text-xl font-semibold">
+          Draft with AI
+        </h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Nothing is added until you review a draft and choose to add it.
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">{curriculum}</p>
+        <div role="status" aria-live="polite" aria-label="AI question-generation availability"
+        className="mt-3 text-sm leading-6">
+          <p className="font-semibold text-foreground">AI Assistant — {availability}</p>
+          <p className="text-xs text-muted-foreground">{AVAILABILITY_DETAIL[availability]}</p>
+        </div>
+        <div className="mt-4">{content}</div>
+      </section>
+    );
+  }
+
+  function dismissWorkspace() {
+    if (topicGenerationControllerRef.current || documentGenerationControllerRef.current || regenerationControllersRef.current.size) {
+      cancelGeneration();
+    }
+    setReplacement(null);
+    setIsOpen(false);
+    onHide?.();
+  }
+
+  const hasUnresolvedAddition = documentControlsDisabled;
+  return (
+    <>
+      {!isOpen && hasUnresolvedAddition ? (
+        <Button ref={resumeRef} type="button" variant="outline" onClick={() => setIsOpen(true)}>
+          Resume AI assistant
+        </Button>
+      ) : null}
+      <Dialog open={isOpen && workspaceVisible} onOpenChange={(open, details) => {
+        if (open) return;
+        if (details.reason === "outside-press") {
+          details.cancel();
+          return;
+        }
+        dismissWorkspace();
+      }}>
+        <DialogContent initialFocus={assistantHeadingRef}
+          finalFocus={() => resumeRef.current ?? document.getElementById("assessment-add-question") ?? false}
+          className="max-w-4xl [@container_dialog-viewport_(height_>=_15rem)]:overflow-hidden!">
+          <DialogHeader className="flex-row items-start gap-3 border-b border-border pr-12 pb-3 sm:pr-14">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-selection text-primary">
+              <Sparkles aria-hidden="true" className="size-5" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <DialogTitle id="ai-question-assistant-heading" ref={assistantHeadingRef} tabIndex={-1}>
+                Generate questions
+              </DialogTitle>
+              <DialogDescription>{curriculum}</DialogDescription>
+            </div>
+          </DialogHeader>
+          <DialogBody>{content}</DialogBody>
+          <DialogFooter className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
+            <div className="col-span-2 min-w-0 text-xs sm:col-span-1" role="status" aria-live="polite"
+              aria-label="AI question-generation availability">
+              <p className="font-semibold">{showConfiguration ? draftSummary : "Review drafts before adding"}</p>
+              <p className="text-muted-foreground">AI Assistant — {availability}</p>
+              <p className="text-muted-foreground">{AVAILABILITY_DETAIL[availability]}</p>
+            </div>
+            <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-1">
+              <Button type="button" variant="outline" aria-label="Hide AI assistant" onClick={dismissWorkspace}>
+                {drafts.length || hasUnresolvedAddition ? "Return to assessment" : "Cancel"}
+              </Button>
+              {showConfiguration ? generateButton : addReviewedButton}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -1903,7 +2173,7 @@ function DraftCard({
         {draft.questionData.question_type === "ESSAY" ? <p className="text-sm">Teacher grading required. This is a grading rubric, not an AI score.</p> : null}
       </div> : null}
       <details className="mb-3 text-sm text-muted-foreground">
-        <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-sky-500">Thinking Level (optional)</summary>
+        <summary className="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-ring">Thinking Level (optional)</summary>
         <label className="mt-2 block">Thinking Level
           <select value={draft.thinkingLevel ?? ""} disabled={disabled || pending || regenerating}
             onChange={(event) => onChangeThinking(normalizeThinkingLevel(event.target.value))} className={SELECT_CLASS}>
@@ -1914,7 +2184,7 @@ function DraftCard({
         <p className="mt-2">{draft.thinkingSuggested ? "AI-suggested guidance; adjust or clear it after review." : "Optional Teacher guidance; no AI classification is claimed."} This is not a verified classification or publishing requirement. Thinking Level is draft-only and is not saved to the assessment or Question Bank.</p>
       </details>
       <label className="mb-4 flex items-start gap-3 text-sm leading-6">
-        <input type="checkbox" className="mt-1 size-4 shrink-0 accent-sky-800 focus-visible:outline-2 focus-visible:outline-sky-500 dark:accent-sky-400"
+        <input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-ring"
           aria-label={`I reviewed this question for bulk addition: ${draft.prompt}`}
           checked={reviewed} disabled={disabled || regenerating || !canReview}
           onChange={(event) => onReview(event.target.checked)} />
@@ -1973,7 +2243,7 @@ function DraftCard({
                     checked={choice.is_correct}
                     disabled={disabled || regenerating}
                     onChange={() => onSelectCorrectChoice(index)}
-                    className="size-4 shrink-0 accent-sky-800"
+                    className="size-4 shrink-0 accent-primary"
                   />
                   <Input
                     aria-label={`Choice ${index + 1} text`}
@@ -1995,7 +2265,7 @@ function DraftCard({
               size="lg"
               disabled={disabled || regenerating || !canSubmit}
               onClick={onAdd}
-              className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+              className="h-11 rounded-xl px-4"
             >
               {pending ? (
                 <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
@@ -2045,7 +2315,7 @@ function DraftCard({
                 size="lg"
                 disabled={disabled || regenerating}
                 onClick={onEdit}
-                className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+                className="h-11 rounded-xl px-4"
               >
                 Review and edit
               </Button>
@@ -2056,7 +2326,7 @@ function DraftCard({
                   size="lg"
                   disabled={disabled || regenerating || !canSubmit}
                   onClick={onAdd}
-                  className="h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+                  className="h-11 rounded-xl px-4"
                 >
                   {pending ? (
                     <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />

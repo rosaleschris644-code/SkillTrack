@@ -7,7 +7,7 @@ import {
   LoaderCircle,
   RotateCw,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import type { QuestionDraftMode } from "@/components/assessments/assessment-ai-question-assistant";
 import type { AssessmentEditorSection } from "@/components/assessments/assessment-edit-page";
@@ -53,7 +53,13 @@ import {
   type SavedStructureObservation,
 } from "@/lib/assessments/types";
 
+export interface AssessmentQuestionAuthoringHandle {
+  canStartAiMutation: () => boolean;
+}
+
 interface AssessmentQuestionAuthoringProps {
+  ref?: Ref<AssessmentQuestionAuthoringHandle>;
+  readAiMutationLock?: () => boolean;
   assessment: AssessmentDetail;
   savedTracking?: boolean | null;
   draftReviewNotice?: string | null;
@@ -302,6 +308,8 @@ function removalError(status: number, target: "question" | "choice") {
 }
 
 export function AssessmentQuestionAuthoring({
+  ref,
+  readAiMutationLock,
   assessment,
   savedTracking = null,
   draftReviewNotice = null,
@@ -673,7 +681,7 @@ export function AssessmentQuestionAuthoring({
   }
 
   function startBankInsert() {
-    if (bankWriteRef.current || pendingRef.current || manualAddBlocked || isPublishing) return false;
+    if (bankWriteRef.current || pendingRef.current || manualAddBlocked || isPublishing || readAiMutationLock?.()) return false;
     const saved = currentSavedStructure().draft;
     if (!saved || saved.id !== assessment.id || saved.created_by !== assessment.created_by ||
         saved.status !== "DRAFT" || saved.curriculum_subject?.id !== assessment.curriculum_subject?.id) return false;
@@ -768,7 +776,7 @@ export function AssessmentQuestionAuthoring({
   }
 
   function beginRequest(operation: PendingOperation, reconcileBank = false) {
-    if (pendingRef.current || isPublishing || !editable || (bankWriteRef.current && !reconcileBank) ||
+    if (pendingRef.current || isPublishing || !editable || readAiMutationLock?.() || (bankWriteRef.current && !reconcileBank) ||
         (operation !== "reload" && uncertainSave)) return null;
     pendingRef.current = true;
     setPendingOperation(operation);
@@ -1767,6 +1775,9 @@ export function AssessmentQuestionAuthoring({
   const reviewBlocked = batchLocked || isPending || bankWrite !== null || uncertainSave || isReloadRequired || activeEditor !== null;
   const decisionBlocked = reviewBlocked || draftReviewNotice !== null;
   const manualAddBlocked = !editable || reviewBlocked;
+  useImperativeHandle(ref, () => ({
+    canStartAiMutation: () => !manualAddBlocked && !bankWriteRef.current && !pendingRef.current && !isPublishing,
+  }));
   const recoveredDraft = unconfirmedCreation?.refreshed;
   const recoveryIsCurrent = Boolean(recoveredDraft && hasSameAuthoringStructure(recoveredDraft, assessment));
 
