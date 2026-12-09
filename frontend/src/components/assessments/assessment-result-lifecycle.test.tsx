@@ -1,6 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeacherRecommendation, TeacherResultDetail } from "@/lib/assessments/types";
+import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
 
 const mocks = vi.hoisted(() => ({
   loadAssessment: vi.fn(),
@@ -45,6 +47,18 @@ const recommendation: TeacherRecommendation = {
 const success = (data: unknown) => ({ ok: true, status: 200, data });
 const unavailable = { ok: false, status: 503, error: null };
 const missing = { ok: false, status: 404, error: null };
+const pendingResult: TeacherResultDetail = {
+  ...result, status: "SUBMITTED", grading_pending: true, percentage: null,
+  pending_answers: [{
+    id: 55, question_id: 66, question_prompt: "Name the process.", question_type: "SHORT_ANSWER",
+    question_points: 5, text_response: "Student wording", enumeration_response: null,
+    accepted_answer_groups: [{ id: 77, position: 1, alternatives: [{ id: 89, text: "Expected wording" }] }],
+    rubric_criteria: [], teacher_feedback: "",
+  }],
+};
+function render(ui: ReactElement) {
+  return renderWithAuth(ui, { user: MOCK_USERS.TEACHER });
+}
 function deferred() {
   let resolve!: (value: unknown) => void;
   const promise = new Promise((done) => { resolve = done; });
@@ -148,15 +162,6 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
   });
 
   it("gates adjacent pending grading using the same lifecycle check", async () => {
-    const pendingResult = {
-      ...result, status: "SUBMITTED", grading_pending: true, percentage: null,
-      pending_answers: [{
-        id: 55, question_id: 66, question_prompt: "Name the process.", question_type: "SHORT_ANSWER",
-        question_points: 5, text_response: "Student wording", enumeration_response: null,
-        accepted_answer_groups: [{ id: 77, position: 1, alternatives: [{ id: 89, text: "Expected wording" }] }],
-        rubric_criteria: [], teacher_feedback: "",
-      }],
-    };
     mocks.loadTeacherResultDetail.mockResolvedValue(success(pendingResult));
     mocks.loadTeacherSubmissionResultDetail.mockResolvedValue(success(pendingResult));
     mocks.loadAssessment.mockResolvedValueOnce(success({ id: 7, status: "ARCHIVED" }));
@@ -175,6 +180,87 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     await act(async () => pending.resolve(success({ id: 7, status: "CLOSED" })));
     expect(screen.getByRole("button", { name: "Confirm decision" })).toBeEnabled();
     expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: 99 }, { assignment_id: 24 }, { assessment_id: 99 }, { student_id: 33 }, { attempt_number: 2 },
+  ])("holds a mismatched grading receipt %j and recovers by re-reading the selected result", async (changed) => {
+    const load = submissionId ? mocks.loadTeacherSubmissionResultDetail : mocks.loadTeacherResultDetail;
+    load.mockResolvedValueOnce(success(pendingResult));
+    mocks.loadTeacherSubmissionResultDetail.mockResolvedValueOnce(success(result));
+    mocks.reviewPendingStudentAnswer.mockResolvedValueOnce(success({
+      ...result, ...changed, student_first_name: "Unrelated", student_last_name: "learner",
+    }));
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Accept as correct" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm decision" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Grading update could not be verified");
+    expect(screen.getByRole("heading", { name: "Student One" })).toBeVisible();
+    expect(screen.queryByText("Unrelated learner")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept as correct" })).not.toBeInTheDocument();
+    expect(mocks.loadTeacherSubmissionRecommendation).not.toHaveBeenCalled();
+    expect(mocks.loadTeacherRecommendation).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload result" }));
+    expect(await screen.findByText("8 / 10")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mocks.loadTeacherResultDetail).toHaveBeenCalledTimes(submissionId ? 0 : 1);
+    expect(mocks.loadTeacherSubmissionResultDetail).toHaveBeenCalledTimes(submissionId ? 2 : 1);
+    expect(mocks.loadTeacherSubmissionResultDetail).toHaveBeenLastCalledWith(7, 88, expect.any(AbortSignal));
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { student_id: 33 },
+    { attempt_number: 2 },
+  ])("keeps recovery pinned after a failed read and repeated incompatible results %j", async (changed) => {
+    const initialLoad = submissionId ? mocks.loadTeacherSubmissionResultDetail : mocks.loadTeacherResultDetail;
+    initialLoad.mockResolvedValueOnce(success(pendingResult));
+    const recovered = { ...result, earned_points: 7, percentage: 70, is_official: false };
+    mocks.loadTeacherSubmissionResultDetail
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(success({ ...pendingResult, ...changed, student_first_name: "Incompatible learner" }))
+      .mockResolvedValueOnce(success({ ...recovered, ...changed }))
+      .mockResolvedValueOnce(success(recovered));
+    mocks.reviewPendingStudentAnswer.mockResolvedValueOnce(success({ ...result, id: 99 }));
+
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Accept as correct" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm decision" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Grading update could not be verified");
+    fireEvent.click(screen.getByRole("button", { name: "Reload result" }));
+    expect(await screen.findByText(/temporarily unavailable/)).toBeVisible();
+    for (let retry = 0; retry < 2; retry++) {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/could not verify the result response/)).toBeVisible();
+      expect(screen.queryByText("Incompatible learner")).not.toBeInTheDocument();
+      expect(screen.queryByText("7 / 10")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Accept as correct" })).not.toBeInTheDocument();
+      expect(mocks.loadTeacherRecommendation).not.toHaveBeenCalled();
+      expect(mocks.loadTeacherSubmissionRecommendation).not.toHaveBeenCalled();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("7 / 10")).toBeVisible();
+    expect(screen.getByText("70%")).toBeVisible();
+    expect(screen.getByText("Attempt 1")).toBeVisible();
+    expect(screen.queryByText("Official result")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mocks.loadTeacherResultDetail).toHaveBeenCalledTimes(submissionId ? 0 : 1);
+    expect(mocks.loadTeacherSubmissionResultDetail).toHaveBeenCalledTimes(submissionId ? 5 : 4);
+    for (const [assessment, submission] of mocks.loadTeacherSubmissionResultDetail.mock.calls) {
+      expect([assessment, submission]).toEqual([7, 88]);
+    }
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a readable Draft result read-only", async () => {
+    mocks.loadAssessment.mockResolvedValue(success({ id: 7, status: "DRAFT" }));
+    render(page());
+    expect(await screen.findByText(/changes are unavailable for this assessment status/)).toBeVisible();
+    expect(screen.getByText("8 / 10")).toBeVisible();
+    expect(await screen.findByText(content.summary)).toBeVisible();
+    expectNoMutations();
   });
 });
 

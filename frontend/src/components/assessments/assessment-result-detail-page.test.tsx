@@ -1,7 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render as renderWithoutAuth, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
+import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
 
 const mocks = vi.hoisted(() => ({
   loadAssessment: vi.fn(),
@@ -21,14 +23,17 @@ vi.mock("@/lib/assessments/client", async (importOriginal) => {
   };
 });
 
-vi.mock("@/components/assessments/assessment-page-shell", () => ({
-  AssessmentPageShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+vi.mock("@/components/assessments/teacher-result-detail-view", () => ({
+  TeacherResultDetailView: ({ result, beforeEvidence }: {
+    result: { id: number; student_first_name: string };
+    beforeEvidence?: ReactNode;
+  }) => (
+    <><p>Result {result.id}</p><p>{result.student_first_name}</p>{beforeEvidence}</>
+  ),
 }));
 
-vi.mock("@/components/assessments/teacher-result-detail-view", () => ({
-  TeacherResultDetailView: ({ result }: { result: { id: number } }) => (
-    <p>Result {result.id}</p>
-  ),
+vi.mock("@/components/assessments/assessment-integrity", () => ({
+  TeacherIntegrityPanel: ({ submissionId }: { submissionId: number }) => <p>Integrity for {submissionId}</p>,
 }));
 
 vi.mock("@/components/assessments/teacher-recommendation-panel", () => ({
@@ -72,6 +77,10 @@ vi.mock("@/components/assessments/teacher-pending-grading-panel", () => ({
 
 import { AssessmentResultDetailPage } from "@/components/assessments/assessment-result-detail-page";
 
+function render(ui: ReactElement) {
+  return renderWithAuth(ui, { user: MOCK_USERS.TEACHER });
+}
+
 const result = {
   id: 88,
   assignment_id: 42,
@@ -91,6 +100,7 @@ const result = {
   is_official: true,
   grading_pending: false,
   pending_answers: [],
+  graded_essays: [],
 };
 
 function ResultRouteSelection({ submissionId }: { submissionId: string }) {
@@ -303,4 +313,78 @@ describe("AssessmentResultDetailPage result identity", () => {
       expect(mocks.loadTeacherSubmissionResultDetail).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["07", "42", "/workspace/assessments/assign"],
+    ["7", "9007199254740992", "/workspace/assessments/assign/7/results"],
+  ])("keeps safe navigation for invalid path %s/%s", (assessmentId, assignmentId, href) => {
+    render(<AssessmentResultDetailPage assessmentId={assessmentId} assignmentId={assignmentId} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Individual result" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to results" })).toHaveAttribute("href", href);
+    expect(screen.getByRole("alert")).toHaveTextContent("This result link is invalid");
+    expect(mocks.loadAssessment).not.toHaveBeenCalled();
+    expect(mocks.loadTeacherResultDetail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, "session has expired"],
+    [403, "available only to teachers"],
+    [404, "unavailable or you do not have access"],
+    [502, "could not verify the result response"],
+    [503, "temporarily unavailable"],
+    [0, "could not load this result"],
+  ])("keeps ancillary success from overriding primary failure %s", async (status, message) => {
+    if (status === 0) mocks.loadTeacherSubmissionResultDetail.mockRejectedValueOnce(new Error("offline"));
+    else mocks.loadTeacherSubmissionResultDetail.mockResolvedValueOnce({ ok: false, status });
+    const user = userEvent.setup();
+    render(<AssessmentResultDetailPage assessmentId="7" assignmentId="42" submissionId="99" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText("Integrity for 99")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("recommendation-panel")).not.toBeInTheDocument();
+    if (status === 0 || status === 502 || status === 503) {
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Integrity for 99")).toBeVisible();
+    } else {
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    }
+    expect(mocks.loadTeacherResultDetail).not.toHaveBeenCalled();
+  });
+
+  it("ignores superseded exact reads across A → B → A and a Teacher identity change", async () => {
+    let finishA!: (value: unknown) => void;
+    let finishB!: (value: unknown) => void;
+    let finishNewTeacher!: (value: unknown) => void;
+    mocks.loadTeacherSubmissionResultDetail
+      .mockImplementationOnce(() => new Promise((resolve) => { finishA = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishB = resolve; }))
+      .mockResolvedValueOnce({ ok: true, data: { ...result, id: 99, student_first_name: "Current learner" } })
+      .mockImplementationOnce(() => new Promise((resolve) => { finishNewTeacher = resolve; }));
+    const page = (submissionId: string, user: AuthContextValue["user"]) => (
+      <AuthContext.Provider value={{
+        status: user ? "authenticated" : "unauthenticated", user, isLoggingOut: false, sessionError: null,
+        acceptUser: vi.fn(), reloadSession: vi.fn(), logout: vi.fn(),
+      }}>
+        <AssessmentResultDetailPage assessmentId="7" assignmentId="42" submissionId={submissionId} />
+      </AuthContext.Provider>
+    );
+    const teacher = MOCK_USERS.TEACHER;
+    const view = renderWithoutAuth(page("99", teacher));
+    view.rerender(page("88", teacher));
+    view.rerender(page("99", teacher));
+    expect(await screen.findByText("Current learner")).toBeVisible();
+    await act(() => {
+      finishA({ ok: true, data: { ...result, id: 99, student_first_name: "Old learner" } });
+      finishB({ ok: true, data: { ...result, student_first_name: "Another attempt" } });
+    });
+    expect(screen.queryByText("Old learner")).not.toBeInTheDocument();
+    expect(screen.queryByText("Another attempt")).not.toBeInTheDocument();
+    view.rerender(page("99", { ...teacher, id: 22 }));
+    expect(screen.queryByText("Current learner")).not.toBeInTheDocument();
+    expect(screen.queryByText("Integrity for 99")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading result");
+    view.rerender(page("99", null));
+    await act(() => finishNewTeacher({ ok: true, data: { ...result, id: 99 } }));
+    expect(screen.queryByText("Result 99")).not.toBeInTheDocument();
+    expect(mocks.loadTeacherSubmissionResultDetail).toHaveBeenCalledTimes(4);
+  });
 });

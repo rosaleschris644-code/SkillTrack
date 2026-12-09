@@ -202,21 +202,21 @@ function IntegritySummary({ assessmentId, submissionId }: { assessmentId: number
     }).catch(() => { if (!controller.signal.aborted) setPhase({ kind: "error", message: loadError(0) }); });
     return () => controller.abort();
   }, [assessmentId, submissionId, version]);
-  return <section aria-label="Assessment Integrity" className={`mt-6 ${SURFACE}`}>
+  return <section aria-label="Assessment Integrity" className="min-w-0 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground md:px-5">
     <h2 className="text-base font-semibold text-foreground">Assessment Integrity</h2>
-    <p className="mt-2">{CONTEXT}</p>
-    <p className="text-muted-foreground">Recorded at means server receipt time, not a verified departure time.</p>
+    <p className="mt-1">{CONTEXT}</p>
+    <p>Recorded at means server receipt time, not a verified departure time.</p>
     {phase.kind === "loading" ? <p role="status" className="mt-3">Loading integrity summary…</p> : null}
     {phase.kind === "error" ? <><p role="status" className="mt-3">{phase.message}</p><Button type="button" variant="outline" className="mt-2 min-h-11"
       onClick={() => { setPhase({ kind: "loading" }); setVersion((value) => value + 1); }}>Retry integrity summary</Button></> : null}
-    {phase.kind === "ready" ? <div className="mt-3">
-      <p className="font-medium">Tracking {phase.data.tracking_enabled ? "enabled" : "disabled"}</p>
+    {phase.kind === "ready" ? <div className="mt-2 border-t border-border pt-2">
+      <p className="font-medium text-foreground">Tracking {phase.data.tracking_enabled ? "enabled" : "disabled"}</p>
       {phase.data.tracking_enabled ? <>
         <p>Recorded page-hidden signals: <span className="font-semibold tabular-nums">{phase.data.recorded_count}</span></p>
         {phase.data.limit_reached ? <p className="mt-1">Storage limit reached (200). This is not a count of every page departure.</p> : null}
         {phase.data.events.length ? <details className="mt-2">
-          <summary className="min-h-11 cursor-pointer py-2 font-medium text-sky-800 outline-none focus-visible:ring-2 focus-visible:ring-sky-600 dark:text-sky-300">Recorded at — view timestamps</summary>
-          <ol tabIndex={0} aria-label="Recorded at timestamps" className="max-h-64 space-y-1 overflow-y-auto break-words pl-5 tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-sky-600">
+          <summary className="w-fit min-h-10 cursor-pointer rounded-md py-2 font-medium text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Recorded at — view timestamps</summary>
+          <ol tabIndex={0} aria-label="Recorded at timestamps" className="max-h-64 space-y-1 overflow-y-auto break-words pl-5 tabular-nums focus-visible:outline-2 focus-visible:outline-ring">
             {phase.data.events.map((event, index) => <li key={`${event.recorded_at}:${index}`}><time dateTime={event.recorded_at}>
               {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" }).format(new Date(event.recorded_at))}
             </time></li>)}

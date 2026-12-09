@@ -685,7 +685,11 @@ describe("WorkspaceShell removed status banners", () => {
     "/workspace/assessments/assign/08/results",
     "/workspace/assessments/assign/new/results",
     "/workspace/assessments/assign/9007199254740992/results",
-    "/workspace/assessments/assign/8/results/10",
+    "/workspace/assessments/assign/08/results/10",
+    "/workspace/assessments/assign/8/results/010",
+    "/workspace/assessments/assign/8/results/0",
+    "/workspace/assessments/assign/8/results/9007199254740992",
+    "/workspace/assessments/assign/8/results/10/extra",
     "/workspace/my-classes/18/other",
     "/workspace/my-classes/18/performance/history",
     "/workspace/my-classes/0/performance",
@@ -714,6 +718,8 @@ describe("WorkspaceShell removed status banners", () => {
     "/workspace/assessments/assign/9007199254740991",
     "/workspace/assessments/assign/8/results",
     "/workspace/assessments/assign/9007199254740991/results",
+    "/workspace/assessments/assign/8/results/10",
+    "/workspace/assessments/assign/9007199254740991/results/9007199254740991",
     "/workspace/my-classes/18",
     "/workspace/my-classes/18/performance",
     "/workspace/my-classes/9007199254740991/performance",
@@ -739,6 +745,14 @@ describe("WorkspaceShell removed status banners", () => {
     navigationMocks.pathname = path;
     const { container } = renderWithAuth(<WorkspaceShell><div>Unavailable</div></WorkspaceShell>, {
       user: MOCK_USERS.STUDENT,
+    });
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-standard");
+  });
+
+  it.each(["ADMIN", "STUDENT", "PARENT"] as const)("keeps the individual result standard for %s", (role) => {
+    navigationMocks.pathname = "/workspace/assessments/assign/8/results/10";
+    const { container } = renderWithAuth(<WorkspaceShell><div>Unavailable</div></WorkspaceShell>, {
+      user: MOCK_USERS[role],
     });
     expect(container.querySelector("[data-workspace-content]")).toHaveClass("op-layout-standard");
   });
