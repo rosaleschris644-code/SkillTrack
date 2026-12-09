@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint** is the owner-accepted and independently cleared R9 implementation at `9cdfaabde8cabfc498ab8ff2774db25a25a5e1e8`. The owner committed and pushed it to `main`. R1–R8 are formally closed. The R9 documentation checkpoint awaits owner review, commit, push, and verification. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction)
+**Current verified source checkpoint** is the owner-accepted and independently cleared R10-A implementation at `bec7112fda09acc493b37dbaa49ba7730e9444e0`, committed and pushed to `main` by the owner. R1–R9 are formally closed. The R10-A documentation checkpoint awaits owner review, commit, push, and verification. [R10-A checkpoint](#1271-r10-a--teacher-individual-result-workspace-reconstruction)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -2239,7 +2239,7 @@ GET /workspace/assessments/<assessment_id>/edit -> owned-draft metadata, questio
 GET /workspace/assessments/assign                -> Teacher-only published assignment index (Section 12.69)
 GET /workspace/assessments/assign/<assessmentId> -> Teacher-only management for one owned assessment, with Published mutations and Closed read-only access (Section 12.69)
 GET /workspace/assessments/assign/<assessmentId>/results -> Teacher-only Results overview for one owned assessment (Section 12.70)
-GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId>?submissionId=<submissionId> -> Teacher-only detail for the exact submitted attempt, with the existing assignment-level route retained (Sections 12.29, 12.70)
+GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId>?submissionId=<submissionId> -> Teacher-only Individual result workspace for an exact submitted attempt, with existing assignment-level official selection (Sections 12.29, 12.71)
 GET /workspace/reports                          -> Parent's report request list: verified linked children, reportable submissions, and request status (Parent Report Request Workflow v1, Section 12.34)
 GET /workspace/reports/<requestId>               -> Parent's request detail; only an APPROVED request renders the bounded report
 GET /workspace/parent-requests                   -> Teacher/admin's owner-scoped Parent report request list (Section 12.34)
@@ -5076,6 +5076,76 @@ The initial R9 candidate had eight modified files at +665/−370. VFIX1 alone ch
 
 After the owner verifies the R9 documentation checkpoint, **R10 — Teacher Individual Result and Grading Reconstruction** is the proposed next bounded checkpoint, subject to separate owner authorization. Begin with actual source and contract inspection and UI/UX planning. Potential scope includes the existing individual result route, exact assessment, assignment, submission and attempt identity, authoritative saved scores and denominators, official results and retakes, full-width skill evidence, answer-review policy, neutral assessment integrity information, pending and finalized grading, constructed-response review, Essay rubric and criterion scoring, and existing Teacher confirmation and finalization. Consider the existing batch queue only after assessing a coherent scope. Preserve historical read-only behavior and current authorization and release restrictions. **R11 — Recommendation Review** remains separate. [Phase 2 roadmap and remaining gates](#141-current-phase-2-status-and-next-task)
 
+### 12.71 R10-A — Teacher Individual Result Workspace Reconstruction
+
+**Status.** The owner approved the visual direction before implementation and accepted the rendered workspace without a visual refinement checkpoint. IR2 cleared the bounded correctness finding and returned `READY FOR OWNER R10-A GIT CHECKPOINT AUTHORIZATION`. The owner committed and pushed `bec7112fda09acc493b37dbaa49ba7730e9444e0` (`feat(frontend): reconstruct Teacher individual result workspace`) to `main`. Its parent, `d9d51a98202c9eef305846943ab8c7a939bf4072`, is the secured R9 handoff. Local inspection confirmed the commit, parent, message, inventory, and matching HEAD and local `origin/main`, with a clean tracked tree and empty index at the start of this documentation checkpoint. Formal R10-A closure follows the owner's documentation review, commit, push, and verification.
+
+**Approved subdivision.** The owner split the original R10 checkpoint into R10-A — Teacher Individual Result Workspace, R10-B — Shared Constructed-response Grading, and R10-C — Teacher Review Queue. Individual result presentation, the shared grading workflow, and queue orchestration have separate responsibilities and verification requirements. Replacing one checkpoint with three increased the bounded roadmap from 15 to 17 and preserved every prior completion. R11 remains Recommendation Review.
+
+#### Implemented workspace and preserved contracts
+
+- The Teacher-only `/workspace/assessments/assign/[assessmentId]/results/[assignmentId]` route uses the wide operational layout only with canonical result-detail path IDs. A compact **Individual result** heading and native **Back to results** link accompany a consolidated student, assessment, submission, attempt, official-status, timestamp, and score surface. The optional `?submissionId=[submissionId]` selects an exact attempt. The ordinary legacy assignment route keeps its official-result selection. Browser Back and Forward and request ownership remain intact.
+- Finalized scores use the saved denominator and server percentage. The earlier official result stayed **8/8 and 100%** even with a current assessment total of **35** and a later pending attempt. A finalized nonofficial attempt and a legitimate zero also displayed correctly. The view distinguishes unavailable performance from zero. The result parser rejects null percentages on finalized responses.
+- Pending results count answers awaiting review and place authorized grading actions before supporting evidence. Pending scores and skills remain unfinalized, and previously reviewed essays stay available. Full-width skill rows use server points, percentages, and levels, with the existing SkillLevelGuide. Expandable reviewed essays show responses, rubric scores, Teacher feedback, and review timestamps. The current result-detail contract supplies selected answer evidence. Complete historical Teacher question-by-question Answer Review requires separate authorization.
+- Submission-specific integrity evidence remains neutral and has its own retry. Existing recommendation integration, Teacher authorization, and release restrictions remain in place. Confirmed Published and Closed results retain eligible mutations. Archived, Draft, and unconfirmed lifecycle states are read-only. Temporary lifecycle revalidation holds mutations while keeping the grading form, unsaved input, and confirmation mounted.
+
+#### Owner-accepted rendered measurements
+
+| Viewport | Heading | Student identity | Score | First skill | First grading action |
+|---|---:|---:|---:|---:|---:|
+| 1440 × 900 | 238 → 94 | 475 → 162 | 638 → 202 | 1288 → 366 | 1705 → 658 |
+| 1024 × 650 | 238 → 94 | 472 → 162 | 635 → 202 | 1305 → 366 | 1770 → 686 |
+| 360 × 560 | 267 → 138 | 582 → 243 | 765 → 404 | 1651 → 608 | 2232 → 994 |
+
+These are implementation-reported vertical CSS-pixel positions from equivalent fictional records at the listed viewports. The first grading action still requires scrolling at 360 × 560. FIX1 preserved the accepted layout and IR2 matched all twelve normal-render comparisons across the three sizes and two themes.
+
+#### Technical review and remediation
+
+- Initial implementation rejected a predecessor's incompatible grading response by checking assessment ID, assignment ID, submission ID, student ID, and attempt number. IR1 returned `NEEDS FIXES` with one P2 finding. Entering loading discarded the accepted identity and recovery hold, allowing a same-route response with the wrong learner or attempt to enable grading.
+- FIX1 retained the five-field identity and hold across loading, failed reads, and retries. The same comparator gates grading responses and recovery reads. Recovery targets the previously accepted exact submission even from the legacy route. A matching authoritative response can update mutable scores, grading and official status, and pending answers. Grading returns only when the accepted result and confirmed lifecycle allow it. Ordinary official selection and navigation remain intact.
+- IR2 reproduced both original failures and verified rejection of the wrong learner and wrong attempt on FIX1, including after failed and repeated incompatible reads. A matching read recovered the result without replaying the write. The controls used fictional responses with grading writes intercepted.
+
+#### Verification by stage
+
+| Stage | Recorded evidence |
+|---|---|
+| Initial implementation | 841 frontend tests across 25 suites, 151 isolated PostgreSQL contract tests, and 21 synthetic HTTP assertions passed. TypeScript, targeted ESLint, working and staged whitespace checks, and an isolated Next.js production-mode build passed. |
+| IR1 | Independently passed 841 frontend tests across 25 suites, 97 isolated Django contract tests, and 21 synthetic HTTP assertions. All 246 backend inputs matched the scratch copy. TypeScript, targeted ESLint, and whitespace checks passed. Existing production-mode builds were reused with verified correspondence. Reviewed build ID was `0K7AiTnkPQt4h3bNJyYAO`. |
+| FIX1 | 845 frontend tests across 25 suites passed, including four new regressions. TypeScript, targeted ESLint, whitespace checks, and an isolated production-mode build passed. Twelve normal-render comparisons matched. |
+| IR2 | Independently passed 826 frontend tests across 21 focused suites, including all four new regressions. TypeScript, ESLint on all eight candidate files, and working and staged whitespace checks passed. Twelve rendered comparisons matched. The reused final build `wR5SBtNPdsO2781kLW1Hy` matched all 600 frontend inputs and 16 served Individual Result assets by SHA-256. All 246 backend inputs matched and the 97-case IR1 Django evidence was reused. All 854 repository snapshot hashes matched before and after IR2. |
+
+Runs overlap across stages. The separate unchanged R8 Manila suite passed 10 of 11 with exit status 1. The known failure compares equivalent `10:00+08:00` and `02:00Z` timestamp representations and remains open.
+
+The initial link-button property and jsdom disclosure assertion were corrected before the passing runs. The browser harness was adjusted for native keyboard activation and deterministic input. Scratch PostgreSQL moved to a spare loopback port after a bind failure. IR1 corrected its receipt harness to match the actual request body. IR2 reran the predecessor control after allowing the lifecycle lookup to settle. Vite reported loader and path-alias warnings, and Git reported line-ending notices.
+
+Isolated builds used local font mocks and rendered checks used fictional browser fixtures. Physical devices, browser zoom, screen readers, and production deployment behavior remain unverified for this checkpoint. Live AI and mail were outside verification. IR2 was a focused re-review.
+
+Local evidence directories are `%TEMP%\SkillTrack-R10A-20261209`, `%TEMP%\SkillTrack-R10A-IR1-20261209`, `%TEMP%\SkillTrack-R10A-FIX1-20261209`, and `%TEMP%\SkillTrack-R10A-IR2-20261210`. The IR2 receipts, rendered, Vitest, and correspondence logs are `ir2-receipts.log`, `ir2-visual.log`, `vitest.log`, and `correspondence.log`. The last reported fictional preview was `http://127.0.0.1:3356/login`. This is a historical local reference. Check availability before reuse.
+
+#### Secured implementation inventory
+
+| File under `frontend/src/components/` | Added | Deleted |
+|---|---:|---:|
+| `assessments/assessment-integrity.tsx` | 7 | 7 |
+| `assessments/assessment-result-detail-page.test.tsx` | 92 | 8 |
+| `assessments/assessment-result-detail-page.tsx` | 199 | 226 |
+| `assessments/assessment-result-lifecycle.test.tsx` | 96 | 10 |
+| `assessments/teacher-result-detail-view.test.tsx` | 69 | 3 |
+| `assessments/teacher-result-detail-view.tsx` | 169 | 154 |
+| `workspace/workspace-shell.test.tsx` | 15 | 1 |
+| `workspace/workspace-shell.tsx` | 4 | 0 |
+| **Committed total** | **651** | **409** |
+
+FIX1 alone changed the individual result page by +38/−18 and the lifecycle tests by +49/−2, for +87/−20 across two files. The eight-file total comes from the secured implementation commit.
+
+#### Formal closure and remaining scope
+
+R1–R9 account for **13 of 17 formally closed (76.47%)**. R10-A is implementation-complete, owner-accepted, independently cleared, and secured on main. Successful review, commit, push, and verification of this handoff would bring the bounded roadmap to **14 of 17 (82.35%)**. The projected later milestones are **15 of 17 (88.24%)** after R10-B, **16 of 17 (94.12%)** after R10-C, and **17 of 17 (100%)** after R11. These figures measure the bounded reconstruction roadmap. Broader interface coverage, specialized verification, and Gate D remain separate.
+
+R10-B is the next planning target after formal closure and requires separate owner authorization. It must reconcile uncertain grading writes with an authoritative read before another mutation is offered. The existing shared panel can prompt a retry when a saved write loses its response. Independent review reproduced the sequence on both builds, and backend tests verified duplicate-review rejection. The shared implementation was unchanged. R10-B must preserve Short Answer and Enumeration contracts, Essay rubric scoring and Teacher feedback, manual grading, advisory AI boundaries, explicit confirmation, correct result and answer identity, appropriate retention of unsaved Teacher input, and accurate grading and mutation eligibility. Keep both the individual result and queue consumers compatible.
+
+R10-C owns queue selection, navigation, progress, draft management, and return. R11 owns recommendation reconstruction. The Complete Interface Coverage Gate and remaining Gate D activities retain their own requirements. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+
 ---
 
 ## 13. Work Currently in Progress
@@ -5084,7 +5154,7 @@ After the owner verifies the R9 documentation checkpoint, **R10 — Teacher Indi
 
 #### Current state
 
-R0 and R0-R1 planning are complete. R1–R7-E contributed 11 formally closed checkpoints and R8 is formally closed. The bounded R1–R11 sequence is at **12 of 15 formally closed**. R9 implementation is secured. The projected **13 of 15** follows the owner's separate documentation checkpoint verification. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction)
+R0 and R0-R1 planning are complete. R1–R9 are formally closed. The approved R10 subdivision brings the bounded roadmap to **13 of 17 formally closed (76.47%)**. R10-A is secured and independently cleared. Owner verification of this documentation checkpoint would bring the count to **14 of 17 (82.35%)**. [R10-A checkpoint](#1271-r10-a--teacher-individual-result-workspace-reconstruction)
 
 The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), and Create Assessment (R6). The five Edit Assessment checkpoints cover the shell and metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), and AI Generation Integration (R7-E). Sections 12.58–12.68 preserve their individual records.
 
@@ -5136,9 +5206,9 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Closed R8 scope.** The owner accepted and pushed the independently cleared assignment management reconstruction at `900d8bc60854b2dabe521dd0f69522d2f129e29a`. Documentation commit `fab210921bec2ff4c4012cfaf0618a5670771a93` closed R8. [R8 completion record](#1269-r8--teacher-assign-students-and-assignment-management-reconstruction)
 
-**Secured R9 scope.** The owner accepted and pushed the independently cleared Teacher Results overview at `9cdfaabde8cabfc498ab8ff2774db25a25a5e1e8`. The separate documentation checkpoint awaits owner verification. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction)
+**Closed R9 scope.** The owner secured the Teacher Results overview at `9cdfaabde8cabfc498ab8ff2774db25a25a5e1e8` and closed R9 with documentation commit `d9d51a98202c9eef305846943ab8c7a939bf4072`. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction)
 
-**Proposed next bounded Teacher checkpoint.** R10 — Teacher Individual Result and Grading Reconstruction requires separate owner authorization. Start with current route, identity, scoring, answer review, grading, release and ownership contracts and UI/UX planning. See Section 12.70 for the proposed scope and queue boundary.
+**Secured R10-A scope and next planning target.** The Teacher Individual Result workspace is secured at `bec7112fda09acc493b37dbaa49ba7730e9444e0`. After formal R10-A closure, R10-B — Shared Constructed-response Grading is the next planning target, subject to separate owner authorization. Begin with the shared grading contracts and authoritative reconciliation of uncertain writes. R10-C owns the Teacher Review Queue. [R10-A checkpoint and roadmap](#1271-r10-a--teacher-individual-result-workspace-reconstruction)
 
 R11 — Recommendation Review remains a distinct proposed checkpoint. Remaining Teacher dashboards and operational surfaces, the standalone Question Bank, and Parent Requests retain separate scope. Admin, Student, Parent, authentication, and shared interface states remain in the coverage inventory. The Complete Interface Coverage Gate, separate security remediation, specialized Gate D QA, and open functional decisions including Area 14 remain governed by their existing records.
 
@@ -6292,6 +6362,8 @@ R8 initial implementation and independent IR1 each ran 693 frontend cases across
 
 R9 verification is recorded by stage in [Section 12.70](#1270-r9--teacher-assessment-results-reconstruction). Independent IR2 passed 327 distinct frontend cases across nine suites and 30 synthetic HTTP assertions. Static checks, build correspondence, and rendered conflict, recovery, access, and navigation checks passed. IR2 reused IR1's 121 PostgreSQL contract tests and two scratch controls after matching all 246 tracked backend inputs. R9 execution counts overlap across stages.
 
+R10-A verification is recorded by stage in [Section 12.71](#1271-r10-a--teacher-individual-result-workspace-reconstruction). IR2 independently passed 826 tests across 21 focused frontend suites and reused the 97-case IR1 Django evidence after matching all 246 backend inputs. The final isolated build and served result assets matched the reviewed source. Counts overlap across stages.
+
 #### Frontend
 
 - Development server returned `GET / 200`
@@ -6646,6 +6718,8 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
+Section 12.71 records the secured R10-A implementation, its technical clearance, and the pending owner-controlled documentation checkpoint.
+
 ### 21.4 Documents still needed
 
 - Root `README.md`
@@ -6679,7 +6753,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest verified source checkpoint on `main` is R9 at `9cdfaabde8cabfc498ab8ff2774db25a25a5e1e8`. Before this handoff edit, HEAD and local `origin/main` matched, the tracked tree and index were clean, and `.vscode/settings.json` remained untracked. The owner supplied terminal evidence of the implementation commit and push. Production verification and the separate R9 documentation checkpoint remain pending. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction)
+The latest verified source checkpoint on `main` is R10-A at `bec7112fda09acc493b37dbaa49ba7730e9444e0`. Before editing this handoff, HEAD and local `origin/main` matched, the tracked tree and index were clean, and `.vscode/settings.json` remained untracked. The implementation has owner visual acceptance and IR2 technical clearance. Formal closure awaits the documentation checkpoint, and production behavior remains unverified for R10-A. [R10-A checkpoint](#1271-r10-a--teacher-individual-result-workspace-reconstruction)
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -6829,7 +6903,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-R1–R8 are formally closed, accounting for 12 of the 15 bounded R1–R11 checkpoints. The owner accepted and pushed the independently cleared R9 implementation. The R9 handoff awaits separate owner review and verification. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction)
+R1–R9 are formally closed at **13 of 17** bounded checkpoints. R10-A implementation is secured and its documentation checkpoint awaits the owner's review and verification. [R10-A checkpoint](#1271-r10-a--teacher-individual-result-workspace-reconstruction)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -6839,7 +6913,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review this R9 handoff for the owner-controlled documentation checkpoint. After its verification, R10 — Teacher Individual Result and Grading Reconstruction is the proposed next bounded checkpoint, subject to source inspection, UI/UX planning, and separate owner authorization. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Review this R10-A handoff for the owner-controlled documentation checkpoint. Once formal closure is verified, seek separate owner authorization for R10-B source inspection and UI/UX planning. Start with authoritative read-only reconciliation of uncertain grading writes and compatibility with both grading consumers. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical next-task guidance before Section 12.40
 
@@ -6983,7 +7057,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.70, 14.1, 18, and 22. Sections 12.57–12.69 preserve recovery, provider policy, and the formally closed R1–R8 records. Verify the repository and the owner-controlled R9 documentation checkpoint before considering R10. R10 needs separate owner authorization and starts with actual contract inspection and UI/UX planning. The prompt below preserves earlier evidence and its original checkpoint assumptions.
+For a new session, begin with Sections 12.71, 14.1, 18, and 22. Sections 12.57–12.70 preserve the recovery, provider policy, and earlier checkpoint records. Verify the repository and R10-A documentation checkpoint before taking up R10-B planning with separate owner authorization. The prompt below preserves earlier evidence and its original checkpoint assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -7331,7 +7405,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-The secured R9 implementation is `9cdfaabde8cabfc498ab8ff2774db25a25a5e1e8`. R1–R8 are formally closed at **12 of 15** bounded checkpoints. R9 awaits the owner-controlled documentation checkpoint. R10 — Teacher Individual Result and Grading Reconstruction is proposed and requires separate owner authorization. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+The secured R10-A implementation is `bec7112fda09acc493b37dbaa49ba7730e9444e0`. R1–R9 are formally closed at **13 of 17**. The pending R10-A documentation checkpoint would bring the count to **14 of 17**. R10-B is the next separately authorized planning target and must address uncertain shared grading writes. R10-C and R11 remain separate. [R10-A checkpoint](#1271-r10-a--teacher-individual-result-workspace-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -7419,7 +7493,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review the R9 handoff for the owner's documentation checkpoint. R10 — Teacher Individual Result and Grading Reconstruction is the proposed next bounded checkpoint after that verification, with separate owner authorization for source inspection and UI/UX planning. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
+Review the R10-A handoff for the owner's documentation checkpoint. After verification, the next planning target is R10-B, with separate owner authorization. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -7529,7 +7603,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Then review the R9 documentation diff for the owner-controlled checkpoint. Any later interface checkpoint needs separate owner authorization. Reopen the committed assessment-removal or assessment-deletion milestones only for a confirmed defect.
+Then review the R10-A documentation diff for the owner-controlled checkpoint. Any later interface checkpoint needs separate owner authorization. Reopen the committed assessment-removal or assessment-deletion milestones only for a confirmed defect.
 
 ### Critical rules
 
