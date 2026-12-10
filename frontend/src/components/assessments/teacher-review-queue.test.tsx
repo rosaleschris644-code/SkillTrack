@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), detail: vi.fn(), review: vi.fn(), suggest: vi.fn(),
-  auth: vi.fn(),
+  auth: vi.fn(), lifecycle: vi.fn(),
 }));
 vi.mock("@/components/auth/use-auth", () => ({ useAuth: () => mocks.auth() }));
 vi.mock("@/lib/assessments/client", () => ({
+  loadAssessment: (...args: unknown[]) => mocks.lifecycle(...args),
   loadTeacherResults: (...args: unknown[]) => mocks.list(...args),
   loadTeacherSubmissionResultDetail: (...args: unknown[]) => mocks.detail(...args),
   reviewPendingStudentAnswer: (...args: unknown[]) => mocks.review(...args),
@@ -61,6 +62,7 @@ beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset());
   sessionStorage.clear();
   mocks.auth.mockReturnValue({ status: "authenticated", user: { id: 9, role: "TEACHER" } });
+  mocks.lifecycle.mockResolvedValue(ok({ id: 7, status: "PUBLISHED" }));
   mocks.list.mockResolvedValue(ok([row(detail), row(second)]));
   mocks.detail.mockImplementation((_assessment: number, id: number) => Promise.resolve(ok(id === 44 ? detail : second)));
 });
@@ -118,10 +120,13 @@ describe("Teacher review queue", () => {
     await screen.findByText("Student wording");
     await user.click(screen.getByRole("button", { name: "Accept as correct" }));
     await user.click(screen.getByRole("button", { name: "Confirm decision" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("already reviewed");
-    mocks.list.mockResolvedValue(ok([row(finalized), row(second)]));
-    await user.click(screen.getByRole("button", { name: "Reload result" }));
-    expect(await screen.findByRole("heading", { name: /Attempt 2/ })).toBeInTheDocument();
+    expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
+    mocks.detail.mockResolvedValueOnce(ok(finalized));
+    await user.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByText("This submission no longer requires review.")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: /Attempt 2/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/0 completed in this session/)).toBeVisible();
+    expect(mocks.detail).toHaveBeenLastCalledWith(7, 44, expect.any(AbortSignal));
     expect(mocks.review).toHaveBeenCalledTimes(1);
     confirm.mockRestore();
   });
@@ -153,6 +158,7 @@ describe("Teacher review queue", () => {
     const exit = vi.fn();
     render(<TeacherReviewQueue assessmentId={7} onExit={exit} />);
     await screen.findByText("Score each rubric criterion");
+    if (!screen.getByText("Optional AI grading suggestion").closest("details")?.open) await user.click(screen.getByText("Optional AI grading suggestion"));
     await user.click(screen.getByRole("button", { name: "Suggest with AI" }));
     await user.click(await screen.findByRole("button", { name: "Apply suggestions" }));
     await user.click(screen.getByRole("button", { name: "Back to results" }));
@@ -211,8 +217,9 @@ describe("Teacher review queue", () => {
     await user.click(screen.getByRole("button", { name: "Confirm final grade" }));
     expect(mocks.review).toHaveBeenCalledTimes(1);
     resolve({ ok: false, status: 503, error: null });
-    expect(await screen.findByRole("alert")).toHaveTextContent("could not save");
-    await user.click(screen.getByRole("button", { name: "Back to rubric" }));
+    expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByText(/still lists this answer/)).toBeVisible();
     expect(screen.getByRole("spinbutton")).toHaveValue(4);
     expect(exit).not.toHaveBeenCalled();
   });
@@ -376,7 +383,7 @@ describe("Teacher review queue", () => {
     await user.type(screen.getByRole("spinbutton"), "4");
     await user.click(screen.getByRole("button", { name: "Review final grade" }));
     await user.click(screen.getByRole("button", { name: "Confirm final grade" }));
-    await screen.findByRole("alert");
+    await screen.findByText("Grading status needs confirmation");
     expect(sessionStorage.getItem(key)).not.toBeNull();
     unmount();
     render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);

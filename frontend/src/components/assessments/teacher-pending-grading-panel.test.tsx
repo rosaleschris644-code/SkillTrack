@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,9 +6,11 @@ const mocks = vi.hoisted(() => ({
   requestConstructedGradingSuggestion: vi.fn(),
   requestEssayGradingSuggestion: vi.fn(),
   reviewPendingStudentAnswer: vi.fn(),
+  loadResult: vi.fn(),
 }));
 
 vi.mock("@/lib/assessments/client", () => ({
+  loadTeacherSubmissionResultDetail: (...args: unknown[]) => mocks.loadResult(...args),
   requestConstructedGradingSuggestion: (...args: unknown[]) => mocks.requestConstructedGradingSuggestion(...args),
   requestEssayGradingSuggestion: (...args: unknown[]) =>
     mocks.requestEssayGradingSuggestion(...args),
@@ -109,6 +111,7 @@ beforeEach(() => {
   mocks.requestConstructedGradingSuggestion.mockReset();
   mocks.requestEssayGradingSuggestion.mockReset();
   mocks.reviewPendingStudentAnswer.mockReset();
+  mocks.loadResult.mockReset();
 });
 
 describe("TeacherPendingGradingPanel", () => {
@@ -123,7 +126,8 @@ describe("TeacherPendingGradingPanel", () => {
       matches: [{ response_index: 0, group_index: 0 }], unmatched_response_indices: [1], unmatched_group_indices: [],
     } });
     mocks.reviewPendingStudentAnswer.mockResolvedValue({ ok: true, status: 200, data: finalizedResult });
-    render(<TeacherPendingGradingPanel assessmentId={7} result={result} onResultChange={vi.fn()} onReload={vi.fn()} allowConstructedSuggestions />);
+    render(<TeacherPendingGradingPanel assessmentId={7} result={result} onResultChange={vi.fn()} allowConstructedSuggestions />);
+    await user.click(screen.getByText("Optional AI advice"));
     await user.click(screen.getByRole("button", { name: "Suggest score with AI" }));
     expect(await screen.findByText(/Suggested score: 0/)).toHaveTextContent("not a grade");
     expect(screen.getByText(/Matched: response 1/)).toBeInTheDocument();
@@ -148,7 +152,7 @@ describe("TeacherPendingGradingPanel", () => {
     mocks.requestConstructedGradingSuggestion.mockResolvedValue({
       ok: false, status: 503, error: { code: "constructed_grading.ai_disabled" },
     });
-    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingResult} onResultChange={vi.fn()} onReload={vi.fn()} allowConstructedSuggestions />);
+    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingResult} onResultChange={vi.fn()} allowConstructedSuggestions />);
     await user.click(screen.getByRole("button", { name: "Suggest score with AI" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("You can still grade manually.");
     await user.click(screen.getByRole("button", { name: "Mark incorrect" }));
@@ -170,7 +174,6 @@ describe("TeacherPendingGradingPanel", () => {
         assessmentId={7}
         result={pendingResult}
         onResultChange={onResultChange}
-        onReload={vi.fn()}
       />,
     );
 
@@ -187,7 +190,7 @@ describe("TeacherPendingGradingPanel", () => {
       { decision: "accept" },
       expect.any(AbortSignal),
     );
-    expect(onResultChange).toHaveBeenCalledWith(finalizedResult);
+    expect(onResultChange).toHaveBeenCalledWith(finalizedResult, "save");
   });
 
   it("restores an over-maximum draft score and blocks finalization until corrected", async () => {
@@ -210,7 +213,6 @@ describe("TeacherPendingGradingPanel", () => {
         result={result}
         recoveryTeacherId={9}
         onResultChange={vi.fn()}
-        onReload={vi.fn()}
       />,
     );
     expect(await screen.findByText(/Unsaved grading edits restored/)).toBeInTheDocument();
@@ -247,7 +249,6 @@ describe("TeacherPendingGradingPanel", () => {
         assessmentId={7}
         result={pendingResult}
         onResultChange={vi.fn()}
-        onReload={vi.fn()}
       />,
     );
 
@@ -260,34 +261,153 @@ describe("TeacherPendingGradingPanel", () => {
     resolveRequest!({ ok: true, status: 200, data: finalizedResult });
   });
 
-  it("keeps a concurrent conflict safe and provides an explicit reload", async () => {
+  it("checks the exact result after a conflict", async () => {
     const user = userEvent.setup();
-    const onReload = vi.fn();
-    mocks.reviewPendingStudentAnswer.mockResolvedValue({
-      ok: false,
-      status: 409,
-      error: {
-        code: "grading.invalid_transition",
-        detail: "This answer is no longer awaiting teacher review.",
-      },
-    });
-
-    render(
-      <TeacherPendingGradingPanel
-        assessmentId={7}
-        result={pendingResult}
-        onResultChange={vi.fn()}
-        onReload={onReload}
-      />,
-    );
-
+    const onResultChange = vi.fn();
+    mocks.reviewPendingStudentAnswer.mockResolvedValue({ ok: false, status: 409 });
+    mocks.loadResult.mockResolvedValue({ ok: true, status: 200, data: finalizedResult });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingResult} onResultChange={onResultChange} />);
     await user.click(screen.getByRole("button", { name: "Mark incorrect" }));
     await user.click(screen.getByRole("button", { name: "Confirm decision" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "already reviewed",
-    );
-    await user.click(screen.getByRole("button", { name: "Reload result" }));
-    expect(onReload).toHaveBeenCalledOnce();
+    expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(mocks.loadResult).toHaveBeenCalledExactlyOnceWith(7, 44, expect.any(AbortSignal));
+    expect(onResultChange).toHaveBeenCalledWith(finalizedResult, "check");
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledOnce();
+  });
+
+  it.each(["Enumeration", "Essay"] as const)("keeps the grading recovery target when stale %s advice returns", async (kind) => {
+    const user = userEvent.setup();
+    const accepted = vi.fn();
+    const otherAnswer = kind === "Essay" ? pendingEssayResult.pending_answers[0] : {
+      ...pendingResult.pending_answers[0], id: 56, question_id: 67,
+      question_prompt: "List the stages.", question_type: "ENUMERATION" as const,
+      text_response: null, enumeration_response: ["The first stage"],
+    };
+    const bothPending = { ...pendingResult, pending_answers: [...pendingResult.pending_answers, otherAnswer] };
+    const advice = kind === "Essay" ? mocks.requestEssayGradingSuggestion : mocks.requestConstructedGradingSuggestion;
+    let finishAdvice!: (value: unknown) => void;
+    advice.mockReturnValueOnce(new Promise((resolve) => { finishAdvice = resolve; }));
+    mocks.reviewPendingStudentAnswer.mockResolvedValueOnce({ ok: false, status: 503 });
+    const checkedResult = kind === "Essay" ? bothPending : pendingResult;
+    mocks.loadResult.mockResolvedValueOnce({ ok: true, status: 200, data: checkedResult });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={bothPending} onResultChange={accepted} allowConstructedSuggestions />);
+
+    const other = within(screen.getByRole("heading", { name: otherAnswer.question_prompt }).closest("article")!);
+    await user.click(other.getByText(kind === "Essay" ? "Optional AI grading suggestion" : "Optional AI advice", { exact: true, selector: "summary" }));
+    await user.click(other.getByRole("button", { name: kind === "Essay" ? "Suggest with AI" : "Suggest score with AI" }));
+    expect(advice).toHaveBeenCalledExactlyOnceWith(7, 44, 56, expect.any(AbortSignal));
+
+    const shortAnswer = within(screen.getByRole("heading", { name: "Name the process." }).closest("article")!);
+    await user.click(shortAnswer.getByRole("button", { name: "Accept as correct" }));
+    await user.type(shortAnswer.getByLabelText("Teacher feedback (optional)"), "Retain this feedback.");
+    await user.click(shortAnswer.getByRole("button", { name: "Confirm decision" }));
+    expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
+    expect(advice.mock.calls[0][3].aborted).toBe(true);
+
+    const finishStaleConflict = () => act(async () => finishAdvice({ ok: false, status: 409 }));
+    if (kind === "Enumeration") await finishStaleConflict();
+    expect(accepted).not.toHaveBeenCalled();
+    expect(shortAnswer.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByText(/still lists this answer/)).toBeVisible();
+    if (kind === "Essay") await finishStaleConflict();
+    expect(screen.getByText(/still lists this answer/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check saved result" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm decision" })).not.toBeInTheDocument();
+    await user.click(shortAnswer.getByRole("button", { name: "Accept as correct" }));
+    expect(shortAnswer.getByLabelText("Teacher feedback (optional)")).toHaveValue("Retain this feedback.");
+    expect(mocks.loadResult).toHaveBeenCalledExactlyOnceWith(7, 44, expect.any(AbortSignal));
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(checkedResult, "check");
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { ok: true, status: 204, data: undefined },
+    { ok: true, status: 200, data: pendingResult },
+    { ok: false, status: 502 },
+  ])("holds an unconfirmed decision until the exact result can be checked (%j)", async (receipt) => {
+    const user = userEvent.setup();
+    const accepted = vi.fn();
+    mocks.reviewPendingStudentAnswer.mockResolvedValueOnce(receipt);
+    mocks.loadResult
+      .mockResolvedValueOnce({ ok: true, data: { ...pendingResult, student_id: 6 } })
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, data: pendingResult });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingResult} onResultChange={accepted} allowConstructedSuggestions />);
+    await user.click(screen.getByRole("button", { name: "Accept as correct" }));
+    await user.type(screen.getByLabelText("Teacher feedback (optional)"), "Keep this feedback");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Accept as correct" }));
+    expect(screen.getByLabelText("Teacher feedback (optional)")).toHaveValue("Keep this feedback");
+    await user.click(screen.getByRole("button", { name: "Confirm decision" }));
+
+    for (const message of [/could not be verified/, /could not be checked/]) {
+      await user.click(await screen.findByRole("button", { name: "Check saved result" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
+      expect(accepted).not.toHaveBeenCalled();
+    }
+    await user.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByText(/still lists this answer/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Confirm decision" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Accept as correct" }));
+    expect(screen.getByLabelText("Teacher feedback (optional)")).toHaveValue("Keep this feedback");
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(pendingResult, "check");
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledOnce();
+  });
+
+  it("hides student evidence if the exact result is no longer available", async () => {
+    const user = userEvent.setup();
+    const unavailable = vi.fn();
+    const accepted = vi.fn();
+    mocks.reviewPendingStudentAnswer.mockRejectedValueOnce(new Error("disconnected"));
+    mocks.loadResult.mockResolvedValueOnce({ ok: false, status: 403 });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingResult}
+      onResultChange={accepted} onResultUnavailable={unavailable} />);
+    await user.click(screen.getByRole("button", { name: "Accept as correct" }));
+    await user.click(screen.getByRole("button", { name: "Confirm decision" }));
+    await user.click(await screen.findByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("do not have access");
+    expect(screen.queryByText("Student wording")).not.toBeInTheDocument();
+    expect(unavailable).toHaveBeenCalledExactlyOnceWith(403);
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it("preserves manual rubric entries when an advisory response has the wrong criterion set", async () => {
+    const user = userEvent.setup();
+    mocks.requestEssayGradingSuggestion.mockResolvedValue({
+      ok: true, status: 200, data: {
+        criterion_suggestions: [{ criterion_id: 91, points_awarded: 1, justification: "One criterion only." }],
+        overall_feedback: "Advisory feedback.", suggested_total: 1,
+      },
+    });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingEssayResult} onResultChange={vi.fn()} />);
+    const score = screen.getByRole("spinbutton", { name: /Accuracy/ });
+    await user.type(score, "0");
+    await user.type(screen.getByLabelText("Teacher feedback"), "My own feedback");
+    await user.click(screen.getByText("Optional AI grading suggestion"));
+    await user.click(screen.getByRole("button", { name: "Suggest with AI" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("does not match this rubric");
+    expect(screen.queryByRole("button", { name: "Apply suggestions" })).not.toBeInTheDocument();
+    expect(score).toHaveValue(0);
+    expect(screen.getByLabelText("Teacher feedback")).toHaveValue("My own feedback");
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
+  });
+
+  it("reconciles a changed advisory grading state through the same read-only check", async () => {
+    const user = userEvent.setup();
+    mocks.requestEssayGradingSuggestion.mockResolvedValue({ ok: false, status: 409 });
+    mocks.loadResult.mockResolvedValue({ ok: true, data: pendingEssayResult });
+    render(<TeacherPendingGradingPanel assessmentId={7} result={pendingEssayResult} onResultChange={vi.fn()} />);
+    await user.click(screen.getByText("Optional AI grading suggestion"));
+    await user.click(screen.getByRole("button", { name: "Suggest with AI" }));
+    await user.click(await screen.findByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByText(/still lists this answer/)).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review final grade" })).toBeEnabled();
+    expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
   });
 
   it("requires complete rubric scores and explicit confirmation for Essay partial credit", async () => {
@@ -304,17 +424,16 @@ describe("TeacherPendingGradingPanel", () => {
         assessmentId={7}
         result={pendingEssayResult}
         onResultChange={onResultChange}
-        onReload={vi.fn()}
       />,
     );
 
     expect(screen.getByText("Water evaporates and later condenses.")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Score / 3"), "2");
+    await user.type(screen.getByLabelText(/^Score \/ 3/), "2");
     await user.click(screen.getByRole("button", { name: "Review final grade" }));
     expect(screen.getByRole("alert")).toHaveTextContent("every criterion");
     expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText("Score / 2"), "1");
+    await user.type(screen.getByLabelText(/^Score \/ 2/), "1");
     await user.type(screen.getByLabelText("Teacher feedback"), "Clear but incomplete.");
     await user.click(screen.getByRole("button", { name: "Review final grade" }));
     expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
@@ -362,10 +481,10 @@ describe("TeacherPendingGradingPanel", () => {
         assessmentId={7}
         result={pendingEssayResult}
         onResultChange={vi.fn()}
-        onReload={vi.fn()}
       />,
     );
 
+    if (!screen.getByText("Optional AI grading suggestion").closest("details")?.open) await user.click(screen.getByText("Optional AI grading suggestion"));
     await user.click(screen.getByRole("button", { name: "Suggest with AI" }));
     expect(mocks.requestEssayGradingSuggestion).toHaveBeenCalledWith(
       7,
@@ -374,17 +493,17 @@ describe("TeacherPendingGradingPanel", () => {
       expect.any(AbortSignal),
     );
     expect(await screen.findByText("Suggested total: 3 / 5")).toBeInTheDocument();
-    expect(screen.getByLabelText("Score / 3")).toHaveValue(null);
+    expect(screen.getByLabelText(/^Score \/ 3/)).toHaveValue(null);
     expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Apply suggestions" }));
-    expect(screen.getByLabelText("Score / 3")).toHaveValue(2);
-    expect(screen.getByLabelText("Score / 2")).toHaveValue(1);
+    expect(screen.getByLabelText(/^Score \/ 3/)).toHaveValue(2);
+    expect(screen.getByLabelText(/^Score \/ 2/)).toHaveValue(1);
     expect(screen.getByLabelText("Teacher feedback")).toHaveValue(
       "Add the precipitation stage.",
     );
-    await user.clear(screen.getByLabelText("Score / 2"));
-    await user.type(screen.getByLabelText("Score / 2"), "2");
+    await user.clear(screen.getByLabelText(/^Score \/ 2/));
+    await user.type(screen.getByLabelText(/^Score \/ 2/), "2");
     await user.click(screen.getByRole("button", { name: "Review final grade" }));
     expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Confirm final grade" }));
@@ -418,7 +537,6 @@ describe("TeacherPendingGradingPanel", () => {
         assessmentId={7}
         result={pendingEssayResult}
         onResultChange={vi.fn()}
-        onReload={vi.fn()}
       />,
     );
 
@@ -437,7 +555,7 @@ describe("TeacherPendingGradingPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Grade this Essay manually",
     );
-    expect(screen.getByLabelText("Score / 3")).toBeEnabled();
+    expect(screen.getByLabelText(/^Score \/ 3/)).toBeEnabled();
     expect(screen.getByRole("button", { name: "Review final grade" })).toBeEnabled();
     expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
   });
@@ -461,14 +579,14 @@ describe("TeacherPendingGradingPanel", () => {
         assessmentId={7}
         result={pendingEssayResult}
         onResultChange={vi.fn()}
-        onReload={vi.fn()}
       />,
     );
-    await user.type(screen.getByLabelText("Score / 3"), "1");
+    await user.type(screen.getByLabelText(/^Score \/ 3/), "1");
+    if (!screen.getByText("Optional AI grading suggestion").closest("details")?.open) await user.click(screen.getByText("Optional AI grading suggestion"));
     await user.click(screen.getByRole("button", { name: "Suggest with AI" }));
     await screen.findByText("Suggested total: 5 / 5");
     await user.click(screen.getByRole("button", { name: "Ignore suggestion" }));
     expect(screen.queryByLabelText("AI grading suggestion")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Score / 3")).toHaveValue(1);
+    expect(screen.getByLabelText(/^Score \/ 3/)).toHaveValue(1);
   });
 });

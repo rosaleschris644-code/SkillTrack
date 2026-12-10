@@ -44,4 +44,14 @@ describe("Teacher grading session drafts", () => {
     expect(writeGradingDraft(scope, 55, draft)).toBe(true);
     expect(readGradingDraft(scope, answer)).toEqual(draft);
   });
+
+  it("rejects a draft from a changed rubric without storing response or criterion text", () => {
+    const draft = { scores: { 91: "4" }, feedback: "Keep this feedback" };
+    expect(writeGradingDraft(scope, 55, draft, answer)).toBe(true);
+    expect(readGradingDraft(scope, answer)).toEqual(draft);
+    expect(sessionStorage.getItem(key)).not.toMatch(/Private student response|Accuracy|Prompt/);
+    const changed = { ...answer, rubric_criteria: [{ ...answer.rubric_criteria[0], max_points: 4 }] };
+    expect(readGradingDraft(scope, changed)).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
+  });
 });

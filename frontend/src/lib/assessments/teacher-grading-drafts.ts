@@ -27,13 +27,19 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function draftRubricShape(answer: PendingStudentAnswer): string {
+  return JSON.stringify([answer.question_id, answer.question_points,
+    answer.rubric_criteria.map(({ id, position, max_points }) => [id, position, max_points])]);
+}
+
 export function readGradingDraft(scope: GradingDraftScope, answer: PendingStudentAnswer): TeacherGradingDraft | null {
   try {
     const key = submissionPrefix(scope) + answer.id;
     const raw = sessionStorage.getItem(key);
     if (!raw) return null;
     const value: unknown = JSON.parse(raw);
-    if (!record(value) || Object.keys(value).sort().join() !== "feedback,savedAt,scores" ||
+    if (!record(value) || !["feedback,savedAt,scores", "feedback,rubric,savedAt,scores"].includes(Object.keys(value).sort().join()) ||
+      ("rubric" in value && value.rubric !== draftRubricShape(answer)) ||
       !fresh(value.savedAt) || !record(value.scores) ||
       typeof value.feedback !== "string" || value.feedback.length > 5000 ||
       Object.entries(value.scores).some(([id, score]) => {
@@ -53,13 +59,14 @@ export function readGradingDraft(scope: GradingDraftScope, answer: PendingStuden
   }
 }
 
-export function writeGradingDraft(scope: GradingDraftScope, answerId: number, draft: TeacherGradingDraft): boolean {
+export function writeGradingDraft(scope: GradingDraftScope, answerId: number, draft: TeacherGradingDraft, answer?: PendingStudentAnswer): boolean {
   try {
     const key = submissionPrefix(scope) + answerId;
     if (!Object.values(draft.scores).some((score) => score !== "") && !draft.feedback) {
       sessionStorage.removeItem(key);
     } else {
-      sessionStorage.setItem(key, JSON.stringify({ ...draft, savedAt: Date.now() }));
+      const rubric = answer ? draftRubricShape(answer) : undefined;
+      sessionStorage.setItem(key, JSON.stringify({ ...draft, rubric, savedAt: Date.now() }));
     }
     return true;
   } catch {

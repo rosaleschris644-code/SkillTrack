@@ -5,7 +5,8 @@ import { useAuth } from "@/components/auth/use-auth";
 
 import { TeacherPendingGradingPanel } from "@/components/assessments/teacher-pending-grading-panel";
 import { Button } from "@/components/ui/button";
-import { loadTeacherResults, loadTeacherSubmissionResultDetail } from "@/lib/assessments/client";
+import { loadAssessment, loadTeacherResults, loadTeacherSubmissionResultDetail } from "@/lib/assessments/client";
+import { matchesResultIdentity } from "@/lib/assessments/teacher-grading-result";
 import type { TeacherResultDetail, TeacherResultListItem } from "@/lib/assessments/types";
 import { pruneGradingDrafts, readGradingSubmission, rememberGradingSubmission } from "@/lib/assessments/teacher-grading-drafts";
 
@@ -26,8 +27,8 @@ export function TeacherReviewQueue({ assessmentId, onExit }: {
   assessmentId: number;
   onExit: () => void;
 }) {
-  const { status, user } = useAuth();
-  if (status !== "authenticated" || !user || !["TEACHER", "ADMIN"].includes(user.role)) {
+  const { status, user, isLoggingOut } = useAuth();
+  if (status !== "authenticated" || isLoggingOut || !user || !["TEACHER", "ADMIN"].includes(user.role)) {
     return <p role="alert">Sign in as a Teacher or Administrator to review this assessment.</p>;
   }
   return <SessionReviewQueue key={`${user.id}:${user.role}:${assessmentId}`} teacherId={user.id} assessmentId={assessmentId} onExit={onExit} allowConstructedSuggestions={user.role === "TEACHER"} />;
@@ -44,6 +45,10 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [completed, setCompleted] = useState(0);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const unresolvedRef = useRef(false);
+  const [lifecycleVersion, setLifecycleVersion] = useState(0);
+  const [lifecycle, setLifecycle] = useState<{ version: number; eligible: boolean } | null>(null);
   const dirtyRef = useRef(false);
   const busyRef = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
@@ -54,9 +59,37 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
     busyRef.current = pending;
     setBusy(pending);
   }, []);
+  const onRecoveryChange = useCallback((value: boolean) => {
+    unresolvedRef.current = value;
+    setUnconfirmed(value);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadAssessment(assessmentId, controller.signal).then((response) => {
+      if (controller.signal.aborted) return;
+      setLifecycle({ version: lifecycleVersion, eligible: response.ok && response.data.id === assessmentId &&
+        (response.data.status === "PUBLISHED" || response.data.status === "CLOSED") });
+    }).catch(() => {
+      if (!controller.signal.aborted) setLifecycle({ version: lifecycleVersion, eligible: false });
+    });
+    return () => controller.abort();
+  }, [assessmentId, lifecycleVersion]);
+
+  useEffect(() => {
+    const recheck = () => setLifecycleVersion((value) => value + 1);
+    window.addEventListener("focus", recheck);
+    return () => window.removeEventListener("focus", recheck);
+  }, []);
+
+  const lifecycleCurrent = lifecycle?.version === lifecycleVersion;
+  const mutationsAllowed = lifecycleCurrent && lifecycle.eligible;
 
   const allowNavigation = useCallback(() => {
     if (busyRef.current) return false;
+    if (unresolvedRef.current) {
+      return window.confirm("Leave this submission before the saved grading result is checked?");
+    }
     if (!dirtyRef.current) return true;
     if (!window.confirm("Discard unsaved grading edits and leave this submission?")) return false;
     const selected = selectedRef.current;
@@ -68,7 +101,7 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
   // Protect refresh/close and ordinary app links while grading edits are local.
   useEffect(() => {
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (dirtyRef.current || busyRef.current) {
+      if (dirtyRef.current || busyRef.current || unresolvedRef.current) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -115,6 +148,8 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
     const controller = new AbortController();
     controllerRef.current = controller;
     dirtyRef.current = false;
+    selectedRef.current = null;
+    onRecoveryChange(false);
     try {
       const listed = initialList ?? await loadTeacherResults(assessmentId, controller.signal);
       if (controller.signal.aborted) return;
@@ -141,7 +176,8 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
         detail.data.id !== selected.submission_id ||
         detail.data.assignment_id !== selected.assignment_id ||
         detail.data.assessment_id !== assessmentId ||
-        detail.data.attempt_number !== selected.attempt_number
+        detail.data.attempt_number !== selected.attempt_number ||
+        detail.data.student_id !== selected.student_id
       ) {
         setSelection({ kind: "error", message: "This submission does not match the selected queue item." });
       } else {
@@ -160,7 +196,7 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
     } catch {
       if (!controller.signal.aborted) setSelection({ kind: "error", message: loadError(0) });
     }
-  }, [assessmentId, teacherId]);
+  }, [assessmentId, teacherId, onRecoveryChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -213,7 +249,7 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
         <Button variant="outline" disabled={busy} onClick={() => { if (allowNavigation()) onExit(); }}>
           Back to results
         </Button>
-        <Button variant="outline" disabled={busy || selection.kind === "loading"} onClick={reload}>
+        <Button variant="outline" disabled={busy || unconfirmed || selection.kind === "loading"} onClick={reload}>
           Refresh queue
         </Button>
       </div>
@@ -229,7 +265,14 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
             {selection.result.grading_pending ? ` · Position ${Math.max(1, items.findIndex((item) => item.submission_id === selection.result.id) + 1)} of ${items.length}` : " · Grading completed"}
           </p>
           {selection.result.grading_pending ? (
-            <TeacherPendingGradingPanel
+            <>
+              {!mutationsAllowed ? (
+                <div className="mt-3 text-sm text-muted-foreground" role="status">
+                  {lifecycleCurrent ? "Grading is unavailable for the current assessment status." : "Checking assessment status."}
+                  {lifecycleCurrent ? <Button variant="outline" className="ml-2" onClick={() => setLifecycleVersion((value) => value + 1)}>Check assessment status</Button> : null}
+                </div>
+              ) : null}
+              <TeacherPendingGradingPanel
               key={selection.result.id}
               assessmentId={assessmentId}
               result={selection.result}
@@ -237,12 +280,16 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
               onUnsavedChange={onUnsavedChange}
               onBusyChange={onBusyChange}
               recoveryTeacherId={teacherId}
-              onReload={reload}
-              onResultChange={(result) => {
-                if (result.id !== selection.result.id || result.assignment_id !== selection.result.assignment_id || result.assessment_id !== assessmentId) {
-                  setNotice("The grading response did not match this submission. Refresh the queue.");
-                  return;
-                }
+              mutationsAllowed={mutationsAllowed}
+              onRecoveryChange={onRecoveryChange}
+              onResultUnavailable={(status) => {
+                if (selectedRef.current !== selection.result) return;
+                selectedRef.current = null;
+                dirtyRef.current = false;
+                setSelection({ kind: "error", message: loadError(status) });
+              }}
+              onResultChange={(result, source) => {
+                if (selectedRef.current !== selection.result || !matchesResultIdentity(selection.result, result)) return false;
                 setSelection({ kind: "ready", result });
                 selectedRef.current = result;
                 pruneGradingDrafts({ teacherId, assessmentId, submissionId: result.id }, result.grading_pending
@@ -250,13 +297,15 @@ function SessionReviewQueue({ teacherId, assessmentId, onExit, allowConstructedS
                   : []);
                 if (!result.grading_pending) {
                   dirtyRef.current = false;
-                  setCompleted((value) => value + 1);
+                  if (source === "save") setCompleted((value) => value + 1);
                   setItems((current) => current.filter((item) => item.submission_id !== result.id));
-                  setNotice("Grading saved. Continue when you are ready.");
+                  setNotice(source === "save" ? "Grading saved. Continue when you are ready." : "This submission no longer requires review.");
                 }
-                void refreshCount();
+                if (!result.grading_pending || source === "save") void refreshCount();
+                return true;
               }}
-            />
+              />
+            </>
           ) : null}
           {items.some((item) => item.submission_id !== selection.result.id) ? <Button className="mt-6" disabled={busy} onClick={() => {
             if (allowNavigation()) {

@@ -1,11 +1,13 @@
 "use client";
 
-import { Check, CircleAlert, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { gradingRubricKey, matchesResultIdentity } from "@/lib/assessments/teacher-grading-result";
 import { Button } from "@/components/ui/button";
 import { clearGradingDraft, readGradingDraft, writeGradingDraft } from "@/lib/assessments/teacher-grading-drafts";
 import {
+  loadTeacherSubmissionResultDetail,
   requestConstructedGradingSuggestion,
   requestEssayGradingSuggestion,
   reviewPendingStudentAnswer,
@@ -23,14 +25,18 @@ import type {
 interface Confirmation {
   answerId: number;
   decision: GradingDecision;
-  feedback?: string;
 }
+
+type TrackAdviceRequest = (controller: AbortController) => () => void;
 
 interface TeacherPendingGradingPanelProps {
   assessmentId: number;
   result: TeacherResultDetail;
-  onResultChange: (result: TeacherResultDetail) => void;
-  onReload: () => void;
+  onResultChange: (result: TeacherResultDetail, source: "save" | "check") => boolean | void;
+  onResultUnavailable?: (status: number) => void;
+  onRecoveryChange?: (unconfirmed: boolean) => void;
+  mutationsAllowed?: boolean;
+  hideReadOnlyGrading?: boolean;
   onUnsavedChange?: (dirty: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   recoveryTeacherId?: number;
@@ -52,7 +58,10 @@ interface EssayGradingFormProps {
   submissionId: number;
   answer: PendingStudentAnswer;
   isPending: boolean;
-  onReload: () => void;
+  isConfirming: boolean;
+  setIsConfirming: (value: boolean) => void;
+  onCheckRequired: () => void;
+  trackAdviceRequest: TrackAdviceRequest;
   onSubmit: (input: TeacherGradingInput) => void;
   onWorkChange: (answerId: number, dirty: boolean) => void;
   recoveryTeacherId?: number;
@@ -78,7 +87,10 @@ function EssayGradingForm({
   submissionId,
   answer,
   isPending,
-  onReload,
+  isConfirming,
+  setIsConfirming,
+  onCheckRequired,
+  trackAdviceRequest,
   onSubmit,
   onWorkChange,
   recoveryTeacherId,
@@ -89,7 +101,6 @@ function EssayGradingForm({
   const [feedback, setFeedback] = useState(recovered?.feedback ?? "");
   const [storageFailed, setStorageFailed] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [isConfirming, setIsConfirming] = useState(false);
   const [suggestion, setSuggestion] = useState<EssayGradingSuggestion | null>(null);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
@@ -97,10 +108,14 @@ function EssayGradingForm({
   const suggestionControllerRef = useRef<AbortController | null>(null);
 
   function persist(nextScores: Record<number, string>, nextFeedback: string) {
-    if (scope) setStorageFailed(!writeGradingDraft(scope, answer.id, { scores: nextScores, feedback: nextFeedback }));
+    if (scope) setStorageFailed(!writeGradingDraft(scope, answer.id, { scores: nextScores, feedback: nextFeedback }, answer));
   }
 
-  useEffect(() => () => suggestionControllerRef.current?.abort(), []);
+  useLayoutEffect(() => () => {
+    const controller = suggestionControllerRef.current;
+    suggestionControllerRef.current = null;
+    controller?.abort();
+  }, []);
   const dirty = Object.values(scores).some((value) => value !== "") || feedback !== "" || isConfirming;
   useEffect(() => {
     onWorkChange(answer.id, dirty);
@@ -111,6 +126,7 @@ function EssayGradingForm({
     if (suggestionControllerRef.current || isPending) return;
     const controller = new AbortController();
     suggestionControllerRef.current = controller;
+    const untrack = trackAdviceRequest(controller);
     setIsSuggesting(true);
     setSuggestionError(null);
     setSuggestionApplied(false);
@@ -123,9 +139,25 @@ function EssayGradingForm({
       );
       if (controller.signal.aborted) return;
       if (response.ok) {
-        setSuggestion(response.data);
+        const data = response.data;
+        const byId = new Map(data?.criterion_suggestions.map((item) => [item.criterion_id, item.points_awarded]));
+        if (!data || data.criterion_suggestions.length !== answer.rubric_criteria.length ||
+          !answer.rubric_criteria.every(({ id, max_points }) => {
+            const score = byId.get(id);
+            return score !== undefined && Number.isInteger(score) && score >= 0 && score <= max_points;
+          }) || data.overall_feedback.length > 5000 ||
+          [...byId.values()].reduce((sum, score) => sum + score, 0) !== data.suggested_total) {
+          setSuggestion(null);
+          setSuggestionError("The suggestion does not match this rubric. You can still grade manually.");
+          return;
+        }
+        setSuggestion(data);
       } else {
         setSuggestion(null);
+        if (response.status === 409) {
+          onCheckRequired();
+          return;
+        }
         setSuggestionError(suggestionErrorMessage(response.status, response.error));
       }
     } catch {
@@ -134,15 +166,16 @@ function EssayGradingForm({
         setSuggestionError(suggestionErrorMessage(0, null));
       }
     } finally {
-      if (!controller.signal.aborted) setIsSuggesting(false);
+      untrack();
       if (suggestionControllerRef.current === controller) {
         suggestionControllerRef.current = null;
+        setIsSuggesting(false);
       }
     }
   }
 
   function applySuggestion() {
-    if (!suggestion) return;
+    if (!suggestion || isPending) return;
     const nextScores = Object.fromEntries(
         suggestion.criterion_suggestions.map((item) => [
           item.criterion_id,
@@ -156,42 +189,28 @@ function EssayGradingForm({
     setSuggestionApplied(true);
   }
 
+  const validScores = answer.rubric_criteria.flatMap(({ id, max_points }) => {
+    const raw = scores[id] ?? "";
+    const points = Number(raw);
+    return /^\d+$/.test(raw) && Number.isSafeInteger(points) && points <= max_points
+      ? [{ criterion_id: id, points_awarded: points }]
+      : [];
+  });
+  const total = validScores.reduce((sum, score) => sum + score.points_awarded, 0);
+
   function buildInput(): TeacherGradingInput | null {
-    const rubricScores = answer.rubric_criteria.map((criterion) => ({
-      criterion_id: criterion.id,
-      points_awarded: Number(scores[criterion.id]),
-    }));
-    const invalid = rubricScores.some((score, index) => {
-      const criterion = answer.rubric_criteria[index];
-      const rawValue = scores[criterion.id];
-      return (
-        rawValue === undefined ||
-        rawValue.trim() === "" ||
-        !/^\d+$/.test(rawValue) ||
-        !Number.isSafeInteger(score.points_awarded) ||
-        score.points_awarded < 0 ||
-        score.points_awarded > criterion.max_points
-      );
-    });
-    if (invalid) {
-      setValidationError(
-        "Enter a whole-number score from zero through the maximum for every criterion.",
-      );
+    if (!answer.rubric_criteria.length || validScores.length !== answer.rubric_criteria.length) {
+      setValidationError("Enter a whole-number score from zero through the maximum for every criterion.");
       return null;
     }
     setValidationError(null);
-    return { rubric_scores: rubricScores, feedback };
+    return { rubric_scores: validScores, feedback };
   }
-
-  const total = answer.rubric_criteria.reduce(
-    (sum, criterion) => sum + (Number(scores[criterion.id]) || 0),
-    0,
-  );
 
   if (isConfirming) {
     return (
       <div
-        className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40"
+        className="rounded-lg border border-border bg-muted/30 p-3"
         role="group"
         aria-label={`Confirm rubric grading for ${answer.question_prompt}`}
       >
@@ -199,8 +218,17 @@ function EssayGradingForm({
           Finalize this essay with {total} of {answer.question_points} points?
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          This finalizes the rubric scores and Teacher feedback.
+          Review the rubric scores and feedback before saving.
         </p>
+        <ul className="my-2 divide-y divide-border text-sm">
+          {answer.rubric_criteria.map((criterion) => (
+            <li key={criterion.id} className="flex justify-between gap-3 py-1">
+              <span className="[overflow-wrap:anywhere]">{criterion.title}</span>
+              <span className="shrink-0 tabular-nums">{scores[criterion.id]} / {criterion.max_points}</span>
+            </li>
+          ))}
+        </ul>
+        {feedback ? <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{feedback}</p> : null}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
             type="button"
@@ -228,13 +256,91 @@ function EssayGradingForm({
   }
 
   return (
-    <div className="mt-4">
+    <div className="min-w-0">
       {recovered ? <p role="status" className="mb-3 text-sm text-muted-foreground">Unsaved grading edits restored. Review them before confirming the final grade.</p> : null}
       {storageFailed ? <p role="status" className="mb-3 text-sm text-muted-foreground">Draft recovery is unavailable in this browser. Keep this page open until you save the grade.</p> : null}
-      <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/20">
-        <p className="text-sm font-semibold text-foreground">
-          Optional AI grading suggestion
+      <fieldset className="divide-y divide-border">
+        <legend className="mb-1 text-sm font-semibold text-foreground">
+          Score each rubric criterion
+        </legend>
+        {answer.rubric_criteria.map((criterion) => (
+          <div
+            key={criterion.id}
+            className="py-2"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-foreground">
+                  {criterion.position}. {criterion.title}
+                </p>
+                <p className="mt-0.5 whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                  {criterion.description}
+                </p>
+              </div>
+              <label className="w-24 shrink-0 text-xs font-medium text-foreground">
+                Score / {criterion.max_points}
+                <input
+                  aria-label={`Score / ${criterion.max_points} — ${criterion.title}`}
+                  aria-invalid={Boolean(validationError) && !validScores.some((score) => score.criterion_id === criterion.id)}
+                  type="number"
+                  min={0}
+                  max={criterion.max_points}
+                  step={1}
+                  inputMode="numeric"
+                  value={scores[criterion.id] ?? ""}
+                  disabled={isPending}
+                  onChange={(event) => {
+                    const nextScores = {
+                      ...scores,
+                      [criterion.id]: event.target.value,
+                    };
+                    setScores(nextScores);
+                    persist(nextScores, feedback);
+                    setValidationError(null);
+                  }}
+                  className="mt-2 h-11 w-full rounded-xl border border-input bg-background px-3 outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
+                />
+              </label>
+            </div>
+          </div>
+        ))}
+      </fieldset>
+      <label className="mt-4 block text-sm font-medium text-foreground">
+        Teacher feedback
+        <textarea
+          value={feedback}
+          maxLength={5000}
+          disabled={isPending}
+          onChange={(event) => {
+            setFeedback(event.target.value);
+            persist(scores, event.target.value);
+          }}
+          className="mt-2 min-h-20 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
+        />
+      </label>
+      {validationError ? (
+        <p className="mt-3 text-sm font-medium text-red-800 dark:text-red-200" role="alert">
+          {validationError}
         </p>
+      ) : null}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          disabled={isPending}
+          onClick={() => {
+            if (buildInput()) setIsConfirming(true);
+          }}
+        >
+          Review final grade
+        </Button>
+        <p className="text-sm font-semibold text-muted-foreground">
+          Draft total: {total} / {answer.question_points} · {validScores.length} of {answer.rubric_criteria.length} criteria valid
+        </p>
+      </div>
+      <details className="mt-3 rounded-lg border border-border px-3 py-2">
+        <summary className="cursor-pointer rounded text-sm font-medium text-primary focus-visible:outline-2 focus-visible:outline-ring">Optional AI grading suggestion</summary>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           AI suggestions are advisory. You remain responsible for reviewing each
           criterion and explicitly confirming the final grade.
@@ -258,18 +364,6 @@ function EssayGradingForm({
             <p className="text-sm font-medium text-red-800 dark:text-red-200">
               {suggestionError}
             </p>
-            {suggestionError.includes("Reload") ||
-            suggestionError.includes("no longer") ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="mt-3 min-h-11"
-                disabled={isPending}
-                onClick={onReload}
-              >
-                Reload result
-              </Button>
-            ) : null}
           </div>
         ) : null}
         {suggestion ? (
@@ -333,105 +427,34 @@ function EssayGradingForm({
             ) : null}
           </div>
         ) : null}
-      </div>
-      <fieldset className="space-y-4">
-        <legend className="mt-4 text-sm font-semibold text-foreground">
-          Score each rubric criterion
-        </legend>
-        {answer.rubric_criteria.map((criterion) => (
-          <div
-            key={criterion.id}
-            className="rounded-lg border border-border bg-muted/30 p-4"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold text-foreground">
-                  {criterion.position}. {criterion.title}
-                </p>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
-                  {criterion.description}
-                </p>
-              </div>
-              <label className="w-28 text-sm font-medium text-foreground">
-                Score / {criterion.max_points}
-                <input
-                  type="number"
-                  min={0}
-                  max={criterion.max_points}
-                  step={1}
-                  inputMode="numeric"
-                  value={scores[criterion.id] ?? ""}
-                  disabled={isPending}
-                  onChange={(event) => {
-                    const nextScores = {
-                      ...scores,
-                      [criterion.id]: event.target.value,
-                    };
-                    setScores(nextScores);
-                    persist(nextScores, feedback);
-                    setValidationError(null);
-                  }}
-                  className="mt-2 h-11 w-full rounded-xl border border-input bg-background px-3 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:opacity-70"
-                />
-              </label>
-            </div>
-          </div>
-        ))}
-      </fieldset>
-      <label className="mt-4 block text-sm font-medium text-foreground">
-        Teacher feedback
-        <textarea
-          value={feedback}
-          maxLength={5000}
-          disabled={isPending}
-          onChange={(event) => {
-            setFeedback(event.target.value);
-            persist(scores, event.target.value);
-          }}
-          className="mt-2 min-h-28 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:opacity-70"
-        />
-      </label>
-      {validationError ? (
-        <p className="mt-3 text-sm font-medium text-red-800 dark:text-red-200" role="alert">
-          {validationError}
-        </p>
-      ) : null}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          className="min-h-11"
-          disabled={isPending}
-          onClick={() => {
-            if (buildInput()) setIsConfirming(true);
-          }}
-        >
-          Review final grade
-        </Button>
-        <p className="text-sm font-semibold text-muted-foreground">
-          Current total: {total} / {answer.question_points}
-        </p>
-      </div>
+      </details>
     </div>
   );
 }
 
-function ConstructedSuggestionPanel({ assessmentId, submissionId, answer, disabled }: {
+function ConstructedSuggestionPanel({ assessmentId, submissionId, answer, disabled, onCheckRequired, trackAdviceRequest }: {
   assessmentId: number;
   submissionId: number;
   answer: PendingStudentAnswer;
   disabled: boolean;
+  onCheckRequired: () => void;
+  trackAdviceRequest: TrackAdviceRequest;
 }) {
   const active = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
   const [suggestion, setSuggestion] = useState<ConstructedGradingSuggestion | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  useLayoutEffect(() => () => {
+    const controller = active.current;
+    active.current = null;
+    controller?.abort();
+  }, []);
 
   async function suggest() {
     if (active.current || disabled) return;
     const controller = new AbortController();
     active.current = controller;
+    const untrack = trackAdviceRequest(controller);
     setPending(true);
     setSuggestion(null);
     setError(null);
@@ -440,9 +463,13 @@ function ConstructedSuggestionPanel({ assessmentId, submissionId, answer, disabl
       const response = await requestConstructedGradingSuggestion(assessmentId, submissionId, answer.id, controller.signal);
       if (controller.signal.aborted) return;
       if (!response.ok) {
+        if (response.status === 409) {
+          onCheckRequired();
+          return;
+        }
         setError(response.error?.code === "constructed_grading.ai_disabled"
           ? "AI suggestions are not enabled for these answers. You can still grade manually."
-          : response.status === 409 ? "This answer is no longer awaiting review. Reload the result." : failure);
+          : failure);
         return;
       }
       const data = response.data;
@@ -461,13 +488,17 @@ function ConstructedSuggestionPanel({ assessmentId, submissionId, answer, disabl
     } catch {
       if (!controller.signal.aborted) setError(failure);
     } finally {
-      if (active.current === controller) active.current = null;
-      if (!controller.signal.aborted) setPending(false);
+      untrack();
+      if (active.current === controller) {
+        active.current = null;
+        setPending(false);
+      }
     }
   }
 
   return (
-    <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/20">
+    <details className="mt-3 rounded-lg border border-border px-3 py-2">
+      <summary className="cursor-pointer rounded text-sm font-medium text-primary focus-visible:outline-2 focus-visible:outline-ring">Optional AI advice</summary>
       <p className="text-sm text-muted-foreground">Optional AI advice. Only your confirmed decision and feedback are saved.</p>
       <Button type="button" variant="outline" className="mt-2 min-h-11" disabled={pending || disabled} onClick={() => void suggest()}>
         Suggest score with AI
@@ -486,38 +517,44 @@ function ConstructedSuggestionPanel({ assessmentId, submissionId, answer, disabl
           </ul>
         ) : null}
       </div> : null}
-    </div>
+    </details>
   );
 }
 
-function reviewError(status: number): string {
-  if (status === 401) return "Your session has expired. Sign in again.";
-  if (status === 403) {
-    return "Only the assessment owner can review this answer.";
-  }
-  if (status === 404) {
-    return "This answer is no longer available for review.";
-  }
-  if (status === 409) {
-    return "This answer was already reviewed or its grading state changed. Reload the result.";
-  }
-  return "We could not save this grading decision. Please try again.";
+export function TeacherPendingGradingPanel(props: TeacherPendingGradingPanelProps) {
+  const { result, recoveryTeacherId } = props;
+  return <GradingWorkspace key={JSON.stringify([
+    recoveryTeacherId, result.assessment_id, result.assignment_id, result.id, result.student_id, result.attempt_number,
+  ])} {...props} />;
 }
 
-export function TeacherPendingGradingPanel({
-  assessmentId,
-  result,
-  onResultChange,
-  onReload,
-  onUnsavedChange,
-  onBusyChange,
-  recoveryTeacherId,
-  allowConstructedSuggestions = false,
+function GradingWorkspace({
+  assessmentId, result, onResultChange, onResultUnavailable, onRecoveryChange,
+  onUnsavedChange, onBusyChange, recoveryTeacherId,
+  allowConstructedSuggestions = false, mutationsAllowed = true, hideReadOnlyGrading = false,
 }: TeacherPendingGradingPanelProps) {
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [pendingAnswerId, setPendingAnswerId] = useState<number | null>(null);
+  const [confirmationId, setConfirmationId] = useState<number | null>(null);
+  const [binaryConfirmation, setBinaryConfirmation] = useState<Confirmation | null>(null);
+  const [binaryFeedback, setBinaryFeedback] = useState<Record<number, string>>({});
+  const [operation, setOperation] = useState<"saving" | "checking" | null>(null);
+  const [recoveryAnswerId, setRecoveryAnswerId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<number | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const adviceRequests = useRef(new Set<AbortController>());
+  const cancelAdviceRequests = useCallback(() => {
+    for (const request of adviceRequests.current) request.abort();
+    adviceRequests.current.clear();
+  }, []);
+  useLayoutEffect(() => cancelAdviceRequests, [cancelAdviceRequests, result, mutationsAllowed]);
+
+  function trackAdviceRequest(controller: AbortController) {
+    const requests = adviceRequests.current;
+    requests.add(controller);
+    return () => { requests.delete(controller); };
+  }
+
   const [editedAnswers, setEditedAnswers] = useState<Set<number>>(() => new Set());
   const onWorkChange = useCallback((answerId: number, dirty: boolean) => {
     setEditedAnswers((current) => {
@@ -528,264 +565,228 @@ export function TeacherPendingGradingPanel({
       return next;
     });
   }, []);
-  useEffect(() => {
-    onUnsavedChange?.(editedAnswers.size > 0 || confirmation !== null);
-  }, [editedAnswers, confirmation, onUnsavedChange]);
-
+  const dirty = editedAnswers.size > 0 || confirmationId !== null || Object.values(binaryFeedback).some(Boolean);
+  useEffect(() => { onUnsavedChange?.(dirty); }, [dirty, onUnsavedChange]);
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  async function submitDecision(answerId: number, input: TeacherGradingInput) {
-    if (controllerRef.current) return;
+  function requireCheck(answerId: number) {
+    cancelAdviceRequests();
+    setRecoveryAnswerId((current) => current ?? answerId);
+    onRecoveryChange?.(true);
+    setNotice(null);
+  }
+
+  async function runOperation(answerId: number, input?: TeacherGradingInput) {
+    if (controllerRef.current || accessError !== null) return;
+    if (input && (!mutationsAllowed || recoveryAnswerId !== null || confirmationId !== answerId ||
+      !result.pending_answers.some((answer) => answer.id === answerId))) return;
 
     const controller = new AbortController();
     controllerRef.current = controller;
-    setPendingAnswerId(answerId);
-    onBusyChange?.(true);
+    cancelAdviceRequests();
+    setOperation(input ? "saving" : "checking");
     setError(null);
+    setNotice(null);
+    onBusyChange?.(true);
     try {
-      const response = await reviewPendingStudentAnswer(
-        assessmentId,
-        result.id,
-        answerId,
-        input,
-        controller.signal,
-      );
+      const response = input
+        ? await reviewPendingStudentAnswer(assessmentId, result.id, answerId, input, controller.signal)
+        : await loadTeacherSubmissionResultDetail(assessmentId, result.id, controller.signal);
       if (controller.signal.aborted) return;
-      if (response.ok) {
-        if (recoveryTeacherId && response.data.id === result.id &&
-          response.data.assessment_id === assessmentId &&
-          response.data.assignment_id === result.assignment_id &&
-          !response.data.pending_answers.some((answer) => answer.id === answerId)) {
-          clearGradingDraft({ teacherId: recoveryTeacherId, assessmentId, submissionId: result.id }, answerId);
+
+      if (!response.ok) {
+        if (!input && [401, 403, 404].includes(response.status)) {
+          setAccessError(response.status);
+          onRecoveryChange?.(false);
+          onResultUnavailable?.(response.status);
+        } else if (input && response.status === 400) {
+          setError("The grading decision was rejected. Review the entered values before confirming again.");
+        } else if (input) {
+          requireCheck(answerId);
+        } else {
+          setError("The saved result could not be checked. Try checking again.");
         }
-        setConfirmation(null);
-        onResultChange(response.data);
-      } else {
-        setError(reviewError(response.status));
+        return;
       }
+
+      const updated = response.data;
+      const compatible = updated && Array.isArray(updated.pending_answers) && matchesResultIdentity(result, updated);
+      const stillPending = compatible && updated.pending_answers.some((answer) => answer.id === answerId);
+      if (!compatible || (input && stillPending) || onResultChange(updated, input ? "save" : "check") === false) {
+        if (input) requireCheck(answerId);
+        else setError("The result could not be verified. Try checking again.");
+        return;
+      }
+
+      if (recoveryTeacherId) {
+        const scope = { teacherId: recoveryTeacherId, assessmentId, submissionId: result.id };
+        for (const previous of result.pending_answers) {
+          if (previous.question_type !== "ESSAY") continue;
+          const current = updated.pending_answers.find((answer) => answer.id === previous.id);
+          if (!current || gradingRubricKey(current) !== gradingRubricKey(previous) ||
+            current.text_response !== previous.text_response) clearGradingDraft(scope, previous.id);
+        }
+      }
+      setBinaryFeedback((current) => Object.fromEntries(Object.entries(current).filter(([id]) =>
+        updated.pending_answers.some((answer) => String(answer.id) === id))));
+      setConfirmationId(null);
+      setBinaryConfirmation(null);
+      setRecoveryAnswerId(null);
+      onRecoveryChange?.(false);
+      setNotice(input ? "Grading saved." : stillPending
+        ? "The latest result still lists this answer as awaiting review. Review and confirm any new decision."
+        : "This answer no longer requires review.");
     } catch {
-      if (!controller.signal.aborted) setError(reviewError(0));
+      if (controller.signal.aborted) return;
+      if (input) requireCheck(answerId);
+      else setError("The saved result could not be checked. Try checking again.");
     } finally {
-      if (!controller.signal.aborted) setPendingAnswerId(null);
       if (controllerRef.current === controller) controllerRef.current = null;
-      if (!controller.signal.aborted) onBusyChange?.(false);
+      if (!controller.signal.aborted) {
+        setOperation(null);
+        onBusyChange?.(false);
+      }
     }
   }
 
-  return (
-    <section
-      aria-labelledby="pending-grading-heading"
-      className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6 dark:border-amber-900/50 dark:bg-amber-950/20"
-    >
-      <div className="flex items-start gap-3">
-        <CircleAlert
-          aria-hidden="true"
-          className="mt-0.5 size-5 shrink-0 text-amber-700 dark:text-amber-300"
-        />
-        <div>
-          <h2
-            id="pending-grading-heading"
-            className="font-semibold text-foreground"
-          >
-            Teacher grading required
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Review each response. Short Answer and Enumeration use a binary
-            decision; Essays use criterion-level rubric scores. The result
-            remains unavailable to the student until every pending answer is
-            graded.
-          </p>
-        </div>
-      </div>
+  if (accessError !== null) return <p role="alert">{accessError === 401
+    ? "Your session has expired. Sign in again."
+    : "This result is unavailable or you do not have access to it."}</p>;
 
-      {error ? (
-        <div className="mt-4" role="alert">
-          <p className="text-sm font-medium text-red-800 dark:text-red-200">
-            {error}
-          </p>
-          {error.includes("Reload") || error.includes("no longer") ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-3 min-h-11"
-              onClick={onReload}
-              disabled={pendingAnswerId !== null}
-            >
-              Reload result
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+  const blocked = !mutationsAllowed || operation !== null || recoveryAnswerId !== null;
+  const hideGradingControls = hideReadOnlyGrading && !mutationsAllowed;
 
-      <div className="mt-5 space-y-4">
+  const workspace = (
+    <section aria-labelledby="pending-grading-heading" className="@container mt-4 min-w-0 rounded-xl border border-border bg-card">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-3 py-3 sm:px-4">
+        <h2 id="pending-grading-heading" className="font-semibold">Answers awaiting review</h2>
+        <p className="text-sm text-muted-foreground">{result.pending_answers.length} pending {result.pending_answers.length === 1 ? "answer" : "answers"}</p>
+      </header>
+      {operation === "saving" ? <p role="status" className="px-3 pt-3 text-sm">Saving grading decision…</p> : null}
+      {recoveryAnswerId !== null ? (
+        <div className="m-3 rounded-lg border border-border bg-muted/40 p-3">
+          <p role="status" className="font-medium">Grading status needs confirmation</p>
+          <p className="mt-1 text-sm text-muted-foreground">Check the current result before making another grading change.</p>
+          {error ? <p role="alert" className="mt-1 text-sm">{error}</p> : null}
+          <Button type="button" variant="outline" className="mt-2 min-h-11" disabled={operation !== null}
+            onClick={() => void runOperation(recoveryAnswerId)}>
+            {operation === "checking" ? "Checking saved result…" : "Check saved result"}
+          </Button>
+        </div>
+      ) : error ? <p role="alert" className="p-3 text-sm">{error}</p>
+        : notice ? <p role="status" className="px-3 pt-3 text-sm">{notice}</p> : null}
+
+      <fieldset hidden={hideGradingControls} disabled={blocked} className="min-w-0 divide-y divide-border">
         {result.pending_answers.map((answer) => {
-          const selected = confirmation?.answerId === answer.id;
+          const selected = confirmationId === answer.id;
+          const otherConfirmation = confirmationId !== null && !selected;
+          const essay = answer.question_type === "ESSAY";
+          const enumeration = answer.question_type === "ENUMERATION";
           const lines = responseLines(answer);
           return (
-            <article
-              key={answer.id}
-              className="rounded-xl border border-border bg-card p-4 sm:p-5"
-            >
-              <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                {answer.question_type === "SHORT_ANSWER"
-                  ? "Short answer"
-                  : answer.question_type === "ENUMERATION"
-                    ? "Enumeration"
-                    : "Essay"}{" "}
-                · {answer.question_points}{" "}
-                {answer.question_points === 1 ? "point" : "points"}
+            <article key={answer.id} className="min-w-0 p-3 sm:px-4">
+              <p className="text-xs font-semibold text-muted-foreground">
+                {essay ? "Essay" : enumeration ? "Enumeration" : "Short answer"} · {answer.question_points} {answer.question_points === 1 ? "point" : "points"}
               </p>
-              <h3 className="mt-2 font-semibold text-foreground">
-                {answer.question_prompt}
-              </h3>
-              <div className="mt-3 rounded-lg bg-muted/60 px-4 py-3">
-                {lines.length > 0 ? (
-                  <ol
-                    className={
-                      answer.question_type === "ENUMERATION"
-                        ? "list-decimal space-y-1 pl-5 text-sm text-foreground"
-                        : "text-sm whitespace-pre-wrap text-foreground"
-                    }
-                  >
-                    {lines.map((line, index) => (
-                      <li
-                        key={`${answer.id}-${index}`}
-                        className={
-                          answer.question_type === "SHORT_ANSWER" ||
-                          answer.question_type === "ESSAY"
-                            ? "list-none"
-                            : undefined
-                        }
-                      >
-                        {line || "Blank response"}
-                      </li>
-                    ))}
-                  </ol>
+              <h3 className="mt-1 whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]">{answer.question_prompt}</h3>
+              <div className={essay
+                ? "mt-2 grid min-w-0 items-start gap-3 @min-[700px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+                : "mt-2 grid min-w-0 items-start gap-3 @min-[530px]:grid-cols-2"}>
+                <div className="min-w-0 rounded-md bg-muted/50 px-3 py-2 text-sm [overflow-wrap:anywhere]">
+                  <h4 className="mb-1 font-medium">{enumeration ? "Submitted items" : "Student response"}</h4>
+                  {enumeration && lines.length ? (
+                    <ol className="list-decimal space-y-1 pl-5">
+                      {lines.map((line, index) => <li key={index} className="whitespace-pre-wrap">{line || "Blank response"}</li>)}
+                    </ol>
+                  ) : <p className="whitespace-pre-wrap">{lines[0] || "Blank response"}</p>}
+                </div>
+                {essay ? (
+                  <EssayGradingForm key={JSON.stringify([gradingRubricKey(answer), answer.text_response])}
+                    assessmentId={assessmentId} submissionId={result.id} answer={answer}
+                    isPending={blocked || otherConfirmation}
+                    isConfirming={selected}
+                    setIsConfirming={(value) => setConfirmationId(value ? answer.id : null)}
+                    onCheckRequired={() => requireCheck(answer.id)}
+                    trackAdviceRequest={trackAdviceRequest}
+                    onSubmit={(input) => void runOperation(answer.id, input)}
+                    onWorkChange={onWorkChange} recoveryTeacherId={recoveryTeacherId}
+                  />
                 ) : (
-                  <p className="text-sm text-muted-foreground">Blank response</p>
+                  <div className="min-w-0 rounded-md border border-border px-3 py-2 text-sm [overflow-wrap:anywhere]">
+                    <h4 className="font-medium">Configured accepted {enumeration ? "item groups" : "alternatives"}</h4>
+                    <ol className="mt-1 list-decimal space-y-1 pl-5 text-muted-foreground">
+                      {answer.accepted_answer_groups.map((group) => (
+                        <li key={group.id} className="whitespace-pre-wrap">{group.alternatives.map((alternative) => alternative.text).join(" or ")}</li>
+                      ))}
+                    </ol>
+                  </div>
                 )}
               </div>
-              {answer.question_type !== "ESSAY" ? (
-                <div className="mt-3 text-sm text-muted-foreground">
-                  <p className="font-semibold text-foreground">
-                    Configured accepted{" "}
-                    {answer.question_type === "ENUMERATION"
-                      ? "items"
-                      : "answers"}
-                  </p>
-                  <ol className="mt-1 list-decimal space-y-1 pl-5">
-                    {answer.accepted_answer_groups.map((group) => (
-                      <li key={group.id}>
-                        {group.alternatives
-                          .map((alternative) => alternative.text)
-                          .join(" or ")}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              ) : null}
 
-              {allowConstructedSuggestions && answer.question_type !== "ESSAY" ? (
-                <ConstructedSuggestionPanel
-                  key={`${assessmentId}:${result.id}:${answer.id}`}
-                  assessmentId={assessmentId}
-                  submissionId={result.id}
-                  answer={answer}
-                  disabled={pendingAnswerId !== null || selected}
-                />
-              ) : null}
-
-              {answer.question_type === "ESSAY" ? (
-                <EssayGradingForm
-                  assessmentId={assessmentId}
-                  submissionId={result.id}
-                  answer={answer}
-                  isPending={pendingAnswerId !== null}
-                  onReload={onReload}
-                  onSubmit={(input) => void submitDecision(answer.id, input)}
-                  onWorkChange={onWorkChange}
-                  recoveryTeacherId={recoveryTeacherId}
-                />
-              ) : selected ? (
-                <div
-                  className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/40"
-                  role="group"
-                  aria-label={`Confirm grading for ${answer.question_prompt}`}
-                >
-                  <p className="text-sm font-medium text-foreground">
-                    {confirmation.decision === "accept"
-                      ? `Award all ${answer.question_points} points for this response?`
-                      : "Award zero points for this response?"}
-                  </p>
+              {selected && binaryConfirmation?.answerId === answer.id ? (
+                <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3" role="group" aria-label={`Confirm grading for ${answer.question_prompt}`}>
+                  <p className="text-sm font-medium">{binaryConfirmation.decision === "accept"
+                    ? `Accept as correct · Award ${answer.question_points} points`
+                    : "Mark incorrect · Award 0 points"}</p>
                   {allowConstructedSuggestions ? (
-                    <label className="mt-3 block text-sm font-medium">
+                    <label className="mt-2 block text-sm font-medium">
                       Teacher feedback (optional)
-                      <textarea
-                        className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2"
-                        value={confirmation.feedback ?? ""}
-                        maxLength={5000}
-                        disabled={pendingAnswerId !== null}
-                        onChange={(event) => setConfirmation({ ...confirmation, feedback: event.target.value })}
+                      <textarea className="mt-1 block w-full rounded-lg border border-input bg-background px-3 py-2"
+                        value={binaryFeedback[answer.id] ?? ""} maxLength={5000}
+                        onChange={(event) => {
+                          const feedback = event.target.value;
+                          setBinaryFeedback((current) => ({ ...current, [answer.id]: feedback }));
+                        }}
                       />
                     </label>
                   ) : null}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      className="min-h-11"
-                      disabled={pendingAnswerId !== null}
-                      onClick={() =>
-                        void submitDecision(answer.id, {
-                          decision: confirmation.decision,
-                          ...(confirmation.feedback ? { feedback: confirmation.feedback } : {}),
-                        })
-                      }
-                    >
-                      Confirm decision
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="min-h-11"
-                      disabled={pendingAnswerId !== null}
-                      onClick={() => setConfirmation(null)}
-                    >
-                      Cancel
-                    </Button>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button type="button" className="min-h-11" onClick={() => {
+                      const feedback = binaryFeedback[answer.id];
+                      void runOperation(answer.id, {
+                        decision: binaryConfirmation.decision,
+                        ...(allowConstructedSuggestions && feedback ? { feedback } : {}),
+                      });
+                    }}>Confirm decision</Button>
+                    <Button type="button" variant="outline" className="min-h-11" onClick={() => {
+                      setConfirmationId(null);
+                      setBinaryConfirmation(null);
+                    }}>Cancel</Button>
                   </div>
                 </div>
-              ) : (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-11"
-                    disabled={pendingAnswerId !== null}
-                    onClick={() =>
-                      setConfirmation({ answerId: answer.id, decision: "accept" })
-                    }
-                  >
+              ) : !essay ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" className="min-h-11 h-auto whitespace-normal" disabled={otherConfirmation}
+                    onClick={() => { setBinaryConfirmation({ answerId: answer.id, decision: "accept" }); setConfirmationId(answer.id); }}>
                     <Check aria-hidden="true" className="size-4" />
-                    Accept as correct
+                    Accept as correct <span aria-hidden="true" className="text-xs text-muted-foreground">· {answer.question_points} pts</span>
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-11"
-                    disabled={pendingAnswerId !== null}
-                    onClick={() =>
-                      setConfirmation({ answerId: answer.id, decision: "reject" })
-                    }
-                  >
+                  <Button type="button" variant="outline" className="min-h-11 h-auto whitespace-normal" disabled={otherConfirmation}
+                    onClick={() => { setBinaryConfirmation({ answerId: answer.id, decision: "reject" }); setConfirmationId(answer.id); }}>
                     <X aria-hidden="true" className="size-4" />
-                    Mark incorrect
+                    Mark incorrect <span aria-hidden="true" className="text-xs text-muted-foreground">· 0 pts</span>
                   </Button>
                 </div>
-              )}
+              ) : null}
+              {allowConstructedSuggestions && !essay ? (
+                <ConstructedSuggestionPanel
+                  key={JSON.stringify([answer.question_id, answer.accepted_answer_groups, lines, answer.question_points])}
+                  assessmentId={assessmentId} submissionId={result.id} answer={answer}
+                  disabled={blocked || confirmationId !== null}
+                  onCheckRequired={() => requireCheck(answer.id)}
+                  trackAdviceRequest={trackAdviceRequest}
+                />
+              ) : null}
             </article>
           );
         })}
-      </div>
+      </fieldset>
     </section>
   );
+
+  return hideReadOnlyGrading ? (
+    <fieldset hidden={hideGradingControls && recoveryAnswerId === null && operation === null && notice === null} className="min-w-0">
+      {workspace}
+    </fieldset>
+  ) : workspace;
 }

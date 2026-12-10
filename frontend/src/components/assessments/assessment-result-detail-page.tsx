@@ -16,6 +16,7 @@ import {
   loadTeacherSubmissionResultDetail,
   parseAssessmentRouteId,
 } from "@/lib/assessments/client";
+import { matchesResultIdentity, type ResultIdentity } from "@/lib/assessments/teacher-grading-result";
 import type { AssessmentStatus, TeacherResultDetail } from "@/lib/assessments/types";
 
 function resultLoadError(status: number): string {
@@ -31,16 +32,6 @@ type Phase =
   | { kind: "not-found" }
   | { kind: "error"; status: number }
   | { kind: "ready"; result: TeacherResultDetail };
-
-type ResultIdentity = Pick<TeacherResultDetail,
-  "assessment_id" | "assignment_id" | "id" | "student_id" | "attempt_number"
->;
-
-function matchesResultIdentity(expected: ResultIdentity, result: TeacherResultDetail): boolean {
-  return expected.assessment_id === result.assessment_id && expected.assignment_id === result.assignment_id &&
-    expected.id === result.id && expected.student_id === result.student_id &&
-    expected.attempt_number === result.attempt_number;
-}
 
 interface AssessmentResultDetailPageProps {
   assessmentId: string;
@@ -116,10 +107,7 @@ function ResultDetail({
   assignmentId: number;
   submissionId?: number;
 }) {
-  const [{ phase, receiptUnconfirmed }, setResultState] = useState<{
-    phase: Phase;
-    receiptUnconfirmed: boolean;
-  }>({ phase: { kind: "loading" }, receiptUnconfirmed: false });
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const acceptedIdentityRef = useRef<ResultIdentity | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
@@ -162,7 +150,6 @@ function ResultDetail({
     // Once a result has been accepted, reload that exact attempt even on the legacy URL.
     const expectedIdentity = acceptedIdentityRef.current;
     const selectedSubmissionId = expectedIdentity?.id ?? submissionId;
-    const showPhase = (nextPhase: Phase) => setResultState((current) => ({ ...current, phase: nextPhase }));
 
     void (selectedSubmissionId
       ? loadTeacherSubmissionResultDetail(assessmentId, selectedSubmissionId, controller.signal)
@@ -172,23 +159,23 @@ function ResultDetail({
         if (response.ok) {
           const result = response.data;
           if (expectedIdentity && !matchesResultIdentity(expectedIdentity, result)) {
-            showPhase({ kind: "error", status: 502 });
+            setPhase({ kind: "error", status: 502 });
           } else if (result.assessment_id === assessmentId && result.assignment_id === assignmentId &&
             (selectedSubmissionId === undefined || result.id === selectedSubmissionId)) {
             const { assessment_id, assignment_id, id, student_id, attempt_number } = result;
             acceptedIdentityRef.current = { assessment_id, assignment_id, id, student_id, attempt_number };
-            setResultState({ phase: { kind: "ready", result }, receiptUnconfirmed: false });
+            setPhase({ kind: "ready", result });
           } else {
-            showPhase({ kind: "not-found" });
+            setPhase({ kind: "not-found" });
           }
         } else {
-          showPhase(response.status === 404
+          setPhase(response.status === 404
             ? { kind: "not-found" }
             : { kind: "error", status: response.status });
         }
       })
       .catch(() => {
-        if (currentRequest()) showPhase({ kind: "error", status: 0 });
+        if (currentRequest()) setPhase({ kind: "error", status: 0 });
       });
 
     return () => controller.abort();
@@ -196,7 +183,7 @@ function ResultDetail({
 
   function reload() {
     generationRef.current++;
-    setResultState((current) => ({ ...current, phase: { kind: "loading" } }));
+    setPhase({ kind: "loading" });
     setRequestVersion((value) => value + 1);
   }
 
@@ -219,15 +206,18 @@ function ResultDetail({
   const { result } = phase;
   const lifecycleLoaded = lifecycle?.version === lifecycleVersion && lifecycle.requestVersion === requestVersion;
   const mutationsAllowed = lifecycleLoaded && (lifecycle.status === "PUBLISHED" || lifecycle.status === "CLOSED");
-  const gradingAllowed = mutationsAllowed && !receiptUnconfirmed;
-
   function acceptGradingResult(updated: TeacherResultDetail) {
-    setResultState((current) => {
-      if (current.phase.kind !== "ready" || current.phase.result !== result || current.receiptUnconfirmed) return current;
-      if (!matchesResultIdentity(result, updated)) {
-        return { ...current, receiptUnconfirmed: true };
-      }
-      return { ...current, phase: { kind: "ready", result: updated } };
+    if (!matchesResultIdentity(result, updated)) return false;
+    setPhase((current) => current.kind === "ready" && current.result === result
+      ? { kind: "ready", result: updated }
+      : current);
+    return true;
+  }
+
+  function hideUnavailableResult(status: number) {
+    setPhase((current) => {
+      if (current.kind !== "ready" || current.result !== result) return current;
+      return status === 404 ? { kind: "not-found" } : { kind: "error", status };
     });
   }
 
@@ -252,25 +242,15 @@ function ResultDetail({
                 ) : null}
               </div>
             ) : null}
-            {receiptUnconfirmed ? (
-              <section role="alert" className="rounded-lg border border-border bg-card px-3 py-2.5">
-                <h2 className="text-sm font-semibold">Grading update could not be verified</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Reload this submission to check the saved grading before making another change.
-                </p>
-                <Button type="button" variant="outline" className="mt-2" onClick={reload}>Reload result</Button>
-              </section>
-            ) : null}
             {result.grading_pending ? (
-              // Suspend this mounted form during lifecycle revalidation so draft input survives.
-              <fieldset hidden={!gradingAllowed} disabled={!gradingAllowed} className="min-w-0">
-                <TeacherPendingGradingPanel
-                  assessmentId={assessmentId}
-                  result={result}
-                  onResultChange={acceptGradingResult}
-                  onReload={reload}
-                />
-              </fieldset>
+              <TeacherPendingGradingPanel
+                assessmentId={assessmentId}
+                result={result}
+                onResultChange={acceptGradingResult}
+                onResultUnavailable={hideUnavailableResult}
+                mutationsAllowed={mutationsAllowed}
+                hideReadOnlyGrading
+              />
             ) : null}
           </>
         }

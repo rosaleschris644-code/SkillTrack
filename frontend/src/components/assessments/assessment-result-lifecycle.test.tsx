@@ -182,6 +182,57 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     expect(mocks.reviewPendingStudentAnswer).not.toHaveBeenCalled();
   });
 
+  it("keeps an unresolved result check available during metadata loading and failure while preserving the rubric draft", async () => {
+    const essay = {
+      ...pendingResult.pending_answers[0], id: 56, question_id: 67,
+      question_prompt: "Explain the process.", question_type: "ESSAY" as const,
+      accepted_answer_groups: [],
+      rubric_criteria: [{ id: 90, position: 1, title: "Accuracy", description: "Explains the process.", max_points: 5 }],
+    };
+    const initial = { ...pendingResult, pending_answers: [...pendingResult.pending_answers, essay] };
+    const checked = { ...pendingResult, pending_answers: [essay] };
+    const initialLoad = submissionId ? mocks.loadTeacherSubmissionResultDetail : mocks.loadTeacherResultDetail;
+    initialLoad.mockResolvedValueOnce(success(initial));
+    mocks.loadTeacherSubmissionResultDetail.mockResolvedValueOnce(success(checked));
+    mocks.reviewPendingStudentAnswer.mockResolvedValueOnce(unavailable);
+    render(page());
+
+    fireEvent.change(await screen.findByRole("spinbutton", { name: /Accuracy/ }), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Teacher feedback"), { target: { value: "Keep this rubric feedback." } });
+    fireEvent.click(screen.getByRole("button", { name: "Review final grade" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm final grade" }));
+    expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
+    expect(screen.getByText("2 answers awaiting review")).toBeVisible();
+
+    const metadata = deferred();
+    mocks.loadAssessment.mockReturnValueOnce(metadata.promise);
+    fireEvent(window, new Event("focus"));
+    expect(screen.getByText(/Checking assessment status/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Check saved result" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Confirm final grade" })).not.toBeInTheDocument();
+    await act(async () => metadata.resolve(unavailable));
+    expect(screen.getByText(/Assessment status could not be confirmed/)).toBeVisible();
+    expect(screen.getByText("Grading status needs confirmation")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByText("1 answer awaiting review")).toBeVisible();
+    expect(screen.getByText(/still lists this answer/)).toBeVisible();
+    expect(screen.getByText(/Assessment status could not be confirmed/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Review final grade" })).not.toBeInTheDocument();
+    expect(mocks.loadAssessment).toHaveBeenCalledTimes(2);
+    expect(mocks.loadTeacherSubmissionResultDetail).toHaveBeenCalledTimes(submissionId ? 2 : 1);
+    expect(mocks.loadTeacherSubmissionResultDetail).toHaveBeenLastCalledWith(7, 88, expect.any(AbortSignal));
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledOnce();
+
+    mocks.loadAssessment.mockResolvedValueOnce(success({ id: 7, status: "CLOSED" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry assessment status" }));
+    expect(await screen.findByRole("button", { name: "Review final grade" })).toBeEnabled();
+    expect(screen.getByRole("spinbutton", { name: /Accuracy/ })).toHaveValue(2);
+    expect(screen.getByLabelText("Teacher feedback")).toHaveValue("Keep this rubric feedback.");
+    expect(screen.queryByRole("button", { name: "Confirm final grade" })).not.toBeInTheDocument();
+    expect(mocks.reviewPendingStudentAnswer).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { id: 99 }, { assignment_id: 24 }, { assessment_id: 99 }, { student_id: 33 }, { attempt_number: 2 },
   ])("holds a mismatched grading receipt %j and recovers by re-reading the selected result", async (changed) => {
@@ -194,14 +245,14 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Accept as correct" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm decision" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Grading update could not be verified");
+    expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Student One" })).toBeVisible();
     expect(screen.queryByText("Unrelated learner")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Accept as correct" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
     expect(mocks.loadTeacherSubmissionRecommendation).not.toHaveBeenCalled();
     expect(mocks.loadTeacherRecommendation).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reload result" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check saved result" }));
     expect(await screen.findByText("8 / 10")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(mocks.loadTeacherResultDetail).toHaveBeenCalledTimes(submissionId ? 0 : 1);
@@ -227,20 +278,20 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Accept as correct" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm decision" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Grading update could not be verified");
-    fireEvent.click(screen.getByRole("button", { name: "Reload result" }));
-    expect(await screen.findByText(/temporarily unavailable/)).toBeVisible();
+    expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(await screen.findByText(/saved result could not be checked/)).toBeVisible();
     for (let retry = 0; retry < 2; retry++) {
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(await screen.findByText(/could not verify the result response/)).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Check saved result" }));
+      expect(await screen.findByText(/result could not be verified/)).toBeVisible();
       expect(screen.queryByText("Incompatible learner")).not.toBeInTheDocument();
       expect(screen.queryByText("7 / 10")).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Accept as correct" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Confirm decision" })).toBeDisabled();
       expect(mocks.loadTeacherRecommendation).not.toHaveBeenCalled();
       expect(mocks.loadTeacherSubmissionRecommendation).not.toHaveBeenCalled();
     }
 
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check saved result" }));
     expect(await screen.findByText("7 / 10")).toBeVisible();
     expect(screen.getByText("70%")).toBeVisible();
     expect(screen.getByText("Attempt 1")).toBeVisible();
