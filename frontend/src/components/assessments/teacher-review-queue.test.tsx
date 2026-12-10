@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,6 +50,12 @@ function row(result: TeacherResultDetail): TeacherResultListItem {
   };
 }
 const ok = <T,>(data: T) => ({ ok: true, status: 200, data });
+const fail = (status: number) => ({ ok: false, status, error: null });
+function deferred<T>() {
+  let resolve!: (response: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 const essay: TeacherResultDetail = {
   ...detail,
   pending_answers: [{
@@ -79,6 +85,253 @@ describe("Teacher review queue", () => {
     expect(await screen.findByRole("heading", { name: /Student One.*Attempt 2/ })).toBeInTheDocument();
     expect(mocks.detail).toHaveBeenLastCalledWith(7, 45, expect.any(AbortSignal));
     expect(mocks.review).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Next pending submission" }));
+    expect(await screen.findByRole("heading", { name: /Student One.*Attempt 1/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Previous pending submission" }));
+    expect(await screen.findByRole("heading", { name: /Student One.*Attempt 2/ })).toBeInTheDocument();
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("searches the loaded queue without navigating and selects exact attempts by keyboard", async () => {
+    const user = userEvent.setup();
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    const trigger = await screen.findByRole("button", { name: "Open pending submissions" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const dialog = screen.getByRole("dialog", { name: "Pending submissions" });
+    const search = within(dialog).getByRole("searchbox", { name: "Search pending submissions" });
+    await waitFor(() => expect(search).toHaveFocus());
+    expect(within(dialog).getByRole("button", { name: /Attempt 1/ })).toHaveAttribute("aria-current", "true");
+    await user.type(search, "Unknown");
+    expect(within(dialog).getByText("No submissions match your search.")).toBeVisible();
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await user.keyboard("{Enter}");
+    const reopened = within(screen.getByRole("dialog", { name: "Pending submissions" }));
+    await user.type(reopened.getByRole("searchbox"), "student attempt 2");
+    expect(screen.getByText("1 of 2 pending submissions shown")).toBeVisible();
+    await user.tab();
+    expect(reopened.getByRole("button", { name: /Student One.*Attempt 2/ })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const selectedHeading = await screen.findByRole("heading", { name: /Student One.*Attempt 2/ });
+    expect(selectedHeading).toBeVisible();
+    await waitFor(() => expect(selectedHeading).toHaveFocus());
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+    expect(mocks.detail.mock.calls.map(([, id]) => id)).toEqual([44, 45]);
+  });
+
+  it.each(["expanded", "collapsed"])("restores dialog focus to the visible %s desktop control", async (presentation) => {
+    const user = userEvent.setup();
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    const trigger = await screen.findByRole("button", { name: "Open pending submissions" });
+    const collapse = screen.getByRole("button", { name: "Collapse submission navigator" });
+    if (presentation === "collapsed") await user.click(collapse);
+    const desktopControl = presentation === "collapsed"
+      ? screen.getByRole("button", { name: "Open submission navigator" })
+      : collapse;
+    const visibleRect = new DOMRect(0, 0, 44, 44);
+    const triggerRects = vi.spyOn(trigger, "getClientRects");
+    const desktopRects = vi.spyOn(desktopControl, "getClientRects");
+    triggerRects.mockReturnValue(Object.assign([visibleRect], { item: () => visibleRect }));
+    try {
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      const dialog = screen.getByRole("dialog", { name: "Pending submissions" });
+      await waitFor(() => expect(within(dialog).getByRole("searchbox")).toHaveFocus());
+      triggerRects.mockReturnValue(Object.assign([], { item: () => null }));
+      desktopRects.mockReturnValue(Object.assign([visibleRect], { item: () => visibleRect }));
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(desktopControl).toHaveFocus());
+      await user.tab();
+      const queue = screen.getByRole("region", { name: "Teacher review queue" });
+      expect(queue.contains(document.activeElement)).toBe(true);
+      expect(screen.getByRole("heading", { name: /Student One.*Attempt 1/ })).toBeVisible();
+      expect(mocks.detail).toHaveBeenCalledTimes(1);
+      expect(mocks.list).toHaveBeenCalledTimes(1);
+      expect(mocks.review).not.toHaveBeenCalled();
+    } finally {
+      triggerRects.mockRestore();
+      desktopRects.mockRestore();
+    }
+  });
+
+  it("leaves the active draft intact when selecting its own entry or cancelling navigation", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mocks.detail.mockImplementation((_assessment, id) => Promise.resolve(ok(id === 44 ? essay : second)));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await user.type(await screen.findByRole("spinbutton"), "4");
+    await user.click(screen.getByRole("button", { name: "Open pending submissions" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Attempt 1.*Current submission/ }));
+    expect(confirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Previous pending submission" }));
+    await user.click(screen.getByRole("button", { name: "Open pending submissions" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Attempt 2/ }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("spinbutton")).toHaveValue(4);
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
+
+  it("keeps desktop selection, search, and the mounted Essay confirmation when the navigator is collapsed", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mocks.detail.mockImplementation((_assessment, id) => Promise.resolve(ok(id === 44 ? essay : second)));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    const navigator = await screen.findByRole("complementary", { name: "Pending submissions" });
+    const sidebar = within(navigator);
+    await user.type(sidebar.getByRole("searchbox"), "student");
+    expect(sidebar.getByText("2 of 2 pending submissions shown")).toBeVisible();
+    expect(sidebar.getByRole("button", { name: /Attempt 1.*Current submission/ })).toHaveAttribute("aria-current", "true");
+    await user.type(await screen.findByRole("spinbutton"), "4");
+    await user.type(screen.getByRole("textbox", { name: "Teacher feedback" }), "Retain this draft.");
+    await user.click(screen.getByRole("button", { name: "Review final grade" }));
+    const gradingConfirmation = screen.getByRole("button", { name: "Confirm final grade" });
+    await user.click(sidebar.getByRole("button", { name: /Attempt 2/ }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(sidebar.getByRole("button", { name: /Attempt 1.*Current submission/ })).toHaveAttribute("aria-current", "true");
+    await user.click(sidebar.getByRole("button", { name: "Collapse submission navigator" }));
+    const expand = screen.getByRole("button", { name: "Open submission navigator" });
+    expect(expand).toHaveFocus();
+    expect(navigator).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirm final grade" })).toBe(gradingConfirmation);
+    await user.click(expand);
+    expect(sidebar.getByRole("button", { name: "Collapse submission navigator" })).toHaveFocus();
+    expect(sidebar.getByRole("searchbox")).toHaveValue("student");
+    expect(screen.getByRole("button", { name: "Confirm final grade" })).toBe(gradingConfirmation);
+    expect(screen.getByText("Retain this draft.")).toBeVisible();
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+    expect(mocks.review).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    confirm.mockReturnValue(true);
+    await user.click(sidebar.getByRole("button", { name: /Attempt 2/ }));
+    expect(await screen.findByRole("heading", { name: /Attempt 2/ })).toBeVisible();
+    expect(sidebar.getByRole("button", { name: /Attempt 2.*Current submission/ })).toHaveAttribute("aria-current", "true");
+    expect(sessionStorage.getItem("skilltrack:teacher-grading:v1:9:7:44:55")).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it("preserves the intended exact attempt on a temporary detail failure", async () => {
+    const user = userEvent.setup();
+    mocks.detail.mockResolvedValueOnce(ok(detail)).mockResolvedValueOnce(fail(503));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await screen.findByText("Student wording");
+    await user.click(screen.getByRole("button", { name: "Next pending submission" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText("Student wording")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry selected submission" }));
+    expect(await screen.findByRole("heading", { name: /Attempt 2/ })).toBeVisible();
+    expect(mocks.detail.mock.calls.map(([, id]) => id)).toEqual([44, 45, 45]);
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a late exact detail after a newer deliberate selection", async () => {
+    const user = userEvent.setup();
+    const slow = deferred<ReturnType<typeof ok<TeacherResultDetail>>>();
+    mocks.detail.mockResolvedValueOnce(ok(detail)).mockReturnValueOnce(slow.promise);
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await screen.findByText("Student wording");
+    await user.click(screen.getByRole("button", { name: "Next pending submission" }));
+    expect(screen.queryByText("Student wording")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open pending submissions" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Attempt 1/ }));
+    await screen.findByRole("heading", { name: /Attempt 1/ });
+    await act(async () => slow.resolve(ok(second)));
+    expect(screen.queryByRole("heading", { name: /Attempt 2/ })).not.toBeInTheDocument();
+    expect(mocks.detail.mock.calls[1][2].aborted).toBe(true);
+  });
+
+  it.each([
+    { rows: undefined },
+    { rows: [row(detail), row(detail)] },
+    { rows: [{ ...row(detail), assessment_id: 8 }] },
+    { rows: [row(detail), { ...row(second), student_id: 19 }] },
+    { rows: [row(detail), { ...row(second), assignment_id: 99 }] },
+  ])("rejects inconsistent or empty-body list success %# before accepting a count", async ({ rows }) => {
+    mocks.list.mockResolvedValue(ok(rows));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be verified");
+    expect(screen.getByText("Pending count unavailable")).toBeVisible();
+    expect(screen.queryByText("No submissions are awaiting Teacher review.")).not.toBeInTheDocument();
+    expect(mocks.detail).not.toHaveBeenCalled();
+  });
+
+  it("qualifies a failed refresh and refreshes workload without discarding mounted edits", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const arriving = { ...row(second), submission_id: 46, assignment_id: 13, student_id: 6 };
+    mocks.detail.mockResolvedValue(ok(essay));
+    mocks.list.mockResolvedValueOnce(ok([row(detail)])).mockResolvedValueOnce(fail(503))
+      .mockResolvedValueOnce(ok([arriving, row(detail)]));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await user.type(await screen.findByRole("spinbutton"), "4");
+    await user.click(screen.getByRole("button", { name: "Refresh queue" }));
+    expect(await screen.findByText("Loaded pending submissions: 1")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Previously loaded counts may be outdated.");
+    expect(screen.queryByText(/Position/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh queue" }));
+    expect(await screen.findByText("2 submissions awaiting review")).toBeVisible();
+    expect(screen.getByText(/Position 2 of 2/)).toBeVisible();
+    expect(screen.getByRole("spinbutton")).toHaveValue(4);
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  it("rechecks the selected exact detail when it is missing from a manual list and never fabricates a position", async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValueOnce(ok([row(detail), row(second)])).mockResolvedValue(ok([row(second)]));
+    mocks.detail.mockResolvedValueOnce(ok(essay)).mockResolvedValueOnce(fail(503)).mockResolvedValueOnce(ok(essay));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await user.type(await screen.findByRole("spinbutton"), "4");
+    await user.click(screen.getByRole("button", { name: "Refresh queue" }));
+    expect(await screen.findByRole("button", { name: "Retry selected submission" })).toBeVisible();
+    expect(screen.getByText(/Queue needs refreshing/)).toBeVisible();
+    expect(screen.queryByText(/Position/)).not.toBeInTheDocument();
+    expect(screen.getByRole("spinbutton")).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Retry selected submission" }));
+    await waitFor(() => expect(screen.getByRole("spinbutton")).toBeEnabled());
+    expect(screen.getByRole("spinbutton")).toHaveValue(4);
+    expect(mocks.detail.mock.calls.map(([, id]) => id)).toEqual([44, 44, 44]);
+    expect(mocks.review).not.toHaveBeenCalled();
+  });
+
+  it("keeps completed evidence and one session credit when the list still reports pending", async () => {
+    const user = userEvent.setup();
+    mocks.review.mockResolvedValue(ok(finalized));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Accept as correct" }));
+    await user.click(screen.getByRole("button", { name: "Confirm decision" }));
+    expect(await screen.findByText(/Queue needs refreshing/)).toBeVisible();
+    expect(screen.getByText("1 completed this session")).toBeVisible();
+    expect(screen.queryByText(/Position/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept as correct" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh queue" }));
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(3));
+    expect(screen.getByText("1 completed this session")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Next pending submission" }));
+    expect(await screen.findByRole("heading", { name: /Attempt 2/ })).toBeVisible();
+    expect(screen.getByText("1 completed this session")).toBeVisible();
+    expect(mocks.review).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a superseded post-save list and preserves the newer selection", async () => {
+    const user = userEvent.setup();
+    const slow = deferred<ReturnType<typeof ok<TeacherResultListItem[]>>>();
+    mocks.list.mockResolvedValueOnce(ok([row(detail), row(second)])).mockReturnValueOnce(slow.promise);
+    mocks.review.mockResolvedValue(ok(finalized));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await user.click(await screen.findByRole("button", { name: "Accept as correct" }));
+    await user.click(screen.getByRole("button", { name: "Confirm decision" }));
+    await user.click(screen.getByRole("button", { name: "Next pending submission" }));
+    expect(await screen.findByRole("heading", { name: /Attempt 2/ })).toBeVisible();
+    await act(async () => slow.resolve(ok([])));
+    expect(screen.getByText(/Position 1 of 1/)).toBeVisible();
+    expect(mocks.list.mock.calls[1][1].aborted).toBe(true);
   });
 
   it("removes a finalized submission from the count without automatically grading or opening the next", async () => {
@@ -115,17 +368,25 @@ describe("Teacher review queue", () => {
   it("recovers a grading conflict by explicitly refreshing authoritative state", async () => {
     const user = userEvent.setup();
     mocks.review.mockResolvedValue({ ok: false, status: 409, error: null });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
     await screen.findByText("Student wording");
     await user.click(screen.getByRole("button", { name: "Accept as correct" }));
     await user.click(screen.getByRole("button", { name: "Confirm decision" }));
     expect(await screen.findByText("Grading status needs confirmation")).toBeVisible();
-    mocks.detail.mockResolvedValueOnce(ok(finalized));
+    expect(screen.getByRole("button", { name: "Refresh queue" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next pending submission" }));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("Leave this submission before the saved grading result is checked?");
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+    const check = deferred<ReturnType<typeof ok<TeacherResultDetail>>>();
+    mocks.detail.mockReturnValueOnce(check.promise);
     await user.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(screen.getByRole("button", { name: "Next pending submission" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back to results" })).toBeDisabled();
+    await act(async () => check.resolve(ok(finalized)));
     expect(await screen.findByText("This submission no longer requires review.")).toBeVisible();
     expect(screen.queryByRole("heading", { name: /Attempt 2/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/0 completed in this session/)).toBeVisible();
+    expect(screen.getByText("0 completed this session")).toBeVisible();
     expect(mocks.detail).toHaveBeenLastCalledWith(7, 44, expect.any(AbortSignal));
     expect(mocks.review).toHaveBeenCalledTimes(1);
     confirm.mockRestore();
@@ -280,9 +541,9 @@ describe("Teacher review queue", () => {
   it("handles a stale queue item already fully graded", async () => {
     mocks.detail.mockResolvedValue(ok(finalized));
     render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
-    expect(await screen.findByText(/already been graded/)).toBeInTheDocument();
+    expect(await screen.findByText(/This submission no longer requires review/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Accept as correct" })).not.toBeInTheDocument();
-    expect(screen.getByText(/1 submission awaiting review/)).toBeInTheDocument();
+    expect(screen.getByText("Loaded pending submissions: 1")).toBeInTheDocument();
   });
 
   it("does not fetch full details when no authoritative pending submissions exist", async () => {
@@ -321,6 +582,18 @@ describe("Teacher review queue", () => {
     render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("submission is unavailable");
     expect(screen.queryByText("Student wording")).not.toBeInTheDocument();
+  });
+
+  it("clears selected evidence when a later queue read establishes access loss", async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValueOnce(ok([row(detail), row(second)])).mockResolvedValueOnce(fail(403));
+    render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
+    await screen.findByText("Student wording");
+    await user.click(screen.getByRole("button", { name: "Refresh queue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only authorized teachers and administrators");
+    expect(screen.queryByText("Student wording")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open pending submissions" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to results" })).toBeEnabled();
   });
 
   it("aborts requests when leaving the queue", async () => {
@@ -399,7 +672,7 @@ describe("Teacher review queue", () => {
     writeGradingDraft({ teacherId: 9, assessmentId: 7, submissionId: 44 }, 55, { scores: { 91: "4" }, feedback: "Stale" });
     mocks.detail.mockResolvedValue(ok(finalized));
     render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
-    await screen.findByText(/already been graded/);
+    await screen.findByText(/This submission no longer requires review/);
     expect(sessionStorage.getItem("skilltrack:teacher-grading:v1:9:7:44:55")).toBeNull();
     expect(screen.queryByText(/Unsaved grading edits restored/)).not.toBeInTheDocument();
     expect(mocks.review).not.toHaveBeenCalled();
@@ -422,7 +695,7 @@ describe("Teacher review queue", () => {
     render(<TeacherReviewQueue assessmentId={7} onExit={vi.fn()} />);
     await screen.findByText("Student wording");
     expect(screen.getByText(/only submission awaiting review/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Next pending submission" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next pending submission" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh queue" })).toBeEnabled();
     expect(mocks.detail).toHaveBeenCalledTimes(1);
   });
@@ -446,7 +719,7 @@ describe("Teacher review queue", () => {
     await user.click(screen.getByRole("button", { name: "Accept as correct" }));
     await user.click(screen.getByRole("button", { name: "Confirm decision" }));
     expect(await screen.findByText(/No other submissions are awaiting review/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Next pending submission" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next pending submission" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh queue" })).toBeEnabled();
   });
 });

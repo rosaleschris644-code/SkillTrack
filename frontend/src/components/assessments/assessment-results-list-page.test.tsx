@@ -307,6 +307,21 @@ describe("AssessmentResultsListPage", () => {
     expect(mocks.loadTeacherResults).toHaveBeenCalledTimes(3);
   });
 
+  it("suppresses the parent assessment retry while the queue owns the mounted workflow", async () => {
+    const user = userEvent.setup();
+    mocks.loadTeacherResults.mockResolvedValue(ok([pending(), scored()]));
+    mocks.loadTeacherAssignments.mockResolvedValue(unavailable(503));
+    render(<AssessmentResultsListPage assessmentId="9" />);
+    expect(await screen.findByRole("button", { name: "Retry assessment data" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Review queue (1)" }));
+    expect(screen.getByText("Queue for 9")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry assessment data" })).not.toBeInTheDocument();
+    expect(mocks.loadTeacherResults).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Back to results" }));
+    expect(await screen.findByRole("button", { name: "Retry assessment data" })).toBeEnabled();
+    expect(mocks.loadTeacherResults).toHaveBeenCalledTimes(2);
+  });
+
   it.each([401, 403, 404] as const)("does not expose assessment metadata after result status %s", async (status) => {
     mocks.loadTeacherResults.mockResolvedValue(unavailable(status));
     render(<AssessmentResultsListPage assessmentId="9" />);

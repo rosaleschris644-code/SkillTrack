@@ -9,6 +9,7 @@ import { TeacherReviewQueue } from "@/components/assessments/teacher-review-queu
 import { eligibleOfficialResults, TeacherScoreDistribution } from "@/components/assessments/teacher-score-distribution";
 import { AuthContext } from "@/components/auth/auth-provider";
 import { Button } from "@/components/ui/button";
+import { resultsMatchAssessment } from "@/lib/assessments/teacher-result-list-identity";
 import {
   loadManagedAssessments,
   loadTeacherAssignments,
@@ -49,22 +50,6 @@ function assignmentsAreConsistent(rows: TeacherAssignmentListItem[]): boolean {
   return new Set(rows.map((row) => row.id)).size === rows.length
     && new Set(rows.map((row) => row.student_id)).size === rows.length
     && rows.every((row) => Number.isSafeInteger(row.id) && Number.isSafeInteger(row.student_id));
-}
-
-function resultsMatchAssessment(assessmentId: number, rows: TeacherResultListItem[]): boolean {
-  const submissions = new Set<number>();
-  const studentsByAssignment = new Map<number, number>();
-  const assignmentsByStudent = new Map<number, number>();
-  return rows.every(({ assessment_id, submission_id, assignment_id, student_id }) => {
-    if (assessment_id !== assessmentId || submissions.has(submission_id)
-      || ![submission_id, assignment_id, student_id].every(Number.isSafeInteger)
-      || (studentsByAssignment.get(assignment_id) ?? student_id) !== student_id
-      || (assignmentsByStudent.get(student_id) ?? assignment_id) !== assignment_id) return false;
-    submissions.add(submission_id);
-    studentsByAssignment.set(assignment_id, student_id);
-    assignmentsByStudent.set(student_id, assignment_id);
-    return true;
-  });
 }
 
 function releasePolicy(metadata: ManagedAssessmentListItem) {
@@ -293,7 +278,7 @@ function ResultsWorkspace({ assessmentId, authorized }: { assessmentId: number |
           </p>
         )}
         {context?.status === "ARCHIVED" && <p className="mt-1.5 text-xs text-muted-foreground">Archived results are read-only.</p>}
-        {rows && !unreconciled && (metadata.kind === "unavailable" || assignments.kind === "unavailable") && (
+        {rows && !reviewing && !unreconciled && (metadata.kind === "unavailable" || assignments.kind === "unavailable") && (
           <Button type="button" size="sm" variant="outline" className="mt-2 min-h-9" onClick={() => {
             headingRef.current?.focus();
             reload();
