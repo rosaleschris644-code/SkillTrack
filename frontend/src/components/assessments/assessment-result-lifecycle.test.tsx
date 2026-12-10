@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeacherRecommendation, TeacherResultDetail } from "@/lib/assessments/types";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
+import { AuthContext } from "@/components/auth/auth-provider";
 
 const mocks = vi.hoisted(() => ({
   loadAssessment: vi.fn(),
@@ -86,7 +87,7 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
   it.each(["none", "pending", "approved"])("keeps archived %s recommendations read-only without losing historical scores/content", async (state) => {
     mocks.loadAssessment.mockResolvedValue(success({ id: 7, status: "ARCHIVED" }));
     const response = state === "none" ? missing : success(state === "approved"
-      ? { ...recommendation, status: "APPROVED", final_content: { ...content, summary: "Approved historical guidance." }, reviewed_at: "2026-10-05T08:00:00Z" }
+      ? { ...recommendation, status: "APPROVED", final_content: { ...content, summary: "Approved historical guidance." }, is_teacher_revised: true, reviewed_at: "2026-10-05T08:00:00Z" }
       : recommendation);
     mocks.loadTeacherRecommendation.mockResolvedValue(response);
     mocks.loadTeacherSubmissionRecommendation.mockResolvedValue(response);
@@ -95,8 +96,8 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     expect(await screen.findByText(state === "none" ? /No recommendation has been generated/ : state === "approved" ? "Approved historical guidance." : content.summary)).toBeInTheDocument();
     expect(screen.getByText("8 / 10")).toBeInTheDocument();
     expectNoMutations();
-    expect(submissionId ? mocks.loadTeacherSubmissionRecommendation : mocks.loadTeacherRecommendation)
-      .toHaveBeenCalledWith(7, submissionId ? 88 : 42, expect.any(AbortSignal));
+    expect(mocks.loadTeacherSubmissionRecommendation).toHaveBeenCalledWith(7, 88, expect.any(AbortSignal));
+    expect(mocks.loadTeacherRecommendation).not.toHaveBeenCalled();
   });
 
   it.each(["none", "pending"])("fails closed during lifecycle loading with %s recommendation while keeping scores readable", async (state) => {
@@ -123,7 +124,7 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     expect(await screen.findByText(content.summary)).toBeInTheDocument();
     expectNoMutations();
     fireEvent.click(screen.getByRole("button", { name: "Retry assessment status" }));
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Review & approve" })).toBeEnabled();
     expect(mocks.loadAssessment).toHaveBeenCalledTimes(2);
     expect(mocks.loadTeacherResultDetail).toHaveBeenCalledTimes(submissionId ? 0 : 1);
   });
@@ -132,32 +133,34 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
     mocks.loadAssessment.mockResolvedValue(success({ id: 7, status }));
     mocks.loadTeacherRecommendation.mockResolvedValueOnce(missing);
     mocks.loadTeacherSubmissionRecommendation.mockResolvedValueOnce(missing);
-    const generate = submissionId ? mocks.generateSubmissionRecommendation : mocks.generateRecommendation;
+    const generate = mocks.generateSubmissionRecommendation;
     generate.mockResolvedValue({ ok: true, status: 201, data: recommendation });
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Generate recommendation" }));
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Review & approve" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Review rejection" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Regenerate" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Edit before approving" })).toBeEnabled();
-    expect(generate).toHaveBeenCalledExactlyOnceWith(7, submissionId ? 88 : 42, expect.any(AbortSignal));
+    expect(generate).toHaveBeenCalledExactlyOnceWith(7, 88, expect.any(AbortSignal));
   });
 
-  it("removes an open editor immediately during revalidation and ignores superseded lifecycle responses", async () => {
+  it("makes the mounted editor read-only during revalidation and preserves its input", async () => {
     const old = deferred();
     const current = deferred();
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Edit before approving" }));
-    expect(screen.getByRole("button", { name: "Save edits and approve" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Keep these edits." } });
+    expect(screen.getByRole("button", { name: "Review approval" })).toBeInTheDocument();
     mocks.loadAssessment.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
     fireEvent(window, new Event("focus"));
-    expect(screen.queryByLabelText("Summary")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Summary")).toBeDisabled();
+    expect(screen.getByLabelText("Summary")).toHaveValue("Keep these edits.");
     expectNoMutations();
     fireEvent(window, new Event("focus"));
     await act(async () => current.resolve(success({ id: 7, status: "ARCHIVED" })));
     await act(async () => old.resolve(success({ id: 7, status: "PUBLISHED" })));
     expect(screen.getByText("Archived assessments are read-only.")).toBeInTheDocument();
-    expect(screen.getByText(content.summary)).toBeInTheDocument();
+    expect(screen.getByLabelText("Summary")).toHaveValue("Keep these edits.");
     expectNoMutations();
   });
 
@@ -293,7 +296,7 @@ describe.each([undefined, "88"])("result lifecycle gate (submissionId=%s)", (sub
 
     fireEvent.click(screen.getByRole("button", { name: "Check saved result" }));
     expect(await screen.findByText("7 / 10")).toBeVisible();
-    expect(screen.getByText("70%")).toBeVisible();
+    expect(screen.getAllByText("70%")).toHaveLength(2);
     expect(screen.getByText("Attempt 1")).toBeVisible();
     expect(screen.queryByText("Official result")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -331,4 +334,146 @@ it("aborts lifecycle requests on identity change and unmount; old metadata canno
   expect((mocks.loadAssessment.mock.calls[1][1] as AbortSignal).aborted).toBe(true);
   fireEvent(window, new Event("focus"));
   await waitFor(() => expect(mocks.loadAssessment).toHaveBeenCalledTimes(2));
+});
+
+it("keeps legacy recommendation reads and a decision on the accepted exact attempt after the official attempt changes", async () => {
+  const laterOfficial = { ...result, id: 89, attempt_number: 2 };
+  mocks.loadTeacherResultDetail.mockResolvedValueOnce(success(result)).mockResolvedValue(success(laterOfficial));
+  mocks.loadTeacherRecommendation.mockResolvedValue(success({
+    ...recommendation, id: 17, generated_content: { ...content, summary: "Different official attempt." },
+  }));
+  mocks.approveSubmissionRecommendationWithEdits.mockResolvedValue(success({
+    ...recommendation, status: "APPROVED", final_content: content,
+    reviewed_at: "2026-10-04T08:30:00Z", updated_at: "2026-10-04T08:30:00Z",
+  }));
+  render(<AssessmentResultDetailPage assessmentId="7" assignmentId="42" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Review & approve" }));
+  expect(screen.getByText(content.summary)).toBeVisible();
+  expect(screen.queryByText("Different official attempt.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm approve" }));
+  expect(await screen.findByText("Teacher reviewed")).toBeVisible();
+  expect(mocks.loadTeacherResultDetail).toHaveBeenCalledTimes(1);
+  expect(mocks.loadTeacherRecommendation).not.toHaveBeenCalled();
+  for (const call of mocks.loadTeacherSubmissionRecommendation.mock.calls) {
+    expect(call.slice(0, 2)).toEqual([7, 88]);
+  }
+  expect(mocks.approveSubmissionRecommendationWithEdits).toHaveBeenCalledExactlyOnceWith(7, 88, content, expect.any(AbortSignal));
+});
+
+it("ignores a late recommendation denial from a former Teacher", async () => {
+  const stale = deferred();
+  mocks.loadTeacherSubmissionRecommendation.mockReturnValueOnce(stale.promise);
+  const page = (teacherId: number) => (
+    <AuthContext.Provider value={{
+      status: "authenticated", user: { ...MOCK_USERS.TEACHER, id: teacherId },
+      isLoggingOut: false, sessionError: null, acceptUser: vi.fn(), reloadSession: vi.fn(), logout: vi.fn(),
+    }}>
+      <AssessmentResultDetailPage assessmentId="7" assignmentId="42" />
+    </AuthContext.Provider>
+  );
+  const view = render(page(9));
+  await waitFor(() => expect(mocks.loadTeacherSubmissionRecommendation).toHaveBeenCalledTimes(1));
+  view.rerender(page(10));
+  expect(await screen.findByText(content.summary)).toBeVisible();
+  await act(async () => stale.resolve(failureForFormerTeacher));
+  expect(screen.getByText(content.summary)).toBeVisible();
+  expect(screen.queryByText("Result unavailable")).not.toBeInTheDocument();
+});
+
+const failureForFormerTeacher = { ok: false, status: 403, error: null };
+
+describe("current result access", () => {
+  const page = <AssessmentResultDetailPage assessmentId="7" assignmentId="42" />;
+
+  it.each([401, 403])("clears previously accepted evidence on lifecycle HTTP %s", async (status) => {
+    render(page);
+    expect(await screen.findByText(content.summary)).toBeVisible();
+    expect(screen.getByText("8 / 10")).toBeVisible();
+    mocks.loadAssessment.mockResolvedValueOnce({ ok: false, status, error: null });
+    fireEvent(window, new Event("focus"));
+    const unavailableHeading = await screen.findByRole("heading", { name: "Result unavailable" });
+    expect(unavailableHeading).toHaveFocus();
+    expect(screen.queryByText(content.summary)).not.toBeInTheDocument();
+    expect(screen.queryByText("8 / 10")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Assessment Integrity" })).not.toBeInTheDocument();
+    expectNoMutations();
+
+    fireEvent(window, new Event("focus"));
+    expect(mocks.loadAssessment).toHaveBeenCalledTimes(2);
+    expect(mocks.loadTeacherResultDetail).toHaveBeenCalledOnce();
+    expect(unavailableHeading).toBeVisible();
+  });
+
+  it("ignores a superseded denial for the same mounted result", async () => {
+    const denied = deferred();
+    render(page);
+    await screen.findByRole("button", { name: "Review & approve" });
+    mocks.loadAssessment.mockReturnValueOnce(denied.promise);
+    fireEvent(window, new Event("focus"));
+    await screen.findByText(/Checking assessment status/);
+    fireEvent(window, new Event("focus"));
+    await screen.findByRole("button", { name: "Review & approve" });
+    await act(async () => denied.resolve(failureForFormerTeacher));
+    expect(screen.getByText(content.summary)).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Result unavailable" })).not.toBeInTheDocument();
+  });
+
+  it("ignores a held lifecycle denial after a Teacher and attempt switch", async () => {
+    const old = deferred();
+    mocks.loadAssessment.mockReturnValueOnce(old.promise);
+    const workspace = (id: number, submissionId: string) => (
+      <AuthContext.Provider value={{
+        status: "authenticated", user: { ...MOCK_USERS.TEACHER, id },
+        isLoggingOut: false, sessionError: null, acceptUser: vi.fn(), reloadSession: vi.fn(), logout: vi.fn(),
+      }}>
+        <AssessmentResultDetailPage assessmentId="7" assignmentId="42" submissionId={submissionId} />
+      </AuthContext.Provider>
+    );
+    const view = render(workspace(9, "88"));
+    await screen.findByText(content.summary);
+    mocks.loadTeacherSubmissionResultDetail.mockResolvedValueOnce(success({ ...result, id: 89, attempt_number: 2 }));
+    view.rerender(workspace(10, "89"));
+    await screen.findByRole("button", { name: "Review & approve" });
+    await act(async () => old.resolve(failureForFormerTeacher));
+    expect(screen.getByText("Submission #89")).toBeVisible();
+    expect(screen.getByText(content.summary)).toBeVisible();
+  });
+
+  it("aborts a held result read and cannot restore it through metadata alone after denial", async () => {
+    const heldResult = deferred();
+    const oldLifecycle = deferred();
+    mocks.loadTeacherResultDetail.mockReturnValueOnce(heldResult.promise);
+    mocks.loadAssessment.mockReturnValueOnce(oldLifecycle.promise);
+    render(page);
+    mocks.loadAssessment.mockResolvedValueOnce(failureForFormerTeacher);
+    fireEvent(window, new Event("focus"));
+    await screen.findByRole("heading", { name: "Result unavailable" });
+    expect((mocks.loadTeacherResultDetail.mock.calls[0][2] as AbortSignal).aborted).toBe(true);
+    await act(async () => {
+      heldResult.resolve(success(result));
+      oldLifecycle.resolve(success({ id: 7, status: "PUBLISHED" }));
+    });
+    expect(screen.queryByText("8 / 10")).not.toBeInTheDocument();
+    expect(mocks.loadTeacherSubmissionRecommendation).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Result unavailable" })).toBeVisible();
+  });
+
+  it("blocks a held terminal preflight when the denial and preflight settle together", async () => {
+    const heldMetadata = deferred();
+    const preflight = deferred();
+    render(page);
+    fireEvent.click(await screen.findByRole("button", { name: "Review & approve" }));
+    mocks.loadTeacherSubmissionRecommendation.mockReturnValueOnce(preflight.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm approve" }));
+    await screen.findByText(/Checking the saved draft/);
+    mocks.loadAssessment.mockReturnValueOnce(heldMetadata.promise);
+    fireEvent(window, new Event("focus"));
+    await act(async () => {
+      heldMetadata.resolve(failureForFormerTeacher);
+      preflight.resolve(success(recommendation));
+    });
+    expect(mocks.approveSubmissionRecommendationWithEdits).not.toHaveBeenCalled();
+    expect(screen.queryByText(content.summary)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Result unavailable" })).toBeVisible();
+  });
 });

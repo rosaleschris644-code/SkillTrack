@@ -2157,15 +2157,29 @@ export function parseEssayGradingSuggestionApiError(
 
 // Mirrors backend/assessments/recommendation_content.py exactly, so a
 // malformed upstream payload is rejected here rather than rendered.
-const RECOMMENDATION_MAX_SUMMARY_LENGTH = 400;
-const RECOMMENDATION_MAX_ITEM_LENGTH = 200;
+export const RECOMMENDATION_MAX_SUMMARY_LENGTH = 400;
+export const RECOMMENDATION_MAX_ITEM_LENGTH = 200;
 const RECOMMENDATION_MAX_STRENGTHS = 3;
 const RECOMMENDATION_MAX_FOCUS_AREAS = 3;
 const RECOMMENDATION_MIN_RECOMMENDED_ACTIONS = 1;
 const RECOMMENDATION_MAX_RECOMMENDED_ACTIONS = 3;
 
+export function trimRecommendationText(value: string): string {
+  // Python str.strip() also trims U+001C–U+001F and U+0085, but keeps U+FEFF.
+  return value.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, "");
+}
+
 function isBoundedNonEmptyString(value: unknown, maxLength: number): value is string {
-  return isNonEmptyString(value) && value.length <= maxLength;
+  if (typeof value !== "string") return false;
+  const length = Array.from(trimRecommendationText(value)).length;
+  return length > 0 && length <= maxLength;
+}
+
+export function recommendationTimestamp(value: string): number | null {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return null;
+  const milliseconds = Date.parse(match[1] + match[3]);
+  return Number.isFinite(milliseconds) ? milliseconds * 1000 + Number((match[2] ?? "").padEnd(6, "0")) : null;
 }
 
 function parseBoundedStringList(
@@ -2202,7 +2216,7 @@ function isRecommendationSource(value: unknown): value is RecommendationSource {
 export function parseRecommendationContent(
   value: unknown,
 ): RecommendationContent | null {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || !hasExactKeys(value, ["summary", "strengths", "focus_areas", "recommended_actions"])) {
     return null;
   }
 
@@ -2261,8 +2275,8 @@ export function parseTeacherRecommendation(
     !isRecommendationSource(source) ||
     !generatedContent ||
     typeof is_teacher_revised !== "boolean" ||
-    !isNonEmptyString(created_at) ||
-    !isNonEmptyString(updated_at)
+    typeof created_at !== "string" || recommendationTimestamp(created_at) === null ||
+    typeof updated_at !== "string" || recommendationTimestamp(updated_at) === null
   ) {
     return null;
   }
@@ -2275,7 +2289,13 @@ export function parseTeacherRecommendation(
     }
   }
 
-  if (reviewed_at !== null && !isNonEmptyString(reviewed_at)) {
+  if (reviewed_at !== null && (typeof reviewed_at !== "string" || recommendationTimestamp(reviewed_at) === null)) {
+    return null;
+  }
+  if (status === "APPROVED") {
+    if (!finalContent || reviewed_at === null ||
+      is_teacher_revised !== (JSON.stringify(finalContent) !== JSON.stringify(generatedContent))) return null;
+  } else if (finalContent || is_teacher_revised || (status === "REJECTED") !== (reviewed_at !== null)) {
     return null;
   }
 

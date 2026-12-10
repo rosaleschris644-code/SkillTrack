@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provider";
+import type { TeacherResultDetail } from "@/lib/assessments/types";
 import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
 
 const mocks = vi.hoisted(() => ({
@@ -38,18 +39,16 @@ vi.mock("@/components/assessments/assessment-integrity", () => ({
 
 vi.mock("@/components/assessments/teacher-recommendation-panel", () => ({
   TeacherRecommendationPanel: ({
-    assignmentId,
-    submissionId,
+    result,
     mutationsAllowed,
   }: {
-    assignmentId?: number;
-    submissionId?: number;
+    result: TeacherResultDetail;
     mutationsAllowed: boolean;
   }) => (
     <section data-testid="recommendation-panel">
-      <p>assignment={assignmentId ?? "none"}; submission={submissionId ?? "none"}</p>
+      <p>assignment={result.assignment_id}; submission={result.id}</p>
       {mutationsAllowed ? <button type="button">
-        Approve recommendation for submission {submissionId ?? "official"}
+        Approve recommendation for submission {result.id}
       </button> : null}
     </section>
   ),
@@ -60,14 +59,14 @@ vi.mock("@/components/assessments/teacher-pending-grading-panel", () => ({
     result,
     onResultChange,
   }: {
-    result: { id: number; grading_pending: boolean };
-    onResultChange: (result: { id: number; grading_pending: boolean }) => void;
+    result: TeacherResultDetail;
+    onResultChange: (result: TeacherResultDetail) => void;
   }) => (
     <section data-testid="pending-grading-panel">
       Pending grading for {result.id}
       <button
         type="button"
-        onClick={() => onResultChange({ ...result, grading_pending: false })}
+        onClick={() => onResultChange({ ...result, status: "SCORED", grading_pending: false })}
       >
         Finish grading
       </button>
@@ -128,7 +127,7 @@ beforeEach(() => {
 });
 
 describe("AssessmentResultDetailPage result identity", () => {
-  it("keeps a legacy assignment URL on the official assignment-keyed path", async () => {
+  it("resolves a legacy result on the assignment path and binds recommendations to its accepted attempt", async () => {
     render(<AssessmentResultDetailPage assessmentId="7" assignmentId="42" />);
 
     expect(await screen.findByText("Result 88")).toBeInTheDocument();
@@ -139,11 +138,11 @@ describe("AssessmentResultDetailPage result identity", () => {
     );
     expect(mocks.loadTeacherSubmissionResultDetail).not.toHaveBeenCalled();
     expect(screen.getByTestId("recommendation-panel")).toHaveTextContent(
-      "assignment=42; submission=none",
+      "assignment=42; submission=88",
     );
     expect(
       screen.getByRole("button", {
-        name: "Approve recommendation for submission official",
+        name: "Approve recommendation for submission 88",
       }),
     ).toBeInTheDocument();
   });
@@ -165,7 +164,7 @@ describe("AssessmentResultDetailPage result identity", () => {
     );
     expect(mocks.loadTeacherResultDetail).not.toHaveBeenCalled();
     expect(screen.getByTestId("recommendation-panel")).toHaveTextContent(
-      "assignment=none; submission=99",
+      "assignment=42; submission=99",
     );
     expect(
       screen.getByRole("button", {
@@ -328,7 +327,7 @@ describe("AssessmentResultDetailPage result identity", () => {
 
   it.each([
     [401, "session has expired"],
-    [403, "available only to teachers"],
+    [403, "This result is unavailable or you do not have access to it."],
     [404, "unavailable or you do not have access"],
     [502, "could not verify the result response"],
     [503, "temporarily unavailable"],
