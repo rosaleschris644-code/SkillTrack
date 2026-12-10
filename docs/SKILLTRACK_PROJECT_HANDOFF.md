@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint** is the owner-accepted Teacher Review Queue at `933d039161f541509c67a2fac2d6c01dd1ffd62e`. R10-C-IR2 cleared the application, and the owner committed and pushed it to `main`. The bounded roadmap is **15 of 17 formally closed (88.24%)** through R10-B. Verifying the pending R10-C documentation checkpoint would bring it to **16 of 17 (94.12%)**. [R10-C checkpoint](#1273-r10-c--teacher-review-queue-reconstruction)
+**Current verified source checkpoint.** R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -2239,7 +2239,7 @@ GET /workspace/assessments/<assessment_id>/edit -> owned-draft metadata, questio
 GET /workspace/assessments/assign                -> Teacher-only published assignment index (Section 12.69)
 GET /workspace/assessments/assign/<assessmentId> -> Teacher-only management for one owned assessment, with Published mutations and Closed read-only access (Section 12.69)
 GET /workspace/assessments/assign/<assessmentId>/results -> Teacher-only Results overview with an embedded exact-attempt Review Queue for one owned assessment (Sections 12.70, 12.72–12.73)
-GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId>?submissionId=<submissionId> -> Teacher-only Individual Result with shared grading for an exact submitted attempt and existing assignment-level official selection (Sections 12.29, 12.71–12.72)
+GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId>?submissionId=<submissionId> -> Teacher-only Individual Result with shared grading and exact-submission recommendation review for eligible finalized attempts. The submissionId query parameter is optional (Sections 12.71, 12.72, 12.74).
 GET /workspace/reports                          -> Parent's report request list: verified linked children, reportable submissions, and request status (Parent Report Request Workflow v1, Section 12.34)
 GET /workspace/reports/<requestId>               -> Parent's request detail; only an APPROVED request renders the bounded report
 GET /workspace/parent-requests                   -> Teacher/admin's owner-scoped Parent report request list (Section 12.34)
@@ -2354,6 +2354,8 @@ Latest decision:
 - Role-specific layouts
 
 For the Teacher Review Queue, the owner approved a desktop-first master–detail workspace with a searchable, collapsible navigator and persistent student and attempt context. At narrower widths, a searchable dialog gives the grading workspace the full available width. [R10-C visual decision](#1273-r10-c--teacher-review-queue-reconstruction)
+
+The owner approved placing academic evidence beside recommendation review on desktop and stacking it above the editor at narrower widths. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
 Do not revert to a generic template without considering this direction.
 
@@ -5244,7 +5246,7 @@ R11 Recommendation Review, complete historical Teacher question-by-question Answ
 
 ### 12.73 R10-C — Teacher Review Queue Reconstruction
 
-**Secured application.** The owner committed and pushed `933d039161f541509c67a2fac2d6c01dd1ffd62e` (`feat(frontend): reconstruct Teacher review queue workspace`) after R10-C-IR2 clearance. Its parent is the R10-B documentation checkpoint `8b0d731174ec42cb804003d67170a47e74f3728b` (`docs: record R10-B shared Teacher grading completion and handoff`). The preceding secured application commit is R10-B at `5fbdbfa8dbceee1f475f7e1fb65255300f49db66`. Before editing this handoff, HEAD, local `origin/main`, and GitHub `main` matched the R10-C application commit. The owner’s documentation checkpoint remains pending.
+**Secured application.** The owner committed and pushed `933d039161f541509c67a2fac2d6c01dd1ffd62e` (`feat(frontend): reconstruct Teacher review queue workspace`) after R10-C-IR2 clearance. Its parent is the R10-B documentation checkpoint `8b0d731174ec42cb804003d67170a47e74f3728b` (`docs: record R10-B shared Teacher grading completion and handoff`). The preceding secured application commit is R10-B at `5fbdbfa8dbceee1f475f7e1fb65255300f49db66`. Before editing this handoff, HEAD, local `origin/main`, and GitHub `main` matched the R10-C application commit. The owner’s documentation checkpoint was still pending at that application checkpoint.
 
 #### Owner-approved workspace and responsive behavior
 
@@ -5316,7 +5318,65 @@ Historical evidence is under `%TEMP%\SkillTrack-R10C-20261210`, `%TEMP%\SkillTra
 
 List and exact-detail reads remain non-atomic, and unseen concurrent changes can occur. Recovery is scoped to the mounted workspace. Legacy rubric drafts lack historical maximum metadata, complete finalized binary grading decisions and feedback remain unavailable, and browser departure protection depends on browser support. Physical-device, browser-zoom, screen-reader, and production deployment verification remain outstanding for this checkpoint. Live AI was outside this run. The separately documented R8 Manila timestamp verification limitation remains applicable.
 
-The bounded Teacher reconstruction roadmap remains **15 of 17 formally closed (88.24%)**. Owner review, commit, push, and verification of this documentation would formally close R10-C at **16 of 17 (94.12%)**. R11 — Teacher Recommendation Review is the remaining bounded checkpoint and requires separate authorization after that verification. Existing advisory recommendation output and Teacher authority remain in force. Broader platform coverage and remaining Gate D verification retain their own scope.
+At the R10-C application checkpoint, 15 of 17 had formally closed. The owner subsequently closed R10-C through documentation commit `46e9caa73229268f0b56e2c2e668909dc1faa6ad`, bringing the bounded roadmap to 16 of 17 (94.12%). The next checkpoint was R11, recorded in Section 12.74.
+
+---
+
+### 12.74 R11 — Evidence-first Teacher Recommendation Review Reconstruction
+
+**Secured application.** The owner accepted the rendered workspace, structured editor, and decision workflow, then committed and pushed `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` (`feat(frontend): reconstruct Teacher recommendation review workspace`) after R11-IR2 clearance. Its parent is the R10-C handoff `46e9caa73229268f0b56e2c2e668909dc1faa6ad`, following R10-C application `933d039161f541509c67a2fac2d6c01dd1ffd62e`. At the start of R11-DOCS, local HEAD, local `origin/main`, and GitHub `main` matched the application commit. This handoff is the separate, pending R11 documentation checkpoint.
+
+#### Workspace, identity, and decision authority
+
+Recommendation review is integrated into the Teacher Individual Result at `/workspace/assessments/assign/[assessmentId]/results/[assignmentId]`, with optional `submissionId`. Eligibility requires a finalized `SCORED` or `RESULT_PUBLISHED` result without pending grading. On a legacy assignment URL, the predecessor displayed submission 401 while recommendation operations targeted submission 402. R11 retains the initial official-result lookup and binds recommendation load, generate, regenerate, approve, reject, preflight, retry, and recovery to the accepted submission. Subsequent exact result reads continue to use the five-field comparison of assessment, assignment, submission, student, and attempt. Recommendation responses omit those five identity fields. Their acceptance uses the exact request path, accepted context, current actor and operation ownership, known recommendation ID, valid content and status, and observed revision.
+
+The owner-approved desktop layout places saved scores, historical possible points, authoritative percentage, and existing skill classifications beside recommendation review. At narrower widths the evidence stacks above the editor. Full skill, graded Essay, grading, and integrity evidence stays available through Individual Result. The confirmed fixture at 1440 × 900 measured 319 CSS px for evidence and 744 CSS px for recommendation content and its editor. At 360 × 560 the editor inner width was 279 CSS px. The heading moved from 761 to 323 px and the first action from 1139 to 701 px, both 438 px earlier in the equivalent desktop fixture. All 11 ordinary IR2 screenshots matched IR1 byte for byte. The tested widths were 1440 × 900, 1366 × 768, 1280 × 720, 1024 × 650, and 360 × 560 in light and dark, plus 1280 × 520 in light. These configurations showed no horizontal overflow.
+
+The existing engine, model, and endpoints remain in use. The system stores one recommendation per submission with `PENDING_TEACHER_REVIEW`, `APPROVED`, or `REJECTED` status. The exact API is `/api/assessments/[assessmentId]/submissions/[submissionId]/recommendation/` with a corresponding `generate/` route. The legacy assignment API remains compatible. The structured editor handles a normalized, nonblank `summary` of up to 400 characters, zero to three `strengths`, zero to three `focus_areas`, and one to three `recommended_actions`. List items are normalized, nonblank, and limited to 200 characters. Independent checks against the Python validator covered astral Unicode, whitespace, internal formatting, and length and count limits. Entry insertion and removal keep focus usable, including return to **Add focus area** after removal of the final entry. Compatible mounted edits survive viewport transitions, failed regeneration, temporary lifecycle failure, and cancelled guarded departure.
+
+The earlier ordinary approval sent its write immediately. R11 requires explicit terminal confirmation. Opening or cancelling either confirmation sends zero writes. Approval sends the exact reviewed normalized content through the existing optional `content` field, even for an unchanged draft. Rejection sends the existing reject action. The saved record determines the reviewed or revised label. Regeneration requires deliberate replacement confirmation, retains the existing draft until a valid replacement is accepted, and requires review of the replacement. Approved and rejected records are terminal and read-only. The workflow creates no additional recommendation route, global queue, server-side revision token, or persistent Teacher draft.
+
+The hook owns request and operation state, validation, revision checks, and recovery. The exact preflight observes saved revisions before terminal writes, respects the server timestamp precision and equivalent timezone representations, and requires renewed review if a changed revision is observed. Operation-specific receipt validation preserves the known recommendation identity and respects saved lifecycle and content invariants. **Check saved recommendation** reconciles uncertain generation, regeneration, approval, and rejection by exact read without replay. A saved terminal state, a changed or pending draft, temporary read failure, and access denial each retain their existing meaning.
+
+Teacher authority and AI advisory policy remain as recorded in Sections 12.30 and 12.57. Backend Teacher and Admin ownership rules, anonymized inputs, provider eligibility and rollout, content safety checks, deterministic fallback, and saved source labels retain their established meanings. Student visibility requires an applicable own official result, release and visibility eligibility, and an approved recommendation. Parent visibility also requires a verified relationship and eligible approved report access. Pending and rejected recommendations stay private to the review workflow. Recommendation decisions do not affect academic scores, rubric scoring, skill classification, release, official attempt selection, or Parent report approval and delivery.
+
+#### Independent findings and corrections
+
+- **IR1-01 (P2): access denial.** Lifecycle HTTP 401 and 403 originally left protected result and recommendation evidence visible after hiding mutations. Both reproduced in integration tests and 403 reproduced in Chrome. FIX1 latches current denial, aborts outstanding result reads, removes protected identity, score, skill, Essay, grading, integrity, and recommendation evidence, and moves focus to **Result unavailable**. IR2 replayed both denials in Chrome with zero writes and verified superseded requests, Teacher and A → B → A changes, held result success, and metadata-only recovery. HTTP 503 keeps accepted evidence and compatible edits available, blocks new mutations, and retains applicable recommendation and grading checks. Current direct recommendation, exact-result, and lifecycle denials during reconciliation clear the workspace.
+- **Synchronous dispatch guard.** With the panel still mounted, its rendered eligibility unchanged, and preflight held, current denial blocked both approval and rejection before unmount. An isolated control that removed only the synchronous completion guard dispatched a write in both cases and failed as intended. IR2 also confirmed that the receipt from an already-dispatched approval cannot restore the denied workspace or trigger replay.
+- **IR1-02 (P3): confirmation focus.** At the start of lifecycle refresh, the active terminal button disappeared and focus fell to `BODY` before HTTP 503 arrived. FIX1 covers both **Confirm approve** and **Confirm reject**. Trusted Chrome key input confirmed visible **Cancel** focus during loading and after 503, with Tab continuing to **How skill levels are assigned**. Existing focus on Cancel, Back to results, and the disclosure was preserved. Restored eligibility left focus in place. Keyboard cancellation from **Keep editing** retained exact local text. Focus handling caused zero recommendation writes or detail reads.
+
+IR1 returned `NEEDS FIXES` with no P1 finding. IR2 returned `READY FOR OWNER R11 GIT CHECKPOINT AUTHORIZATION` after clearing both findings. The secured R9 Results, R10-A Individual Result, R10-B grading, and R10-C Review Queue remain in use. Obsolete advice cannot replace an answer with unresolved grading, and exact saved-result checking remains available during temporary metadata failure with writes blocked.
+
+#### Secured inventory and verification
+
+| File under `frontend/src/` | Secured application | FIX1-only |
+|---|---:|---:|
+| `components/assessments/assessment-result-detail-page.tsx` | +63/−23 | +58/−17 |
+| `components/assessments/assessment-result-detail-page.test.tsx` | +13/−14 | +1/−1 |
+| `components/assessments/assessment-result-lifecycle.test.tsx` | +158/−13 | +96/−0 |
+| `components/assessments/teacher-recommendation-panel.tsx` | +409/−875 | +24/−4 |
+| `components/assessments/teacher-recommendation-panel.test.tsx` | +355/−267 | +33/−0 |
+| `components/assessments/use-recommendation-review.ts` | +360/−0, new | +6/−3 |
+| `lib/assessments/types.ts` | +27/−7 | Unchanged |
+| **Total** | **+1385/−1199** | **+218/−25** |
+
+The usage-limit interruption left seven files at a reported +473/−44. Resumption preserved that work. The completed pre-FIX1 file comparison was +1172/−1179 and the authoritative IR1 Git comparison was +1179/−1186. The difference came from diff alignment with matching candidate bytes. The final pre-staging tracked subtotal was +1025/−1199 across six files, plus the new 360-line hook. Each measurement uses its own baseline.
+
+- Initial implementation and IR1 each recorded 920 passes across 26 repository suites. R10-C's earlier 1,010 distinct passes across 30 suites reconcile to 920 through 23 shared suites, seven removed suites with 139 cases, three added suites with 28 cases, and 21 added cases in shared suites. FIX1 and fresh IR2 each passed 930 cases on the same selection with ten new cases and the safe 403 wording assertion. IR2 used forks, two workers, and cache disabled, with zero failures or skips and exit 0.
+- The separate IR2 supplemental run passed 11 controls. Predecessor replay produced four intended failures and two passing 503 controls, exit 1. Removing the synchronous guard in scratch produced two intended failures, exit 1. These results are separate from the repository total.
+- TypeScript, targeted ESLint, both Git whitespace checks, and the direct check of the then-untracked hook passed. IR2 reused the isolated FIX1 Next.js 16.4.6 production-mode build `RzUGW2lgrtH_GJGq47EH6` with loopback font mocks, independently matching 603 frontend inputs and 16 served JS/CSS assets per route across legacy Individual Result and exact attempts 401 and 402.
+- Implementation passed 173 PostgreSQL tests across six suites with isolated loopback PostgreSQL and simulated providers. IR1, FIX1, and IR2 reused that evidence after matching 246 backend inputs. Backend contracts, permissions, models, scoring, and provider configuration were preserved.
+- Earlier typing and assertion corrections, an isolated Django HTTP configuration failure, a misencoded Unicode browser fixture, the earlier 403-copy assertion, Chrome GPU launch failures, and a wrong source directory in the first correspondence script were resolved during verification. IR2 corrected a scratch approval fixture whose edited content conflicted with its `is_teacher_revised` flag. Final applicable verification passed. Git line-ending normalization and Vite config-loader deprecation notices remain.
+- IR1 and IR2 each compared 857 paths with zero review changes. FIX1 compared 857 paths and found six authorized changes. The separate security worktree stayed clean at `348cce15fc6061c811dddf28390b1b2ec7c17dd0`. The owner later committed only the seven application files above. The post-commit documentation baseline had an empty index, a clean tracked tree, and untracked `.vscode/settings.json`.
+
+Historical fictional preview references use `http://127.0.0.1:3367/login` and `/workspace/assessments/assign/930/results/120`, with exact-attempt variants `?submissionId=401` and `?submissionId=402`. Availability was verified at review time. Evidence was kept under `%TEMP%\SkillTrack-R11-20261210`, `%TEMP%\SkillTrack-R11-IR1-20261210`, `%TEMP%\SkillTrack-R11-FIX1-20261210`, and `%TEMP%\SkillTrack-R11-IR2-20261210`. IR2's request and guard evidence is in `fixture-browser.log`, `independent-final.log`, `guard-ablation.log`, and `r10b-reproductions-grading.log`. The suite inventory, browser exits, visual SHA-256 comparison, build and backend correspondence, and integrity report are in the same IR2 directory.
+
+#### Limits and formal closure
+
+Revision preflight is non-atomic across sessions, so unseen changes can occur between a read and write. A reread describes saved state at the time of observation. An earlier dispatched write can complete after a pending reread or access loss. Local edits and recovery belong to the mounted workspace, and departure protection depends on browser support. Existing result and grading limitations and the R8 Manila timestamp assertion remain open. Physical devices, browser zoom, screen readers, production deployment, and live AI were outside this verification.
+
+The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. After the owner commits and pushes this documentation and verifies that checkpoint, it reaches **17 of 17 (100%)**. Broader role coverage, functional areas, the Complete Interface Coverage Gate, specialized Gate D verification, production readiness, and production AI rollout retain their separate scope and approval requirements. Any continuation requires a separate owner decision.
 
 ---
 
@@ -5326,9 +5386,9 @@ The bounded Teacher reconstruction roadmap remains **15 of 17 formally closed (8
 
 #### Current state
 
-R0 and R0-R1 planning are complete. The bounded roadmap is **15 of 17 formally closed (88.24%)** through R10-B. The owner accepted the R10-C workspace, IR2 cleared the focus correction, and the application is secured on `main`. Verifying the separate R10-C documentation checkpoint would bring the count to **16 of 17 (94.12%)**. [R10-C checkpoint](#1273-r10-c--teacher-review-queue-reconstruction)
+R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
-The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), and Create Assessment (R6). The five Edit Assessment checkpoints cover the shell and metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), and AI Generation Integration (R7-E). Sections 12.58–12.68 preserve their individual records.
+The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), Create Assessment (R6), Edit Assessment Shell and Metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), AI Generation Integration (R7-E), Assignment Management (R8), Teacher Assessment Results (R9), Individual Result (R10-A), Shared Constructed-response Grading (R10-B), Teacher Review Queue (R10-C), and Evidence-first Teacher Recommendation Review (R11). Sections 12.58–12.74 preserve the checkpoint records.
 
 Phase 2 Areas 2 and 6 retain their bounded completion records in Sections 12.51–12.56. Area 5 Slices A and B, Area 10 Slice 4, and Areas 11, 12, and 13 retain their recorded milestones. Phase 2 reconciliation identifies remaining work beyond those milestones.
 
@@ -5382,9 +5442,11 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Closed R10-A scope.** The Teacher Individual Result workspace is secured at `bec7112fda09acc493b37dbaa49ba7730e9444e0` and closed by documentation commit `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`. [R10-A checkpoint](#1271-r10-a--teacher-individual-result-workspace-reconstruction)
 
-**Secured R10-C scope and next checkpoint.** The desktop-first Teacher Review Queue and responsive keyboard focus correction are secured at `933d039161f541509c67a2fac2d6c01dd1ffd62e`. Formal R10-C closure follows the owner’s separate documentation commit, push, and verification. The next bounded checkpoint is R11 — Teacher Recommendation Review, pending separate authorization after closure. [R10-C checkpoint and continuation requirements](#1273-r10-c--teacher-review-queue-reconstruction)
+**Closed R10-C scope.** The desktop-first Teacher Review Queue remains secured at `933d039161f541509c67a2fac2d6c01dd1ffd62e` and formally closed by the owner’s handoff at `46e9caa73229268f0b56e2c2e668909dc1faa6ad`. [R10-C checkpoint](#1273-r10-c--teacher-review-queue-reconstruction)
 
-R11 — Recommendation Review remains a distinct proposed checkpoint. Remaining Teacher dashboards and operational surfaces, the standalone Question Bank, and Parent Requests retain separate scope. Admin, Student, Parent, authentication, and shared interface states remain in the coverage inventory. The Complete Interface Coverage Gate, separate security remediation, specialized Gate D QA, and open functional decisions including Area 14 remain governed by their existing records.
+**Secured R11 scope.** R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+
+Remaining Teacher dashboards and operational surfaces, the standalone Question Bank, and Parent Requests retain separate scope. Admin, Student, Parent, authentication, and shared interface states remain in the coverage inventory. The Complete Interface Coverage Gate, separate security remediation, specialized Gate D QA, and open functional decisions including Area 14 retain their existing status. The owner selects any broader continuation after the R11 documentation checkpoint.
 
 #### Historical roadmap through Section 12.39
 
@@ -6542,6 +6604,8 @@ R10-B verification is recorded by stage in [Section 12.72](#1272-r10-b--teacher-
 
 R10-C-IR2 passed 864 frontend tests across the complete 22-suite IR1 selection and 146 more across the eight FIX1-only suites. The two runs covered 1,010 distinct tests across 30 suites. Both viewport-focus regressions failed against pre-FIX1 source at the expected assertions and passed with FIX1. Trusted Chrome replays cleared IR1-01 and preserved both R10-B recovery behaviors. The reviewed build and backend evidence were reused after source correspondence checks. [R10-C verification and counting](#1273-r10-c--teacher-review-queue-reconstruction)
 
+R11-IR2 freshly passed 930 tests across the 26 applicable frontend suites and 11 separate supplemental controls. It independently matched the reviewed loopback build and reused the 173-test backend result after matching the backend inputs. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+
 #### Frontend
 
 - Development server returned `GET / 200`
@@ -6896,7 +6960,7 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
-Section 12.71 preserves the R10-A implementation and review history. Its handoff is secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`. Section 12.72 records the R10-B recovery corrections and independent clearance. Its handoff is secured at `8b0d731174ec42cb804003d67170a47e74f3728b`. Section 12.73 records the secured R10-C application, with its separate owner documentation checkpoint pending.
+Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the secured R11 application and its pending documentation checkpoint.
 
 ### 21.4 Documents still needed
 
@@ -6931,7 +6995,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest verified source checkpoint on `main` is R10-C at `933d039161f541509c67a2fac2d6c01dd1ffd62e`. Before editing this handoff, HEAD, local `origin/main`, and GitHub `main` matched. The tracked tree and index were clean, with `.vscode/settings.json` untracked. The owner accepted the desktop-first presentation and IR2 cleared the focus correction. Formal closure awaits the separate documentation checkpoint. [R10-C checkpoint](#1273-r10-c--teacher-review-queue-reconstruction)
+The latest verified source checkpoint on `main` is R11 at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e`. Before editing this handoff, HEAD, local `origin/main`, and GitHub `main` matched. The tracked tree and index were clean, and `.vscode/settings.json` was untracked. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
 
@@ -7081,7 +7145,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-The bounded roadmap is **15 of 17 (88.24%)** formally closed through R10-B. The secured R10-C application awaits its documentation checkpoint, which would bring formal closure to **16 of 17 (94.12%)**. [R10-C checkpoint](#1273-r10-c--teacher-review-queue-reconstruction)
+R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -7091,7 +7155,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review this R10-C handoff for the owner-controlled documentation checkpoint. After the owner commits and pushes it, verify that checkpoint to close R10-C. R11 — Teacher Recommendation Review requires separate authorization. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Review the R11 handoff for the owner-controlled documentation checkpoint. After the owner commits and pushes it, verify the checkpoint to close R11. Broader continuation requires a separate owner decision. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
 #### Historical next-task guidance before Section 12.40
 
@@ -7235,7 +7299,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.73, 14.1, 18, and 22. Sections 12.57–12.72 preserve recovery, provider policy, and earlier checkpoints. Verify the repository and the owner’s R10-C documentation checkpoint before formal closure. R11 requires separate authorization. The prompt below preserves earlier evidence and its original checkpoint assumptions.
+For a new session, begin with Sections 12.74, 14.1, 18, and 22. Sections 12.57–12.73 preserve provider policy and earlier checkpoints. Verify the owner’s R11 documentation checkpoint before recording formal closure. The historical prompt below retains its original assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -7583,7 +7647,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-The secured R10-C implementation is `933d039161f541509c67a2fac2d6c01dd1ffd62e`. The owner accepted the desktop-first Queue and IR2 cleared the responsive focus correction. The bounded roadmap is **15 of 17 (88.24%)** formally closed. The pending documentation checkpoint would bring it to **16 of 17 (94.12%)**. R11 — Teacher Recommendation Review requires separate authorization. [R10-C checkpoint](#1273-r10-c--teacher-review-queue-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -7671,7 +7735,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review the R10-C handoff for the owner’s documentation checkpoint. After verification, R11 — Teacher Recommendation Review is the next bounded checkpoint, subject to separate owner authorization. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56.
+Review the R11 handoff for the owner-controlled documentation checkpoint. After the owner commits and pushes it, verify the checkpoint to close R11. Broader continuation requires a separate owner decision. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -7781,7 +7845,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Then review the R10-C documentation diff for the owner-controlled checkpoint. Any later interface checkpoint needs separate owner authorization. Reopen the committed assessment-removal or assessment-deletion milestones only for a confirmed defect.
+Then review the R11 documentation diff for the owner-controlled checkpoint. Any later interface work requires separate owner authorization. Reopen the secured assessment-removal or assessment-deletion milestones only for a confirmed defect.
 
 ### Critical rules
 
