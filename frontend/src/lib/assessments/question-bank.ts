@@ -1,4 +1,9 @@
 export type QuestionBankQuestionType = "MCQ";
+
+// Match Django's boundary whitespace and Unicode code-point count for bank queries and writes.
+export function normalizeBankText(value: string) {
+  return value.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, "");
+}
 export type QuestionBankDifficulty = "easy" | "medium" | "hard";
 export type QuestionBankDifficultyFilter =
   | QuestionBankDifficulty
@@ -601,8 +606,8 @@ export function parseQuestionBankListQuery(
   const output = new URLSearchParams();
   const q = searchParams.get("q");
   if (q !== null) {
-    const trimmed = q.trim();
-    if (trimmed.length > 200) return null;
+    const trimmed = normalizeBankText(q);
+    if ([...trimmed].length > 200) return null;
     if (trimmed) output.set("q", trimmed);
   }
   for (const key of [
