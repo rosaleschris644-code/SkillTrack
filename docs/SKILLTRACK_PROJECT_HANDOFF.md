@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint.** R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+**Current verified source checkpoint.** UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -2240,6 +2240,7 @@ GET /workspace/assessments/assign                -> Teacher-only published assig
 GET /workspace/assessments/assign/<assessmentId> -> Teacher-only management for one owned assessment, with Published mutations and Closed read-only access (Section 12.69)
 GET /workspace/assessments/assign/<assessmentId>/results -> Teacher-only Results overview with an embedded exact-attempt Review Queue for one owned assessment (Sections 12.70, 12.72–12.73)
 GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId>?submissionId=<submissionId> -> Teacher-only Individual Result with shared grading and exact-submission recommendation review for eligible finalized attempts. The submissionId query parameter is optional (Sections 12.71, 12.72, 12.74).
+GET /workspace/question-bank                    -> Teacher-only, owner-scoped standalone MCQ Question Bank (Section 12.75)
 GET /workspace/reports                          -> Parent's report request list: verified linked children, reportable submissions, and request status (Parent Report Request Workflow v1, Section 12.34)
 GET /workspace/reports/<requestId>               -> Parent's request detail; only an APPROVED request renders the bounded report
 GET /workspace/parent-requests                   -> Teacher/admin's owner-scoped Parent report request list (Section 12.34)
@@ -2377,6 +2378,8 @@ This is superseded as the main brand direction by Ocean Blue Serenity. Semantic 
 No final hex codes were confirmed. Do not invent permanent colour values without design review.
 
 ### 11.3 Layout
+
+For operational pages, the owner prefers fluid desktop width, about 24–32 CSS px horizontal padding, 20–24 CSS px top padding, and 16–24 CSS px between sections. Align the header, toolbar, content, and pagination. Inspect ancestor container geometry before adjusting child layouts and avoid unnecessary centered caps. Verify at 1920 × 1080 and 1600 × 900 with full-window evidence including sidebar and top bar. Reading surfaces, authentication forms, and specialized dialogs may use justified width constraints. Apply these defaults within the approved surface and retain Ocean Blue Serenity and the established SkillTrack design language. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 
 Planned:
 
@@ -5324,7 +5327,7 @@ At the R10-C application checkpoint, 15 of 17 had formally closed. The owner sub
 
 ### 12.74 R11 — Evidence-first Teacher Recommendation Review Reconstruction
 
-**Secured application.** The owner accepted the rendered workspace, structured editor, and decision workflow, then committed and pushed `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` (`feat(frontend): reconstruct Teacher recommendation review workspace`) after R11-IR2 clearance. Its parent is the R10-C handoff `46e9caa73229268f0b56e2c2e668909dc1faa6ad`, following R10-C application `933d039161f541509c67a2fac2d6c01dd1ffd62e`. At the start of R11-DOCS, local HEAD, local `origin/main`, and GitHub `main` matched the application commit. This handoff is the separate, pending R11 documentation checkpoint.
+**Secured application.** The owner accepted the rendered workspace, structured editor, and decision workflow, then committed and pushed `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` (`feat(frontend): reconstruct Teacher recommendation review workspace`) after R11-IR2 clearance. Its parent is the R10-C handoff `46e9caa73229268f0b56e2c2e668909dc1faa6ad`, following R10-C application `933d039161f541509c67a2fac2d6c01dd1ffd62e`. At the start of R11-DOCS, local HEAD, local `origin/main`, and GitHub `main` matched the application commit. The owner later secured the separate R11 documentation checkpoint at `c85e2154a7a8a23a35a164ecbdf5d09e7869a3e7`.
 
 #### Workspace, identity, and decision authority
 
@@ -5376,7 +5379,75 @@ Historical fictional preview references use `http://127.0.0.1:3367/login` and `/
 
 Revision preflight is non-atomic across sessions, so unseen changes can occur between a read and write. A reread describes saved state at the time of observation. An earlier dispatched write can complete after a pending reread or access loss. Local edits and recovery belong to the mounted workspace, and departure protection depends on browser support. Existing result and grading limitations and the R8 Manila timestamp assertion remain open. Physical devices, browser zoom, screen readers, production deployment, and live AI were outside this verification.
 
-The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. After the owner commits and pushes this documentation and verifies that checkpoint, it reaches **17 of 17 (100%)**. Broader role coverage, functional areas, the Complete Interface Coverage Gate, specialized Gate D verification, production readiness, and production AI rollout retain their separate scope and approval requirements. Any continuation requires a separate owner decision.
+At the R11 application checkpoint, **16 of 17** had formally closed. The owner’s verified R11 documentation checkpoint brought the historical roadmap to **17 of 17 (100%)**. Broader role coverage, functional areas, the Complete Interface Coverage Gate, specialized Gate D verification, production readiness, and production AI rollout retain their separate scope and approval requirements.
+
+---
+
+### 12.75 UI-T1 — Teacher Standalone Question Bank Reconstruction
+
+**Secured application.** The owner approved the rendered VFIX1 workspace, then committed and pushed `e0f7ce637408b7cd00bf09024434bc1d1a996878` (`feat(frontend): reconstruct Teacher standalone Question Bank workspace`) after IR2 clearance. Its parent is the R11 documentation checkpoint `c85e2154a7a8a23a35a164ecbdf5d09e7869a3e7` (`docs: record R11 Teacher recommendation review completion and handoff`). Local HEAD, local `origin/main`, and GitHub `main` matched the application commit at the start of UI-T1-DOCS. The tracked tree and index were clean, and `.vscode/settings.json` was untracked. Formal UI-T1 closure awaits the owner's separate handoff commit, push, and verification.
+
+| Secured path under `frontend/src/` | Added | Removed |
+| --- | ---: | ---: |
+| `components/assessments/question-bank-form-dialog.tsx` | 381 | 328 |
+| `components/assessments/question-bank-page.module.css` (new) | 15 | 0 |
+| `components/assessments/question-bank-page.test.tsx` | 394 | 38 |
+| `components/assessments/question-bank-page.tsx` | 388 | 212 |
+| `components/assessments/question-bank-workspace.tsx` (new) | 51 | 0 |
+| `lib/assessments/question-bank.ts` | 7 | 2 |
+| **Total** | **1,236** | **580** |
+
+Before staging, four tracked paths accounted for +1,170/−580 and two new paths for +66/−0. The initial UI-T1 candidate measured five files, +1,061/−581. VFIX1 alone measured two files, +50/−30. The independently matched pre-FIX1 candidate measured six files, +1,082/−582. FIX1 alone changed the form dialog (+34/−9) and page tests (+133/−2), for +167/−11. The other four files matched byte for byte. These comparisons use different baselines and overlap.
+
+#### Workspace, exact-item preview, and editor
+
+The existing `/workspace/question-bank` route remains Teacher-only and owner-scoped, with MCQ-only persistence. The Compact Question Library uses a compact header, a primary **New question** action, explicit search submission, integrated filters, a semantic desktop table, secondary destructive actions, and stacked rows at narrower widths. Search matches prompt and explanation. Grade, Subject, Skill, Question type, and Difficulty remain available, with the MCQ type filter under **More filters**. The server owns ten-item pagination and the count describes the filtered result set. The shared query parser trims Django-compatible boundary whitespace and measures Unicode code points. IR1 verified that 200 are accepted and 201 are rejected.
+
+The predecessor accepted a controlled item 711 response while editing item 710 in Chrome. The corrected editor withholds incompatible detail. Preview reads only the selected item and shows the saved ordered choices, correct answer, explanation, and curriculum context while preserving filters and pagination. Moving from preview to Edit makes a fresh exact-item read. Request ownership protects A → B → A changes, and current 401 or 403 clears protected content. Temporary failures retain their separate handling. Denial during a held edit preflight blocks dispatch; obsolete responses and late receipts cannot restore protected content.
+
+The wide desktop editor groups prompt, choices, correct-answer selection, and optional explanation beside exact curriculum offering, difficulty, points, and compatible skills. Local choice identities are stable and submitted positions are contiguous. The editor requires at least two nonblank choices, exactly one correct answer, and integer points from 1 through 100. Removing the correct choice requires the Teacher to select a replacement explicitly, an owner-approved authoring change. Active curriculum and skill validation, compatible mounted inputs through layout changes, dirty cancellation confirmation, and dependency retry remain available.
+
+Uncertain creation retains the exact captured canonical aggregate and creation UUID for a deliberate same-operation retry. The backend has no direct creation-UUID lookup. Uncertain edits and deletions use read-only exact-item checks, with no automatic replay of PATCH or DELETE. A generic 404 establishes unavailability. Confirmed deletion keeps the HTTP 204 contract. Existing assessment composition, readiness, R7-D compatible insertion into Draft assessments, and R7-E eligible MCQ save-to-bank remain in place. Saved assessment copies remain independent when their source item is edited or deleted. Existing backend models, permissions, API contracts, and AI routing and rollout are preserved.
+
+#### VFIX1 spacing and approved rendering
+
+The owner rejected the narrow initial workspace. The centered 1,152 px shell cap and 40 px shell padding constrained the workspace, and a separate **Back to dashboard** row increased top spacing. The localized Question Bank stylesheet and layout correction use fluid width, align the header, toolbar, table and pagination, and place **More filters** alongside the primary filters where space permits. Effective desktop padding is 28 px horizontally and 22 px at the top. The owner personally approved the corrected rendering. Navigating to Assignments and back verified that the overrides release and reapply without changing global WorkspaceShell defaults.
+
+The table compares the initial UI-T1 candidate with VFIX1. Utilization divides workspace width by the available main region.
+
+| Viewport | Main region | Workspace and utilization | Side gutters | Toolbar height | First question Y | Question width | Rows intersecting viewport |
+| --- | ---: | --- | --- | --- | --- | --- | --- |
+| 1920 × 1080 | 1,665 px | 1,152 → 1,609 px (69.2% → 96.6%) | ~257 → 28 px | 198 → 90 px | 516 → 346 px | 528 → 828 px | 9 → 10 |
+| 1600 × 900 | 1,345 px | 1,152 → 1,289 px (85.7% → 95.8%) | ~97 → 28 px | 198 → 90 px | 516 → 346 px | 528 → 658 px | 6 → 8 |
+| 1440 × 900 | 1,185 px | 1,105 → 1,129 px (93.2% → 95.3%) | 40 → 28 px | 198 → 110 px | 516 → 366 px | 505 → 573 px | 6 → 8 |
+
+The 64 px desktop header moved from 92 px to 22 px. Relative to the secured predecessor, the editor widened from 768 to 1,060 px, with a 1,058 px body and 643/347 px desktop columns. At 1280 × 520, scroll travel decreased from 519 to 147 px and the footer was reachable. At 360 × 560, the initial reconstruction reduced scroll travel from 579 to 369 px.
+
+#### IR1 finding, FIX1 correction, and IR2 clearance
+
+IR1 returned `NEEDS FIXES` for UI-T1-IR1-01 (P2). The predecessor treated intended-content matching as sufficient in three cases, announcing success and closing the editor after one PATCH. These were an uncertain PATCH followed by a matching GET one microsecond older, an uncertain PATCH followed by changed content at the same instant with a different timezone offset, and an HTTP 200 matching PATCH receipt with an older revision. IR1 reported no P1 or P3 finding.
+
+FIX1 applies one observed-revision policy to edit preflight, PATCH receipts, and exact recovery reads. It distinguishes the accepted revision and canonical saved aggregate, the captured intended edit, and the returned observation. It compares timezone-equivalent instants at backend microsecond precision and rejects older, invalid, or unsupported timestamps and equal-instant content contradictions, including answer-key changes. A compatible unchanged equal revision remains valid. A newer matching observation can confirm saved state. A newer differing observation keeps the local draft available for deliberate review and preserves the newer saved baseline, which blocks a subsequent older preflight. Incompatible observations keep the editor, intended draft, and **Check saved question** action available without false success or automatic replay.
+
+IR2 returned `READY FOR OWNER UI-T1 GIT CHECKPOINT AUTHORIZATION`. All three corrected Chrome replays used fictional item 710 with accepted revision `2026-12-02T08:00:00.000002Z`, older revision `2026-12-02T16:00:00.000001+08:00`, equivalent revision `2026-12-02T16:00:00.000002+08:00`, and compatible recovery `2026-12-02T08:00:00.000003Z`. Each issued a detail GET, preflight GET, one PATCH, and two recovery GETs. Incompatible observations held the draft and recovery. The later compatible read closed the editor and refreshed the list. An ordinary edit also saved with one PATCH. Separate controls verified repeated older observations, fractional padding, compatible equal revisions, differing newer content, and access-loss safeguards.
+
+#### Verification and evidence
+
+Initial UI-T1, VFIX1, and IR1 each reported 259 passing tests across the focused 15-suite selection. FIX1 and IR2 reported 269 across the corresponding selection. The fresh IR2 run had zero failures or skips and exit 0. The standalone suite moved from 19 cases in the secured predecessor to 31 in initial UI-T1 and 41 after FIX1. The ten added cases cover revision consistency. Separately, IR1 had nine passing controls and three P2 reproductions, FIX1 had six passing ownership and adjacent controls, and IR2 had ten supplemental passes across two scratch suites with six cases excluded by the filter. The isolated IR2 predecessor controls failed six intended assertions (exit 1), and all six passed on the corrected version (exit 0). These executions overlap and the targeted selection covers part of the frontend suite.
+
+The initial implementation ran 59 PostgreSQL tests across four existing suites for Teacher and owner access, idempotency, aggregate validation, hard deletion, compatible Draft insertion, save-to-bank, and independent copies. VFIX1, IR1, FIX1, and IR2 reused that result after matching all 246 backend inputs. IR2 passed TypeScript, targeted ESLint, staged and unstaged Git whitespace checks, and direct whitespace scans of both then-untracked candidate files.
+
+The initial local production-mode build was `Yezv9OvnVMjdJm45f96z-`, VFIX1/IR1 used `_q-sT5ralAoeBlLvDy_UT`, and FIX1 used `ezNVaE-uti98gTSA_sDMU`. IR2 reused the final build after matching 605 source inputs and 17 served JS/CSS assets by SHA-256. It used loopback fixtures and font mocks. All 15 viewport/theme measurements and 30 normal-state workspace/editor screenshots matched IR1. Coverage included light and dark at 1920 × 1080, 1600 × 900, 1440 × 900, 1366 × 768, 1280 × 720, 1024 × 650, and 360 × 560, plus light at 1280 × 520. No page-wide horizontal overflow was observed. The layout and stylesheet were unchanged during FIX1.
+
+Execution notes include an initial Windows Python launch failure followed by successful isolated backend execution, a frontend timeout during a concurrent build followed by a passing rerun, and browser focus and resize settling. IR1 restarted stopped previews from scratch builds. FIX1's initial browser recovery timeout passed on reruns. In IR2, queued fixture responses were isolated, the browser invocation was rerun with explicit preview URLs, and predecessor asset correspondence passed after using the archived compilation instead of the runtime-only directory. Git line-ending and Vite config-loader notices were warnings.
+
+Historical scratch evidence is under `%TEMP%\SkillTrack-UI-T1-20261211`, `%TEMP%\SkillTrack-UI-T1-VFIX1-20261211`, `%TEMP%\SkillTrack-UI-T1-IR1-20261211`, `%TEMP%\SkillTrack-UI-T1-FIX1-20261211`, and `%TEMP%\SkillTrack-UI-T1-IR2-20261211-recheck`. Final IR2 evidence includes `fix1-file-correspondence.csv`, `predecessor-browser.log`, `corrected-browser.log`, `suite-results.csv`, `supplemental.log`, `visual-sha256.csv`, `final-build-correspondence.log`, and `final-integrity.log`. The fictional preview at `http://127.0.0.1:3374/workspace/question-bank` was verified during IR2. This is a historical local preview reference.
+
+IR1 and IR2 each compared 857 paths and found zero review changes. FIX1 compared 857 paths and found only the two authorized changes. The separate security worktree stayed clean at `348cce15fc6061c811dddf28390b1b2ec7c17dd0`. These checks predate the clean post-commit UI-T1-DOCS baseline.
+
+#### Accepted limits and continuation
+
+The persistent bank remains individual and MCQ-only. Shared bank access, folders, bulk operations, standalone AI generation, live provenance or usage links, soft deletion, and restoration remain outside this checkpoint. The creation UUID lookup and generic 404 limits remain. Cross-session edit preflight is non-atomic. Unseen writes may occur between observations, a reread establishes state at observation time, and an already-dispatched mutation may finish after frontend abort. Draft and recovery state belong to the mounted editor, and departure protection depends on browser support. Physical devices, screen readers, specialized browser zoom, and production verification remain outstanding. See [remaining-interface roadmap](#141-current-phase-2-status-and-next-task).
 
 ---
 
@@ -5386,7 +5457,7 @@ The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. After the 
 
 #### Current state
 
-R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 
 The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), Create Assessment (R6), Edit Assessment Shell and Metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), AI Generation Integration (R7-E), Assignment Management (R8), Teacher Assessment Results (R9), Individual Result (R10-A), Shared Constructed-response Grading (R10-B), Teacher Review Queue (R10-C), and Evidence-first Teacher Recommendation Review (R11). Sections 12.58–12.74 preserve the checkpoint records.
 
@@ -5444,9 +5515,18 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Closed R10-C scope.** The desktop-first Teacher Review Queue remains secured at `933d039161f541509c67a2fac2d6c01dd1ffd62e` and formally closed by the owner’s handoff at `46e9caa73229268f0b56e2c2e668909dc1faa6ad`. [R10-C checkpoint](#1273-r10-c--teacher-review-queue-reconstruction)
 
-**Secured R11 scope.** R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+**Closed R11 scope.** R11 application `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` and owner handoff `c85e2154a7a8a23a35a164ecbdf5d09e7869a3e7` close the historical R1–R11 roadmap at **17 of 17 (100%)**. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
-Remaining Teacher dashboards and operational surfaces, the standalone Question Bank, and Parent Requests retain separate scope. Admin, Student, Parent, authentication, and shared interface states remain in the coverage inventory. The Complete Interface Coverage Gate, separate security remediation, specialized Gate D QA, and open functional decisions including Area 14 retain their existing status. The owner selects any broader continuation after the R11 documentation checkpoint.
+**Current priority.** The owner prioritized system-wide UI/UX completion after the post-R11 reassessment. The broader functional backlog remains deferred, including enrollment history and transfers, Student delivery enhancements, Question Bank expansion, explainable AI, scheduling and Recent Activity reconciliation, and architectural improvements. Final verification, deployment verification, and academic and capstone alignment remain outstanding. The separate reassessment backlog is a planning reference.
+
+**Remaining Teacher interfaces.** This is a separate program from R1–R11.
+
+1. **UI-T1 — Standalone Question Bank.** Application secured and independently cleared. Documentation closure awaits the owner checkpoint.
+2. **UI-T2 — Teacher Parent Requests list and detail.** Next proposed planning checkpoint after verified UI-T1 documentation closure and separate owner authorization.
+3. **UI-T3 — Teacher Dashboard.** Proposed subsequent checkpoint.
+4. **UI-T4 — Supporting Teacher interface reconciliation.** Proposed subsequent checkpoint.
+
+System-wide coverage also includes Student, Administrator, and Parent interfaces and shared navigation, authentication, notifications, forms, and dialogs. The Complete Interface Coverage Gate and specialized Gate D verification retain their separate requirements.
 
 #### Historical roadmap through Section 12.39
 
@@ -6606,6 +6686,8 @@ R10-C-IR2 passed 864 frontend tests across the complete 22-suite IR1 selection a
 
 R11-IR2 freshly passed 930 tests across the 26 applicable frontend suites and 11 separate supplemental controls. It independently matched the reviewed loopback build and reused the 173-test backend result after matching the backend inputs. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
 
+UI-T1-IR2 freshly passed 269 focused frontend tests across 15 suites, plus 10 separate supplemental controls. Static checks passed. IR2 matched the reviewed loopback build and reused the 59-test PostgreSQL result after checking all 246 backend inputs. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
+
 #### Frontend
 
 - Development server returned `GET / 200`
@@ -6960,7 +7042,7 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
-Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the secured R11 application and its pending documentation checkpoint.
+Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the secured UI-T1 application and its pending documentation checkpoint.
 
 ### 21.4 Documents still needed
 
@@ -6995,9 +7077,9 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-The latest verified source checkpoint on `main` is R11 at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e`. Before editing this handoff, HEAD, local `origin/main`, and GitHub `main` matched. The tracked tree and index were clean, and `.vscode/settings.json` was untracked. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction) Before editing, HEAD, local `origin/main`, and GitHub `main` matched. The tracked tree and index were clean, and `.vscode/settings.json` was untracked.
 
-For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope.
+For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope. Section 12.75 records the later standalone interface reconstruction.
 
 Before the current Timer milestone, the latest completed work was **backend production-readiness and the live Vercel/Render/Neon deployment** in Section 12.39, committed as `c70d2da12a2ae135f34748bbfa24afcc053fd739 chore: prepare backend for Render and Neon deployment`. That historical milestone remains the deployment record; see Section 12.39 for its architecture and QA evidence.
 
@@ -7145,7 +7227,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -7155,7 +7237,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review the R11 handoff for the owner-controlled documentation checkpoint. After the owner commits and pushes it, verify the checkpoint to close R11. Broader continuation requires a separate owner decision. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+Review the UI-T1 handoff for the owner-controlled documentation checkpoint. Formal UI-T1 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T2 — Teacher Parent Requests list and detail, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical next-task guidance before Section 12.40
 
@@ -7299,7 +7381,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.74, 14.1, 18, and 22. Sections 12.57–12.73 preserve provider policy and earlier checkpoints. Verify the owner’s R11 documentation checkpoint before recording formal closure. The historical prompt below retains its original assumptions.
+For a new session, begin with Sections 12.75, 14.1, 18, and 22. Sections 12.57–12.74 preserve provider policy and earlier checkpoints. Verify the owner’s UI-T1 documentation checkpoint before recording formal closure. Start UI-T2 planning only after separate owner authorization. The historical prompt below retains its original assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -7647,7 +7729,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-R11 is secured on `main` at `22c1c5e0418a439e4e83ec5f08681c6c97a2710e` after owner acceptance and independent clearance. The bounded Teacher roadmap is **16 of 17 formally closed (94.12%)**. It reaches **17 of 17 (100%)** after the owner commits, pushes, and verifies this handoff. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -7735,7 +7817,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review the R11 handoff for the owner-controlled documentation checkpoint. After the owner commits and pushes it, verify the checkpoint to close R11. Broader continuation requires a separate owner decision. The bounded Area 2 and Area 6 milestones remain recorded in Sections 12.51–12.56. [R11 checkpoint](#1274-r11--evidence-first-teacher-recommendation-review-reconstruction)
+Review the UI-T1 handoff for the owner-controlled documentation checkpoint. Formal UI-T1 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T2 — Teacher Parent Requests list and detail, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -7845,7 +7927,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Then review the R11 documentation diff for the owner-controlled checkpoint. Any later interface work requires separate owner authorization. Reopen the secured assessment-removal or assessment-deletion milestones only for a confirmed defect.
+Review the UI-T1 handoff for the owner-controlled documentation checkpoint. Formal UI-T1 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T2 — Teacher Parent Requests list and detail, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 ### Critical rules
 
