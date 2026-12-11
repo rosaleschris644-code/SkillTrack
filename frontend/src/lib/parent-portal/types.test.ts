@@ -9,6 +9,7 @@ import {
   parseParentReportRequestSummary,
   parseReportableSubmission,
   parseTeacherParentReportRequest,
+  parseTeacherParentReportRequestList,
   parseUserIdentity,
 } from "@/lib/parent-portal/types";
 
@@ -377,6 +378,23 @@ describe("parseTeacherParentReportRequest", () => {
     expect(
       parseTeacherParentReportRequest({ ...valid, parent: {} }),
     ).toBeNull();
+  });
+
+  it.each([
+    { status: "APPROVED" },
+    { status: "REJECTED", reviewed_at: "invalid" },
+    { reviewed_at: "2026-01-03T00:00:00Z" },
+    { id: Number.MAX_SAFE_INTEGER + 1 },
+    { assessment_id: 0 },
+    { submitted_at: "2026-02-30T00:00:00Z" },
+  ])("rejects incompatible Teacher payload fields %j", (override) => {
+    expect(parseTeacherParentReportRequest({ ...valid, ...override })).toBeNull();
+  });
+
+  it("accepts supported microseconds and timezone offsets and rejects duplicate request identities", () => {
+    const approved = { ...valid, status: "APPROVED", reviewed_at: "2026-01-03T08:00:00.123456+08:00" };
+    expect(parseTeacherParentReportRequest(approved)).toEqual(approved);
+    expect(parseTeacherParentReportRequestList([valid, approved])).toBeNull();
   });
 });
 

@@ -1,0 +1,15 @@
+/* Teacher Parent Requests fills the shell's main region. Other routes keep the default frame. */
+:global([data-workspace-content]):has(> .workspace) {
+  max-width: none;
+  margin-inline: 0;
+}
+
+:global(main):has(> :global([data-workspace-content]) > .workspace) {
+  padding-block-start: 1.375rem;
+}
+
+@media (min-width: 64rem) {
+  :global(main):has(> :global([data-workspace-content]) > .workspace) {
+    padding-inline: 1.75rem;
+  }
+}

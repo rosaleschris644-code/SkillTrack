@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mockLoadRequests = vi.fn();
+const mockAuth = vi.hoisted(() => ({ user: { id: 7, role: 'TEACHER' } }));
+vi.mock('@/components/auth/use-auth', () => ({ useAuth: () => mockAuth }));
 
 vi.mock("@/lib/parent-portal/client", () => ({
   loadTeacherParentReportRequests: (...args: unknown[]) =>
@@ -51,6 +53,7 @@ function requestOrder(): number[] {
 }
 
 beforeEach(() => {
+  mockAuth.user.id = 7;
   mockLoadRequests.mockReset();
 });
 
@@ -63,16 +66,15 @@ describe("TeacherParentRequestsListPage", () => {
     const heading = screen.getByRole("heading", {
       name: "Parent report requests",
     });
-    expect(heading.closest("section")).toHaveClass("border-b", "py-5");
+    expect(heading.closest("header")).toHaveClass("border-b", "pb-4");
     expect(
       screen.getByText(
-        "Review parent requests for read-only access to submitted learner results.",
+        "Review requests for read-only access to submitted learner results.",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Back to dashboard" }),
     ).toHaveAttribute("href", "/workspace");
-    expect(screen.queryByText("Parent requests")).not.toBeInTheDocument();
     expect(screen.getByText("Loading parent requests.")).toBeInTheDocument();
   });
 
@@ -165,7 +167,7 @@ describe("TeacherParentRequestsListPage", () => {
       expect(within(row).getAllByRole("link")).toHaveLength(1);
       expect(row.closest("a")).toBeNull();
     }
-    expect(screen.queryByRole("button", { name: /^approve|^reject/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(approve|reject) request/i })).not.toBeInTheDocument();
     expect(requestOrder()).toEqual([42, 41, 43]);
   });
 
@@ -193,20 +195,20 @@ describe("TeacherParentRequestsListPage", () => {
     const headers = within(table).getAllByRole("columnheader");
     expect(headers).toHaveLength(6);
     expect(headers[4]).toHaveAttribute("aria-sort", "descending");
-    const assessmentSort = within(headers[0]).getByRole("button", { name: "Assessment" });
+    const assessmentSort = within(headers[2]).getByRole("button", { name: "Assessment" });
     // Wide-mode header controls must not create invisible mobile tab stops.
     for (const button of within(table).getAllByRole("button")) {
-      expect(button).toHaveClass("hidden", "@min-[64rem]:inline-flex");
+      expect(button).toHaveClass("hidden", "@min-[56rem]:inline-flex");
     }
     expect(screen.getByLabelText("Sort requests")).toBeEnabled();
     assessmentSort.focus();
     await user.keyboard("{Enter}");
     expect(assessmentSort).toHaveFocus();
-    expect(headers[0]).toHaveAttribute("aria-sort", "ascending");
+    expect(headers[2]).toHaveAttribute("aria-sort", "ascending");
     expect(headers[4]).toHaveAttribute("aria-sort", "none");
     expect(requestOrder()).toEqual([43, 42, 41]);
     await user.keyboard(" ");
-    expect(headers[0]).toHaveAttribute("aria-sort", "descending");
+    expect(headers[2]).toHaveAttribute("aria-sort", "descending");
     expect(requestOrder()).toEqual([41, 42, 43]);
     expect(screen.getByLabelText("Sort requests")).toHaveValue("assessment:desc");
   });
@@ -218,17 +220,17 @@ describe("TeacherParentRequestsListPage", () => {
     await screen.findByRole("table");
     await user.type(screen.getByLabelText("Search requests"), " zOe ");
     expect(requestOrder()).toEqual([42, 41]);
-    await user.selectOptions(screen.getByLabelText("Status filter"), "PENDING");
+    await user.click(screen.getByRole("button", { name: "Pending 1" }));
     await user.selectOptions(screen.getByLabelText("Sort requests"), "assessment:asc");
     expect(requestOrder()).toEqual([41]);
-    await user.selectOptions(screen.getByLabelText("Status filter"), "APPROVED");
+    await user.click(screen.getByRole("button", { name: "Approved 1" }));
     expect(screen.getByText("No requests match your search or filter.")).toBeInTheDocument();
     expect(screen.queryByText(/No parents have requested/)).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("0 of 3 requests shown");
     await user.click(screen.getByRole("button", { name: "Reset controls" }));
     expect(requestOrder()).toEqual([42, 41, 43]);
     expect(screen.getByLabelText("Search requests")).toHaveValue("");
-    expect(screen.getByLabelText("Status filter")).toHaveValue("ALL");
+    expect(screen.getByRole("button", { name: "All requests 3" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Sort requests")).toHaveValue("created_at:desc");
     expect(mockLoadRequests).toHaveBeenCalledTimes(1);
   });
@@ -273,9 +275,9 @@ describe("TeacherParentRequestsListPage", () => {
     render(<TeacherParentRequestsListPage />);
     const table = await screen.findByRole("table");
     expect(table.parentElement).toHaveClass("@container");
-    expect(table).toHaveClass("block", "@min-[64rem]:table");
+    expect(table).toHaveClass("block", "@min-[56rem]:table");
     const row = screen.getByText(title).closest("tr")!;
-    expect(row).toHaveClass("grid", "@min-[64rem]:table-row");
+    expect(row).toHaveClass("grid", "@min-[56rem]:table-row");
     expect(screen.getByText(title)).toHaveClass("[overflow-wrap:anywhere]");
     expect(screen.getByText(`${name} Parent`)).toHaveClass("[overflow-wrap:anywhere]");
     expect(row.querySelector("time")).toHaveAttribute("datetime", REQUEST.created_at);
@@ -286,7 +288,7 @@ describe("TeacherParentRequestsListPage", () => {
     render(<TeacherParentRequestsListPage />);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Search requests")).not.toBeInTheDocument();
+    expect(screen.queryByText("0 of 0 requests shown")).not.toBeInTheDocument();
   });
 
   it("aborts on unmount and safely ignores a late resolution", async () => {
@@ -298,5 +300,79 @@ describe("TeacherParentRequestsListPage", () => {
     expect(signal.aborted).toBe(true);
     resolve({ ok: true, status: 200, data: [REQUEST] });
     await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
+  });
+
+  it("shows loaded status counts while local search narrows the displayed rows", async () => {
+    mockLoadRequests.mockResolvedValue({ ok: true, status: 200, data: REQUESTS });
+    const user = userEvent.setup();
+    render(<TeacherParentRequestsListPage />);
+    const all = await screen.findByRole("button", { name: "All requests 3" });
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    const pending = screen.getByRole("button", { name: "Pending 1" });
+    await user.click(pending);
+    expect(pending).toHaveAttribute("aria-pressed", "true");
+    expect(requestOrder()).toEqual([41]);
+    await user.type(screen.getByLabelText("Search requests"), "no results");
+    expect(screen.getByRole("status")).toHaveTextContent("0 of 3 requests shown");
+    expect(screen.getByRole("button", { name: "Approved 1" })).toBeVisible();
+    expect(mockLoadRequests).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { data: [REQUEST, REQUEST] },
+    { data: [{ ...REQUEST, submission_id: Number.MAX_SAFE_INTEGER + 1 }] },
+  ])(
+    "withholds a contradictory or malformed list", async ({ data }) => {
+      mockLoadRequests.mockResolvedValue({ ok: true, status: 200, data });
+      render(<TeacherParentRequestsListPage />);
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(screen.queryByText("0 of 0 requests shown")).not.toBeInTheDocument();
+    },
+  );
+
+  it("retains local controls during refresh and ignores an older success after current denial", async () => {
+    let resolveOld!: (value: unknown) => void;
+    mockLoadRequests.mockResolvedValueOnce({ ok: true, status: 200, data: REQUESTS })
+      .mockReturnValueOnce(new Promise((done) => { resolveOld = done; }))
+      .mockResolvedValueOnce({ ok: false, status: 403 });
+    const user = userEvent.setup();
+    render(<TeacherParentRequestsListPage />);
+    await screen.findByRole("table");
+    await user.type(screen.getByLabelText("Search requests"), "Zoe");
+    await user.click(screen.getByRole("button", { name: "Pending 1" }));
+    await user.selectOptions(screen.getByLabelText("Sort requests"), "assessment:asc");
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading parent requests.");
+    expect(screen.getByLabelText("Search requests")).toHaveValue("Zoe");
+    expect(screen.getByLabelText("Sort requests")).toHaveValue("assessment:asc");
+    expect(screen.getByRole("button", { name: "Pending" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Pending 1" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/only to teachers/);
+    await act(async () => resolveOld({ ok: true, status: 200, data: REQUESTS }));
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByText("0 of 0 requests shown")).not.toBeInTheDocument();
+  });
+
+  it("keeps both obsolete success and obsolete denial outside an A to B to A list", async () => {
+    let resolveA!: (value: unknown) => void;
+    let resolveB!: (value: unknown) => void;
+    mockLoadRequests.mockReturnValueOnce(new Promise((done) => { resolveA = done; }))
+      .mockReturnValueOnce(new Promise((done) => { resolveB = done; }))
+      .mockResolvedValueOnce({ ok: true, status: 200, data: [{ ...REQUEST, assessment_title: "Current Teacher A" }] });
+    const view = render(<TeacherParentRequestsListPage />);
+    mockAuth.user.id = 8;
+    view.rerender(<TeacherParentRequestsListPage />);
+    mockAuth.user.id = 7;
+    view.rerender(<TeacherParentRequestsListPage />);
+    expect(await screen.findByText("Current Teacher A")).toBeVisible();
+    await act(async () => {
+      resolveA({ ok: true, status: 200, data: REQUESTS });
+      resolveB({ ok: false, status: 403 });
+    });
+    expect(screen.queryByText("Zebra")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Current Teacher A")).toBeVisible();
   });
 });

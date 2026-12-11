@@ -2,18 +2,20 @@
 
 import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
-import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { useAuth } from "@/components/auth/use-auth";
+import styles from "./teacher-parent-requests.module.css";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { loadTeacherParentReportRequests } from "@/lib/parent-portal/client";
-import type {
-  ParentReportRequestStatus,
-  TeacherParentReportRequest,
-  UserIdentity,
+import {
+  parseTeacherParentReportRequestList, teacherRequestInstant,
+  type ParentReportRequestStatus,
+  type TeacherParentReportRequest,
+  type UserIdentity,
 } from "@/lib/parent-portal/types";
 
 function identityDisplayName(identity: UserIdentity): string {
@@ -26,7 +28,7 @@ function identityDisplayName(identity: UserIdentity): string {
 function describeError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
-    return "Parent requests are available only to teachers and administrators.";
+    return "Parent requests are available only to teachers reviewing their own assessments.";
   }
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
@@ -48,7 +50,7 @@ const STATUS_STYLES: Record<ParentReportRequestStatus, string> = {
 
 type Phase =
   | { kind: "loading" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; message: string; denied: boolean }
   | { kind: "loaded"; requests: TeacherParentReportRequest[] };
 
 type SortField = "assessment" | "parent" | "student" | "status" | "created_at";
@@ -66,19 +68,14 @@ const SORT_OPTIONS: { value: SortValue; label: string }[] = [
   { value: "status:desc", label: "Status: Z–A" },
 ];
 const COLUMNS: { field: SortField; label: string; width: string }[] = [
-  { field: "assessment", label: "Assessment", width: "w-[24%]" },
-  { field: "parent", label: "Parent", width: "w-[17%]" },
   { field: "student", label: "Learner", width: "w-[17%]" },
+  { field: "parent", label: "Parent", width: "w-[17%]" },
+  { field: "assessment", label: "Assessment", width: "w-[24%]" },
   { field: "status", label: "Status", width: "w-[12%]" },
   { field: "created_at", label: "Request Date", width: "w-[15%]" },
 ];
-const CELL_CLASS = "block min-w-0 break-words align-top [overflow-wrap:anywhere] @min-[64rem]:table-cell @min-[64rem]:px-4 @min-[64rem]:py-4";
-const MOBILE_LABEL_CLASS = "mb-1 block text-xs font-semibold text-muted-foreground @min-[64rem]:hidden";
-
-function requestTimestamp(value: string): number {
-  const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) ? timestamp : 0;
-}
+const CELL_CLASS = "block min-w-0 break-words align-top [overflow-wrap:anywhere] @min-[56rem]:table-cell @min-[56rem]:px-4 @min-[56rem]:py-3";
+const MOBILE_LABEL_CLASS = "mb-1 block text-xs font-semibold text-muted-foreground @min-[56rem]:hidden";
 
 function formatRequestDate(value: string): string {
   const date = new Date(value);
@@ -88,7 +85,11 @@ function formatRequestDate(value: string): string {
 }
 
 function compareRequests(a: TeacherParentReportRequest, b: TeacherParentReportRequest, field: SortField): number {
-  if (field === "created_at") return requestTimestamp(a.created_at) - requestTimestamp(b.created_at);
+  if (field === "created_at") {
+    const left = teacherRequestInstant(a.created_at);
+    const right = teacherRequestInstant(b.created_at);
+    return left === null || right === null || left === right ? 0 : left < right ? -1 : 1;
+  }
   const value = (item: TeacherParentReportRequest) => field === "assessment"
     ? item.assessment_title
     : field === "status" ? STATUS_LABEL[item.status] : identityDisplayName(item[field]);
@@ -96,8 +97,14 @@ function compareRequests(a: TeacherParentReportRequest, b: TeacherParentReportRe
 }
 
 export function TeacherParentRequestsListPage() {
+  const { user } = useAuth();
+  return <RequestInbox key={`${user?.id}:${user?.role}`} />;
+}
+
+function RequestInbox() {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
-  const [reloadKey, setReloadKey] = useState(0);
+  const activeRead = useRef<AbortController | null>(null);
+  const unavailableHeading = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | ParentReportRequestStatus>("ALL");
   const [sort, setSort] = useState<SortValue>("created_at:desc");
@@ -118,34 +125,42 @@ export function TeacherParentRequestsListPage() {
     setSearch(""); setStatusFilter("ALL"); setSort("created_at:desc");
   }
 
-  // Render-time reset (React's documented pattern for adjusting state from a
-  // changed prop/key) rather than an unconditional setState in the effect
-  // body, which would trigger a cascading render on every reloadKey change.
-  const [committedReloadKey, setCommittedReloadKey] = useState(reloadKey);
-  if (committedReloadKey !== reloadKey) {
-    setCommittedReloadKey(reloadKey);
+
+  const refresh = useCallback(() => {
+    activeRead.current?.abort();
+    const request = new AbortController();
+    activeRead.current = request;
+    void loadTeacherParentReportRequests(request.signal).then((result) => {
+      if (activeRead.current !== request || request.signal.aborted) return;
+      const data = result.ok && result.status === 200 ? parseTeacherParentReportRequestList(result.data) : null;
+      const denied = result.status === 401 || result.status === 403;
+      setPhase(data ? { kind: "loaded", requests: data }
+        : { kind: "error", message: describeError(result.ok ? 502 : result.status), denied });
+    }).catch(() => {
+      if (activeRead.current === request && !request.signal.aborted) {
+        setPhase({ kind: "error", message: describeError(0), denied: false });
+      }
+    });
+  }, []);
+
+  function reload() {
     setPhase({ kind: "loading" });
+    refresh();
   }
 
-  useEffect(() => {
-    const controller = new AbortController();
+  useLayoutEffect(() => {
+    refresh();
+    return () => activeRead.current?.abort();
+  }, [refresh]);
 
-    void loadTeacherParentReportRequests(controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setPhase(
-          result.ok
-            ? { kind: "loaded", requests: result.data }
-            : { kind: "error", message: describeError(result.status) },
-        );
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setPhase({ kind: "error", message: describeError(0) });
-      });
+  useLayoutEffect(() => {
+    if (phase.kind === "error" && phase.denied && document.activeElement === document.body) {
+      unavailableHeading.current?.focus();
+    }
+  }, [phase]);
 
-    return () => controller.abort();
-  }, [reloadKey]);
+  const counts = phase.kind === "loaded" ? { ALL: requests.length, PENDING: 0, APPROVED: 0, REJECTED: 0 } : null;
+  if (counts) for (const request of requests) counts[request.status]++;
 
   let content: React.ReactNode;
   if (phase.kind === "loading") {
@@ -172,7 +187,7 @@ export function TeacherParentRequestsListPage() {
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
           <div>
-            <h2 className="font-semibold">Parent requests unavailable</h2>
+            <h2 ref={unavailableHeading} tabIndex={-1} className="font-semibold">Parent requests unavailable</h2>
             <p className="mt-1 text-sm leading-6">{phase.message}</p>
           </div>
         </div>
@@ -180,7 +195,7 @@ export function TeacherParentRequestsListPage() {
           type="button"
           variant="outline"
           size="lg"
-          onClick={() => setReloadKey((value) => value + 1)}
+          onClick={reload}
           className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
         >
           <RotateCw aria-hidden="true" className="size-4" />
@@ -207,15 +222,15 @@ export function TeacherParentRequestsListPage() {
   } else {
     content = (
       <div className="@container min-w-0 rounded-xl border border-border bg-card">
-        <table role="table" className="block w-full text-left text-sm @min-[64rem]:table @min-[64rem]:table-fixed">
+        <table role="table" className="block w-full text-left text-sm @min-[56rem]:table @min-[56rem]:table-fixed">
           <caption className="sr-only">Parent report requests</caption>
-          <thead role="rowgroup" className="sr-only @min-[64rem]:not-sr-only @min-[64rem]:table-header-group">
+          <thead role="rowgroup" className="sr-only @min-[56rem]:not-sr-only @min-[56rem]:table-header-group">
             <tr role="row" className="border-b border-border bg-muted/50">
               {COLUMNS.map(({ field, label, width }) => (
                 <th key={field} role="columnheader" scope="col" className={`${width} px-4 py-3 align-top`}
                   aria-sort={sortField === field ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}>
-                  <span className="@min-[64rem]:hidden">{label}</span>
-                  <button type="button" className="hidden min-h-10 max-w-full items-center gap-1 rounded-md text-left text-xs font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-600 @min-[64rem]:inline-flex dark:focus-visible:ring-sky-400"
+                  <span className="@min-[56rem]:hidden">{label}</span>
+                  <button type="button" className="hidden min-h-10 max-w-full items-center gap-1 rounded-md text-left text-xs font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-600 @min-[56rem]:inline-flex dark:focus-visible:ring-sky-400"
                     onClick={() => setSort(`${field}:${sortField === field && sortDirection === "asc" ? "desc" : "asc"}`)}>
                     {label}<span aria-hidden="true">{sortField === field ? (sortDirection === "asc" ? "↑" : "↓") : "↕"}</span>
                   </button>
@@ -224,17 +239,17 @@ export function TeacherParentRequestsListPage() {
               <th role="columnheader" scope="col" className="w-[15%] px-4 py-3 align-middle text-xs font-semibold">Actions</th>
             </tr>
           </thead>
-          <tbody role="rowgroup" className="block @min-[64rem]:table-row-group">
+          <tbody role="rowgroup" className="block @min-[56rem]:table-row-group">
             {visibleRequests.map((item) => (
-              <tr key={item.id} role="row" className="grid min-w-0 gap-3 border-b border-border p-4 last:border-b-0 @min-[64rem]:table-row @min-[64rem]:p-0">
-                <td role="cell" className={`${CELL_CLASS} font-semibold`}>
-                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Assessment</span>{item.assessment_title}
+              <tr key={item.id} role="row" className="grid min-w-0 gap-3 border-b border-border p-4 last:border-b-0 @min-[56rem]:table-row @min-[56rem]:p-0">
+                <td role="cell" className={CELL_CLASS}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Learner</span>{identityDisplayName(item.student)}
                 </td>
                 <td role="cell" className={CELL_CLASS}>
                   <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Parent</span>{identityDisplayName(item.parent)}
                 </td>
-                <td role="cell" className={CELL_CLASS}>
-                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Learner</span>{identityDisplayName(item.student)}
+                <td role="cell" className={`${CELL_CLASS} font-semibold`}>
+                  <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Assessment</span>{item.assessment_title}
                 </td>
                 <td role="cell" className={CELL_CLASS}>
                   <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Status</span>
@@ -261,40 +276,47 @@ export function TeacherParentRequestsListPage() {
   }
 
   return (
-    <AssessmentPageShell
-      eyebrow="Parent requests"
-      title="Parent report requests"
-      description="Review parent requests for read-only access to submitted learner results."
-      backHref="/workspace"
-      backLabel="Back to dashboard"
-      compactHeader
-    >
-      {phase.kind === "loaded" && phase.requests.length > 0 ? (
-        <div className="mb-4 rounded-xl border border-border bg-card p-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
-            <div className="min-w-0 flex-1 sm:min-w-56">
-              <Label htmlFor="parent-requests-search">Search requests</Label>
-              <Input id="parent-requests-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Assessment, Parent or Learner" className="mt-2 min-h-11" />
-            </div>
-            <div className="min-w-0 sm:min-w-36">
-              <Label htmlFor="parent-requests-status">Status filter</Label>
-              <Select id="parent-requests-status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="mt-2 h-11">
-                <option value="ALL">All statuses</option>
-                <option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option>
-              </Select>
-            </div>
-            <div className="min-w-0 sm:min-w-56">
-              <Label htmlFor="parent-requests-sort">Sort requests</Label>
-              <Select id="parent-requests-sort" value={sort} onChange={(event) => setSort(event.target.value as SortValue)} className="mt-2 h-11">
-                {SORT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </Select>
-            </div>
-            {controlsChanged ? <Button type="button" variant="outline" onClick={resetControls} className="min-h-11">Reset controls</Button> : null}
-          </div>
-          <p role="status" aria-live="polite" className="mt-3 text-sm text-muted-foreground">{visibleRequests.length} of {phase.requests.length} requests shown · {SORT_OPTIONS.find((option) => option.value === sort)?.label}</p>
+    <section className={[styles.workspace, "grid min-w-0 gap-5"].join(" ")}>
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
+        <div className="min-w-0">
+          <Link href="/workspace" className="text-sm font-medium text-primary underline-offset-4 hover:underline">Back to dashboard</Link>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Parent report requests</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Review requests for read-only access to submitted learner results.</p>
         </div>
-      ) : null}
+        <Button type="button" variant="outline" onClick={reload}>
+          <RotateCw aria-hidden="true" /> Refresh
+        </Button>
+      </header>
+      <div data-request-toolbar className="grid min-w-0 gap-3">
+        <div data-request-statuses role="group" aria-label="Request status" className="flex flex-wrap gap-2">
+          {(["ALL", "PENDING", "APPROVED", "REJECTED"] as const).map((status) => {
+            const label = status === "ALL" ? "All requests" : STATUS_LABEL[status];
+            return (
+              <Button key={status} type="button" size="sm" variant={statusFilter === status ? "default" : "outline"}
+                aria-label={counts ? label + " " + counts[status] : label}
+                aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}>
+                {label}
+                {counts && <span aria-hidden="true" className="rounded-full border border-current/25 px-1.5 tabular-nums">{counts[status]}</span>}
+              </Button>
+            );
+          })}
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="min-w-0 flex-1">
+            <Label htmlFor="parent-requests-search">Search requests</Label>
+            <Input id="parent-requests-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Assessment, Parent or Learner" className="mt-1" />
+          </div>
+          <div className="min-w-0 sm:min-w-56">
+            <Label htmlFor="parent-requests-sort">Sort requests</Label>
+            <Select id="parent-requests-sort" value={sort} onChange={(event) => setSort(event.target.value as SortValue)} className="mt-1">
+              {SORT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          </div>
+          {controlsChanged && <Button type="button" variant="outline" onClick={resetControls}>Reset controls</Button>}
+        </div>
+        {counts && <p role="status" className="text-sm text-muted-foreground">{visibleRequests.length} of {counts.ALL} requests shown</p>}
+      </div>
       {content}
-    </AssessmentPageShell>
+    </section>
   );
 }

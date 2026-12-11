@@ -505,6 +505,17 @@ export interface TeacherParentReportRequest {
   reviewed_at: string | null;
 }
 
+// Compare the backend's timezone-aware timestamps without losing microseconds.
+export function teacherRequestInstant(value: string): bigint | null {
+  const parts = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!parts || parts[1].startsWith("0000")) return null;
+  const wallTime = Date.parse(parts[1] + "Z");
+  const instant = Date.parse(parts[1] + parts[3]);
+  if (!Number.isFinite(wallTime) || !Number.isFinite(instant) ||
+      new Date(wallTime).toISOString().slice(0, 19) !== parts[1]) return null;
+  return BigInt(instant) * BigInt(1000) + BigInt((parts[2] ?? "").padEnd(6, "0"));
+}
+
 export function parseTeacherParentReportRequest(
   value: unknown,
 ): TeacherParentReportRequest | null {
@@ -527,21 +538,22 @@ export function parseTeacherParentReportRequest(
   const parsedParent = parseUserIdentity(parent);
   const parsedStudent = parseUserIdentity(student);
   if (
-    !isIntegerAtLeast(id, 1) ||
+    !isIntegerAtLeast(id, 1) || !Number.isSafeInteger(id) ||
     !isParentReportRequestStatus(status) ||
-    !parsedParent ||
-    !parsedStudent ||
-    !isIntegerAtLeast(submission_id, 1) ||
-    !isIntegerAtLeast(assessment_id, 1) ||
+    !parsedParent || !Number.isSafeInteger(parsedParent.id) ||
+    !parsedStudent || !Number.isSafeInteger(parsedStudent.id) ||
+    !isIntegerAtLeast(submission_id, 1) || !Number.isSafeInteger(submission_id) ||
+    !isIntegerAtLeast(assessment_id, 1) || !Number.isSafeInteger(assessment_id) ||
     !isNonEmptyString(assessment_title) ||
-    !isNonEmptyString(submitted_at) ||
-    !isNonEmptyString(created_at)
+    !isNonEmptyString(submitted_at) || teacherRequestInstant(submitted_at) === null ||
+    !isNonEmptyString(created_at) || teacherRequestInstant(created_at) === null
   ) {
     return null;
   }
-  if (reviewed_at !== null && !isNonEmptyString(reviewed_at)) {
+  if (reviewed_at !== null && (!isNonEmptyString(reviewed_at) || teacherRequestInstant(reviewed_at) === null)) {
     return null;
   }
+  if ((status === "PENDING") !== (reviewed_at === null)) return null;
 
   return {
     id,
@@ -560,7 +572,8 @@ export function parseTeacherParentReportRequest(
 export function parseTeacherParentReportRequestList(
   value: unknown,
 ): TeacherParentReportRequest[] | null {
-  return parseArray(value, parseTeacherParentReportRequest);
+  const requests = parseArray(value, parseTeacherParentReportRequest);
+  return requests && new Set(requests.map(({ id }) => id)).size === requests.length ? requests : null;
 }
 
 export interface ParentPortalApiError {
