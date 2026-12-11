@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint.** UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
+**Current verified source checkpoint.** UI-T2 is secured on `main` at `ddfa7c69d47527bb90877bd33693c8d7079ef2de` after owner visual acceptance and IR2 clearance. UI-T1 is formally closed, and the historical R1–R11 program remains **17 of 17 (100%)**. The separate UI-T2 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -2243,8 +2243,8 @@ GET /workspace/assessments/assign/<assessmentId>/results/<assignmentId>?submissi
 GET /workspace/question-bank                    -> Teacher-only, owner-scoped standalone MCQ Question Bank (Section 12.75)
 GET /workspace/reports                          -> Parent's report request list: verified linked children, reportable submissions, and request status (Parent Report Request Workflow v1, Section 12.34)
 GET /workspace/reports/<requestId>               -> Parent's request detail; only an APPROVED request renders the bounded report
-GET /workspace/parent-requests                   -> Teacher/admin's owner-scoped Parent report request list (Section 12.34)
-GET /workspace/parent-requests/<requestId>        -> Teacher/admin's request detail with Approve/Reject actions while PENDING
+GET /workspace/parent-requests                   -> Teacher-only, owner-scoped Parent report request inbox (Sections 12.34 and 12.76)
+GET /workspace/parent-requests/<requestId>        -> Teacher-only request detail with explicit decision confirmation and read-only recovery (Section 12.76)
 GET /workspace/users                            -> Admin User Management v1: list, search, role/status filter, create TEACHER/STUDENT/PARENT, activate/deactivate (Section 12.36)
 ```
 
@@ -2305,7 +2305,7 @@ Backend protection is implemented through:
 The reusable workspace navigation is implemented. Beyond the always-present `Workspace` item, current functional navigation per role (`frontend/src/components/workspace/workspace-shell.tsx`) is:
 
 - **ADMIN:** Workspace, Users, Curriculum (Section 12.36; no longer includes Assessments)
-- **TEACHER:** Workspace, Assessments, Parent requests (Section 12.34; the normal, sole frontend assessment-authoring role as of Section 12.36)
+- **TEACHER:** Workspace, Assessments, Parent requests (Section 12.76 for the reconstructed inbox and detail)
 - **STUDENT:** Workspace, Assigned assessments
 - **PARENT:** Workspace, Reports (Section 12.34)
 
@@ -2379,7 +2379,7 @@ No final hex codes were confirmed. Do not invent permanent colour values without
 
 ### 11.3 Layout
 
-For operational pages, the owner prefers fluid desktop width, about 24–32 CSS px horizontal padding, 20–24 CSS px top padding, and 16–24 CSS px between sections. Align the header, toolbar, content, and pagination. Inspect ancestor container geometry before adjusting child layouts and avoid unnecessary centered caps. Verify at 1920 × 1080 and 1600 × 900 with full-window evidence including sidebar and top bar. Reading surfaces, authentication forms, and specialized dialogs may use justified width constraints. Apply these defaults within the approved surface and retain Ocean Blue Serenity and the established SkillTrack design language. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
+For operational pages, the owner prefers fluid desktop width, about 24–32 CSS px horizontal padding, 20–24 CSS px top padding, and 16–24 CSS px between sections. Align the header, toolbar, content, and pagination. Inspect ancestor container geometry before adjusting child layouts and avoid unnecessary centered caps. Verify at 1920 × 1080 and 1600 × 900 with full-window evidence including sidebar and top bar. Reading surfaces, authentication forms, and specialized dialogs may use justified width constraints. Apply these defaults within the approved surface and retain Ocean Blue Serenity and the established SkillTrack design language. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction) UI-T2 applied these defaults on both Parent Requests routes using 28 px desktop gutters and 22 px top padding. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
 
 Planned:
 
@@ -5385,7 +5385,7 @@ At the R11 application checkpoint, **16 of 17** had formally closed. The owner�
 
 ### 12.75 UI-T1 — Teacher Standalone Question Bank Reconstruction
 
-**Secured application.** The owner approved the rendered VFIX1 workspace, then committed and pushed `e0f7ce637408b7cd00bf09024434bc1d1a996878` (`feat(frontend): reconstruct Teacher standalone Question Bank workspace`) after IR2 clearance. Its parent is the R11 documentation checkpoint `c85e2154a7a8a23a35a164ecbdf5d09e7869a3e7` (`docs: record R11 Teacher recommendation review completion and handoff`). Local HEAD, local `origin/main`, and GitHub `main` matched the application commit at the start of UI-T1-DOCS. The tracked tree and index were clean, and `.vscode/settings.json` was untracked. Formal UI-T1 closure awaits the owner's separate handoff commit, push, and verification.
+**Secured application.** The owner approved the rendered VFIX1 workspace, then committed and pushed `e0f7ce637408b7cd00bf09024434bc1d1a996878` (`feat(frontend): reconstruct Teacher standalone Question Bank workspace`) after IR2 clearance. Its parent is the R11 documentation checkpoint `c85e2154a7a8a23a35a164ecbdf5d09e7869a3e7` (`docs: record R11 Teacher recommendation review completion and handoff`). Local HEAD, local `origin/main`, and GitHub `main` matched the application commit at the start of UI-T1-DOCS. The tracked tree and index were clean, and `.vscode/settings.json` was untracked. The owner later committed, pushed, and verified `edb326e53637cf4599671dc139237e22aeb34c28`, formally closing UI-T1.
 
 | Secured path under `frontend/src/` | Added | Removed |
 | --- | ---: | ---: |
@@ -5451,13 +5451,93 @@ The persistent bank remains individual and MCQ-only. Shared bank access, folders
 
 ---
 
+### 12.76 UI-T2 — Teacher Parent Requests Reconstruction
+
+**Secured application.** The owner approved the rendered inbox and decision workspace, then committed and pushed `ddfa7c69d47527bb90877bd33693c8d7079ef2de` (`feat(frontend): reconstruct Teacher Parent Requests workspace`) after UI-T2-IR2 clearance. Its parent is the UI-T1 handoff `edb326e53637cf4599671dc139237e22aeb34c28` (`docs: record UI-T1 Teacher Question Bank completion and handoff`), following UI-T1 application `e0f7ce637408b7cd00bf09024434bc1d1a996878`. At the start of UI-T2-DOCS, local HEAD, local `origin/main`, and GitHub `main` matched the application commit. The seven application files matched the IR2 snapshot by SHA-256. The tracked tree and index were clean, and `.vscode/settings.json` was untracked. Formal UI-T2 closure follows the owner's separate documentation commit, push, and verification.
+
+| Secured path under `frontend/src/` | Added | Removed |
+| --- | ---: | ---: |
+| `components/parent-portal/teacher-parent-request-detail-page.tsx` | 309 | 257 |
+| `components/parent-portal/teacher-parent-request-detail-page.test.tsx` | 387 | 186 |
+| `components/parent-portal/teacher-parent-requests-list-page.tsx` | 108 | 86 |
+| `components/parent-portal/teacher-parent-requests-list-page.test.tsx` | 91 | 15 |
+| `components/parent-portal/teacher-parent-requests.module.css` (new) | 15 | 0 |
+| `lib/parent-portal/types.ts` | 22 | 9 |
+| `lib/parent-portal/types.test.ts` | 18 | 0 |
+| **Total** | **950** | **553** |
+
+Before staging, six tracked files accounted for +935/−553 and the new stylesheet for +15/−0. The initial and pre-FIX1 candidate measured seven files, +793/−564. FIX1 alone changed the detail page (+7/−5) and its tests (+166/−0), for +173/−5. The other five paths matched IR1 byte for byte. The comparisons use different baselines and overlap.
+
+#### Inbox, detail, and authorization
+
+UI-T2-A reconstructs the existing `/workspace/parent-requests` inbox. The full-width heading and read-only Refresh sit above All, Pending, Approved, and Rejected status controls, local search and sort, a separate visible-result count, and a semantic responsive table with explicit Review and View actions. Status counts use the full accepted owned array. Search combines with status locally and matches assessment and participant identities, including usernames. All five sort fields support both directions through keyboard-accessible controls. The default remains All, newest first. Dates sort by timestamp instant with deterministic request-ID tie-breaking, and names fall back to usernames. Loading, temporary failure, denial, no owned requests, and no matches remain distinct. Refresh preserves the local controls, and the actor-keyed inbox rejects stale reads, including A → B → A.
+
+UI-T2-B reconstructs the existing detail at `/workspace/parent-requests/[requestId]`. Desktop places request reference and status, assessment and submission reference, Parent and Learner identities, and submitted, requested, and applicable reviewed timestamps beside the decision panel. Narrow layouts stack the context and actions. The Teacher payload carries request metadata. Scores, skills, recommendations, assignment or reviewer identity, current approval eligibility, PDF content, and email delivery receipts are outside that payload. Terminal requests are read-only.
+
+The existing standalone frontend gate admits Teachers. Django authorizes authenticated Teachers and Administrators within their own assessment requests, with generic cross-owner 404 behavior and denial for Students, Parents, and unauthenticated callers. UI-T2 corrected the frontend wording to refer to Teachers reviewing their own assessments. The BFF retains `GET /api/parent/teacher/requests` and `GET /api/parent/teacher/requests/[requestId]`, plus bodyless `POST` actions at the detail path with `/approve` and `/reject`. Both actions return the updated request with HTTP 200 on success. The existing route hierarchy, backend models, API endpoints, and report types remain in use.
+
+The Teacher-specific parser validates safe positive request, participant, assessment, and submission IDs, rejects duplicate request IDs, and validates supported timestamp formats at microsecond precision. `PENDING` requires null `reviewed_at`. `APPROVED` and `REJECTED` require a valid `reviewed_at`. The response omits `reviewed_by`. IR1 and IR2 covered compatibility with existing Parent-facing parsers and report consumers.
+
+#### Decision, recovery, and academic policies
+
+Opening confirmation, Cancel, and Escape each send zero POSTs. Deliberate confirmation performs one exact detail GET before any write. It checks a current pending request with compatible request, Parent, Learner, assessment, and submission IDs and immutable creation and submission timestamp instants. Changed display names or titles can require fresh review while stable IDs remain the identity boundary. The current actor and operation own the preflight and receipt. Duplicate or opposite decisions are blocked, an invalidated preflight cannot dispatch, and an incompatible or opposite-terminal receipt cannot establish intended success. Timezone-equivalent instants remain compatible. The mounted editor preserves an accepted terminal state against contradictory later observations.
+
+An ambiguous decision exposes **Check request status** for an exact read-only reconciliation. Compatible terminal reads establish the saved state. Ordinary uncertainty may allow a fresh deliberate confirmation after a compatible pending read. An already-reviewed conflict (`parent_report_request.invalid_transition`) withholds both actions until a compatible terminal read. A result-changed conflict (`parent_report_request.result_changed`) retains the original request and submission, and a pending reread leaves approval blocked. A separately confirmed rejection may proceed after a compatible pending read. Neither recovery nor conflict handling automatically replays a POST.
+
+The backend still requires an eligible official result, result visibility, and a verified Parent relationship for new Parent requests. Approval rechecks official submission and visibility under existing transaction and lock safeguards. Rejection keeps the owned-pending transition contract. Both decisions are terminal. Grading, scores, release, recommendation approval, and access to unrelated reports follow their own policies. Parent report and PDF access retain recipient authorization, with report content limited to approved requests. A previously approved historical report may remain accessible after a retake under existing rules. Recommendation inclusion retains its official-submission and approved-content conditions. Approval and rejection retain notifications and audit events, and approval schedules best-effort supporting email after commit. The browser evidence used fictional records and the isolated backend tests used in-memory email.
+
+#### Predecessor reproduction, FIX1, and independent clearance
+
+IR1 confirmed that the secured predecessor accepted wrong-request details and receipts, retained protected context after denied writes, left stale decision actions after an ambiguous 503 or already-reviewed conflict, accepted a pending record with a reviewed timestamp, and failed to establish a fresh list actor context in an A → B → A negative control. Immediate decision dispatch was the former interaction and was intentionally replaced by explicit confirmation. These were controlled checks with fictional data.
+
+IR1 returned `NEEDS FIXES` for one P2 finding, UI-T2-IR1-01. In the implemented pre-FIX1 candidate, a denied recovery read cleared the prior already-reviewed hold along with the protected presentation. After an exact detail GET, exact preflight GET, and an approval POST returning the recognized 409, each 401, 403, or 404 replay for fictional request 710 regained both actions on a pending **Try again** read. Deliberate rejection then sent the second POST and the fixture returned another 409. Each sequence sent two POSTs, with no automatic replay or successful unauthorized transition observed.
+
+FIX1 retains the already-reviewed restriction for the same mounted actor and exact request while denial clears identities, assessment, submission, confirmation, and decision controls from view. **Try again** evaluates the next authorized exact read under that restriction. Compatible pending metadata may reappear with reconciliation messaging and **Check request status**. Both decisions stay withheld. A compatible terminal response resolves the hold and displays the saved outcome without attributing it to the original approval.
+
+IR2 returned `READY FOR OWNER UI-T2 GIT CHECKPOINT AUTHORIZATION` and cleared UI-T2-IR1-01. All three corrected denial sequences sent one POST each. Trusted pointer interaction at the former Reject location opened no confirmation or write, and keyboard recovery accepted a compatible terminal observation. Direct approved and rejected recovery controls also sent one POST each. Repeated denials, temporary failure, malformed or wrong-request reads, substituted identities or submissions, and conflicting timestamp instants could not erase the hold. Equivalent offsets and fractional padding, result-changed through denial, accepted terminal nonregression, ordinary uncertain outcomes, actor and route isolation, obsolete responses, and held-preflight invalidation all retained their separate behavior.
+
+#### Owner-approved full-width presentation
+
+The predecessor used a centered 1,152 px shell content cap, 40 px shell padding, and a separate back-navigation row. A route-scoped stylesheet gives both UI-T2 surfaces fluid available width, 28 px desktop gutters, and 22 px top padding. The owner personally approved both rendered surfaces during the initial implementation. Navigation verified scope isolation for the shared WorkspaceShell, Assignments, and the secured Question Bank. This checkpoint applies the existing [operational layout guidance](#113-layout).
+
+| Viewport and surface | Available main width | Workspace before → after | Utilization before → after | Inbox rows before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 1920 × 1080 inbox | 1,665 px | 1,152 → 1,609 px | 69.2% → 96.6% | 7 → 10 |
+| 1920 × 1080 detail | 1,680 px | 1,152 → 1,624 px | 68.6% → 96.7% | — |
+| 1600 × 900 inbox | 1,345 px | 1,152 → 1,289 px | 85.7% → 95.8% | 5 → 7 |
+| 1600 × 900 detail | 1,360 px | 1,152 → 1,304 px | 84.7% → 95.9% | — |
+
+At both wide sizes the first inbox row moved from 528 to 446 px and the first detail action from 642 to 358 px. The owner accepted the toolbar change from 138 to 144 px. At 1920 × 1080 the detail columns measured approximately 1,010 and 594 px. Utilization uses the available main region outside the sidebar.
+
+IR2 verified 15 viewport/theme configurations per route, with light and dark at 1920 × 1080, 1600 × 900, 1440 × 900, 1366 × 768, 1280 × 720, 1024 × 650, and 360 × 560, plus light at 1280 × 520. All 30 normal-state screenshots matched IR1 byte for byte and all 30 measurement records matched. No page-wide horizontal overflow was observed. The inbox and stylesheet were unchanged in FIX1. Focus moved to the page heading on denial and to **Report access decision** after pending or terminal recovery. Keyboard recovery passed at desktop, narrow, and short heights.
+
+#### Verification and traceability
+
+The initial implementation passed 523 tests across 24 focused frontend suites. IR1 added WorkspaceShell and passed 698 across 25 suites. FIX1 and IR2 each passed 709 across the corresponding 25 suites. The fresh IR2 run had zero failures or skips and exit 0. The predecessor inbox had 13 standalone test definitions plus parameterized cases and the reconstructed inbox had 36 cases. Detail went from 28 predecessor cases to 48 at initial implementation and 59 after FIX1. Historical assertions for immediate dispatch and re-enabled actions after denial or uncertainty were adapted to the approved confirmation and recovery behavior.
+
+Separately, IR1 supplemental checks had 14 passes and three failures reproducing the P2. FIX1 reproduced three targeted failures on the predecessor, and the same assertions passed on the corrected candidate. IR2 passed nine independent scratch controls, exit 0. Its three predecessor denial controls failed as intended with two POSTs instead of one, exit 1, with six other scratch cases filtered out. These runs are reported separately from the targeted repository counts.
+
+The initial implementation ran 174 isolated PostgreSQL tests. IR1, FIX1 and IR2 reused those results after matching 246 backend inputs. The initial HTTPS redirect issue was resolved within the isolated test process. Fresh IR2 TypeScript, targeted ESLint, staged and working-tree whitespace checks, and the direct scan of the then-untracked stylesheet passed.
+
+Initial UI-T2 and IR1 used local production-mode build `XMWMRsZ6MUm6keuG-esQ4`. IR2 independently verified the corrected FIX1 build `5YTxBz9oW1fjg6bS_sfos`, matching 606 source inputs and 16 distinct served JS/CSS assets by SHA-256. Both routes and both fictional BFF reads returned HTTP 200 with local font mocks and loopback resources. The predecessor compilation was checked separately. Earlier assertion, browser focus timing, and asset-path corrections preceded passing reruns. Git line-ending and Vite config-loader notices were warnings.
+
+Historical evidence is under `%TEMP%\SkillTrack-UI-T2-20261211`, `%TEMP%\SkillTrack-UI-T2-IR1-20261211`, `%TEMP%\SkillTrack-UI-T2-FIX1-20261211`, and `%TEMP%\SkillTrack-UI-T2-IR2-20261211`. Final IR2 files include `pre-fix-browser.log`, `fixed-browser.log`, `supplemental.log`, `negative.log`, `suite-results.csv`, `backend-correspondence.log`, `correspondence.log`, `visual-sha256.csv`, `responsive-360.log`, `responsive-1280.log`, `fix1-scope.csv`, `integrity.log`, and `owner-fixture-check.log`. The fictional preview at `http://127.0.0.1:3382/workspace/parent-requests` was verified at IR2.
+
+Initial implementation compared 858 starting and 859 ending path entries. IR1 and IR2 each checked 859 with zero changes. FIX1 checked 859 and found only the two authorized paths changed. The security worktree stayed clean at `348cce15fc6061c811dddf28390b1b2ec7c17dd0`. These checks precede the owner's seven-file application commit and the clean post-commit UI-T2-DOCS baseline.
+
+#### Accepted limits and continuation
+
+The Teacher payload remains metadata-only, with no eligibility field, rich report preview, or server pagination. Large lists retain existing scalability limits. Preflight is non-atomic across sessions and the backend owns terminal-transition finality. Unseen concurrent writes may occur, a dispatched write can finish after frontend abort, and a reread establishes saved state at observation time without identifying which earlier operation caused it. Recovery and restrictions belong to the mounted context and browser departure protection depends on browser support. Generic 404 behavior and best-effort email remain. Physical-device, screen-reader, specialized zoom, and production verification remain outstanding. See [remaining-interface roadmap](#141-current-phase-2-status-and-next-task).
+
+---
+
 ## 13. Work Currently in Progress
 
 ### 13.1 Current Phase 2 status
 
 #### Current state
 
-UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
+UI-T2 is secured on `main` at `ddfa7c69d47527bb90877bd33693c8d7079ef2de` after owner visual acceptance and IR2 clearance. UI-T1 is formally closed, and the historical R1–R11 program remains **17 of 17 (100%)**. The separate UI-T2 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
 
 The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), Create Assessment (R6), Edit Assessment Shell and Metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), AI Generation Integration (R7-E), Assignment Management (R8), Teacher Assessment Results (R9), Individual Result (R10-A), Shared Constructed-response Grading (R10-B), Teacher Review Queue (R10-C), and Evidence-first Teacher Recommendation Review (R11). Sections 12.58–12.74 preserve the checkpoint records.
 
@@ -5521,10 +5601,12 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Remaining Teacher interfaces.** This is a separate program from R1–R11.
 
-1. **UI-T1 — Standalone Question Bank.** Application secured and independently cleared. Documentation closure awaits the owner checkpoint.
-2. **UI-T2 — Teacher Parent Requests list and detail.** Next proposed planning checkpoint after verified UI-T1 documentation closure and separate owner authorization.
-3. **UI-T3 — Teacher Dashboard.** Proposed subsequent checkpoint.
+1. **UI-T1 — Standalone Question Bank.** Formally closed by the verified owner handoff at `edb326e53637cf4599671dc139237e22aeb34c28`. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
+2. **UI-T2 — Teacher Parent Requests list and detail.** Application secured and independently cleared. Formal closure awaits the owner documentation checkpoint. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
+3. **UI-T3 — Teacher Dashboard.** Next proposed planning checkpoint after verified UI-T2 documentation closure and separate owner authorization.
 4. **UI-T4 — Supporting Teacher interface reconciliation.** Proposed subsequent checkpoint.
+
+The separate program has one formally closed checkpoint. Verified UI-T2 documentation closure will bring it to two of four. The historical R1–R11 denominator remains 17.
 
 System-wide coverage also includes Student, Administrator, and Parent interfaces and shared navigation, authentication, notifications, forms, and dialogs. The Complete Interface Coverage Gate and specialized Gate D verification retain their separate requirements.
 
@@ -6688,6 +6770,8 @@ R11-IR2 freshly passed 930 tests across the 26 applicable frontend suites and 11
 
 UI-T1-IR2 freshly passed 269 focused frontend tests across 15 suites, plus 10 separate supplemental controls. Static checks passed. IR2 matched the reviewed loopback build and reused the 59-test PostgreSQL result after checking all 246 backend inputs. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 
+UI-T2-IR2 freshly passed 709 focused frontend tests across 25 suites and nine separate supplemental controls. Static checks passed. IR2 matched the corrected loopback build and reused the 174-test PostgreSQL result after matching all 246 backend inputs. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
+
 #### Frontend
 
 - Development server returned `GET / 200`
@@ -7042,7 +7126,7 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
-Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the secured UI-T1 application and its pending documentation checkpoint.
+Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the closed UI-T1 checkpoint. Section 12.76 records the secured UI-T2 application and pending documentation checkpoint.
 
 ### 21.4 Documents still needed
 
@@ -7077,7 +7161,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction) Before editing, HEAD, local `origin/main`, and GitHub `main` matched. The tracked tree and index were clean, and `.vscode/settings.json` was untracked.
+UI-T2 is secured on `main` at `ddfa7c69d47527bb90877bd33693c8d7079ef2de` after owner visual acceptance and IR2 clearance. UI-T1 is formally closed, and the historical R1–R11 program remains **17 of 17 (100%)**. The separate UI-T2 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction) Before editing, HEAD, local `origin/main`, and GitHub `main` matched. The tracked tree and index were clean, and `.vscode/settings.json` was untracked.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope. Section 12.75 records the later standalone interface reconstruction.
 
@@ -7227,7 +7311,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
+UI-T2 is secured on `main` at `ddfa7c69d47527bb90877bd33693c8d7079ef2de` after owner visual acceptance and IR2 clearance. UI-T1 is formally closed, and the historical R1–R11 program remains **17 of 17 (100%)**. The separate UI-T2 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -7237,7 +7321,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review the UI-T1 handoff for the owner-controlled documentation checkpoint. Formal UI-T1 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T2 — Teacher Parent Requests list and detail, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review the UI-T2 handoff for the owner-controlled documentation checkpoint. Formal UI-T2 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T3 — Teacher Dashboard, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical next-task guidance before Section 12.40
 
@@ -7381,7 +7465,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.75, 14.1, 18, and 22. Sections 12.57–12.74 preserve provider policy and earlier checkpoints. Verify the owner’s UI-T1 documentation checkpoint before recording formal closure. Start UI-T2 planning only after separate owner authorization. The historical prompt below retains its original assumptions.
+For a new session, begin with Sections 12.76, 14.1, 18, and 22. Sections 12.57–12.75 preserve provider policy and earlier checkpoints. Verify the owner’s UI-T2 documentation checkpoint before recording formal closure. Start UI-T3 planning only after separate owner authorization. The historical prompt below retains its original assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -7729,7 +7813,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-UI-T1 is secured on `main` at `e0f7ce637408b7cd00bf09024434bc1d1a996878` after owner visual acceptance and IR2 clearance. The historical R1–R11 roadmap is formally closed at **17 of 17 (100%)**. The separate UI-T1 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
+UI-T2 is secured on `main` at `ddfa7c69d47527bb90877bd33693c8d7079ef2de` after owner visual acceptance and IR2 clearance. UI-T1 is formally closed, and the historical R1–R11 program remains **17 of 17 (100%)**. The separate UI-T2 documentation checkpoint awaits owner review, commit, push, and verification. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -7817,7 +7901,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review the UI-T1 handoff for the owner-controlled documentation checkpoint. Formal UI-T1 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T2 — Teacher Parent Requests list and detail, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review the UI-T2 handoff for the owner-controlled documentation checkpoint. Formal UI-T2 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T3 — Teacher Dashboard, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -7927,7 +8011,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Review the UI-T1 handoff for the owner-controlled documentation checkpoint. Formal UI-T1 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T2 — Teacher Parent Requests list and detail, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review the UI-T2 handoff for the owner-controlled documentation checkpoint. Formal UI-T2 closure follows verification of the owner commit and push. The next proposed planning checkpoint is UI-T3 — Teacher Dashboard, subject to separate owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 ### Critical rules
 
