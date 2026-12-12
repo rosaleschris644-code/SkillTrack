@@ -2,7 +2,7 @@
 
 import { ClipboardList, RotateCw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
@@ -18,7 +18,7 @@ const PAGE_SIZE = 10;
 function listError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
-    return "Assigned assessments are available only to students.";
+    return "Your account does not have permission to access these assessments.";
   }
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
@@ -174,32 +174,33 @@ function StudentAssignmentRecord({
     (availability === "unscheduled" || availability === "available" || availability === "due-soon" || availability === "late");
   const actionLabel = assignment.is_submitted
     ? assignment.result_available ? "View result" : "View details"
-    : canStart ? "Start assessment" : "View details";
+    : canStart ? "Open assessment" : "View details";
+  const actionVariant = actionLabel === "Open assessment" ? "default" : actionLabel === "View result" ? "secondary" : "outline";
   return (
-    <tr role="row" className="align-top">
+    <tr role="row" className="@max-[47rem]/records:grid-cols-1! @min-[47rem]/records:[&>:is(th,td)]:py-2! @min-[47rem]/records:[&>:is(th,td)]:align-middle!">
       <th scope="row" role="rowheader" className="px-3 py-3 text-left font-normal [overflow-wrap:anywhere]">
         <h3 className="break-words text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
           {assignment.assessment_title}
         </h3>
       </th>
-      <RecordField label="Status" className="space-y-2  text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+      <RecordField label="Status" className="space-y-1 text-xs leading-5 text-muted-foreground">
         <AssignmentStatusBadge
           isSubmitted={assignment.is_submitted}
           assessmentStatus={assignment.assessment_status}
           availability={availability}
         />
         {!assignment.is_submitted && assignment.assessment_status === "CLOSED" ? (
-          <p>This assessment is closed and can no longer be started or submitted.</p>
+          <p>This assessment no longer accepts submissions.</p>
         ) : null}
         {!assignment.is_submitted &&
         assignment.assessment_status === "PUBLISHED" &&
         availability === "upcoming" ? (
-          <p>Not available yet. You can view the details before it opens.</p>
+          <p>Not available yet. Details are available.</p>
         ) : null}
         {!assignment.is_submitted &&
         assignment.assessment_status === "PUBLISHED" &&
         availability === "deadline-passed" ? (
-          <p>The deadline has passed. You can still view the assessment details.</p>
+          <p>The deadline has passed. Details are available.</p>
         ) : null}
         {assignment.is_submitted && assignment.assessment_status === "ARCHIVED" ? (
           <p>Archived historical record</p>
@@ -207,19 +208,19 @@ function StudentAssignmentRecord({
         {!assignment.is_submitted &&
         assignment.assessment_status === "PUBLISHED" &&
         availability === "due-soon" ? (
-          <p>Due within 24 hours. Complete this assessment before the listed deadline.</p>
+          <p>Due within 24 hours. Complete before the listed deadline.</p>
         ) : null}
         {assignment.is_submitted && !assignment.result_available ? (
-          <p>Awaiting teacher release</p>
+          <p>Result not yet available</p>
         ) : null}
       </RecordField>
       <RecordField label="Schedule" className="[overflow-wrap:anywhere]">
         {assignment.available_from || assignment.due_at ? (
-          <dl className="space-y-2 text-xs leading-5 text-muted-foreground">
+          <dl className="space-y-0.5 text-xs leading-5 text-muted-foreground">
             {assignment.available_from ? (
-              <div className="min-w-0">
+              <div className="flex min-w-0 flex-wrap gap-x-2">
                 <dt className="font-medium text-foreground">Opens</dt>
-                <dd className="mt-0.5 break-words">
+                <dd className="min-w-0 break-words">
                   <time dateTime={assignment.available_from}>
                     {formatLocalDateTime(assignment.available_from)}
                   </time>
@@ -227,9 +228,9 @@ function StudentAssignmentRecord({
               </div>
             ) : null}
             {assignment.due_at ? (
-              <div className="min-w-0">
+              <div className="flex min-w-0 flex-wrap gap-x-2">
                 <dt className="font-medium text-foreground">Deadline</dt>
-                <dd className="mt-0.5 break-words">
+                <dd className="min-w-0 break-words">
                   <time dateTime={assignment.due_at}>
                     {formatLocalDateTime(assignment.due_at)}
                   </time>
@@ -243,12 +244,12 @@ function StudentAssignmentRecord({
         <time dateTime={assignment.assigned_at}>{formatLocalDateTime(assignment.assigned_at)}</time>
       </RecordField>
       <RecordField span="full">
-        <div role="group" aria-label={`Actions for ${assignment.assessment_title}`} className="flex min-w-0 flex-wrap items-center gap-2">
+        <div role="group" aria-label={`Actions for ${assignment.assessment_title}`} className="flex min-w-0 justify-end">
           <Link
             id={`assignment-${assignment.id}-open`}
             href={`/workspace/assigned/${assignment.id}`}
             aria-label={`${actionLabel} for ${assignment.assessment_title}`}
-            className={buttonVariants({ variant: "outline", size: "lg" })}
+            className={buttonVariants({ variant: actionVariant, size: "lg", className: "w-full min-h-11 @min-[47rem]/records:w-44" })}
           >
             <ClipboardList aria-hidden="true" className="size-4 shrink-0" />
             {actionLabel}
@@ -259,7 +260,7 @@ function StudentAssignmentRecord({
   );
 }
 
-export function StudentAssignmentList() {
+export function StudentAssignmentList({ renderHeader }: { renderHeader?: (count: number | null) => ReactNode } = {}) {
   const [items, setItems] = useState<StudentAssignmentListItem[] | null>(null);
   const [referenceTime, setReferenceTime] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -353,8 +354,15 @@ export function StudentAssignmentList() {
     };
   }, [items, error]);
 
+  const visibleItems = items?.filter(
+    (assignment) => assignment.is_submitted || assignment.assessment_status !== "ARCHIVED",
+  );
+  function withHeader(content: ReactNode) {
+    return <>{renderHeader?.(error ? null : visibleItems?.length ?? null)}{content}</>;
+  }
+
   if (error) {
-    return (
+    return withHeader(
       <section
         id="student-assignment-list-error"
         role="alert"
@@ -385,20 +393,17 @@ export function StudentAssignmentList() {
     );
   }
 
-  if (items === null || referenceTime === null) {
-    return <StudentAssignmentListSkeleton />;
+  if (visibleItems === undefined || referenceTime === null) {
+    return withHeader(<StudentAssignmentListSkeleton />);
   }
 
-  const visibleItems = items.filter(
-    (assignment) => assignment.is_submitted || assignment.assessment_status !== "ARCHIVED",
-  );
   const totalPages = Math.max(1, Math.ceil(visibleItems.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   if (page !== currentPage) setPage(currentPage);
   const pageItems = visibleItems.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   if (visibleItems.length === 0) {
-    return (
+    return withHeader(
       <section className="rounded-2xl border border-dashed border-sky-300 bg-card px-6 py-12 text-center dark:border-sky-800/60">
         <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
           <ClipboardList aria-hidden="true" className="size-6" />
@@ -414,33 +419,18 @@ export function StudentAssignmentList() {
     );
   }
 
-  return (
-    <section aria-labelledby="assigned-assessments-heading" className="min-w-0 max-w-full">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <div>
-          <p className="text-sm font-medium text-info">Assigned to you</p>
-          <h2
-            id="assigned-assessments-heading"
-            className="sr-only"
-          >
-            Assigned assessment list
-          </h2>
-        </div>
-        <p className="shrink-0 text-sm text-muted-foreground">
-          {visibleItems.length} {visibleItems.length === 1 ? "assessment" : "assessments"}
-        </p>
-      </div>
-      <AdaptiveRecords label="Assigned assessments table">
+  return withHeader(
+    <section aria-labelledby="assigned-assessments-heading" className="op-surface min-w-0 max-w-full">
+      <h2 id="assigned-assessments-heading" className="sr-only">Assigned assessment list</h2>
+      <AdaptiveRecords embedded label="Assigned assessments table">
           <caption className="sr-only">Assigned assessments in the provided order. Ten assessments per page.</caption>
           <thead role="rowgroup" className="op-table-head border-b border-border">
             <tr role="row">
               <th scope="col" role="columnheader" className="px-3 py-3">Assessment</th>
-              <th scope="col" role="columnheader" className="w-[20%] px-3 py-3">Status</th>
-              <th scope="col" role="columnheader" className="w-[22%] px-3 py-3">Schedule</th>
-              <th scope="col" role="columnheader" className="w-[14%] px-3 py-3">Assigned</th>
-              {/* Reserve room for the longest action label, its icon, gap, padding and borders,
-                  without letting the action take more than the title's former share. */}
-              <th scope="col" role="columnheader" className="w-[clamp(16%,calc(10em+5rem+2px),28%)] px-3 py-3">Action</th>
+              <th scope="col" role="columnheader" className="w-[19%] px-3 py-3">Status</th>
+              <th scope="col" role="columnheader" className="w-[28%] px-3 py-3">Schedule</th>
+              <th scope="col" role="columnheader" className="w-[15%] px-3 py-3">Assigned</th>
+              <th scope="col" role="columnheader" className="w-[12.5rem] px-3 py-3 text-right">Action</th>
             </tr>
           </thead>
           <tbody role="rowgroup" className="divide-y divide-border">
@@ -453,7 +443,7 @@ export function StudentAssignmentList() {
             ))}
           </tbody>
         </AdaptiveRecords>
-      <nav aria-label="Assigned assessment pages" className="op-pager mt-3">
+      <nav aria-label="Assigned assessment pages" className="op-pager">
         <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">
           Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, visibleItems.length)} of {visibleItems.length} {visibleItems.length === 1 ? "assessment" : "assessments"} · Page {currentPage} of {totalPages}
         </p>

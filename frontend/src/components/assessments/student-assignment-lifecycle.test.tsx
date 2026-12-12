@@ -12,6 +12,7 @@ vi.mock("@/lib/assessments/client", () => ({
 }));
 
 import { StudentAssignmentList } from "@/components/assessments/student-assignment-list";
+import { StudentAssignmentListPage } from "@/components/assessments/student-assignment-list-page";
 import type { StudentAssignmentListItem } from "@/lib/assessments/types";
 
 const assignment = (
@@ -49,11 +50,11 @@ it.each(["PUBLISHED", "CLOSED", "ARCHIVED"] as const)("only offers overdue late 
   render(<StudentAssignmentList />);
   if (status === "PUBLISHED") {
     expect(await screen.findByText("Late")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Start assessment/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open assessment/i })).toBeInTheDocument();
   } else {
     // An unsubmitted archived assignment may be intentionally hidden.
     await act(async () => {});
-    expect(screen.queryByRole("link", { name: /Start assessment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open assessment/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Late")).not.toBeInTheDocument();
   }
 });
@@ -66,7 +67,7 @@ it("does not advertise late submission after the current attempt timer expires",
   render(<StudentAssignmentList />);
   expect(await screen.findByText("Time limit reached")).toBeInTheDocument();
   expect(screen.queryByText("Late")).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: /Start assessment/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Open assessment/i })).not.toBeInTheDocument();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -89,7 +90,7 @@ describe("StudentAssignmentList lifecycle actions", () => {
     render(<StudentAssignmentList />);
     const record = recordContaining(await screen.findByText("Assessment 9"));
     expect(within(record).getByText("Submitted")).toBeInTheDocument();
-    expect(within(record).getByText("Awaiting teacher release")).toBeInTheDocument();
+    expect(within(record).getByText("Result not yet available")).toBeInTheDocument();
     expect(within(record).getByRole("link", { name: /view details/i })).toBeInTheDocument();
     expect(within(record).queryByRole("link", { name: /view result/i })).not.toBeInTheDocument();
   });
@@ -113,8 +114,8 @@ describe("StudentAssignmentList lifecycle actions", () => {
       }),
     ).toHaveClass("sr-only");
     expect(screen.queryByText("Your assigned assessments")).not.toBeInTheDocument();
-    expect(screen.getByText("Assigned to you")).toBeInTheDocument();
-    expect(screen.getByText("3 assessments")).toBeInTheDocument();
+    expect(screen.queryByText("Assigned to you")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("of 3 assessments");
 
     const publishedCard = recordContaining(screen.getByText("Assessment 1"));
     expect(within(publishedCard).getByRole("rowheader")).toBeInTheDocument();
@@ -123,19 +124,19 @@ describe("StudentAssignmentList lifecycle actions", () => {
         name: "Actions for Assessment 1",
       }),
     ).toBeInTheDocument();
-    expect(within(publishedCard).getByRole("link", { name: /start assessment/i })).toBeInTheDocument();
+    expect(within(publishedCard).getByRole("link", { name: /open assessment/i })).toHaveClass("bg-primary");
     expect(within(publishedCard).getByText("Not submitted")).toBeInTheDocument();
     expect(within(publishedCard).queryByText("Opens")).not.toBeInTheDocument();
     expect(within(publishedCard).queryByText("Deadline")).not.toBeInTheDocument();
 
     const closedCard = recordContaining(screen.getByText("Assessment 2"));
     expect(within(closedCard).getByText("Closed")).toBeInTheDocument();
-    expect(within(closedCard).getByRole("link", { name: /view details/i })).toBeInTheDocument();
-    expect(within(closedCard).queryByText(/start assessment/i)).not.toBeInTheDocument();
-    expect(within(closedCard).getByText(/can no longer be started or submitted/i)).toBeInTheDocument();
+    expect(within(closedCard).getByRole("link", { name: /view details/i })).toHaveClass("bg-control");
+    expect(within(closedCard).queryByText(/open assessment/i)).not.toBeInTheDocument();
+    expect(within(closedCard).getByText(/no longer accepts submissions/i)).toBeInTheDocument();
 
     const submittedCard = recordContaining(screen.getByText("Assessment 3"));
-    expect(within(submittedCard).getByRole("link", { name: /view result/i })).toBeInTheDocument();
+    expect(within(submittedCard).getByRole("link", { name: /view result/i })).toHaveClass("bg-secondary");
   });
 
   it("keeps submitted archived work visible but omits unsubmitted archived work", async () => {
@@ -157,8 +158,8 @@ describe("StudentAssignmentList lifecycle actions", () => {
     expect(
       within(submittedCard).getByText("Archived historical record"),
     ).toBeInTheDocument();
-    expect(within(submittedCard).getByRole("link", { name: /view result/i })).toBeInTheDocument();
-    expect(within(submittedCard).queryByRole("link", { name: /start assessment/i })).not.toBeInTheDocument();
+    expect(within(submittedCard).getByRole("link", { name: /view result/i })).toHaveClass("bg-secondary");
+    expect(within(submittedCard).queryByRole("link", { name: /open assessment/i })).not.toBeInTheDocument();
     expect(within(submittedCard).queryByText("Deadline passed")).not.toBeInTheDocument();
     expect(screen.queryByText("Assessment 5")).not.toBeInTheDocument();
   });
@@ -212,7 +213,7 @@ describe("StudentAssignmentList lifecycle actions", () => {
     const record = recordContaining(await screen.findByText("Assessment 7"));
     expect(within(record).getByText("Available")).toBeInTheDocument();
     expect(
-      within(record).getByRole("link", { name: /start assessment/i }),
+      within(record).getByRole("link", { name: /open assessment/i }),
     ).toBeInTheDocument();
   });
 
@@ -233,7 +234,7 @@ describe("StudentAssignmentList lifecycle actions", () => {
     const record = recordContaining(await screen.findByText("Assessment 8"));
     expect(within(record).getByText("Due soon")).toBeInTheDocument();
     expect(
-      within(record).getByRole("link", { name: /start assessment/i }),
+      within(record).getByRole("link", { name: /open assessment/i }),
     ).toBeInTheDocument();
     expect(within(record).queryByText("Opens")).not.toBeInTheDocument();
     expect(within(record).getByText("Deadline")).toBeInTheDocument();
@@ -260,7 +261,7 @@ describe("StudentAssignmentList lifecycle actions", () => {
       within(record).getByRole("link", { name: /view details/i }),
     ).toBeInTheDocument();
     expect(
-      within(record).queryByRole("link", { name: /start assessment/i }),
+      within(record).queryByRole("link", { name: /open assessment/i }),
     ).not.toBeInTheDocument();
   });
 
@@ -380,7 +381,7 @@ describe("Student assignment compact table and local pagination", () => {
       expect(record.querySelector(`time[datetime="${value}"]`)).toHaveTextContent(new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value!)));
     }
     expect(within(record).getByText("Schedule")).toHaveClass("record-field-label");
-    const link = within(record).getByRole("link", { name: `Start assessment for ${scheduled.assessment_title}` });
+    const link = within(record).getByRole("link", { name: `Open assessment for ${scheduled.assessment_title}` });
     link.focus();
     expect(link).toHaveFocus();
     expect(link).toHaveAttribute("id", "assignment-1-open");
@@ -399,14 +400,14 @@ describe("Student assignment compact table and local pagination", () => {
     Object.freeze(data);
     mocks.loadAssignedAssessments.mockResolvedValue({ ok: true, status: 200, data });
     const user = userEvent.setup();
-    render(<StudentAssignmentList />);
+    render(<StudentAssignmentListPage />);
     await screen.findByRole("table");
     const titles = () => screen.getAllByRole("rowheader").map((header) => header.textContent);
     expect(titles()).toEqual(visible.slice(0, 10).map((item) => item.assessment_title));
     expect(screen.getByText("21 assessments")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Showing 1–10 of 21 assessments · Page 1 of 3");
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Start assessment for Assessment 21" })).toHaveAttribute("href", "/workspace/assigned/21");
+    expect(screen.getByRole("link", { name: "Open assessment for Assessment 21" })).toHaveAttribute("href", "/workspace/assigned/21");
     expect(screen.getByRole("link", { name: "View details for Assessment 20" })).toHaveAttribute("href", "/workspace/assigned/20");
     expect(screen.getByRole("link", { name: "View result for Assessment 19" })).toHaveAttribute("href", "/workspace/assigned/19");
     const seen = [...titles()];
@@ -423,7 +424,7 @@ describe("Student assignment compact table and local pagination", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Showing 21–21 of 21 assessments · Page 3 of 3");
     expect(next).toBeDisabled();
     expect(screen.getByText("Archived historical record")).toBeInTheDocument();
-    expect(screen.getByText("Awaiting teacher release")).toBeInTheDocument();
+    expect(screen.getByText("Result not yet available")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View details for Assessment 1" })).toHaveAttribute("href", "/workspace/assigned/1");
     expect(screen.queryByRole("link", { name: /view result/i })).not.toBeInTheDocument();
     const previous = screen.getByRole("button", { name: "Previous" });
@@ -481,7 +482,7 @@ describe("Student assignment compact table and local pagination", () => {
   it.each([401, 403])("retains safe authorization error handling for HTTP %i", async (status) => {
     mocks.loadAssignedAssessments.mockResolvedValue({ ok: false, status });
     render(<StudentAssignmentList />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(status === 401 ? "Your session has expired. Sign in again." : "Assigned assessments are available only to students.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(status === 401 ? "Your session has expired. Sign in again." : "Your account does not have permission to access these assessments.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
@@ -527,7 +528,7 @@ describe("Student assignment Due soon presentation", () => {
     render(<StudentAssignmentList />);
     const record = recordContaining(await screen.findByText("Assessment 20"));
     expect(within(record).getByText(label)).toHaveAttribute("data-assignment-status", status);
-    expect(within(record).getByRole("link", { name: startable ? /start assessment/i : /view details/i }))
+    expect(within(record).getByRole("link", { name: startable ? /open assessment/i : /view details/i }))
       .toHaveAttribute("href", "/workspace/assigned/20");
     if (label === "Due soon") expect(within(record).getByText(/Due within 24 hours.*listed deadline/)).toBeInTheDocument();
     else expect(within(record).queryByText("Due soon")).not.toBeInTheDocument();
@@ -546,10 +547,10 @@ describe("Student assignment Due soon presentation", () => {
       const record = recordContaining(screen.getByText(`Assessment ${id}`));
       expect(within(record).getByText(label)).toBeInTheDocument();
       expect(within(record).queryByText("Due soon")).not.toBeInTheDocument();
-      expect(within(record).queryByRole("link", { name: /start assessment/i })).not.toBeInTheDocument();
+      expect(within(record).queryByRole("link", { name: /open assessment/i })).not.toBeInTheDocument();
     }
     expect(screen.queryByText("Assessment 24")).not.toBeInTheDocument();
-    expect(within(recordContaining(screen.getByText("Assessment 22"))).getByText("Awaiting teacher release")).toBeInTheDocument();
+    expect(within(recordContaining(screen.getByText("Assessment 22"))).getByText("Result not yet available")).toBeInTheDocument();
   });
 
   it("preserves unscheduled work and opening-only work without a Due soon state", async () => {
@@ -609,7 +610,7 @@ describe("mounted Student assignment schedule transitions", () => {
     expect(scheduleTimers.count()).toBe(1);
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(within(opening).getByText("Deadline passed")).toBeInTheDocument();
-    expect(within(opening).queryByRole("link", { name: /start assessment/i })).not.toBeInTheDocument();
+    expect(within(opening).queryByRole("link", { name: /open assessment/i })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Page 2 of 3");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(within(recordContaining(screen.getByText("Assessment 21"))).getByText("Available")).toBeInTheDocument();
@@ -650,10 +651,10 @@ describe("mounted Student assignment schedule transitions", () => {
     expect(within(opening).getByText("Available")).toBeInTheDocument();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(within(deadline).getByText("Due soon")).toBeInTheDocument();
-    expect(within(deadline).getByRole("link", { name: /start assessment/i })).toBeInTheDocument(); expect(scheduleTimers.count()).toBe(1);
+    expect(within(deadline).getByRole("link", { name: /open assessment/i })).toBeInTheDocument(); expect(scheduleTimers.count()).toBe(1);
     await act(async () => vi.advanceTimersByTimeAsync(DAY));
     expect(within(deadline).getByText("Deadline passed")).toBeInTheDocument();
-    expect(within(deadline).queryByRole("link", { name: /start assessment/i })).not.toBeInTheDocument();
+    expect(within(deadline).queryByRole("link", { name: /open assessment/i })).not.toBeInTheDocument();
     expect(within(deadline).getByRole("link", { name: /view details/i })).toBeInTheDocument();
     expect(scheduleTimers.count()).toBe(0); expect(mocks.loadAssignedAssessments).toHaveBeenCalledTimes(1);
   });

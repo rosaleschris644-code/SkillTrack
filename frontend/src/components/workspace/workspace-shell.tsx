@@ -295,7 +295,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     "/workspace/curriculum",
     "/workspace/audit-logs",
     "/workspace/system-health",
-  ].includes(pathname) || (
+  ].includes(pathname) || (user.role === "STUDENT" && pathname === "/workspace/assigned") || (
     user.role === "TEACHER" && (
       pathname === "/workspace/my-classes" || pathname === "/workspace/assessments" ||
       pathname === "/workspace/assessments/new" ||

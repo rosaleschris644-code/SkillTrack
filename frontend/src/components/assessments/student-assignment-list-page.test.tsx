@@ -2,7 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/assessments/student-assignment-list", () => ({
-  StudentAssignmentList: () => <div>Assigned assessment list content</div>,
+  StudentAssignmentList: ({ renderHeader }: { renderHeader: (count: number) => React.ReactNode }) => (
+    <>{renderHeader(12)}<div>Assigned assessment list content</div></>
+  ),
 }));
 
 import { StudentAssignmentListPage } from "@/components/assessments/student-assignment-list-page";
@@ -14,7 +16,7 @@ describe("StudentAssignmentListPage", () => {
     const heading = screen.getByRole("heading", {
       name: "Your assigned assessments",
     });
-    expect(heading.closest("section")).toHaveClass("border-b", "py-5");
+    expect(heading.closest("header")).toContainElement(screen.getByText("12 assessments"));
     expect(
       screen.getByText(
         "Complete assigned assessments and review submitted results.",
