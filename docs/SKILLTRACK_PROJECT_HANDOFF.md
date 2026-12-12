@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint.** UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
+**Current verified source checkpoint.** UI-ST-P0 is complete. UI-ST1 is owner-accepted, independently cleared, and application-secured at `70697bf33bd9d7ea028df1a49f3e810a8ffc3516`. Formal UI-ST1 closure awaits the owner documentation checkpoint. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -5752,13 +5752,71 @@ Historical R1–R11 remains **17 of 17 formally closed**. The bounded Teacher pr
 
 ---
 
+### 12.79 UI-ST1 — Student Dashboard Compact Blue Bento Refinement
+
+#### Secured application and closure status
+
+The owner accepted the Student Dashboard and final chart refinement. UI-ST1-IR1 returned `READY FOR OWNER APPLICATION CHECKPOINT` with no new blocking findings. The owner committed and pushed the four-file application change (+288/−196) as `70697bf33bd9d7ea028df1a49f3e810a8ffc3516` (`refactor(student): refine dashboard layout and performance insights`). Its parent, `0d13a7677e163f230d9d41f5bc27b2b57f5314d8`, is the verified owner documentation commit that formally closed UI-T4. UI-ST1-DOCS confirmed local HEAD, local `origin/main`, and GitHub `main`, and matched all four committed blobs to the independent-review snapshot using Git path filtering and line-ending normalization. UI-ST1 formal closure awaits the owner documentation commit, push, and verification.
+
+#### Planning and accepted scope
+
+UI-ST-P0 inspected three principal Student route patterns: `/workspace`, `/workspace/assigned`, and `/workspace/assigned/[assignmentId]`. Pre-start, active delivery, results, answer review, and recommendations are embedded in the assignment detail route. P0 identified excessive Dashboard spacing and a primary action below the first mobile viewport. Browser-only pairing of Upcoming Assessments and Recent Results reduced scroll by 490 px at 1920 and 1440 widths. Remaining Student findings include list denial and result-status wording, differing list and Dashboard action labels, detail introduction spacing, long-form question navigation and save-status reachability, and released-result hierarchy. Official-result and recommendation behavior across retake or release transitions remains a verification item.
+
+UI-ST1 compacts the Student welcome, live summary and Account Details. Next Assessment uses the approved Teacher featured surface as its deep-blue visual reference and comes first in mobile reading and keyboard order. The three compact Assignment Overview counts emphasize Not submitted alone. Learning Tools uses a compact light-blue surface, and Upcoming Assessments and Recent Results pair where the available container width permits. The gradient Performance Trend chart sits beside the existing horizontal Skill Progress meters. Following owner feedback, the approximately 60:40 insight layout became equal-width desktop columns with independent content-driven heights and narrow-screen stacking. The chart targets 4:1 on wide desktops with a height floor for readability. The shared Ocean Blue Serenity canvases remain `#DFEDF7` light and `#0B1724` dark.
+
+#### Matched fictional browser measurements
+
+IR1 independently reproduced the secured-to-final scroll comparison in Chrome. Values are CSS pixels.
+
+| Viewport | Secured scroll | Final scroll | Approximate reduction |
+| --- | ---: | ---: | ---: |
+| 1920 × 1080 | 1,752 px | 541 px | 69.1% |
+| 1440 × 900 | 1,956 px | 694 px | 64.5% |
+| 360 × 560 | 3,828 px | 2,716 px | 29.0% |
+
+The chart-refinement implementation measured the following before/after dimensions. IR1 reproduced the final measurements to rounding precision.
+
+| Viewport | Before refinement | Final chart |
+| --- | --- | --- |
+| 1920 × 1080 | 880 × 128 px | 720 × 180 px |
+| 1600 × 900 | 688 × 128 px | 561 × 140 px |
+| 1440 × 900 | 592 × 128 px | 481 × 140 px |
+| 360 × 560 | 239 × 112 px | 239 × 96 px |
+
+The taller chart added 52 px of scroll at 1920 × 1080 and about 12 px at 1600 × 900 and 1440 × 900 versus the first implementation, an accepted readability tradeoff. At 360 × 560 the implementation moved the primary action from Y=1036 to Y=471. IR1 verified the final 44 px control at Y=471–515, fully visible in the initial viewport.
+
+#### Academic and functional contracts
+
+Counts and eligibility stay backend-authoritative. START, CONTINUE, and FINALIZE_EXPIRED retain exact assignment destinations, accessible names, attempt information, optional schedules and distinct cutoffs. Upcoming records stay non-actionable; official released results keep their identity, ordering, exact timestamps, points and percentages. Loading, empty, denial, failure and retry states, independent Learning Tools availability, actor keying, request cancellation and stale-response protection remain intact. Backend, BFF, grading, eligibility, retake, timer, result-release, recommendation and answer-review policies were outside the change.
+
+Performance Trend shows ordered released observations on a fixed 0–100 scale, with the latest five by default, full expansion, and exact titles, times and scores as text. Point spacing follows result order; it does not describe continuous calendar-time progression or establish learning growth. Skill Progress retains backend rank, exact values and levels, accessible meters and expansion. It represents recent released assessments rather than lifetime mastery.
+
+#### Evidence and open work
+
+| Stage | Verification |
+| --- | --- |
+| UI-ST-P0 planning | 533 Student-focused tests across 15 suites and 353 contract tests across eight suites, with zero failures or skips. Verified 613 frontend inputs, 19 served assets and 869 unchanged path records. |
+| Initial UI-ST1 | Serial rerun passed 887 tests across 23 files, with zero failures or skips. The earlier run encountered an outdated greeting assertion and a lifecycle timeout. The greeting assertion was updated and the lifecycle case passed without changing its timeout. The browser matrix covered 16 viewport and theme combinations. |
+| Chart refinement | 320 affected tests passed. Fourteen viewport and theme combinations preserved the scale, markers, colors, gradient and academic details. Keyboard expansion and collapse passed for both insight lists. |
+| Independent UI-ST1-IR1 | Fresh 887 passes across 23 files, zero failures or skips. TypeScript, targeted ESLint and both whitespace checks passed. Independently matched 613 inputs and 19 served assets to preview build `LDMyWFLMAnnzQ2yowhvjK`. Eight protected Student route/viewport checks, same-tab actor isolation and 869 matched starting and ending records passed. |
+
+Test selections across stages overlap. The local UI-ST-P0, UI-ST1, UI-ST1-Chart and UI-ST1-IR1 evidence directories hold the reports and measurements. These results establish fictional loopback and targeted frontend/BFF verification. There was no fresh Django, production, physical-device or screen-reader verification.
+
+The first execution was interrupted by a usage limit and reported four files at +430/−353. The completed initial candidate measured +272/−196, and the chart-refined application checkpoint measures +288/−196 across four files. The exact interrupted snapshot is unavailable. Independent clearance rests on fresh verification of the final candidate.
+
+UI-ST1-IR1-01 remains open and non-blocking. The existing Student-facing HTTP 403 message can wrongly imply a role mismatch. UI-T4-P0-03 — Cross-tab Session Freshness remains a separate priority before whole-system release-readiness clearance. Same-tab verification does not resolve it.
+
+R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 remain formally closed. The proposed next Student slice is **UI-ST2 — Assigned Assessments List Refinement**, subject to separate scope review and owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+
+---
+
 ## 13. Work Currently in Progress
 
 ### 13.1 Current Phase 2 status
 
 #### Current state
 
-UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
+UI-ST-P0 is complete. UI-ST1 is owner-accepted, independently cleared, and application-secured at `70697bf33bd9d7ea028df1a49f3e810a8ffc3516`. Formal UI-ST1 closure awaits the owner documentation checkpoint. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement)
 
 The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), Create Assessment (R6), Edit Assessment Shell and Metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), AI Generation Integration (R7-E), Assignment Management (R8), Teacher Assessment Results (R9), Individual Result (R10-A), Shared Constructed-response Grading (R10-B), Teacher Review Queue (R10-C), and Evidence-first Teacher Recommendation Review (R11). Sections 12.58–12.74 preserve the checkpoint records.
 
@@ -5825,11 +5883,11 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 1. **UI-T1 — Standalone Question Bank.** Formally closed by the verified owner handoff at `edb326e53637cf4599671dc139237e22aeb34c28`. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 2. **UI-T2 — Teacher Parent Requests list and detail.** Formally closed by the verified owner documentation commit `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
 3. **UI-T3 — Teacher Dashboard.** Formally closed with UI-S0 by the verified owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas)
-4. **UI-T4 — Supporting Teacher Interface Reconciliation.** Independently cleared and secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. Formal closure awaits the owner documentation checkpoint. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
+4. **UI-T4 — Supporting Teacher Interface Reconciliation.** Independently cleared and secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. Formally closed by owner documentation commit `0d13a7677e163f230d9d41f5bc27b2b57f5314d8`. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
 
-The separate Teacher program has three of four formally closed. Owner commit, push and verification of this documentation checkpoint will bring it to four of four (100%). UI-S0 supports UI-T3 within that denominator. The historical R1–R11 program remains 17 of 17.
+The separate Teacher program is four of four formally closed. UI-S0 supports UI-T3 within that denominator. The historical R1–R11 program remains 17 of 17.
 
-System-wide coverage also includes Student, Administrator and Parent interfaces and shared navigation, authentication, notifications, forms and dialogs. Carry unresolved UI-T4-P0-03 into shared authentication before the Complete Interface Coverage Gate. Specialized Gate D and production and academic verification remain separate. The next interface program requires separate owner authorization after formal UI-T4 closure.
+System-wide coverage also includes Student, Administrator and Parent interfaces and shared navigation, authentication, notifications, forms and dialogs. Carry unresolved UI-T4-P0-03 into shared authentication before the Complete Interface Coverage Gate. Specialized Gate D and production and academic verification remain separate. UI-ST-P0 is complete and UI-ST1 awaits its owner documentation checkpoint. **UI-ST2 — Assigned Assessments List Refinement** is proposed. Scope review may consider 403 wording, action-label consistency and bounded presentation refinements. Implementation requires separate owner authorization. [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement)
 
 #### Historical roadmap through Section 12.39
 
@@ -7347,7 +7405,7 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
-Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the closed UI-T1 checkpoint. Section 12.76 preserves the UI-T2 application record, formally closed by `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. Section 12.77 records UI-T3 and UI-S0, formally closed by `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Section 12.78 records the secured UI-T4 application and the pending owner documentation checkpoint.
+Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the closed UI-T1 checkpoint. Section 12.76 preserves the UI-T2 application record, formally closed by `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. Section 12.77 records UI-T3 and UI-S0, formally closed by `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Section 12.78 records the secured UI-T4 application, formally closed by `0d13a7677e163f230d9d41f5bc27b2b57f5314d8`. Section 12.79 records the secured UI-ST1 application and its pending owner documentation checkpoint.
 
 ### 21.4 Documents still needed
 
@@ -7382,7 +7440,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion) Before this documentation edit, HEAD, local `origin/main` and GitHub `main` matched. The tracked tree and index were clean, with only `.vscode/settings.json` untracked.
+UI-ST-P0 is complete. UI-ST1 is owner-accepted, independently cleared, and application-secured at `70697bf33bd9d7ea028df1a49f3e810a8ffc3516`. Formal UI-ST1 closure awaits the owner documentation checkpoint. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement) Before this documentation edit, HEAD, local `origin/main` and GitHub `main` matched. The tracked tree and index were clean, with only `.vscode/settings.json` untracked.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope. Section 12.75 records the later standalone interface reconstruction.
 
@@ -7532,7 +7590,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
+UI-ST-P0 is complete. UI-ST1 is owner-accepted, independently cleared, and application-secured at `70697bf33bd9d7ea028df1a49f3e810a8ffc3516`. Formal UI-ST1 closure awaits the owner documentation checkpoint. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -7542,7 +7600,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review §12.78 for the owner UI-T4 documentation checkpoint. Formal closure follows the owner commit, push and verification. Any subsequent interface program requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review the [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement) for owner documentation commit, push and verification. UI-ST2 requires separate scope review and owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical next-task guidance before Section 12.40
 
@@ -7587,7 +7645,7 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 
 ### 22.6 Which commands must be executed now?
 
-Confirm the R9 implementation SHA and review this handoff diff before the owner-controlled documentation checkpoint. [R9 checkpoint](#1270-r9--teacher-assessment-results-reconstruction) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Confirm the UI-ST1 application SHA and review this handoff diff before the owner-controlled documentation checkpoint. [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 ```cmd
 cd /d C:\Users\ADMIN\Projects\SkillTrack
@@ -7686,7 +7744,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.78, 14.1, 18 and 22. Sections 12.57–12.77 preserve provider policy and the earlier checkpoints. Verify the owner UI-T4 documentation checkpoint before recording formal closure. The historical prompt below retains its original assumptions.
+For a new session, begin with Sections 12.79, 14.1, 18 and 22. Sections 12.57–12.78 preserve provider policy and earlier checkpoints. Verify the owner UI-ST1 documentation checkpoint before recording formal closure. The historical prompt below retains its original assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -8034,7 +8092,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
+UI-ST-P0 is complete. UI-ST1 is owner-accepted, independently cleared, and application-secured at `70697bf33bd9d7ea028df1a49f3e810a8ffc3516`. Formal UI-ST1 closure awaits the owner documentation checkpoint. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -8122,7 +8180,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review §12.78 for the owner UI-T4 documentation checkpoint. Formal closure follows the owner commit, push and verification. Any subsequent interface program requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review the [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement) for owner documentation commit, push and verification. UI-ST2 requires separate scope review and owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -8232,7 +8290,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Review §12.78 for the owner UI-T4 documentation checkpoint. Formal closure follows the owner commit, push and verification. Any subsequent interface program requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review the [UI-ST1 checkpoint](#1279-ui-st1--student-dashboard-compact-blue-bento-refinement) for owner documentation commit, push and verification. UI-ST2 requires separate scope review and owner authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 ### Critical rules
 
