@@ -70,6 +70,44 @@ describe("Teacher class skill history", () => {
     expect(mocks.history).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps noncolliding inline labels and reevaluates hidden labels when the plot widens", async () => {
+    let plotWidth = 120;
+    let resize: VoidFunction | undefined;
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: VoidFunction) { resize = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    const bounds = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.matches("[data-history-percentage]")) {
+        const x = this === this.parentElement?.firstElementChild ? 8 : plotWidth - 90;
+        return new DOMRect(x, 35, 28, 16);
+      }
+      return this.matches("circle") ? new DOMRect(12, 12, 6, 6) : new DOMRect(0, 0, plotWidth, 160);
+    });
+    try {
+      const { container, unmount } = render(<TeacherClassSkillHistory {...props()} />);
+      await screen.findByRole("img", { name: "Historical Skill performance for Arithmetic" });
+      const labels = [...container.querySelectorAll<HTMLElement>("[data-history-percentage]")];
+      expect(labels.map((label) => label.style.visibility)).toEqual(["visible", "hidden"]);
+      expect(screen.getAllByRole("meter")).toHaveLength(2);
+
+      plotWidth = 220;
+      act(() => resize?.());
+      expect(labels.map((label) => label.style.visibility)).toEqual(["visible", "visible"]);
+
+      plotWidth = 120;
+      act(() => resize?.());
+      expect(labels.map((label) => label.style.visibility)).toEqual(["visible", "hidden"]);
+      unmount();
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally {
+      bounds.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("plots server percentages in context order on a fixed axis without recalculating scores", async () => {
     const { container } = render(<TeacherClassSkillHistory {...props()} />);
     const chart = await screen.findByRole("img", { name: "Historical Skill performance for Arithmetic" });

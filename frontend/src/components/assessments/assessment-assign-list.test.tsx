@@ -12,6 +12,7 @@ vi.mock("@/lib/assessments/client", () => ({
 }));
 
 import { AssessmentAssignList } from "@/components/assessments/assessment-assign-list";
+import { AssessmentAssignListPage } from "@/components/assessments/assessment-assign-list-page";
 
 const ASSESSMENTS = [
   {
@@ -170,6 +171,17 @@ describe("AssessmentAssignList", () => {
     expect(assessmentOrder()).toEqual([12]);
   });
 
+  it("uses one operational page heading and retains back navigation", async () => {
+    mocks.loadAssignableAssessments.mockResolvedValue({ ok: true, status: 200, data: ASSESSMENTS });
+    render(<AssessmentAssignListPage />);
+    await screen.findByRole("table", { name: "Assignable assessments" });
+    expect(screen.getAllByRole("heading", { level: 1 })).toEqual([
+      screen.getByRole("heading", { level: 1, name: "Assignable assessments" }),
+    ]);
+    expect(screen.getByText("Manage student assignments for your published assessments.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to assessments" })).toHaveAttribute("href", "/workspace/assessments");
+  });
+
   it("uses sortable column headers, keyboard controls and container-responsive records", async () => {
     const title = "LongAssessmentTitle".repeat(14);
     const subject = "LongSubject".repeat(15);
@@ -206,6 +218,10 @@ describe("AssessmentAssignList", () => {
     expect(within(row).getAllByRole("cell")[1]).toHaveClass("[overflow-wrap:anywhere]");
     expect(within(row).getAllByRole("link")).toHaveLength(2);
     expect(within(row).getByRole("link", { name: new RegExp(`Manage assignments.*${title}`) })).toHaveAttribute("id", "assignable-assessment-11-manage");
+    const actions = within(row).getByRole("group", { name: `Actions for ${title}` });
+    expect(actions).toHaveClass("flex-col", "@min-[68rem]:flex-row", "@min-[68rem]:justify-end");
+    expect(within(actions).getByRole("link", { name: `Manage assignments for ${title}` })).toHaveAttribute("href", "/workspace/assessments/assign/11");
+    expect(within(actions).getByRole("link", { name: `Review results for ${title}` })).toHaveAttribute("href", "/workspace/assessments/assign/11/results");
   });
 
   it.each([401, 403, 503])("preserves safe HTTP %s errors", async (status) => {
@@ -214,6 +230,18 @@ describe("AssessmentAssignList", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Search assessments")).not.toBeInTheDocument();
+  });
+
+  it("uses permission wording for current denial and recovers through retry", async () => {
+    mocks.loadAssignableAssessments.mockResolvedValueOnce({ ok: false, status: 403 })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: ASSESSMENTS });
+    const user = userEvent.setup();
+    render(<AssessmentAssignListPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your account does not have permission to access these assessments.");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("table");
+    expect(assessmentOrder()).toEqual([11, 12]);
   });
 
   it("handles rejected requests and retry without treating the failure as an empty list", async () => {

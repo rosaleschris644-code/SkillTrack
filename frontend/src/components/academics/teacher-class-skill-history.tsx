@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useTeacherClassPage } from "@/components/academics/use-teacher-class-page";
@@ -40,6 +40,11 @@ function timestamp(value: string) {
   });
 }
 
+function overlaps(a: DOMRect, b: DOMRect, gap = 0) {
+  return a.left < b.right + gap && a.right + gap > b.left
+    && a.top < b.bottom + gap && a.bottom + gap > b.top;
+}
+
 function SkillHistoryChart({ results, page, skillName }: {
   results: TeacherClassSkillHistoryItem[];
   page: number;
@@ -47,6 +52,38 @@ function SkillHistoryChart({ results, page, skillName }: {
 }) {
   const headingId = useId();
   const descriptionId = useId();
+  const plot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const container = plot.current;
+    if (!container) return;
+    const labels = [...container.querySelectorAll<HTMLSpanElement>("[data-history-percentage]")];
+    if (labels.length === 0) return;
+    const dots = [...container.querySelectorAll("circle")];
+
+    const fitLabels = () => {
+      const bounds = container.getBoundingClientRect();
+      const dotBounds = dots.map((dot) => dot.getBoundingClientRect());
+      const visible: DOMRect[] = [];
+      const fits = labels.map((label) => {
+        const box = label.getBoundingClientRect();
+        if (box.width === 0 || box.left < bounds.left || box.right > bounds.right
+          || box.top < bounds.top || box.bottom > bounds.bottom
+          || dotBounds.some((dot) => overlaps(box, dot))
+          || visible.some((other) => overlaps(box, other, 2))) return false;
+        visible.push(box);
+        return true;
+      });
+      // Visibility keeps hidden labels measurable for the next layout or font change.
+      labels.forEach((label, index) => { label.style.visibility = fits[index] ? "visible" : "hidden"; });
+    };
+
+    fitLabels();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fitLabels);
+    observer.observe(container);
+    labels.forEach((label) => observer.observe(label));
+    return () => observer.disconnect();
+  }, [results]);
   // Keep every context's position, including unavailable observations. Never
   // filter before laying out the chart or connect across an unavailable value.
   const observations = results.map((item, index) => {
@@ -77,7 +114,7 @@ function SkillHistoryChart({ results, page, skillName }: {
         <div aria-hidden="true" className="relative text-xs tabular-nums text-muted-foreground">
           {[100, 50, 0].map((value) => <span key={value} className="absolute left-0 -translate-y-1/2" style={{ top: `${(176 - value * 1.6) / 2}%` }}>{value}%</span>)}
         </div>
-        <div className="relative min-w-0">
+        <div ref={plot} className="relative min-w-0">
           <svg role="img" aria-label={`Historical Skill performance for ${skillName}`} aria-describedby={descriptionId}
             viewBox="0 0 600 200" preserveAspectRatio="none" className="block h-40 w-full text-sky-700 sm:h-52 lg:h-56 dark:text-sky-400">
             {[0, 50, 100].map((value) => <line key={value} x1="16" x2="584" y1={176 - value * 1.6} y2={176 - value * 1.6}
@@ -89,10 +126,9 @@ function SkillHistoryChart({ results, page, skillName }: {
               <title>{`${item.context.assessment.title}, context ${item.context.id}, created ${item.context.created_at}: ${score.earned}/${score.possible} points, ${score.percentage}%, ${score.level}`}</title>
             </circle>)}
           </svg>
-          {/* HTML labels stay legible on mobile. Dense pages use the full text
-              list below instead of overlapping dozens of point labels. */}
+          {/* Exact values stay in the observation list when inline labels do not fit. */}
           {results.length <= 6 ? <div aria-hidden="true">
-            {points.map(({ item, score, x, y }) => <span key={item.context.id} className="absolute whitespace-nowrap text-xs font-semibold tabular-nums text-foreground"
+            {points.map(({ item, score, x, y }) => <span key={item.context.id} data-history-percentage className="invisible absolute whitespace-nowrap text-xs font-semibold tabular-nums text-foreground"
               style={{ left: `${x / 6}%`, top: `${y / 2}%`, transform: `translate(${x === 16 ? "0" : x === 584 ? "-100%" : "-50%"}, ${score.percentage >= 90 ? "8px" : "calc(-100% - 8px)"})` }}>{score.percentage}%</span>)}
           </div> : null}
         </div>

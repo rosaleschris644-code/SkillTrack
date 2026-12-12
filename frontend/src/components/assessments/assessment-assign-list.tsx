@@ -15,7 +15,7 @@ import type { AssignableAssessmentListItem } from "@/lib/assessments/types";
 function listError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
-    return "Assigning students is available only to teachers and administrators.";
+    return "Your account does not have permission to access these assessments.";
   }
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
@@ -34,11 +34,11 @@ const SORT_OPTIONS: { value: SortValue; label: string }[] = [
   { value: "assigned_student_count:desc", label: "Assigned students: High–Low" },
 ];
 const COLUMNS: { field: SortField; label: string; width: string }[] = [
-  { field: "title", label: "Assessment", width: "w-[30%]" },
-  { field: "subject", label: "Subject", width: "w-[16%]" },
+  { field: "title", label: "Assessment", width: "w-auto" },
+  { field: "subject", label: "Subject", width: "w-[19%]" },
   { field: "assigned_student_count", label: "Students Assigned", width: "w-[14%]" },
 ];
-const CELL_CLASS = "block min-w-0 break-words align-top [overflow-wrap:anywhere] @min-[56rem]:table-cell @min-[56rem]:px-4 @min-[56rem]:py-4";
+const CELL_CLASS = "block min-w-0 break-words align-middle [overflow-wrap:anywhere] @min-[56rem]:table-cell @min-[56rem]:px-4 @min-[56rem]:py-3";
 const MOBILE_LABEL_CLASS = "mb-1 block text-xs font-semibold text-muted-foreground @min-[56rem]:hidden";
 
 function AssignableAssessmentListSkeleton() {
@@ -65,18 +65,18 @@ function AssignableAssessmentRecord({
   assessment: AssignableAssessmentListItem;
 }) {
   return (
-    <tr role="row" className="grid min-w-0 gap-3 border-b border-border p-4 last:border-b-0 @min-[56rem]:table-row @min-[56rem]:p-0">
+    <tr role="row" className="grid min-w-0 gap-2.5 border-b border-border p-4 last:border-b-0 @min-[40rem]:grid-cols-[minmax(0,1fr)_auto] @min-[56rem]:table-row @min-[56rem]:p-0">
       <td role="cell" className={CELL_CLASS}>
         <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Assessment</span>
         <h3 className="break-words text-base font-semibold text-foreground [overflow-wrap:anywhere]">
           {assessment.title}
         </h3>
       </td>
-      <td role="cell" className={CELL_CLASS}>
+      <td role="cell" className={CELL_CLASS + " col-start-1"}>
         <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Subject</span>
         {assessment.subject || "Not specified"}
       </td>
-      <td role="cell" className={CELL_CLASS}>
+      <td role="cell" className={CELL_CLASS + " col-start-1"}>
         <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Students Assigned</span>
         <p className="text-sm text-muted-foreground tabular-nums">
           {assessment.assigned_student_count}{" "}
@@ -85,30 +85,29 @@ function AssignableAssessmentRecord({
             : "students assigned"}
         </p>
       </td>
-      <td role="cell" className={CELL_CLASS}>
-      <span aria-hidden="true" className={MOBILE_LABEL_CLASS}>Actions</span>
+      <td role="cell" className={CELL_CLASS + " @min-[40rem]:col-start-2 @min-[40rem]:row-span-3 @min-[40rem]:row-start-1 @min-[40rem]:self-center"}>
       <div
         role="group"
         aria-label={`Actions for ${assessment.title}`}
-        className="flex min-w-0 flex-wrap items-center gap-2"
+        className="flex min-w-0 flex-col gap-2 @min-[40rem]:items-end @min-[68rem]:flex-row @min-[68rem]:items-center @min-[68rem]:justify-end"
       >
         <Link
           id={`assignable-assessment-${assessment.id}-manage`}
           href={`/workspace/assessments/assign/${assessment.id}`}
+          aria-label={`Manage assignments for ${assessment.title}`}
           className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl bg-sky-900 px-4 py-2 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
         >
           <ClipboardList aria-hidden="true" className="size-4 shrink-0" />
           Manage assignments
-          <span className="sr-only"> for {assessment.title}</span>
         </Link>
         <Link
           id={`assignable-assessment-${assessment.id}-results`}
           href={`/workspace/assessments/assign/${assessment.id}/results`}
+          aria-label={`Review results for ${assessment.title}`}
           className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white px-4 py-2 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
         >
           <LineChart aria-hidden="true" className="size-4 shrink-0" />
           Review results
-          <span className="sr-only"> for {assessment.title}</span>
         </Link>
       </div>
       </td>
@@ -225,44 +224,32 @@ export function AssessmentAssignList() {
 
   return (
     <section aria-labelledby="assignable-assessments-heading">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold text-sky-800 dark:text-sky-300">
-            Your published assessments
-          </p>
-          <h2
-            id="assignable-assessments-heading"
-            className="mt-1 text-xl font-semibold text-foreground"
-          >
-            Assignable assessments
-          </h2>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {items.length} {items.length === 1 ? "assessment" : "assessments"}
-        </p>
-      </div>
-      <div className="mt-4 rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+      <h2 id="assignable-assessments-heading" className="sr-only">Assessment records</h2>
+      <div className="rounded-xl border border-border bg-card px-4 py-3">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-end">
           <div className="min-w-0 flex-1 sm:min-w-56">
             <Label htmlFor="assignable-search">Search assessments</Label>
-            <Input id="assignable-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Assessment title or subject" className="mt-2 min-h-11" />
+            <Input id="assignable-search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Assessment title or subject" className="mt-1 min-h-11" />
           </div>
           <div className="min-w-0 sm:min-w-40">
             <Label htmlFor="assignable-subject">Subject filter</Label>
-            <Select id="assignable-subject" value={subjectFilter === null ? "ALL" : `subject:${subjectFilter}`} onChange={(event) => setSubjectFilter(event.target.value === "ALL" ? null : event.target.value.slice(8))} className="mt-2 h-11">
+            <Select id="assignable-subject" value={subjectFilter === null ? "ALL" : `subject:${subjectFilter}`} onChange={(event) => setSubjectFilter(event.target.value === "ALL" ? null : event.target.value.slice(8))} className="mt-1 h-11">
               <option value="ALL">All subjects</option>
               {subjects.map((subject) => <option key={subject} value={`subject:${subject}`}>{subject || "Not specified"}</option>)}
             </Select>
           </div>
           <div className="min-w-0 sm:min-w-56">
             <Label htmlFor="assignable-sort">Sort assessments</Label>
-            <Select id="assignable-sort" value={sort} onChange={(event) => setSort(event.target.value as SortValue)} className="mt-2 h-11">
+            <Select id="assignable-sort" value={sort} onChange={(event) => setSort(event.target.value as SortValue)} className="mt-1 h-11">
               {SORT_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </Select>
           </div>
           {controlsChanged ? <Button type="button" variant="outline" onClick={resetControls} className="min-h-11">Reset controls</Button> : null}
         </div>
-        <p role="status" aria-live="polite" className="mt-3 text-sm text-muted-foreground">{visibleItems.length} of {items.length} assessments shown · {SORT_OPTIONS.find((option) => option.value === sort)?.label}</p>
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <p role="status" aria-live="polite">{visibleItems.length} of {items.length} assessments shown · {SORT_OPTIONS.find((option) => option.value === sort)?.label}</p>
+          <p>{items.length} {items.length === 1 ? "assessment" : "assessments"}</p>
+        </div>
       </div>
       {visibleItems.length === 0 ? (
         <div className="mt-4 rounded-xl border border-dashed border-border bg-card p-8 text-center">
@@ -283,7 +270,7 @@ export function AssessmentAssignList() {
                     </button>
                   </th>
                 ))}
-                <th role="columnheader" scope="col" className="w-[40%] px-4 py-3 align-middle text-xs font-semibold">Actions</th>
+                <th role="columnheader" scope="col" className="w-60 px-4 py-3 text-right align-middle text-xs font-semibold @min-[68rem]:w-[25rem]">Actions</th>
               </tr>
             </thead>
             <tbody role="rowgroup" className="block @min-[56rem]:table-row-group">
