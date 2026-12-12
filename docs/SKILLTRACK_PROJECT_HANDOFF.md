@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint.** UI-T3 and UI-S0 are independently cleared and application-secured on `main` at `aa3871fbd7a73ebccf1c49c70e2ed44739f0105c`. UI-T1 and UI-T2 are formally closed. The UI-T3 and UI-S0 documentation checkpoint awaits separate owner verification. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas)
+**Current verified source checkpoint.** UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -5645,7 +5645,110 @@ IR3 verified isolated production-mode build `HKjt2c3h05uzqDtN5871x` before reusi
 
 Historical evidence directories located during UI-T3-S0-DOCS are `%TEMP%\SkillTrack-UI-T3-20261211`, `%TEMP%\SkillTrack-UI-S0-20261212`, `%TEMP%\SkillTrack-UI-T3-V1-20261212`, `%TEMP%\SkillTrack-UI-T3-S0-IR1-20261212`, `%TEMP%\SkillTrack-UI-T3-S0-FIX1-20261212`, `%TEMP%\SkillTrack-UI-T3-S0-IR2-20261212`, `%TEMP%\SkillTrack-UI-T3-S0-FIX2-20261212`, and `%TEMP%\SkillTrack-UI-T3-S0-IR3-20261212`. The final IR3 index includes `independent-review.md`, `candidate.csv`, `fix2-only.csv`, `paired.log`, `response-matrix.csv`, `session.log`, `frontend.log`, `supplemental-resumed.log`, `correspondence.log`, `visual-compare.csv`, and `integrity-final.json`. The documentation checkpoint reverified committed source correspondence and consulted saved evidence. It did not rerun the application suites.
 
-Observations remain worker-local, without a centralized monitoring guarantee. Online cannot guarantee each workflow or future request. Unknown can appear briefly during legitimate session renewal. The deferred login contrast concern, responsive tradeoffs, and unrelated shared-decoder default remain as described above. Physical-device, screen-reader, specialized zoom, production verification, and academic alignment remain outstanding. The separate Teacher program has two of four formally closed. Owner verification of this documentation checkpoint brings it to three of four (75%), with UI-T4 proposed under separate authorization. UI-S0 supports UI-T3 and adds no fifth item to the denominator. The historical R1–R11 program remains 17 of 17.
+Observations remain worker-local, without a centralized monitoring guarantee. Online cannot guarantee each workflow or future request. Unknown can appear briefly during legitimate session renewal. The deferred login contrast concern, responsive tradeoffs, and unrelated shared-decoder default remain as described above. Physical-device, screen-reader, specialized zoom, production verification, and academic alignment remain outstanding. The owner formally closed UI-T3 and UI-S0 through documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`, bringing the separate Teacher program to three of four formally closed. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion) UI-S0 supports UI-T3 and adds no fifth item to the denominator. The historical R1–R11 program remains 17 of 17.
+
+---
+
+### 12.78 UI-T4 — Supporting Teacher Interface Reconciliation and Teacher Interface Program Completion
+
+#### Secured application and closure status
+
+The owner committed and pushed `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa` (`fix(workspace): reconcile teacher supporting interfaces`) to GitHub `main` on December 12, 2026 at 19:23:07 PHT. Its parent is `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d` (`docs: record UI-T3 and UI-S0 completion and handoff`). UI-T4-DOCS verified that local HEAD, local origin/main and actual GitHub main matched the application commit and that all five committed blobs matched the saved IR1 snapshot after Git path filtering and line-ending normalization.
+
+| Modified existing file | Added | Removed |
+|---|---:|---:|
+| `frontend/src/components/academics/teacher-class-skill-history.test.tsx` | 38 | 0 |
+| `frontend/src/components/academics/teacher-class-skill-history.tsx` | 41 | 5 |
+| `frontend/src/components/assessments/assessment-assign-list-page.tsx` | 18 | 8 |
+| `frontend/src/components/assessments/assessment-assign-list.test.tsx` | 28 | 0 |
+| `frontend/src/components/assessments/assessment-assign-list.tsx` | 22 | 35 |
+| **Total** | **147** | **48** |
+
+UI-T4-A accounted for three files, +68/−43. UI-T4-B-FIX1 accounted for two files, +79/−5. Backend, API contracts, shared authentication, global theme, dependencies and deployment configuration are outside the application diff. The owner accepted both rendered corrections. UI-T4-IR1 returned `CLEARED FOR OWNER APPLICATION CHECKPOINT` with no material blocking regression. The owner application checkpoint is complete. Formal UI-T4 closure awaits the owner's commit, push and verification of this documentation checkpoint.
+
+#### Planning and Assignable Assessments
+
+UI-T4-P0 mapped fifteen Teacher workspace route patterns to their existing checkpoints and inventoried embedded interfaces. It confirmed excessive introductory spacing on Assignable Assessments (UI-T4-P0-01), misleading Teacher-facing 403 wording (UI-T4-P0-02) and a separate shared cross-tab session freshness concern (UI-T4-P0-03).
+
+UI-T4-A refined the existing R8 route `/workspace/assessments/assign` with a compact operational header, reduced introductory spacing and revised record proportions. Back to assessments, search, subject filtering, sorting and sortable headers, reset, and total and visible counts were preserved. The existing **Manage assignments** and **Review results** buttons retain their labels, styles, icons and exact assessment destinations. The owner's approval covered button placement.
+
+The breakpoints use **available container width**. Below 40 rem the actions are full width immediately after the record information. From 40 rem they stack at the right, and from 68 rem they align side by side at the right. The table switches at 56 rem. At 68 rem and above the Actions column is 25 rem, Subject uses 19% and Students Assigned uses 14%.
+
+| Viewport | Intro height before / after | First record Y | First action Y | Vertical scroll |
+|---|---:|---:|---:|---:|
+| 1920 × 1080 | 224 / 83 | 681 / 396 | 697 / 408 | 553 / 168 |
+| 1600 × 900 | 224 / 83 | 681 / 396 | 697 / 408 | 733 / 352 |
+| 1440 × 900 | 224 / 83 | 681 / 396 | 697 / 408 | 733 / 352 |
+| 1280 × 720 | 224 / 83 | 681 / 396 | 697 / 408 | 1533 / 1152 |
+| 1024 × 650 | 222 / 81 | 614 / 329 | 810 / 369 | 3072 / 1851 |
+| 360 × 560 | 245 / 148 | 910 / 637 | 1106 / 807 | 4098 / 3513 |
+| 1280 × 520 | 224 / 83 | 681 / 396 | 697 / 408 | 1733 / 1352 |
+
+UI-T4-A measured these rounded CSS pixels with twelve identical fictional records. IR1 independently reproduced the seven matched viewport measurements. At 1920 × 1080 scroll fell by about 69.6%, with visible records increasing from six to ten and visible actions from ten to twenty, including partially visible items. At 360 × 560 the first action moved 299 px earlier and still requires scrolling, an accepted mobile tradeoff.
+
+The corrected HTTP 403 text is “Your account does not have permission to access these assessments.” The existing alert, retry, cancellation and stale-response safeguards remain in place. Normal frontend admission remains Teacher-only. The authenticated Django endpoint retains Teacher and Administrator access to their own published assessments. IR1 verified current denial and successful recovery, obsolete success and failure after actual same-tab sign-out and sign-in, exact destinations and record-specific accessible action names. It also verified blank and literal `ALL` subjects, stable sort ties, and long and unbroken text.
+
+#### Supporting-interface verification and Historical Skill Performance
+
+UI-T4-B was verification-only. It sampled Historical Skill Performance and snapshots, unavailable observations and later-page recovery, assignment details and unassign confirmation, reviewed essay and rubric disclosures, the Assessment Integrity setting and result summary, and notification dismissal and focus return. It identified UI-T4-B-01, overlapping inline percentage labels on the existing R3 chart. The defect affected readability. Plotted and listed scores remained accurate. The owner authorized FIX1 separately.
+
+At `/workspace/my-classes/[teachingClassId]/performance`, `teacher-class-skill-history.tsx` now measures plot, label and point bounds in a layout effect keyed to history results. It retains eligible labels in context order when they fit inside the plot and clear points and retained labels. Hidden labels remain measurable. A local `ResizeObserver` watches the plot and labels and disconnects on cleanup. The existing six-context ceiling, point coordinates, segments, axis, colors, accessible description and exact observation list remain intact. Unavailable observations remain distinct from scored zero. Context order does not represent elapsed time, and differences between contexts do not independently establish learning growth.
+
+| Dense six-context fixture | Visible labels before / after | Maximum overlap before / after |
+|---|---:|---:|
+| 360 × 560, light and dark | 6 / 3 | 14.55 / 0 CSS px |
+| 390 × 700, light and dark | 6 / 4 | 8.87 / 0 CSS px |
+| Desktop at 1024, 1440 and 1920 px | 6 / 6 | 0 / 0 CSS px |
+
+Each context reports 100%. All six plotted points and exact listed scores were preserved. IR1 independently reproduced the original overlap and corrected controls, with three byte-identical desktop comparisons. It also verified resizing, changing the plot container at the same viewport width, later-page retry, Skill changes, native snapshot disclosure and focus return. FIX1 recorded 38 corrected browser observations, UI-T4-C recorded 20 fresh observations and IR1 recorded 42 in its own pass. These selections overlap.
+
+#### Teacher workspace coverage and preservation
+
+| Principal route | Previous checkpoint |
+|---|---|
+| `/workspace` | UI-T3 |
+| `/workspace/my-classes` | R1 |
+| `/workspace/my-classes/[teachingClassId]` | R2 |
+| `/workspace/my-classes/[teachingClassId]/performance` | R3 and UI-T4-B-FIX1 |
+| `/workspace/assessments` | R4 |
+| `/workspace/assessments/[assessmentId]` | R5 |
+| `/workspace/assessments/new` | R6 |
+| `/workspace/assessments/[assessmentId]/edit` | R7-A through R7-E |
+| `/workspace/assessments/assign` | R8 and UI-T4-A |
+| `/workspace/assessments/assign/[assessmentId]` | R8 |
+| `/workspace/assessments/assign/[assessmentId]/results` | R9 and embedded R10-C review queue |
+| `/workspace/assessments/assign/[assessmentId]/results/[assignmentId]` | R10-A/B, R10-C queue navigation and R11 |
+| `/workspace/question-bank` | UI-T1 |
+| `/workspace/parent-requests` | UI-T2 |
+| `/workspace/parent-requests/[requestId]` | UI-T2 |
+
+UI-T4-C and IR1 each rendered all fifteen principal patterns with no reported console errors or runtime exceptions in their final passes. IR1 followed results for fictional assessment 930 to assignment 120 with exact submission 401, then returned to results. Embedded workflows include editor navigation, Review and Publish, Question Bank and AI integration, assignment dialogs, grading, recommendation review, Integrity and notification disclosures. Route entry was supplemented by targeted controls and corresponding prior evidence for these workflows. R1–R11, UI-T1, UI-T2, UI-T3 Dashboard and AI Service Availability, and the UI-S0 canvases (`#DFEDF7` light and `#0B1724` dark) retain their secured coverage.
+
+#### Regression, runtime and evidence attribution
+
+| Checkpoint | Focused frontend result |
+|---|---|
+| UI-T4-A | 402 passes in 12 suites after correcting the accessible-name spacing issue exposed by the initial run |
+| UI-T4-B | 186 across 7 distinct suites after rerunning the suite with the timeout |
+| UI-T4-B-FIX1 | 226 in 4 suites on the original-timeout final repeat |
+| UI-T4-C | 473 in 9 suites under the original timeout |
+| UI-T4-IR1 | 474 in 10 suites under the original timeout |
+
+The selections overlap. Final reported selections had no unresolved test failures. The 335 Django passes are historical and remain applicable through correspondence of 249 unchanged backend inputs. This documentation checkpoint reviewed saved application evidence without rerunning the suites.
+
+The case `renders all 2,001 skills without an arbitrary chart cap` initially exceeded the five-second timeout in UI-T4-B and its containing suite passed on a longer-timeout rerun. The timeout reproduced before FIX1 and in the first corrected combined run. Corrected individual and containing-suite runs and the final 226-test repeat passed under the original timeout. A separate 20-second diagnostic passed. UI-T4-C passed the case in 3,548 ms. IR1 passed the original-timeout individual controls on the predecessor and candidate in 3,894 and 3,937 ms, and the combined candidate run in 3,766 ms. The case does not mount the corrected chart. No material correction-induced regression was established. The intermittent timeout's cause remains unconfirmed.
+
+FIX1 resumed after a usage-limit interruption by inspecting and preserving the partial source, focused test and applicable predecessor evidence. Final isolated production-mode build `ekK79zsiIcUJrigz1YF-L` used local font mocks and fictional loopback resources. IR1 matched 613 frontend inputs, 249 backend inputs and 40 served JavaScript/CSS assets. TypeScript, targeted ESLint and working and staged whitespace checks passed. The local build and fixture runs establish no new production deployment, live AI provider or email delivery verification.
+
+UI-T4-DOCS inspected the P0 planning report, A implementation report, B verification report and coverage matrix, FIX1 correction report, C coverage report and matrices, and IR1 independent review under their respective `%TEMP%\SkillTrack-UI-T4-*-20261212` directories. Supporting evidence included geometry, pixel comparisons, route and actor logs, test and timeout logs, served-asset correspondence, candidate hashes and integrity inventories. C corrected a Create-route text expectation and waited for a return link to mount. IR1 reran scratch probes after harness declaration and CDP message identifier issues. The Student and Parent role controls used mocked current-role responses. The actual fictional Teacher and Administrator sessions and the inspected backend authorization contracts provide separate evidence.
+
+#### Remaining scope and owner checkpoint
+
+**UI-T4-P0-03 — Cross-tab session freshness remains unresolved.** P0 and IR1 observed a second-tab Teacher sign-in change shared browser credentials while the original tab kept the previous Teacher identity and assessment records. The first tab's authentication context did not transition. Same-tab logout and sign-in controls passed. A list-level actor key alone does not address the shared context. No server-side authorization bypass or protected mutation outcome was established. Carry this forward as a priority shared authentication investigation before the system-wide Complete Interface Coverage Gate. Any newly discovered material security consequence requires separate assessment.
+
+Student, Administrator and Parent interface coverage, shared navigation, authentication, notifications, forms and dialogs, mobile drawer and tablet navigation, and unfocused login input-border contrast remain separately scoped. Specialized Gate D, physical-device, screen-reader, specialized zoom, deployment verification, academic and capstone alignment and the broader functional backlog remain outstanding. No next implementation milestone is selected here.
+
+Historical R1–R11 remains **17 of 17 formally closed**. The bounded Teacher program remains **three of four formally closed**, with UI-T1, UI-T2 and UI-T3 closed. UI-S0 is closed and supports UI-T3 within that denominator. UI-T4 reaches formal closure after the owner commits, pushes and verifies this handoff, bringing that bounded program to **four of four (100%)**. System-wide interface coverage remains a separate program.
 
 ---
 
@@ -5655,7 +5758,7 @@ Observations remain worker-local, without a centralized monitoring guarantee. On
 
 #### Current state
 
-UI-T3 and UI-S0 are independently cleared and application-secured on `main` at `aa3871fbd7a73ebccf1c49c70e2ed44739f0105c`. UI-T1 and UI-T2 are formally closed. The UI-T3 and UI-S0 documentation checkpoint awaits separate owner verification. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas)
+UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
 
 The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), Create Assessment (R6), Edit Assessment Shell and Metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), AI Generation Integration (R7-E), Assignment Management (R8), Teacher Assessment Results (R9), Individual Result (R10-A), Shared Constructed-response Grading (R10-B), Teacher Review Queue (R10-C), and Evidence-first Teacher Recommendation Review (R11). Sections 12.58–12.74 preserve the checkpoint records.
 
@@ -5717,16 +5820,16 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 **Current priority.** The owner prioritized system-wide UI/UX completion after the post-R11 reassessment. The broader functional backlog remains deferred, including enrollment history and transfers, Student delivery enhancements, Question Bank expansion, explainable AI, scheduling and Recent Activity reconciliation, and architectural improvements. Final verification, deployment verification, and academic and capstone alignment remain outstanding. The separate reassessment backlog is a planning reference.
 
-**Remaining Teacher interfaces.** This is a separate program from R1–R11.
+**Teacher interface refinement program.** This is a separate program from R1–R11.
 
 1. **UI-T1 — Standalone Question Bank.** Formally closed by the verified owner handoff at `edb326e53637cf4599671dc139237e22aeb34c28`. [UI-T1 checkpoint](#1275-ui-t1--teacher-standalone-question-bank-reconstruction)
 2. **UI-T2 — Teacher Parent Requests list and detail.** Formally closed by the verified owner documentation commit `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. [UI-T2 checkpoint](#1276-ui-t2--teacher-parent-requests-reconstruction)
-3. **UI-T3 — Teacher Dashboard.** Independently cleared and application-secured. Formal closure awaits this owner documentation checkpoint. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas)
-4. **UI-T4 — Supporting Teacher interface reconciliation.** Next proposed bounded checkpoint, subject to separate owner authorization.
+3. **UI-T3 — Teacher Dashboard.** Formally closed with UI-S0 by the verified owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas)
+4. **UI-T4 — Supporting Teacher Interface Reconciliation.** Independently cleared and secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. Formal closure awaits the owner documentation checkpoint. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
 
-The separate Teacher program currently has two of four formally closed. Owner commit, push, and verification of this documentation checkpoint will bring it to three of four (75%). UI-S0 supports UI-T3 within that denominator. The historical R1–R11 program remains 17 of 17.
+The separate Teacher program has three of four formally closed. Owner commit, push and verification of this documentation checkpoint will bring it to four of four (100%). UI-S0 supports UI-T3 within that denominator. The historical R1–R11 program remains 17 of 17.
 
-System-wide coverage also includes Student, Administrator, and Parent interfaces and shared navigation, authentication, notifications, forms, and dialogs. The Complete Interface Coverage Gate and specialized Gate D verification retain their separate requirements.
+System-wide coverage also includes Student, Administrator and Parent interfaces and shared navigation, authentication, notifications, forms and dialogs. Carry unresolved UI-T4-P0-03 into shared authentication before the Complete Interface Coverage Gate. Specialized Gate D and production and academic verification remain separate. The next interface program requires separate owner authorization after formal UI-T4 closure.
 
 #### Historical roadmap through Section 12.39
 
@@ -7244,7 +7347,7 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
-Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the closed UI-T1 checkpoint. Section 12.76 preserves the UI-T2 application record, formally closed by `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. Section 12.77 records the secured UI-T3 and UI-S0 application and the pending owner documentation checkpoint.
+Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the closed UI-T1 checkpoint. Section 12.76 preserves the UI-T2 application record, formally closed by `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. Section 12.77 records UI-T3 and UI-S0, formally closed by `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Section 12.78 records the secured UI-T4 application and the pending owner documentation checkpoint.
 
 ### 21.4 Documents still needed
 
@@ -7279,7 +7382,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-UI-T3 and UI-S0 are independently cleared and application-secured on `main` at `aa3871fbd7a73ebccf1c49c70e2ed44739f0105c`. UI-T1 and UI-T2 are formally closed. The UI-T3 and UI-S0 documentation checkpoint awaits separate owner verification. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas) Before editing, HEAD, local `origin/main`, and GitHub `main` matched. The tracked tree and index were clean, and `.vscode/settings.json` was untracked.
+UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion) Before this documentation edit, HEAD, local `origin/main` and GitHub `main` matched. The tracked tree and index were clean, with only `.vscode/settings.json` untracked.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope. Section 12.75 records the later standalone interface reconstruction.
 
@@ -7429,7 +7532,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-UI-T3 and UI-S0 are independently cleared and application-secured on `main` at `aa3871fbd7a73ebccf1c49c70e2ed44739f0105c`. UI-T1 and UI-T2 are formally closed. The UI-T3 and UI-S0 documentation checkpoint awaits separate owner verification. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas)
+UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -7439,7 +7542,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review §12.77 for the separate owner documentation checkpoint. Formal UI-T3 and UI-S0 closure follows the owner commit, push, and verification. UI-T4 is the next proposed checkpoint and requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review §12.78 for the owner UI-T4 documentation checkpoint. Formal closure follows the owner commit, push and verification. Any subsequent interface program requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical next-task guidance before Section 12.40
 
@@ -7583,7 +7686,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.77, 14.1, 18, and 22. Sections 12.57–12.76 preserve provider policy and earlier checkpoints. Verify the UI-T3 and UI-S0 owner documentation checkpoint before recording formal closure. UI-T4 requires separate owner authorization. The historical prompt below retains its original assumptions.
+For a new session, begin with Sections 12.78, 14.1, 18 and 22. Sections 12.57–12.77 preserve provider policy and the earlier checkpoints. Verify the owner UI-T4 documentation checkpoint before recording formal closure. The historical prompt below retains its original assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -7931,7 +8034,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-UI-T3 and UI-S0 are independently cleared and application-secured on `main` at `aa3871fbd7a73ebccf1c49c70e2ed44739f0105c`. UI-T1 and UI-T2 are formally closed. The UI-T3 and UI-S0 documentation checkpoint awaits separate owner verification. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T3 and UI-S0 checkpoint](#1277-ui-t3--teacher-dashboard-refinement-ai-service-availability-and-ui-s0-global-canvas)
+UI-T4 is independently cleared and application-secured on `main` at `9aa8ed1eb35151e4f4cbfd56e3674be962f068fa`. UI-T1 and UI-T2 are formally closed. UI-T3 and UI-S0 were formally closed by owner documentation commit `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Formal UI-T4 closure awaits the owner documentation checkpoint. The historical R1–R11 program remains **17 of 17 (100%)**. [UI-T4 checkpoint](#1278-ui-t4--supporting-teacher-interface-reconciliation-and-teacher-interface-program-completion)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -8019,7 +8122,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review §12.77 for the separate owner documentation checkpoint. Formal UI-T3 and UI-S0 closure follows the owner commit, push, and verification. UI-T4 is the next proposed checkpoint and requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review §12.78 for the owner UI-T4 documentation checkpoint. Formal closure follows the owner commit, push and verification. Any subsequent interface program requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -8129,7 +8232,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Review §12.77 for the separate owner documentation checkpoint. Formal UI-T3 and UI-S0 closure follows the owner commit, push, and verification. UI-T4 is the next proposed checkpoint and requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
+Review §12.78 for the owner UI-T4 documentation checkpoint. Formal closure follows the owner commit, push and verification. Any subsequent interface program requires separate authorization under [§14.1](#141-current-phase-2-status-and-next-task).
 
 ### Critical rules
 
