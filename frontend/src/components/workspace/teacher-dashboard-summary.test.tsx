@@ -329,11 +329,17 @@ describe("Teacher dashboard sampled analytics", () => {
     resolveSummary(data);
     render(<TeacherDashboardSummaryPanel />);
     const trend = await screen.findByRole("region", { name: "Performance trends" });
-    expect(within(trend).getByRole("img")).toHaveClass("w-full");
+    const chart = within(trend).getByRole("img");
+    expect(chart).toHaveClass("w-full");
+    const fill = chart.querySelector("polygon")!;
+    expect(fill).toHaveAttribute("aria-hidden", "true");
+    expect(fill).toHaveAttribute("points", `16,136 ${chart.querySelector("polyline")!.getAttribute("points")} 584,136`);
+    expect(fill).toHaveAttribute("fill", `url(#${chart.querySelector("linearGradient")!.id})`);
+    expect(chart.querySelector("linearGradient stop:last-child")).toHaveAttribute("stop-opacity", "0");
     expect(trend.querySelectorAll("circle")).toHaveLength(20);
-    expect(trend).toHaveClass("min-w-0", "lg:col-span-7");
+    expect(trend).toHaveClass("min-w-0");
     const skills = screen.getByRole("region", { name: "Skill performance" });
-    expect(skills).toHaveClass("min-w-0", "lg:col-span-5");
+    expect(skills).toHaveClass("min-w-0");
     expect(within(skills.querySelector("ul")!).getAllByRole("meter")).toHaveLength(5);
     expect(skills.querySelector("details")).not.toHaveAttribute("open");
     await user.click(within(skills).getByText("Show 15 more skills"));
@@ -424,30 +430,29 @@ describe("TeacherDashboardSummaryPanel operational dashboard", () => {
       container.querySelectorAll('[data-primary-action="true"]'),
     ).toHaveLength(1);
     expect(
-      container.querySelector("[data-teacher-operational-dashboard]"),
-    ).toHaveClass("items-start", "lg:grid-cols-12");
+      container.querySelector("[data-teacher-bento]"),
+    ).toHaveClass("items-start", "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]");
+    const columns = container.querySelector("[data-teacher-bento]")!.children;
+    expect(columns[0].querySelector("[data-needs-attention]")).not.toBeNull();
+    expect(columns[0].querySelector("[data-active-assessments]")).not.toBeNull();
+    expect(columns[1].querySelector("[data-quick-actions]")).not.toBeNull();
+    expect(columns[1].querySelector("[data-operational-metrics]")).not.toBeNull();
     expect(container.querySelector("[data-needs-attention]")).toHaveClass(
-      "lg:col-span-7",
       "bg-[#073452]",
       "dark:bg-sky-950",
     );
     expect(container.querySelector("[data-quick-actions]")).toHaveClass(
-      "lg:col-span-5",
       "bg-[#f7fafd]",
       "border-[#bdcddd]",
       "dark:bg-sky-950/20",
     );
     expect(container.querySelector("[data-active-assessments]")).toHaveClass(
-      "lg:col-span-12",
-      "xl:col-span-9",
       "bg-white",
       "border-[#bdcddd]",
       "dark:bg-card",
     );
     const metrics = container.querySelector("[data-operational-metrics]");
     expect(metrics).toHaveClass(
-      "lg:col-span-12",
-      "xl:col-span-3",
       "self-start",
       "bg-white",
       "border-[#bdcddd]",
@@ -465,7 +470,7 @@ describe("TeacherDashboardSummaryPanel operational dashboard", () => {
       screen.getByRole("navigation", {
         name: "Teacher dashboard quick actions",
       }),
-    ).toHaveClass("lg:grid-cols-1", "2xl:grid-cols-2");
+    ).toHaveClass("@min-[28rem]:grid-cols-2");
 
     expect(
       screen.getByRole("link", { name: /^create assessment$/i }),
@@ -558,8 +563,8 @@ describe("TeacherDashboardSummaryPanel operational dashboard", () => {
     expect(longTitle).toHaveClass("break-words");
     expect(longTitle.closest("article")).toHaveClass(
       "min-w-0",
-      "2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto]",
-      "2xl:items-center",
+      "@min-[38rem]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto]",
+      "@min-[38rem]:items-center",
     );
     expect(longTitle.closest("article")).not.toHaveClass(
       "lg:grid-cols-[minmax(14rem,1.15fr)_minmax(18rem,1fr)_auto]",

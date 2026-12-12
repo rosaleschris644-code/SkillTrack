@@ -8,12 +8,15 @@ import { ThemeProvider } from "next-themes";
 
 const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
 const parentMocks = vi.hoisted(() => ({ loadParentDashboardSummary: vi.fn(), loadLinkedStudents: vi.fn() }));
-const studentMocks = vi.hoisted(() => ({ loadStudentDashboardSummary: vi.fn() }));
+const studentMocks = vi.hoisted(() => ({ loadStudentDashboardSummary: vi.fn(), loadTeacherDashboardSummary: vi.fn() }));
 const auditMocks = vi.hoisted(() => ({ loadAuditLogs: vi.fn() }));
+const availabilityMocks = vi.hoisted(() => ({ loadAiAvailability: vi.fn() }));
 vi.mock("@/lib/audit-logs/client", () => auditMocks);
+vi.mock("@/lib/system-health/ai-availability-client", () => availabilityMocks);
 vi.mock("@/lib/assessments/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/assessments/client")>(),
   loadStudentDashboardSummary: studentMocks.loadStudentDashboardSummary,
+  loadTeacherDashboardSummary: studentMocks.loadTeacherDashboardSummary,
 }));
 vi.mock("@/lib/parent-portal/client", () => ({
   loadParentDashboardSummary: parentMocks.loadParentDashboardSummary,
@@ -39,6 +42,8 @@ import type { StudentDashboardSummary } from "@/lib/assessments/types";
 import { validStudentDashboardSummary } from "@/lib/assessments/student-dashboard-summary.test-fixtures";
 
 beforeEach(() => {
+  availabilityMocks.loadAiAvailability.mockReset().mockResolvedValue(null);
+  studentMocks.loadTeacherDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
   auditMocks.loadAuditLogs.mockReset().mockResolvedValue({ ok: false, status: 503 });
   navigationMocks.pathname = "/workspace";
   parentMocks.loadParentDashboardSummary.mockReset().mockReturnValue(new Promise(() => {}));
@@ -623,9 +628,9 @@ describe("WorkspaceShell removed status banners", () => {
 
       expect(container.querySelector("[data-workspace-content]")).toHaveClass(
         "op-layout",
-        "max-w-[90rem]",
+        role === "TEACHER" ? "max-w-[101rem]" : "max-w-[90rem]",
       );
-      expect(container.querySelector("main")).toHaveClass("bg-background");
+      expect(container.querySelector("main")).toHaveClass("bg-canvas");
     },
   );
 
@@ -1179,5 +1184,74 @@ describe("WorkspaceShell theme toggle", () => {
     expect(
       screen.queryByRole("link", { name: /^users$/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+function teacherFixture(title: string) {
+  return {
+    assessments_total: 1, assessments_draft: 0, assessments_published: 1,
+    assignments_total: 1, submissions_total: 1, recommendations_pending: 0,
+    responses_needing_review: 0, parent_requests_pending: 0, grading_attention: [],
+    active_assessments: [{
+      assessment_id: 61, title, subject: "Math", grade_level: "Grade 8",
+      assigned_students: 1, submitted_students: 1, responses_needing_review: 0,
+    }],
+  };
+}
+
+describe("Teacher dashboard ownership", () => {
+  it("drops loaded academic data on a Teacher identity replacement", async () => {
+    studentMocks.loadTeacherDashboardSummary
+      .mockResolvedValueOnce({ ok: true, status: 200, data: teacherFixture("Prior Teacher-only assessment") })
+      .mockResolvedValueOnce({ ok: false, status: 403 });
+    const view = render(<WorkspaceIdentity user={MOCK_USERS.TEACHER} />);
+    await screen.findByText("Prior Teacher-only assessment");
+    const signal = studentMocks.loadTeacherDashboardSummary.mock.calls[0][0] as AbortSignal;
+    view.rerender(<WorkspaceIdentity user={{ ...MOCK_USERS.TEACHER, id: 98, first_name: "New Teacher" }} />);
+    expect(screen.queryByText("Prior Teacher-only assessment")).not.toBeInTheDocument();
+    expect(signal.aborted).toBe(true);
+    expect(await screen.findByText("Dashboard summary unavailable")).toBeVisible();
+  });
+
+  it("ignores a held academic response after Teacher A to B to A", async () => {
+    let respond!: (value: unknown) => void;
+    studentMocks.loadTeacherDashboardSummary.mockReturnValueOnce(new Promise(done=>{respond=done;}))
+      .mockResolvedValueOnce({ok:true,status:200,data:teacherFixture("Teacher B assessment")})
+      .mockResolvedValueOnce({ok:true,status:200,data:teacherFixture("Current A assessment")});
+    const view=render(<WorkspaceIdentity user={MOCK_USERS.TEACHER} />);
+    const signal=studentMocks.loadTeacherDashboardSummary.mock.calls[0][0] as AbortSignal;
+    view.rerender(<WorkspaceIdentity user={{...MOCK_USERS.TEACHER,id:98}} />);
+    await screen.findByText("Teacher B assessment");
+    view.rerender(<WorkspaceIdentity user={MOCK_USERS.TEACHER} />);
+    await screen.findByText("Current A assessment");
+    await act(async()=>respond({ok:true,status:200,data:teacherFixture("Obsolete A assessment")}));
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByText("Obsolete A assessment")).not.toBeInTheDocument();
+  });
+
+  it.each(["ADMIN", "STUDENT", "PARENT"] as const)("excludes AI status and its network read for %s", (role) => {
+    renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS[role] });
+    expect(screen.queryByRole("region", { name: "AI Service Status" })).not.toBeInTheDocument();
+    expect(availabilityMocks.loadAiAvailability).not.toHaveBeenCalled();
+  });
+
+  it("ignores late availability responses across A to B to A while keeping the summary independent", async () => {
+    let finish!: (result: unknown) => void;
+    availabilityMocks.loadAiAvailability.mockReturnValueOnce(new Promise(done => { finish = done; }))
+      .mockResolvedValueOnce({ status: "ONLINE", valid_for_seconds: 120 })
+      .mockRejectedValueOnce(new Error("Temporary status failure"));
+    studentMocks.loadTeacherDashboardSummary.mockResolvedValue({ ok: true, status: 200, data: teacherFixture("Fictional active assessment") });
+    const view = render(<WorkspaceIdentity user={MOCK_USERS.TEACHER} />);
+    await waitFor(() => expect(availabilityMocks.loadAiAvailability).toHaveBeenCalledTimes(1));
+    const old = availabilityMocks.loadAiAvailability.mock.calls[0][0] as AbortSignal;
+    view.rerender(<WorkspaceIdentity user={{...MOCK_USERS.TEACHER,id:98}} />);
+    expect(await screen.findByText("Online", { exact: true })).toBeVisible();
+    view.rerender(<WorkspaceIdentity user={MOCK_USERS.TEACHER} />);
+    expect(await screen.findByText("Unknown", { exact: true })).toBeVisible();
+    await act(async () => finish({ status: "OFFLINE", valid_for_seconds: 120 }));
+    expect(old.aborted).toBe(true);
+    expect(screen.queryByText("Offline", { exact: true })).not.toBeInTheDocument();
+    expect(await screen.findByText("Fictional active assessment")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Create assessment" })).toBeVisible();
   });
 });

@@ -12,6 +12,8 @@ from django.http import Http404
 
 from .ai_question_drafts import _gemini_client
 from .ai_question_drafts import _provider_failure_diagnostic
+from .ai_question_drafts import is_observable_sdk_failure
+from .legacy_ai_observations import LegacyPath, Outcome, observe, observe_unusable_sdk
 from .models import Assessment
 from .models import Question
 from .models import StudentAnswer
@@ -204,6 +206,7 @@ def _generate_legacy_suggestion(answer, criteria):
     """Preserve the existing Gemini-only behavior while rollout is disabled."""
     client, model = _gemini_client()
     if client is None:
+        observe_unusable_sdk(LegacyPath.ESSAY)
         raise EssaySuggestionProviderError(
             AI_SUGGESTION_UNAVAILABLE_CODE,
             AI_SUGGESTION_UNAVAILABLE_MESSAGE,
@@ -220,6 +223,8 @@ def _generate_legacy_suggestion(answer, criteria):
         )
     except Exception as exc:  # noqa: BLE001 - provider failures are bounded
         category, status = _provider_failure_diagnostic(exc)
+        if is_observable_sdk_failure(exc, category=category):
+            observe(LegacyPath.ESSAY, Outcome.REQUEST_FAILED)
         if status is None:
             logger.warning(
                 "essay_grading_suggestion.provider_request_failed category=%s",
@@ -237,11 +242,18 @@ def _generate_legacy_suggestion(answer, criteria):
         ) from exc
     raw_text = getattr(response, "text", None)
     if not raw_text:
+        observe(LegacyPath.ESSAY, Outcome.INVALID_OUTPUT)
         raise EssaySuggestionProviderError(
             AI_SUGGESTION_INVALID_RESPONSE_CODE,
             AI_SUGGESTION_INVALID_RESPONSE_MESSAGE,
         )
-    return _parse_suggestion(raw_text, criteria)
+    try:
+        suggestion = _parse_suggestion(raw_text, criteria)
+    except EssaySuggestionProviderError:
+        observe(LegacyPath.ESSAY, Outcome.INVALID_OUTPUT)
+        raise
+    observe(LegacyPath.ESSAY, Outcome.VALIDATED)
+    return suggestion
 
 
 async def _generate_multi_provider(request):

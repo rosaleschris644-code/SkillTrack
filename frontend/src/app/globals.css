@@ -31,6 +31,7 @@
   --shadow-surface: var(--surface-shadow);
   --shadow-overlay: var(--overlay-shadow);
   --color-background: var(--background);
+  --color-canvas: var(--canvas);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans, ui-sans-serif, system-ui, sans-serif);
   --font-mono: var(--font-geist-mono, ui-monospace, monospace);
@@ -85,6 +86,7 @@
    * nearly unreadable in dark mode.
    */
   color-scheme: light;
+  --canvas: #DFEDF7;
   --background: #EEF4F8;
   --foreground: #142B40;
   --card: #FFFFFF;
@@ -152,6 +154,7 @@
    * accent against those dark surfaces.
    */
   color-scheme: dark;
+  --canvas: var(--background);
   --background: #0B1724;
   --foreground: #EAF2FA;
   --card: #112435;
@@ -373,7 +376,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-canvas text-foreground;
   }
   html {
     @apply font-sans;

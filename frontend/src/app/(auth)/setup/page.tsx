@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function AccountSetupPage() {
   return (
     <main
-      className="relative min-h-svh overflow-hidden bg-sky-50 px-3 py-3 text-foreground sm:px-6 sm:py-6 lg:px-8 lg:py-8 dark:bg-background"
+      className="relative min-h-svh overflow-hidden bg-canvas px-3 py-3 text-foreground sm:px-6 sm:py-6 lg:px-8 lg:py-8"
       style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
     >
       <div

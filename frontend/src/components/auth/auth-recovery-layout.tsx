@@ -13,7 +13,7 @@ export function AuthRecoveryLayout({ children, mode }: AuthRecoveryLayoutProps) 
 
   return (
     <main
-      className="relative min-h-svh overflow-hidden bg-sky-50 px-3 py-3 text-foreground sm:px-6 sm:py-6 lg:px-8 lg:py-8 dark:bg-background"
+      className="relative min-h-svh overflow-hidden bg-canvas px-3 py-3 text-foreground sm:px-6 sm:py-6 lg:px-8 lg:py-8"
       style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
     >
       <div aria-hidden="true" className="absolute -top-32 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full bg-cyan-200/50 blur-3xl dark:bg-cyan-500/10" />

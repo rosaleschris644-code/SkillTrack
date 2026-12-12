@@ -16,12 +16,14 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import include, path
+from .ai_availability import AiAvailabilityView
 from .system_health import SystemHealthView
 
 urlpatterns = [
     path("api/audit-logs/", include("audit_logs.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/system/health/", SystemHealthView.as_view(), name="system-health"),
+    path("api/system/ai-availability/", AiAvailabilityView.as_view(), name="ai-availability"),
     path('admin/', admin.site.urls),
     path("api/auth/", include("accounts.urls")),
     path("api/academics/", include("academics.urls")),

@@ -31,6 +31,7 @@ import { AdminRecentActivity } from "@/components/workspace/admin-recent-activit
 import { ParentDashboardSummaryPanel } from "@/components/workspace/parent-dashboard-summary";
 import { StudentDashboardSummaryPanel } from "@/components/workspace/student-dashboard-summary";
 import { TeacherDashboardSummaryPanel } from "@/components/workspace/teacher-dashboard-summary";
+import { TeacherAiAvailability } from "@/components/workspace/teacher-ai-availability";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -251,7 +252,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
   if (!user) {
     return (
-      <main className="flex min-h-svh items-center justify-center bg-background px-5 text-foreground">
+      <main className="flex min-h-svh items-center justify-center bg-canvas px-5 text-foreground">
         <p role="status" className="max-w-md text-center text-sm text-muted-foreground">
           Verified dashboard identity is unavailable. Please return to sign in.
         </p>
@@ -430,7 +431,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     <div
       data-workspace-shell
       data-workspace-role={user.role}
-      className="flex min-h-svh min-w-0 flex-col overflow-x-clip bg-background text-foreground"
+      className="flex min-h-svh min-w-0 flex-col overflow-x-clip bg-canvas text-foreground"
     >
       <header className="border-b border-border bg-card dark:bg-raised">
         <div
@@ -686,9 +687,11 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         </aside>
 
         <main
-          className={`min-w-0 px-4 sm:px-6 ${isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
+          className={`min-w-0 px-4 sm:px-6 ${isTeacherDashboardLanding
+            ? "py-6 lg:px-7"
+            : isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
             isOperationalDashboardLanding
-              ? "bg-background"
+              ? "bg-canvas"
               : ""
           }`}
         >
@@ -697,13 +700,15 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             className={`op-layout ${isWideOperationalPage
               ? "op-layout-wide"
               : isOperationalDashboardLanding
-                ? "mx-auto max-w-[90rem]"
+                ? isTeacherDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
                 : "op-layout-standard"}`}
           >
             {children === undefined ? (
               <>
-            <section className="border-b border-sky-100 pb-5 sm:pb-6 dark:border-sky-900/40">
-              <div className="max-w-3xl">
+            <section className={`border-b border-sky-100 pb-5 sm:pb-6 dark:border-sky-900/40 ${
+              isTeacherDashboardLanding ? "flex flex-wrap items-start justify-between gap-4" : ""
+            }`}>
+              <div className={isTeacherDashboardLanding ? "min-w-0 max-w-3xl flex-1 basis-72" : "max-w-3xl"}>
                 <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
                   {config.eyebrow}
                 </p>
@@ -714,10 +719,11 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                   {config.description}
                 </p>
               </div>
+              {isTeacherDashboardLanding ? <TeacherAiAvailability key={user.id} /> : null}
             </section>
 
             {user.role === "TEACHER" ? (
-              <TeacherDashboardSummaryPanel />
+              <TeacherDashboardSummaryPanel key={user.id} />
             ) : null}
 
             {user.role === "ADMIN" ? (

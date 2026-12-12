@@ -15,6 +15,7 @@ from .ai_question_drafts import FALLBACK_REASON_INVALID_JSON
 from .ai_question_drafts import FALLBACK_REASON_INVALID_SCHEMA
 from .ai_question_drafts import generate_validated_batch_with_gemini
 from .ai_question_drafts import generate_with_configured_providers
+from .legacy_ai_observations import LegacyPath, Outcome, observe, observe_adapter_failure
 from .question_generation import GeneratedQuestionBatch
 from .question_generation_providers import Provider
 from .question_generation_safeguards import record as record_generation_usage
@@ -296,10 +297,19 @@ def _generate_typed_document_batch(prompt, source, kind, count):
             from .question_generation_providers import QuestionProviderAdapter, GenerationLimits, parse_provider_json
             import asyncio
             config = provider_configuration(Provider.GEMINI)
-            async with asyncio.timeout(config.timeout_seconds):
-                raw = await QuestionProviderAdapter(config).generate(
-                    prompt=request, limits=GenerationLimits(), timeout_seconds=config.timeout_seconds)
-            return Provider.GEMINI, validate(parse_provider_json(raw))
+            try:
+                async with asyncio.timeout(config.timeout_seconds):
+                    raw = await QuestionProviderAdapter(config).generate(
+                        prompt=request, limits=GenerationLimits(), timeout_seconds=config.timeout_seconds)
+                result = validate(parse_provider_json(raw))
+            except ProviderFailure as exc:
+                observe_adapter_failure(LegacyPath.TYPED_DOCUMENT, exc)
+                raise
+            except TimeoutError:
+                observe(LegacyPath.TYPED_DOCUMENT, Outcome.REQUEST_FAILED)
+                raise
+            observe(LegacyPath.TYPED_DOCUMENT, Outcome.VALIDATED)
+            return Provider.GEMINI, result
         return await generate_validated_content(request, validate, flow="typed-document")
     try:
         provider, drafts = run_generation_sync(generate, instructions + context)

@@ -17,6 +17,7 @@ from django.conf import settings
 from .ai_question_draft_content import AiQuestionDraftContentError
 from .ai_question_draft_content import validate_question_draft
 from .ai_question_draft_content import validate_question_draft_batch
+from .legacy_ai_observations import LegacyPath, Outcome, observe, observe_unusable_sdk
 from .question_generation import GenerationRequest
 from .question_generation import QuestionGenerationUnavailable
 from .question_generation import generate_question_batch
@@ -131,6 +132,28 @@ def _provider_failure_diagnostic(exc):
     return "unexpected", None
 
 
+def is_observable_sdk_failure(exc, *, category=None):
+    if category is None:
+        category, _ = _provider_failure_diagnostic(exc)
+    if category != "invalid_request_or_model":
+        return category != "unexpected"
+
+    # The SDK keeps the decoded response in details. An ErrorInfo reason can
+    # distinguish a rejected key from an otherwise ambiguous HTTP 400.
+    payload = getattr(exc, "details", None)
+    if not isinstance(payload, dict):
+        return False
+    error = payload.get("error", payload)
+    details = error.get("details") if isinstance(error, dict) else None
+    return isinstance(details, list) and any(
+        isinstance(item, dict)
+        and item.get("@type") == "type.googleapis.com/google.rpc.ErrorInfo"
+        and item.get("domain") == "googleapis.com"
+        and item.get("reason") == "API_KEY_INVALID"
+        for item in details[:16]
+    )
+
+
 def _log_provider_request_failure(exc):
     category, status = _provider_failure_diagnostic(exc)
     if status is None:
@@ -234,6 +257,7 @@ def generate_validated_batch_with_gemini(*, prompt, count):
     """
     client, model = _gemini_client()
     if client is None:
+        observe_unusable_sdk(LegacyPath.MCQ_BATCH)
         return None, FALLBACK_REASON_NOT_CONFIGURED
 
     try:
@@ -248,16 +272,20 @@ def generate_validated_batch_with_gemini(*, prompt, count):
         )
     except Exception as exc:  # noqa: BLE001 - every provider failure falls back
         _log_provider_request_failure(exc)
+        if is_observable_sdk_failure(exc):
+            observe(LegacyPath.MCQ_BATCH, Outcome.REQUEST_FAILED)
         return None, FALLBACK_REASON_REQUEST_FAILED
 
     raw_text = getattr(response, "text", None)
     if not raw_text:
+        observe(LegacyPath.MCQ_BATCH, Outcome.INVALID_OUTPUT)
         logger.warning("ai_question_draft.provider_empty_response")
         return None, FALLBACK_REASON_EMPTY_RESPONSE
 
     try:
         parsed = json.loads(raw_text)
     except (TypeError, ValueError):
+        observe(LegacyPath.MCQ_BATCH, Outcome.INVALID_OUTPUT)
         logger.warning("ai_question_draft.provider_invalid_json")
         return None, FALLBACK_REASON_INVALID_JSON
 
@@ -268,9 +296,11 @@ def generate_validated_batch_with_gemini(*, prompt, count):
     try:
         drafts = validate_question_draft_batch(parsed, expected_count=count)
     except AiQuestionDraftContentError:
+        observe(LegacyPath.MCQ_BATCH, Outcome.INVALID_OUTPUT)
         logger.warning("ai_question_draft.provider_invalid_schema")
         return None, FALLBACK_REASON_INVALID_SCHEMA
 
+    observe(LegacyPath.MCQ_BATCH, Outcome.VALIDATED)
     return drafts, None
 
 

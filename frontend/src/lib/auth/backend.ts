@@ -10,6 +10,7 @@ interface DjangoRequestOptions {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   accessToken?: string;
+  acceptsJsonMediaType?: (contentType: string) => boolean;
 }
 
 export interface DjangoResponse {
@@ -66,7 +67,10 @@ export async function requestDjango(
     });
 
     let data: unknown = null;
-    if (response.status !== 204 && isJsonResponse(response)) {
+    const acceptsJson = options.acceptsJsonMediaType;
+    if (response.status !== 204 && (acceptsJson
+      ? acceptsJson(response.headers.get("content-type") ?? "")
+      : isJsonResponse(response))) {
       try {
         data = await response.json();
       } catch {

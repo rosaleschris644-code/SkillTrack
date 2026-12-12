@@ -9,7 +9,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ import type {
 } from "@/lib/assessments/types";
 
 const actionLinkClass =
-  "group flex min-h-18 items-center gap-3 rounded-xl border border-[#d1deea] bg-white p-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_rgba(15,23,42,0.05)] outline-none transition hover:border-[#aebfd0] hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/35 dark:border-sky-900/60 dark:bg-sky-950/25 dark:shadow-none dark:hover:border-sky-700 dark:hover:bg-sky-950/45";
+  "group flex min-h-16 items-center gap-3 rounded-xl border border-[#d1deea] bg-white p-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_rgba(15,23,42,0.05)] outline-none transition hover:border-[#aebfd0] hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/35 dark:border-sky-900/60 dark:bg-sky-950/25 dark:shadow-none dark:hover:border-sky-700 dark:hover:bg-sky-950/45";
 
 function summaryError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
@@ -43,7 +43,7 @@ function TeacherDashboardSummarySkeleton() {
     <section
       data-teacher-operational-dashboard
       aria-label="Teacher operational dashboard"
-      className="mt-8 grid items-start gap-5 lg:grid-cols-12"
+      className="mt-6 grid items-start gap-5 lg:grid-cols-12"
     >
       <div
         role="status"
@@ -54,7 +54,7 @@ function TeacherDashboardSummarySkeleton() {
         <span className="sr-only">Loading your operational dashboard.</span>
         <Skeleton className="h-full min-h-72 rounded-2xl" />
       </div>
-      <QuickActions reviewHref="/workspace/assessments" />
+      <QuickActions reviewHref="/workspace/assessments" className="lg:col-span-5" />
       <Skeleton
         data-dashboard-loading-skeleton
         className="min-h-64 rounded-2xl lg:col-span-12 xl:col-span-9"
@@ -67,7 +67,7 @@ function TeacherDashboardSummarySkeleton() {
   );
 }
 
-function QuickActions({ reviewHref }: { reviewHref: string }) {
+function QuickActions({ reviewHref, className = "" }: { reviewHref: string; className?: string }) {
   const actions = [
     {
       label: "Create assessment",
@@ -103,7 +103,7 @@ function QuickActions({ reviewHref }: { reviewHref: string }) {
     <section
       aria-labelledby="teacher-quick-actions-heading"
       data-quick-actions
-      className="rounded-2xl border border-[#bdcddd] bg-[#f7fafd] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_rgba(15,23,42,0.06)] sm:p-6 lg:col-span-5 dark:border-sky-900/60 dark:bg-sky-950/20 dark:shadow-none"
+      className={"@container min-w-0 rounded-2xl border border-[#bdcddd] bg-[#f7fafd] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_rgba(15,23,42,0.06)] sm:p-6 dark:border-sky-900/60 dark:bg-sky-950/20 dark:shadow-none " + className}
     >
       <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
         Shortcuts
@@ -116,7 +116,7 @@ function QuickActions({ reviewHref }: { reviewHref: string }) {
       </h2>
       <nav
         aria-label="Teacher dashboard quick actions"
-        className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2"
+        className="mt-4 grid gap-3 @min-[28rem]:grid-cols-2"
       >
         {actions.map((action) => {
           const Icon = action.icon;
@@ -175,7 +175,7 @@ function AttentionPanel({ summary }: { summary: TeacherDashboardSummary }) {
     <section
       aria-labelledby="teacher-needs-attention-heading"
       data-needs-attention
-      className="relative overflow-hidden rounded-2xl border border-[#0b4569] bg-[#073452] p-5 text-white shadow-[0_2px_4px_rgba(8,47,73,0.14),0_18px_42px_rgba(8,47,73,0.18)] sm:p-7 lg:col-span-7 dark:border-sky-700 dark:bg-sky-950"
+      className="relative overflow-hidden rounded-2xl border border-[#0b4569] bg-[#073452] p-5 text-white shadow-[0_2px_4px_rgba(8,47,73,0.14),0_18px_42px_rgba(8,47,73,0.18)] sm:p-6 dark:border-sky-700 dark:bg-sky-950"
     >
       <div
         aria-hidden="true"
@@ -214,7 +214,7 @@ function AttentionPanel({ summary }: { summary: TeacherDashboardSummary }) {
             </p>
           </div>
         ) : hasAttention ? (
-          <dl className="mt-6 grid gap-3 sm:grid-cols-3">
+          <dl className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl bg-sky-800/65 p-4 ring-1 ring-white/20">
               <dt className="text-xs leading-5 text-sky-100">
                 Responses needing review
@@ -251,7 +251,7 @@ function AttentionPanel({ summary }: { summary: TeacherDashboardSummary }) {
         )}
 
         {hasExpandedData && summary.grading_attention.length > 0 ? (
-          <div className="mt-6 border-t border-white/15 pt-5">
+          <div className="mt-4 border-t border-white/15 pt-4">
             <h3 className="text-sm font-semibold text-sky-50">
               Grading queue
             </h3>
@@ -316,7 +316,7 @@ function SubmissionCoverage({
     : null;
 
   return (
-    <div className="mt-4 lg:mt-0">
+    <div className="min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
         <p className="font-medium text-foreground">
           {hasAssignments
@@ -356,7 +356,7 @@ function ActiveAssessments({ summary }: { summary: TeacherDashboardSummary }) {
     <section
       aria-labelledby="teacher-active-assessments-heading"
       data-active-assessments
-      className="rounded-2xl border border-[#bdcddd] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_rgba(15,23,42,0.06)] sm:p-7 lg:col-span-12 xl:col-span-9 dark:border-sky-900/60 dark:bg-card dark:shadow-none"
+      className="@container rounded-2xl border border-[#bdcddd] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_rgba(15,23,42,0.06)] sm:p-6 dark:border-sky-900/60 dark:bg-card dark:shadow-none"
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -404,11 +404,11 @@ function ActiveAssessments({ summary }: { summary: TeacherDashboardSummary }) {
             return (
               <li
                 key={assessment.assessment_id}
-                className="py-5 first:pt-0 last:pb-0"
+                className="py-3 first:pt-0 last:pb-0"
               >
-                <article className="grid min-w-0 gap-3 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto] 2xl:items-center 2xl:gap-6">
+                <article className="grid min-w-0 gap-3 @min-[38rem]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto] @min-[38rem]:items-center @min-[38rem]:gap-4">
                   <div className="min-w-0">
-                    <h3 className="break-words text-base font-semibold text-foreground">
+                    <h3 className="break-words [overflow-wrap:anywhere] text-base font-semibold text-foreground">
                       {assessment.title}
                     </h3>
                     {context ? (
@@ -429,7 +429,7 @@ function ActiveAssessments({ summary }: { summary: TeacherDashboardSummary }) {
                       </p>
                     ) : null}
                   </div>
-                  <div className="flex 2xl:justify-end">
+                  <div className="flex @min-[38rem]:justify-end">
                     <Link
                       href={`/workspace/assessments/assign/${assessment.assessment_id}/results`}
                       aria-label={`View results for ${assessment.title}`}
@@ -472,7 +472,7 @@ function OperationalMetrics({ summary }: { summary: TeacherDashboardSummary }) {
     <section
       aria-labelledby="teacher-operational-metrics-heading"
       data-operational-metrics
-      className="self-start rounded-2xl border border-[#bdcddd] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.05)] sm:p-6 lg:col-span-12 xl:col-span-3 dark:border-sky-900/60 dark:bg-card dark:shadow-none"
+      className="self-start rounded-2xl border border-[#bdcddd] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.05)] sm:p-6 dark:border-sky-900/60 dark:bg-card dark:shadow-none"
     >
       <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
         At a glance
@@ -487,7 +487,7 @@ function OperationalMetrics({ summary }: { summary: TeacherDashboardSummary }) {
         {metrics.map(([label, value]) => (
           <div
             key={label}
-            className="flex min-h-18 items-center justify-between gap-4 bg-[#f7fafd] px-4 py-3 dark:bg-sky-950/25"
+            className="flex items-center justify-between gap-4 bg-[#f7fafd] px-4 py-2.5 dark:bg-sky-950/25"
           >
             <dt className="text-sm text-muted-foreground">{label}</dt>
             <dd className="text-xl font-semibold tabular-nums text-foreground">
@@ -496,7 +496,7 @@ function OperationalMetrics({ summary }: { summary: TeacherDashboardSummary }) {
           </div>
         ))}
       </dl>
-      <p className="mt-5 border-t border-sky-100 pt-4 text-xs leading-5 text-muted-foreground dark:border-sky-900/50">
+      <p className="mt-4 border-t border-sky-100 pt-3 text-xs leading-5 text-muted-foreground dark:border-sky-900/50">
         Counts reflect your current assessment workspace. Actionable review
         totals appear above.
       </p>
@@ -519,13 +519,15 @@ function hasAnalyticsData(summary: TeacherDashboardSummary): summary is TeacherD
 }
 
 function PerformanceTrends({ summary }: { summary: TeacherDashboardAnalyticsSummary }) {
+  const fillId = useId();
   const results = summary.performance_trend;
   const points = results.map((item, index) => ({
     x: 16 + (index / Math.max(1, results.length - 1)) * 568,
     y: 136 - item.percentage * 1.2,
   }));
+  const plottedLine = points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   return (
-    <section aria-labelledby="teacher-performance-trends-heading" className={`${analyticsPanelClass} lg:col-span-7`}>
+    <section aria-labelledby="teacher-performance-trends-heading" className={analyticsPanelClass}>
       <h3 id="teacher-performance-trends-heading" className="text-xl font-semibold tracking-tight text-foreground">Performance trends</h3>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">Official result percentages, oldest to newest.</p>
       {results.length >= 2 ? (
@@ -536,13 +538,21 @@ function PerformanceTrends({ summary }: { summary: TeacherDashboardAnalyticsSumm
             </div>
           <svg viewBox="0 0 600 160" role="img"
             aria-label={`Official result percentages in chronological order: ${results.map((item) => `${item.percentage}%`).join(", ")}.`}
-            className="block w-full text-sky-700 dark:text-sky-400">
+            className="block max-h-40 w-full text-sky-700 dark:text-sky-400">
             {[0, 50, 100].map((value) => (
               <g key={value}>
                 <line x1="16" x2="584" y1={136 - value * 1.2} y2={136 - value * 1.2} className="stroke-slate-200 dark:stroke-slate-800" />
               </g>
             ))}
-            <polyline points={points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}
+            <defs>
+              <linearGradient id={fillId} x1="0" x2="0" y1="16" y2="136" gradientUnits="userSpaceOnUse">
+                <stop stopColor="currentColor" stopOpacity="1" />
+                <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <polygon aria-hidden="true" points={`16,136 ${plottedLine} 584,136`} fill={`url(#${fillId})`}
+              className="opacity-25 dark:opacity-30" />
+            <polyline points={plottedLine}
               fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
             {points.map(({ x, y }, index) => <circle key={results[index].submission_id} cx={x} cy={y} r="3" fill="currentColor" />)}
           </svg>
@@ -579,8 +589,8 @@ function SkillPerformanceItems({ skills }: { skills: TeacherDashboardSkillPerfor
   return (
     <ul className="divide-y divide-slate-200 dark:divide-slate-800">
       {skills.map((skill) => (
-        <li key={skill.skill_id} className="min-w-0 py-4">
-          <p className="break-words text-sm font-semibold text-foreground">{skill.skill_name}</p>
+        <li key={skill.skill_id} className="min-w-0 py-3">
+          <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground">{skill.skill_name}</p>
           <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
             <p className="tabular-nums text-muted-foreground">{skill.earned}/{skill.possible} points · {skill.percentage}%</p>
             <span className="text-xs font-medium text-foreground">{skill.level}</span>
@@ -618,15 +628,15 @@ function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSumma
     accessibleAction: `View assessment results for ${item.assessment_title}, submission ${item.submission_id}`,
   }));
   return (
-    <section aria-labelledby="teacher-analytics-heading" className="min-w-0 border-t border-[#d1deea] pt-6 lg:col-span-12 dark:border-sky-900/60">
+    <section aria-labelledby="teacher-analytics-heading" className="min-w-0 border-t border-[#d1deea] pt-5 dark:border-sky-900/60">
       <h2 id="teacher-analytics-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent assessment insights</h2>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
         {summary.results_sampled} official scored {summary.results_sampled === 1 ? "result" : "results"} sampled across your assessments.
         {" "}These figures describe this recent sample, not lifetime mastery or individual learner progress.
       </p>
-      <div className="mt-5 grid min-w-0 items-start gap-5 lg:grid-cols-12">
+      <div className="mt-4 grid min-w-0 items-start gap-4 md:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,1.25fr)]">
         <PerformanceTrends summary={summary} />
-        <section aria-labelledby="teacher-skill-performance-heading" className={`${analyticsPanelClass} lg:col-span-5`}>
+        <section aria-labelledby="teacher-skill-performance-heading" className={analyticsPanelClass}>
           <h3 id="teacher-skill-performance-heading" className="text-xl font-semibold tracking-tight text-foreground">Skill performance</h3>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">Active skills ranked by possible points in the same result sample.</p>
           {summary.skill_performance.length > 0 ? (
@@ -641,7 +651,7 @@ function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSumma
             </div>
           ) : <p className="mt-5 text-sm leading-6 text-muted-foreground">{summary.results_sampled === 0 ? "Skill performance will appear when scored results are available for this sample." : "No active tagged skills in this sample."}</p>}
         </section>
-        <section aria-labelledby="teacher-recent-activity-heading" className={`${analyticsPanelClass} lg:col-span-12`}>
+        <section aria-labelledby="teacher-recent-activity-heading" className={`${analyticsPanelClass} @container md:col-span-2 2xl:col-span-1`}>
           <h3 id="teacher-recent-activity-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent activity</h3>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">{events !== null
             ? "Recent submission receipts and Parent report decisions, newest first. Dates show when each event occurred."
@@ -649,7 +659,7 @@ function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSumma
           {activityRows.length > 0 ? (
             <ul className="mt-4 divide-y divide-slate-200 dark:divide-slate-800">
               {activityRows.map((item) => (
-                <li key={item.key} className="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <li key={item.key} className="grid min-w-0 gap-2 py-3 @min-[31rem]:grid-cols-[minmax(0,1fr)_auto] @min-[31rem]:items-center">
                   <div className="min-w-0">
                     <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground">{item.title}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -712,7 +722,7 @@ export function TeacherDashboardSummaryPanel() {
       <section
         data-teacher-operational-dashboard
         aria-label="Teacher operational dashboard"
-        className="mt-8 grid gap-4 lg:grid-cols-12"
+        className="mt-6 grid gap-4 lg:grid-cols-12"
       >
         <section
           id="teacher-dashboard-summary-error"
@@ -739,7 +749,7 @@ export function TeacherDashboardSummaryPanel() {
             Try again
           </Button>
         </section>
-        <QuickActions reviewHref="/workspace/assessments" />
+        <QuickActions reviewHref="/workspace/assessments" className="lg:col-span-5" />
       </section>
     );
   }
@@ -757,12 +767,18 @@ export function TeacherDashboardSummaryPanel() {
     <section
       data-teacher-operational-dashboard
       aria-label="Teacher operational dashboard"
-      className="mt-8 grid items-start gap-5 lg:grid-cols-12"
+      className="mt-5 grid min-w-0 gap-4"
     >
-      <AttentionPanel summary={summary} />
-      <QuickActions reviewHref={reviewHref} />
-      <ActiveAssessments summary={summary} />
-      <OperationalMetrics summary={summary} />
+      <div data-teacher-bento className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="grid min-w-0 gap-4">
+          <AttentionPanel summary={summary} />
+          <ActiveAssessments summary={summary} />
+        </div>
+        <div className="grid min-w-0 gap-4">
+          <QuickActions reviewHref={reviewHref} />
+          <OperationalMetrics summary={summary} />
+        </div>
+      </div>
       {hasAnalyticsData(summary) ? <TeacherAnalytics summary={summary} /> : null}
     </section>
   );

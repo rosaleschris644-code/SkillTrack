@@ -42,7 +42,7 @@ export function ProtectedRoute({
 
   return (
     <main
-      className="flex min-h-svh items-center justify-center bg-background px-5 py-10 text-foreground"
+      className="flex min-h-svh items-center justify-center bg-canvas px-5 py-10 text-foreground"
     >
       <div
         role="status"

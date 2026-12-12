@@ -13,6 +13,8 @@ import logging
 
 from django.conf import settings
 
+from .ai_question_drafts import is_observable_sdk_failure
+from .legacy_ai_observations import LegacyPath, Outcome, observe, observe_unusable_sdk
 from .models import ResultRecommendation
 from .recommendation_content import RecommendationContentError
 from .recommendation_content import GeneratedRecommendationSafetyError
@@ -193,6 +195,7 @@ def generate_with_gemini(generation_input):
     """
     client, model = _gemini_client()
     if client is None:
+        observe_unusable_sdk(LegacyPath.RECOMMENDATION)
         return None
 
     prompt = f"{GEMINI_PROMPT_INSTRUCTIONS}\n\nResult data:\n{json.dumps(generation_input)}"
@@ -207,31 +210,39 @@ def generate_with_gemini(generation_input):
                 response_mime_type="application/json",
             ),
         )
-    except Exception:  # noqa: BLE001 - network/timeout/quota/provider errors all fall back
+    except Exception as exc:  # noqa: BLE001 - network/timeout/quota/provider errors all fall back
+        if is_observable_sdk_failure(exc):
+            observe(LegacyPath.RECOMMENDATION, Outcome.REQUEST_FAILED)
         logger.warning("recommendation.provider_request_failed")
         return None
 
     raw_text = getattr(response, "text", None)
     if not raw_text:
+        observe(LegacyPath.RECOMMENDATION, Outcome.INVALID_OUTPUT)
         logger.warning("recommendation.provider_empty_response")
         return None
 
     try:
         parsed = json.loads(raw_text)
     except (TypeError, ValueError):
+        observe(LegacyPath.RECOMMENDATION, Outcome.INVALID_OUTPUT)
         logger.warning("recommendation.provider_invalid_json")
         return None
 
     # A JSON MIME type or a schema hint given to the provider is never
     # trusted on its own; the shared validator is authoritative either way.
     try:
-        return validate_generated_recommendation_content(parsed)
+        content = validate_generated_recommendation_content(parsed)
     except GeneratedRecommendationSafetyError:
+        observe(LegacyPath.RECOMMENDATION, Outcome.INVALID_OUTPUT)
         logger.warning("recommendation.provider_unsafe_content")
         return None
     except RecommendationContentError:
+        observe(LegacyPath.RECOMMENDATION, Outcome.INVALID_OUTPUT)
         logger.warning("recommendation.provider_invalid_schema")
         return None
+    observe(LegacyPath.RECOMMENDATION, Outcome.VALIDATED)
+    return content
 
 
 def generate_recommendation_content(submission):

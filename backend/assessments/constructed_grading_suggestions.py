@@ -9,6 +9,7 @@ from django.http import Http404
 from rest_framework.exceptions import Throttled
 
 from . import question_generation_safeguards as safeguards
+from .legacy_ai_observations import LegacyPath, Outcome, observe, observe_adapter_failure
 from .models import Assessment, Question, StudentAnswer, Submission
 from .question_generation import provider_configuration
 from .question_generation_providers import (
@@ -161,11 +162,20 @@ async def _generate(context):
         max_response_bytes=settings.AI_QUESTION_MAX_RESPONSE_BYTES,
     )
     timeout = min(config.timeout_seconds, limits.overall_seconds)
-    async with asyncio.timeout(timeout):
-        raw = await QuestionProviderAdapter(config).generate(
-            prompt=_prompt(context), limits=limits, timeout_seconds=timeout,
-        )
-        return _validate(parse_provider_json(raw), context)
+    try:
+        async with asyncio.timeout(timeout):
+            raw = await QuestionProviderAdapter(config).generate(
+                prompt=_prompt(context), limits=limits, timeout_seconds=timeout,
+            )
+            result = _validate(parse_provider_json(raw), context)
+    except ProviderFailure as exc:
+        observe_adapter_failure(LegacyPath.CONSTRUCTED_RESPONSE, exc)
+        raise
+    except TimeoutError:
+        observe(LegacyPath.CONSTRUCTED_RESPONSE, Outcome.REQUEST_FAILED)
+        raise
+    observe(LegacyPath.CONSTRUCTED_RESPONSE, Outcome.VALIDATED)
+    return result
 
 
 def suggest_constructed_grading(assessment_id, submission_id, answer_id, actor):
