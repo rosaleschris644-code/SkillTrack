@@ -200,13 +200,15 @@ function ToolsSection({ role }: { role: SafeUser["role"] }) {
   if (!primaryTool) return null;
 
   if (role === "STUDENT") return (
-    <section aria-labelledby="workspace-tools-heading" data-dashboard-capabilities className="min-w-0 rounded-2xl border border-[#d1deea] bg-card p-5 shadow-sm lg:col-span-5 dark:border-sky-900/50 dark:shadow-none">
-      <h3 id="workspace-tools-heading" className="text-lg font-semibold">Learning tools</h3>
-      <div data-primary-workflow-layout className="mt-3">
-        <article data-workspace-tool data-primary-action="true">
-          <h4 className="text-sm font-semibold">{primaryTool.title}</h4>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">{primaryTool.description}</p>
-          <Link href={primaryTool.href} className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-sky-200 px-4 text-sm font-semibold text-sky-900 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40">{primaryTool.ctaLabel}</Link>
+    <section aria-labelledby="workspace-tools-heading" data-dashboard-capabilities className="@container min-w-0 rounded-2xl border border-sky-200 bg-selection p-2.5 dark:border-sky-800/60">
+      <h3 id="workspace-tools-heading" className="text-sm font-semibold text-foreground">Learning tools</h3>
+      <div data-primary-workflow-layout className="mt-1">
+        <article data-workspace-tool data-primary-action="true" className="flex flex-col items-start gap-2 @min-[22rem]:flex-row @min-[22rem]:items-center @min-[22rem]:justify-between">
+          <div className="min-w-0">
+            <h4 className="text-sm font-semibold">{primaryTool.title}</h4>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{primaryTool.description}</p>
+          </div>
+          <Link href={primaryTool.href} className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-sky-200 bg-card px-3 text-sm font-semibold text-sky-900 outline-none hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800 dark:text-sky-200 dark:hover:bg-sky-950/40">{primaryTool.ctaLabel}</Link>
         </article>
       </div>
     </section>
@@ -407,6 +409,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     user.role === "TEACHER" && children === undefined;
   const isAdminDashboardLanding =
     user.role === "ADMIN" && children === undefined;
+  const isStudentDashboardLanding =
+    user.role === "STUDENT" && pathname === "/workspace" && children === undefined;
   const isOperationalDashboardLanding =
     isTeacherDashboardLanding || isAdminDashboardLanding || ((user.role === "STUDENT" || user.role === "PARENT") && children === undefined);
 
@@ -689,7 +693,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         <main
           className={`min-w-0 px-4 sm:px-6 ${isTeacherDashboardLanding
             ? "py-6 lg:px-7"
-            : isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
+            : isStudentDashboardLanding ? "py-3 sm:py-4 lg:px-7"
+              : isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
             isOperationalDashboardLanding
               ? "bg-canvas"
               : ""
@@ -700,22 +705,22 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             className={`op-layout ${isWideOperationalPage
               ? "op-layout-wide"
               : isOperationalDashboardLanding
-                ? isTeacherDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
+                ? isTeacherDashboardLanding || isStudentDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
                 : "op-layout-standard"}`}
           >
             {children === undefined ? (
               <>
-            <section className={`border-b border-sky-100 pb-5 sm:pb-6 dark:border-sky-900/40 ${
+            <section className={`border-b border-sky-100 dark:border-sky-900/40 ${isStudentDashboardLanding ? "pb-2 sm:pb-3" : "pb-5 sm:pb-6"} ${
               isTeacherDashboardLanding ? "flex flex-wrap items-start justify-between gap-4" : ""
             }`}>
               <div className={isTeacherDashboardLanding ? "min-w-0 max-w-3xl flex-1 basis-72" : "max-w-3xl"}>
                 <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
                   {config.eyebrow}
                 </p>
-                <h1 className="mt-2 text-welcome-heading text-balance [overflow-wrap:anywhere]">
+                <h1 className={`${isStudentDashboardLanding ? "mt-1 text-xl font-semibold tracking-tight sm:text-2xl" : "mt-2 text-welcome-heading"} text-balance [overflow-wrap:anywhere]`}>
                   Welcome back, {greetingName}.
                 </h1>
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
+                <p className={`${isStudentDashboardLanding ? "mt-1 leading-5" : "mt-3 leading-6 sm:text-base"} max-w-2xl text-sm text-muted-foreground`}>
                   {config.description}
                 </p>
               </div>
@@ -734,17 +739,16 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             ) : null}
 
             {user.role === "STUDENT" ? (
-              <section aria-labelledby="workspace-summary-heading" className="mt-8">
-                <p className="text-xs font-semibold tracking-[0.12em] text-sky-800 uppercase dark:text-sky-300">
-                  Live summary
-                </p>
-                <h2
-                  id="workspace-summary-heading"
-                  className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                  Assessment progress
-                </h2>
-                <div className="mt-5">
+              <section aria-labelledby="workspace-summary-heading" className="mt-2 sm:mt-3">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <p className="text-xs font-semibold tracking-[0.12em] text-sky-800 uppercase dark:text-sky-300">
+                    Live summary
+                  </p>
+                  <h2 id="workspace-summary-heading" className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+                    Assessment progress
+                  </h2>
+                </div>
+                <div className="mt-2">
                   <StudentDashboardSummaryPanel key={user.id} learningTools={<ToolsSection role="STUDENT" />} />
                 </div>
               </section>
@@ -756,7 +760,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             <section
               aria-labelledby="identity-heading"
-              className="mt-10 border-t border-border/80 pt-6"
+              className={`border-t border-border/80 ${isStudentDashboardLanding ? "mt-4 pt-3" : "mt-10 pt-6"}`}
             >
               <div className="flex items-center gap-3">
                 <Avatar
@@ -780,7 +784,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 </div>
               </div>
 
-              <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-3">
+              <dl className={`grid sm:grid-cols-3 ${isStudentDashboardLanding ? "mt-2 gap-x-5 gap-y-2" : "mt-4 gap-x-8 gap-y-3"}`}>
                 {fullName ? (
                   <div>
                     <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">

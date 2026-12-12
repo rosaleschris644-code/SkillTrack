@@ -628,9 +628,10 @@ describe("WorkspaceShell removed status banners", () => {
 
       expect(container.querySelector("[data-workspace-content]")).toHaveClass(
         "op-layout",
-        role === "TEACHER" ? "max-w-[101rem]" : "max-w-[90rem]",
+        role === "TEACHER" || role === "STUDENT" ? "max-w-[101rem]" : "max-w-[90rem]",
       );
       expect(container.querySelector("main")).toHaveClass("bg-canvas");
+      if (role === "STUDENT") expect(container.querySelector("main")).toHaveClass("py-3", "lg:px-7");
     },
   );
 
@@ -648,6 +649,8 @@ describe("WorkspaceShell removed status banners", () => {
     expect(
       container.querySelector("[data-workspace-content]"),
     ).not.toHaveClass("max-w-[90rem]");
+    expect(container.querySelector("[data-workspace-content]")).not.toHaveClass("max-w-[101rem]");
+    expect(container.querySelector("main")).not.toHaveClass("py-3");
     expect(parentMocks.loadParentDashboardSummary).not.toHaveBeenCalled();
   });
 
@@ -833,7 +836,7 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
     ).toHaveClass("uppercase");
     expect(
       screen.getByRole("heading", { name: `Welcome back, ${firstName}.` }),
-    ).toHaveClass("text-welcome-heading", "[overflow-wrap:anywhere]");
+    ).toHaveClass(role === "STUDENT" ? "text-xl" : "text-welcome-heading", "[overflow-wrap:anywhere]");
     expect(screen.getByText(description)).toBeInTheDocument();
     expect(container).not.toHaveTextContent(/\bworkspace\b/i);
   });

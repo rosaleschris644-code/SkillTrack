@@ -53,13 +53,13 @@ describe("Student Operational Dashboard", () => {
     await screen.findByRole("heading", { name: "Performance Trend" });
     const trend = screen.getByRole("region", { name: "Performance Trend" });
     const skills = screen.getByRole("region", { name: "Skill Progress" });
-    expect(within(trend).queryAllByRole("meter")).toHaveLength(count < 2 ? 0 : Math.min(count, 5));
+    expect(within(trend).queryAllByRole("listitem")).toHaveLength(count < 2 ? 0 : Math.min(count, 5));
     expect(within(skills).queryAllByRole("meter")).toHaveLength(Math.min(count, 5));
     if (count >= 2) {
       const rows = within(trend).getAllByRole("listitem");
       data.performance_trend.slice(-5).forEach((result, index) => {
         expect(rows[index]).toHaveTextContent(result.assessment_title);
-        expect(within(rows[index]).getByRole("meter")).toHaveAttribute("aria-valuenow", String(result.percentage));
+        expect(rows[index]).toHaveTextContent(`${result.percentage}%`);
         expect(rows[index].querySelector("time")).toHaveAttribute("datetime", result.submitted_at);
       });
     }
@@ -75,11 +75,12 @@ describe("Student Operational Dashboard", () => {
         expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBeInTheDocument();
         toggle.focus();
         await user.keyboard("{Enter}");
-        expect(within(section).getAllByRole("meter")).toHaveLength(count);
+        expect(within(section).getAllByRole("listitem")).toHaveLength(count);
+        if (section === trend) expect(section.querySelectorAll("circle")).toHaveLength(count);
         expect(toggle).toHaveAttribute("aria-expanded", "true");
         expect(toggle).toHaveAccessibleName("Show less");
         await user.click(toggle);
-        expect(within(section).getAllByRole("meter")).toHaveLength(5);
+        expect(within(section).getAllByRole("listitem")).toHaveLength(5);
         expect(toggle).toHaveAttribute("aria-expanded", "false");
       }
     }
@@ -91,8 +92,8 @@ describe("Student Operational Dashboard", () => {
     const { container } = render(<StudentDashboardSummaryPanel learningTools={<section aria-label="Learning tools"><Link href="/workspace/assigned">View assigned assessments</Link></section>} />);
     await screen.findByRole("heading", { name: "Assignment Overview" });
     const dashboard = container.querySelector("[data-student-operational-dashboard]")!;
-    expect(Array.from(dashboard.children).map((section) => section.querySelector("h3")?.textContent ?? section.getAttribute("aria-label"))).toEqual([
-      "Assignment Overview", "Next Assessment", "Learning tools", "Upcoming Assessments", "Recent Results", "Performance Trend", "Skill Progress",
+    expect(Array.from(dashboard.querySelectorAll('h3, section[aria-label="Learning tools"]')).map((element) => element.getAttribute("aria-label") ?? element.textContent)).toEqual([
+      "Next Assessment", "Assignment Overview", "Learning tools", "Upcoming Assessments", "Recent Results", "Performance Trend", "Skill Progress",
     ]);
     expect(screen.getAllByRole("region", { name: "Learning tools" })).toHaveLength(1);
     const user = userEvent.setup();
@@ -100,8 +101,11 @@ describe("Student Operational Dashboard", () => {
     expect(screen.getByRole("link", { name: "Start assessment for Next quiz" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "View assigned assessments" })).toHaveFocus();
-    expect(dashboard).toHaveClass("grid", "items-start", "lg:grid-cols-12");
-    expect(screen.getByRole("region", { name: "Next Assessment" })).toHaveClass("min-w-0", "lg:col-span-7");
+    const next = screen.getByRole("region", { name: "Next Assessment" });
+    const overview = screen.getByRole("region", { name: "Assignment Overview" });
+    const tools = screen.getByRole("region", { name: "Learning tools" });
+    expect(overview.parentElement).toContainElement(tools);
+    expect(next.parentElement).toContainElement(overview);
   });
 
   it("keeps Learning tools available while summary data is loading or unavailable", async () => {
@@ -124,7 +128,8 @@ describe("Student Operational Dashboard", () => {
     mocks.loadStudentDashboardSummary.mockReturnValue(new Promise(() => {}));
     const { container, unmount } = render(<StudentDashboardSummaryPanel />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading your dashboard summary.");
-    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(5);
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(mocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(1);
     const signal = mocks.loadStudentDashboardSummary.mock.calls[0][0] as AbortSignal;
     expect(signal.aborted).toBe(false);
@@ -215,19 +220,46 @@ describe("Student Operational Dashboard", () => {
   });
 
   it("visualizes actual trend percentages in supplied chronological order", async () => {
+    const data = validStudentDashboardSummary();
+    resolveSummary(data);
     render(<StudentDashboardSummaryPanel />);
     await screen.findByRole("heading", { name: "Performance Trend" });
     const trend = screen.getByRole("region", { name: "Performance Trend" });
     const rows = within(trend).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Fractions");
     expect(rows[1]).toHaveTextContent("Addition");
-    const meters = within(trend).getAllByRole("meter");
-    expect(meters[0]).toHaveAttribute("aria-valuenow", "50");
-    expect(meters[1]).toHaveAttribute("aria-valuenow", "100");
-    expect(meters[0]).toHaveAccessibleName(/Score for Fractions/);
-    expect(meters[0]).toHaveAttribute("aria-valuemin", "0");
-    expect(meters[0]).toHaveAttribute("aria-valuemax", "100");
-    expect(trend).toHaveTextContent("oldest to newest");
+    const chart = within(trend).getByRole("img", { name: "Released assessment score line chart, 0 to 100 percent" });
+    expect(chart).toHaveAccessibleDescription(/oldest to newest/);
+    expect(chart.querySelector("polyline")).toHaveAttribute("points", "10,75 590,12");
+    expect(chart.querySelector("polygon")).toHaveAttribute("points", "10,138 10,75 590,12 590,138");
+    expect(Array.from(chart.querySelectorAll("line"), (tick) => tick.getAttribute("y1"))).toEqual(["8%", "50%", "92%"]);
+    expect(Array.from(chart.querySelectorAll("circle"), (marker) => marker.getAttribute("data-submission-id"))).toEqual(data.performance_trend.map((result) => String(result.submission_id)));
+    expect(rows[0]).toHaveTextContent("50%");
+    expect(rows[1]).toHaveTextContent("100%");
+    expect(rows[0].querySelector("time")).toHaveAttribute("datetime", data.performance_trend[0].submitted_at);
+  });
+
+  it("plots zero, full, repeated and descending scores on the same scale when expanded", async () => {
+    const data = boundedStudentDashboardSummary();
+    const scores = [0, 100, 100, 25, 75, 0];
+    const longTitle = "Assessment".repeat(12);
+    data.performance_trend = data.performance_trend.slice(0, scores.length).map((result, index) => ({
+      ...result,
+      percentage: scores[index],
+      assessment_title: index === 0 ? longTitle : result.assessment_title,
+    }));
+    data.results_sampled = scores.length;
+    resolveSummary(data);
+    const user = userEvent.setup();
+    render(<StudentDashboardSummaryPanel />);
+    const trend = await screen.findByRole("region", { name: "Performance Trend" });
+    const chart = within(trend).getByRole("img");
+    expect(within(trend).queryByText(longTitle)).not.toBeInTheDocument();
+    await user.click(within(trend).getByRole("button", { name: "Show more" }));
+    expect(within(trend).getByText(longTitle)).toBeVisible();
+    expect(Array.from(chart.querySelectorAll("circle"), (point) => point.getAttribute("cy"))).toEqual(["92%", "8%", "8%", "71%", "29%", "92%"]);
+    expect(chart.querySelector("polygon")).toHaveAttribute("points", `10,138 ${chart.querySelector("polyline")?.getAttribute("points")} 590,138`);
+    expect(mocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(1);
   });
 
   it.each([0, 1])("shows an honest empty trend for %s released observations", async (count) => {
@@ -241,7 +273,7 @@ describe("Student Operational Dashboard", () => {
     await screen.findByRole("heading", { name: "Performance Trend" });
     const trend = screen.getByRole("region", { name: "Performance Trend" });
     expect(trend).toHaveTextContent("At least two released assessment results");
-    expect(within(trend).queryByRole("meter")).not.toBeInTheDocument();
+    expect(within(trend).queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("shows sampled skill performance without claiming lifetime mastery", async () => {
@@ -309,7 +341,7 @@ describe("Student Operational Dashboard", () => {
     await screen.findByRole("heading", { name: "Performance Trend" });
     expect(within(screen.getByRole("region", { name: "Upcoming Assessments" })).getAllByRole("listitem")).toHaveLength(5);
     expect(within(screen.getByRole("region", { name: "Recent Results" })).getAllByRole("listitem")).toHaveLength(5);
-    expect(within(screen.getByRole("region", { name: "Performance Trend" })).getAllByRole("meter")).toHaveLength(5);
+    expect(within(screen.getByRole("region", { name: "Performance Trend" })).getAllByRole("listitem")).toHaveLength(5);
     expect(within(screen.getByRole("region", { name: "Skill Progress" })).getAllByRole("meter")).toHaveLength(5);
     expect(mocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(1);
   });
