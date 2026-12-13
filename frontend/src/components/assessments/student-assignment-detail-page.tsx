@@ -94,14 +94,14 @@ function AssessmentCountdown({
 
   const underOneMinute = remaining > 0 && remaining < 60_000;
   return (
-    <aside aria-label="Assessment timer" className="fixed bottom-3 right-3 left-3 z-20 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sm text-sky-950 sm:left-auto sm:max-w-sm dark:border-sky-900/50 dark:bg-sky-950 dark:text-sky-100">
-      <span className="font-semibold">Time remaining</span>
-      <time dateTime={`PT${Math.ceil(remaining / 1000)}S`} aria-live="off" className={`min-w-16 text-right font-mono font-semibold tabular-nums ${underOneMinute ? "text-amber-800 dark:text-amber-200" : ""}`}>
+    <div role="group" aria-label="Assessment timer" className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+      <span>Time remaining</span>
+      <time dateTime={`PT${Math.ceil(remaining / 1000)}S`} aria-live="off" className={`font-mono text-base font-semibold tabular-nums ${underOneMinute ? "text-amber-800 dark:text-amber-200" : "text-foreground"}`}>
         {formatRemaining(remaining)}
       </time>
-      <span role="status" aria-live="polite">{remaining > 0 && remaining <= 600_000
+      <span role="status" aria-live="polite" className="sr-only">{remaining > 0 && remaining <= 600_000
         ? `${remaining <= 60_000 ? 1 : remaining <= 300_000 ? 5 : 10} minute${remaining <= 60_000 ? "" : "s"} or less remaining.` : ""}</span>
-    </aside>
+    </div>
   );
 }
 
@@ -456,6 +456,37 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
     return <AssessmentPreparation title={phase.title} timing={phase.timing} pending={startPending} onStart={() => void handleStart()} />;
   }
 
+  if (assignmentId && phase.kind === "take") {
+    return <div data-assessment-active>
+      <OperationalPage title={phase.assessment.title} headingId="active-assessment-title"
+        description={<p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{phase.assessment.instructions || "Answer each question, then submit."}</p>}
+        actions={<Link href="/workspace/assigned" className={buttonVariants({ variant: "outline" })}>
+          <ArrowLeft aria-hidden="true" className="size-4" />Back to assigned assessments
+        </Link>}>
+    {timingCheckFailed ? (
+      <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+        <p>We could not verify the assessment timing. Your timer is still running.</p>
+        <Button type="button" variant="outline" onClick={() => revalidateActiveTiming(phase.assessment.title)}>
+          Check timing again
+        </Button>
+      </div>
+    ) : null}
+        <StudentAssessmentTakeForm
+          key={assignmentId}
+          assignmentId={assignmentId}
+          assessment={phase.assessment}
+          countdown={phase.timing ? <AssessmentCountdown timing={phase.timing} onExpired={handleCountdownExpired} /> : null}
+          onSubmitted={(result: StudentSubmissionResponse) => {
+            if ("assessment_id" in result) setPhase({ kind: "result", result });
+            else setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending: result.grading_pending });
+          }}
+          onResultWithheld={(gradingPending = false) => setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending })}
+          onTimerGate={handleTimerGate}
+        />
+      </OperationalPage>
+    </div>;
+  }
+
   let content: React.ReactNode;
   if (!assignmentId) content = <UnavailableState message="This assessment is unavailable or was not assigned to you." />;
   else if (phase.kind === "loading") content = <LoadingState />;
@@ -465,27 +496,14 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
   else if (phase.kind === "finalization-error") content = <FinalizationErrorState message={phase.message} retry={() => void finalizeExpired(phase.title)} />;
   else if (phase.kind === "result") content = <><StudentAssessmentResult result={phase.result} /><StudentRecommendationPanel assignmentId={assignmentId} /></>;
   else if (phase.kind === "withheld-result") content = <WithheldResultState gradingPending={phase.gradingPending} />;
-  else if (phase.kind === "take") content = <>
-    {timingCheckFailed ? (
-      <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
-        <p>We could not verify the assessment timing. Your timer is still running.</p>
-        <Button type="button" variant="outline" onClick={() => revalidateActiveTiming(phase.assessment.title)}>
-          Check timing again
-        </Button>
-      </div>
-    ) : null}
-    {phase.timing ? <AssessmentCountdown timing={phase.timing} onExpired={handleCountdownExpired} /> : null}<StudentAssessmentTakeForm key={assignmentId} assignmentId={assignmentId} assessment={phase.assessment} onSubmitted={(result: StudentSubmissionResponse) => {
-    if ("assessment_id" in result) setPhase({ kind: "result", result });
-    else setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending: result.grading_pending });
-  }} onResultWithheld={(gradingPending = false) => setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending })} onTimerGate={handleTimerGate} /></>;
-  else if (phase.kind !== "pre-start") {
+  else if (phase.kind !== "pre-start" && phase.kind !== "take") {
     const isClosed = phase.kind === "closed";
     const isArchived = phase.assessment.status === "ARCHIVED";
     content = <section data-assignment-lifecycle={phase.assessment.status} role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100"><div className="flex items-start gap-3"><CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><div><h2 className="font-semibold">{isArchived ? "Assessment archived" : isClosed ? "Assessment closed" : "Assessment not available to take"}</h2><p className="mt-1 text-sm leading-6">{isArchived ? "This assessment is archived and can no longer be started or submitted." : isClosed ? "This assessment is closed and can no longer be started or submitted." : "This assessment is not currently available to start or submit."}</p></div></div><BackToAssignments /></section>;
   }
 
-  const title = phase.kind === "take" || phase.kind === "closed" || phase.kind === "unavailable-lifecycle" ? phase.assessment.title : phase.kind === "pre-start" || phase.kind === "finalizing-expired" || phase.kind === "finalization-error" || phase.kind === "withheld-result" ? phase.title : phase.kind === "result" ? phase.result.assessment_title : "Assigned assessment";
-  const description = phase.kind === "take" ? phase.assessment.instructions || "Answer each question, then submit." : phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "withheld-result" ? phase.gradingPending ? "Your assessment is awaiting teacher review." : "Your result is awaiting teacher release." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
+  const title = phase.kind === "closed" || phase.kind === "unavailable-lifecycle" ? phase.assessment.title : phase.kind === "pre-start" || phase.kind === "finalizing-expired" || phase.kind === "finalization-error" || phase.kind === "withheld-result" ? phase.title : phase.kind === "result" ? phase.result.assessment_title : "Assigned assessment";
+  const description = phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "withheld-result" ? phase.gradingPending ? "Your assessment is awaiting teacher review." : "Your result is awaiting teacher release." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
   return <AssessmentPageShell eyebrow="Assigned assessment" title={phase.kind === "scheduling-denied" ? phase.metadata?.assessment_title ?? title : title} description={phase.kind === "scheduling-denied" ? "This assessment is not currently available to start or submit." : description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">
     {phase.kind === "scheduling-denied" && phase.metadata ? <dl aria-label="Assignment schedule" className="mb-5 space-y-2 text-sm text-muted-foreground">
       {phase.metadata.available_from ? <div><dt className="inline font-semibold">Opens: </dt><dd className="inline"><time dateTime={phase.metadata.available_from}>{formatLocalDateTime(phase.metadata.available_from)}</time></dd></div> : null}

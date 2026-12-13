@@ -100,18 +100,45 @@ beforeEach(() => {
 });
 
 describe("StudentAssessmentTakeForm", () => {
-  it("navigates questions with keyboard focus and shows unanswered status", async () => {
+  it("jumps directly from either navigator without unmounting answers", async () => {
     render(<StudentAssessmentTakeForm assignmentId={4} assessment={assessment} onSubmitted={() => {}} />);
+    await screen.findByText("Saved");
     const groups = screen.getAllByRole("group", { name: /^Question/ });
-    const first = screen.getByRole("navigation", { name: "Navigation for question 1" });
-    expect(within(first).getByRole("button", { name: "Previous question" })).toBeDisabled();
-    fireEvent.click(within(first).getByRole("button", { name: "Next question" }));
+    const navigator = screen.getByRole("navigation", { name: "Question navigator" });
+    const copper = screen.getByRole("radio", { name: "Copper" });
+    fireEvent.click(copper);
+    expect(within(navigator).getByRole("button", { name: "Question 1: Answered" })).toBeInTheDocument();
+    fireEvent.click(within(navigator).getByRole("button", { name: "Question 2: Unanswered" }));
     expect(groups[1]).toHaveFocus();
-    const second = screen.getByRole("navigation", { name: "Navigation for question 2" });
-    expect(within(second).getByText("Unanswered")).toBeInTheDocument();
-    fireEvent.click(within(second).getByRole("button", { name: "Previous question" }));
+    const selector = screen.getByRole("combobox", { name: "Jump to question" });
+    fireEvent.change(selector, { target: { value: "11" } });
     expect(groups[0]).toHaveFocus();
+    expect(screen.getByRole("radio", { name: "Copper" })).toBe(copper);
+    expect(copper).toBeChecked();
+    expect(screen.queryByRole("button", { name: /previous question|next question/i })).not.toBeInTheDocument();
   });
+
+  it.each(["MCQ", "TRUE_FALSE"] as const)("selects, replaces and clears a %s answer", async (questionType) => {
+    const question = { ...assessment.questions[0], question_type: questionType };
+    render(<StudentAssessmentTakeForm assignmentId={4} assessment={{ ...assessment, questions: [question] }} onSubmitted={vi.fn()} />);
+    await screen.findByText("Saved");
+    const [first, second] = screen.getAllByRole("radio");
+    const submit = screen.getByRole("button", { name: "Submit assessment" });
+    fireEvent.click(first);
+    expect(first).toBeChecked();
+    expect(submit).toBeEnabled();
+    fireEvent.click(second);
+    expect(first).not.toBeChecked();
+    expect(second).toBeChecked();
+    fireEvent.keyDown(second, { key: " " });
+    fireEvent.keyDown(second, { key: " ", repeat: true });
+    fireEvent.keyUp(second, { key: " " });
+    expect(second).not.toBeChecked();
+    expect(submit).toBeDisabled();
+    expect(screen.getByText("0 of 1 answered")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Question 1: Unanswered" })).toBeInTheDocument();
+  });
+
   it("restores and submits Short Answer and Enumeration responses by stable IDs", async () => {
     const constructedAssessment: StudentAssessmentDetail = {
       ...assessment,

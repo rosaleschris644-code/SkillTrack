@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -199,6 +199,112 @@ describe("student assessment draft recovery and autosave", () => {
 
     expect(screen.getByRole("radio", { name: "Copper" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Wood" })).not.toBeChecked();
+  });
+
+  it("keeps a clearance made before draft hydration and saves an empty replacement", async () => {
+    const load = deferred<{ ok: true; status: number; data: StudentDraftSnapshot }>();
+    mocks.loadStudentAssessmentDraft.mockReturnValueOnce(load.promise);
+    renderForm();
+    const copper = screen.getByRole("radio", { name: "Copper" });
+    fireEvent.click(copper);
+    fireEvent.click(copper);
+    expect(copper).not.toBeChecked();
+    expect(mocks.saveStudentAssessmentDraft).not.toHaveBeenCalled();
+
+    load.resolve({
+      ok: true, status: 200,
+      data: { revision: 2, updated_at: null, answers: [{ question_id: 11, choice_id: 102 }] },
+    });
+    await settleEffects();
+    expect(screen.getByRole("radio", { name: "Wood" })).not.toBeChecked();
+    await advanceAutosave();
+    expect(mocks.saveStudentAssessmentDraft.mock.calls.map((call) => call[1])).toEqual([
+      { revision: 2, answers: [] },
+    ]);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
+
+  it("queues a cleared selection behind its older save and reloads the confirmed empty draft", async () => {
+    const save = deferred<{ ok: true; status: number; data: StudentDraftSnapshot }>();
+    mocks.saveStudentAssessmentDraft.mockReturnValueOnce(save.promise);
+    renderForm();
+    await settleEffects();
+    const copper = screen.getByRole("radio", { name: "Copper" });
+    fireEvent.click(copper);
+    await advanceAutosave();
+    fireEvent.click(copper);
+    await advanceAutosave();
+    expect(mocks.saveStudentAssessmentDraft).toHaveBeenCalledTimes(1);
+    save.resolve({
+      ok: true, status: 200,
+      data: { revision: 1, updated_at: "2026-09-28T09:00:00Z", answers: [{ question_id: 11, choice_id: 101 }] },
+    });
+    await settleEffects();
+    expect(copper).not.toBeChecked();
+    await advanceAutosave();
+    expect(mocks.saveStudentAssessmentDraft.mock.calls.map((call) => call[1])).toEqual([
+      { revision: 0, answers: [{ question_id: 11, choice_id: 101 }] },
+      { revision: 1, answers: [] },
+    ]);
+
+    const confirmed = await mocks.saveStudentAssessmentDraft.mock.results[1].value;
+    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce(confirmed);
+    cleanup();
+    renderForm();
+    await settleEffects();
+    expect(screen.getByRole("radio", { name: "Copper" })).not.toBeChecked();
+    expect(screen.getByText("0 of 2 answered")).toBeInTheDocument();
+    expect(mocks.saveStudentAssessmentDraft).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries the same empty snapshot after a failed clearance", async () => {
+    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: true, status: 200,
+      data: { revision: 3, updated_at: null, answers: [{ question_id: 11, choice_id: 101 }] },
+    });
+    mocks.saveStudentAssessmentDraft.mockResolvedValueOnce({ ok: false, status: 503, error: null });
+    renderForm();
+    await settleEffects();
+    const copper = screen.getByRole("radio", { name: "Copper" });
+    fireEvent.click(copper);
+    await advanceAutosave();
+    expect(copper).not.toBeChecked();
+    expect(screen.getByRole("alert")).toHaveTextContent("Not saved");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await advanceAutosave();
+    expect(mocks.saveStudentAssessmentDraft.mock.calls.map((call) => call[1])).toEqual([
+      { revision: 3, answers: [] },
+      { revision: 3, answers: [] },
+    ]);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
+
+  it("keeps a cleared answer on conflict cancellation and restores only on confirmed replacement", async () => {
+    mocks.loadStudentAssessmentDraft.mockResolvedValue({
+      ok: true, status: 200,
+      data: { revision: 3, updated_at: null, answers: [{ question_id: 11, choice_id: 101 }] },
+    });
+    mocks.saveStudentAssessmentDraft.mockResolvedValueOnce({
+      ok: false, status: 409, error: { code: "draft.version_conflict", detail: "Draft changed" },
+    });
+    renderForm();
+    await settleEffects();
+    const copper = screen.getByRole("radio", { name: "Copper" });
+    fireEvent.click(copper);
+    await advanceAutosave();
+    const reload = screen.getByRole("button", { name: "Reload saved draft" });
+    fireEvent.click(reload);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(copper).not.toBeChecked();
+    expect(mocks.loadStudentAssessmentDraft).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(reload);
+    fireEvent.click(screen.getByRole("button", { name: "Replace my answers" }));
+    await settleEffects();
+    expect(copper).toBeChecked();
+    expect(mocks.loadStudentAssessmentDraft).toHaveBeenCalledTimes(2);
+    expect(mocks.saveStudentAssessmentDraft).toHaveBeenCalledTimes(1);
   });
 
   it("debounces changes and sends one complete current snapshot", async () => {
@@ -623,14 +729,8 @@ describe("student assessment draft recovery and autosave", () => {
   });
 
   it("retries failed result recovery from initial draft hydration", async () => {
-    mocks.loadStudentAssessmentDraft.mockResolvedValueOnce({
-      ok: false,
-      status: 409,
-      error: {
-        code: "submission.already_submitted",
-        detail: "This assessment has already been submitted.",
-      },
-    });
+    const draft = deferred<{ ok: false; status: number; error: { code: string; detail: string } }>();
+    mocks.loadStudentAssessmentDraft.mockReturnValueOnce(draft.promise);
     mocks.loadAssignedAssessmentResult
       .mockResolvedValueOnce({ ok: false, status: 503, error: null })
       .mockResolvedValueOnce({
@@ -639,11 +739,15 @@ describe("student assessment draft recovery and autosave", () => {
         data: submittedResult,
       });
     const onSubmitted = renderForm();
-    await settleEffects();
     fireEvent.click(screen.getByRole("radio", { name: "Copper" }));
     fireEvent.click(screen.getByRole("radio", { name: "Mercury" }));
+    draft.resolve({
+      ok: false, status: 409,
+      error: { code: "submission.already_submitted", detail: "This assessment has already been submitted." },
+    });
     await settleEffects();
 
+    expect(screen.getByRole("radio", { name: "Copper" })).toBeDisabled();
     expect(
       screen
         .getByText(/already submitted, but we could not load its result/i)
@@ -734,6 +838,7 @@ describe("student assessment draft recovery and autosave", () => {
     expect(wood).toBeDisabled();
     expect(mercury).toBeDisabled();
     fireEvent.click(wood);
+    fireEvent.click(copper);
     fireEvent.click(submitButton);
     expect(copper).toBeChecked();
     expect(wood).not.toBeChecked();

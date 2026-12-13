@@ -132,6 +132,51 @@ afterEach(() => {
 });
 
 describe("Student focus recovery with the real take form", () => {
+  it.each([true, false])("finalizes only the confirmed draft when clearance was saved: %s", async (confirmSave) => {
+    const originalAnswers = [{ question_id: 11, choice_id: 101 }];
+    const cutoff = iso(NOW + 1_000);
+    let serverAnswers: StudentDraftWriteInput["answers"] = originalAnswers;
+    mocks.loadTiming.mockResolvedValueOnce({ ok: true, status: 200,
+      data: { ...timing, expires_at: cutoff, effective_cutoff: cutoff } });
+    mocks.loadDraft.mockResolvedValueOnce({ ok: true, status: 200,
+      data: { revision: 3, updated_at: iso(NOW), answers: originalAnswers } });
+    const pendingSave = deferred<unknown>();
+    mocks.saveDraft.mockImplementationOnce((_id: number, draft: StudentDraftWriteInput) => {
+      if (!confirmSave) return pendingSave.promise;
+      serverAnswers = draft.answers;
+      return Promise.resolve({ ok: true, status: 200,
+        data: { revision: 4, updated_at: iso(Date.now()), answers: serverAnswers } });
+    });
+    const atFinalization = vi.fn();
+    mocks.finalize.mockImplementationOnce(() => {
+      atFinalization(serverAnswers);
+      return Promise.resolve({ ok: true, status: 200, data: receipt });
+    });
+
+    const { container } = await mount();
+    expect(container.querySelector("[data-assessment-active]")).toBeInTheDocument();
+    const copper = screen.getByRole("radio", { name: "Copper" });
+    expect(copper).toBeChecked();
+    fireEvent.click(copper);
+    expect(copper).not.toBeChecked();
+    await advance(750);
+    expect(mocks.saveDraft).toHaveBeenCalledWith(4, { revision: 3, answers: [] }, expect.any(AbortSignal));
+    expect(screen.getByText(confirmSave ? "Saved" : "Saving...")).toBeInTheDocument();
+    await advance(250);
+
+    expect(mocks.finalize).toHaveBeenCalledExactlyOnceWith(4, expect.any(AbortSignal));
+    expect(atFinalization).toHaveBeenCalledExactlyOnceWith(confirmSave ? [] : originalAnswers);
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-assessment-active]")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Copper" })).not.toBeInTheDocument();
+    if (!confirmSave) {
+      expect(mocks.saveDraft.mock.calls[0][2].aborted).toBe(true);
+      await act(async () => pendingSave.resolve({ ok: true, status: 200,
+        data: { revision: 4, updated_at: cutoff, answers: [] } }));
+      expect(mocks.finalize).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it.each(["HTTP 503", "network exception"])("preserves the form and its pending autosave after %s", async (failure) => {
     await mount();
     const answer = screen.getByRole("radio", { name: "Copper" });

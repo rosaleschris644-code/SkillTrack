@@ -1,7 +1,7 @@
 "use client";
 
-import { CircleAlert, LoaderCircle } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Circle, CircleAlert, LoaderCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { StudentIntegrityDisclosure } from "@/components/assessments/assessment-integrity";
 
 import { Button } from "@/components/ui/button";
@@ -116,6 +116,7 @@ interface StudentAssessmentTakeFormProps {
   assessment: StudentAssessmentDetail;
   onSubmitted: (result: StudentSubmissionResponse) => void;
   onResultWithheld?: (gradingPending?: boolean) => void;
+  countdown?: ReactNode;
   onTimerGate?: (code: AssignmentTimerGateErrorCode) => void;
 }
 
@@ -125,6 +126,7 @@ export function StudentAssessmentTakeForm({
   onSubmitted,
   onResultWithheld,
   onTimerGate,
+  countdown,
 }: StudentAssessmentTakeFormProps) {
   const [answers, setAnswers] = useState<Record<number, AnswerValue>>({});
   const [incompleteQuestions, setIncompleteQuestions] = useState<
@@ -398,17 +400,15 @@ export function StudentAssessmentTakeForm({
           localVersionRef.current += 1;
           savedVersionRef.current = localVersionRef.current;
         } else {
-          setAnswers((current) => {
-            const merged = { ...current };
-            for (const [questionIdText, choiceId] of Object.entries(recovered)) {
-              const questionId = Number(questionIdText);
-              if (!dirtyQuestionIdsRef.current.has(questionId)) {
-                merged[questionId] = choiceId;
-              }
+          const merged = { ...answersRef.current };
+          for (const [questionIdText, value] of Object.entries(recovered)) {
+            const questionId = Number(questionIdText);
+            if (!dirtyQuestionIdsRef.current.has(questionId)) {
+              merged[questionId] = value;
             }
-            answersRef.current = merged;
-            return merged;
-          });
+          }
+          answersRef.current = merged;
+          setAnswers(merged);
         }
 
         draftStoppedRef.current = false;
@@ -606,7 +606,7 @@ export function StudentAssessmentTakeForm({
     }
   }, [incompleteQuestions, failure, schedulingDenial]);
 
-  const answeredCount = assessment.questions.filter((question) => {
+  const answeredQuestionIds = new Set(assessment.questions.filter((question) => {
     const value = answers[question.id];
     if (
       question.question_type === "SHORT_ANSWER" ||
@@ -618,7 +618,8 @@ export function StudentAssessmentTakeForm({
       return Array.isArray(value) && value.some((item) => item.trim().length > 0);
     }
     return typeof value === "number";
-  }).length;
+  }).map((question) => question.id));
+  const answeredCount = answeredQuestionIds.size;
   const totalQuestions = assessment.questions.length;
   const isComplete = assessment.questions.every((question) => {
     if (
@@ -631,21 +632,19 @@ export function StudentAssessmentTakeForm({
     return typeof answers[question.id] === "number";
   });
 
-  function handleAnswerChange(
+  function updateAnswer(
     questionId: number,
     questionPosition: number,
-    choiceId: number,
+    value: AnswerValue | undefined,
   ) {
-    if (pendingRef.current || schedulingDenial !== null) {
-      return;
-    }
+    if (pendingRef.current || submissionResolvedRef.current || schedulingDenial !== null) return;
+    const next = { ...answersRef.current };
+    if (value === undefined) delete next[questionId];
+    else next[questionId] = value;
     dirtyQuestionIdsRef.current.add(questionId);
     localVersionRef.current += 1;
-    setAnswers((prev) => {
-      const next = { ...prev, [questionId]: choiceId };
-      answersRef.current = next;
-      return next;
-    });
+    answersRef.current = next;
+    setAnswers(next);
     if (!draftStoppedRef.current) {
       setDraftStatus("saving");
       setDraftRetry(null);
@@ -661,30 +660,8 @@ export function StudentAssessmentTakeForm({
     });
   }
 
-  function handleTextAnswerChange(
-    questionId: number,
-    questionPosition: number,
-    value: string | string[],
-  ) {
-    if (pendingRef.current || schedulingDenial !== null) return;
-    dirtyQuestionIdsRef.current.add(questionId);
-    localVersionRef.current += 1;
-    setAnswers((current) => {
-      const next = { ...current, [questionId]: value };
-      answersRef.current = next;
-      return next;
-    });
-    if (!draftStoppedRef.current) {
-      setDraftStatus("saving");
-      setDraftRetry(null);
-      setDraftSaveVersion((version) => version + 1);
-    }
-    setFailure(null);
-    setIncompleteQuestions((current) => {
-      if (!current) return current;
-      const next = current.filter((position) => position !== questionPosition);
-      return next.length > 0 ? next : null;
-    });
+  function activateChoice(questionId: number, position: number, choiceId: number) {
+    updateAnswer(questionId, position, answersRef.current[questionId] === choiceId ? undefined : choiceId);
   }
 
   async function handleSubmitFailure(
@@ -911,76 +888,98 @@ export function StudentAssessmentTakeForm({
     void recoverSubmittedResult(controller.signal);
   }
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const questionElements = useRef<Record<number, HTMLFieldSetElement | null>>({});
-  function goToQuestion(id: number) {
-    questionElements.current[id]?.focus();
+  useEffect(() => {
+    const tools = toolsRef.current;
+    const form = formRef.current;
+    if (!tools || !form || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      form.style.setProperty("--assessment-tools-height", `${tools.offsetHeight + 12}px`);
+    });
+    observer.observe(tools);
+    return () => observer.disconnect();
+  }, []);
+
+  function revealFocus(element: HTMLElement) {
+    const tools = toolsRef.current;
+    if (!tools || tools.contains(element)) return;
+    const toolsBox = tools.getBoundingClientRect();
+    if (toolsBox.height === 0 || toolsBox.top > 1) return;
+    const top = element.getBoundingClientRect().top;
+    if (top < toolsBox.bottom + 12) window.scrollBy(0, top - toolsBox.bottom - 12);
   }
 
+  function goToQuestion(id: number) {
+    const question = questionElements.current[id];
+    if (!question) return;
+    question.focus({ preventScroll: true });
+    if (typeof question.scrollIntoView !== "function") return;
+    question.scrollIntoView({ block: "start" });
+    revealFocus(question);
+  }
+
+  const questionStatus = (id: number) => answeredQuestionIds.has(id) ? "Answered" : "Unanswered";
+
   return (
-    <form className="pb-32" onSubmit={(event) => void handleSubmit(event)} noValidate>
+    <form ref={formRef} className="space-y-4 pb-8" onSubmit={(event) => void handleSubmit(event)}
+      onFocus={(event) => { if (event.target instanceof HTMLElement) revealFocus(event.target); }} noValidate>
+      <div ref={toolsRef} data-assessment-tools
+        className="sticky top-0 z-10 grid gap-x-4 gap-y-2 rounded-xl border border-border bg-card p-3 shadow-sm sm:flex sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="text-sm font-semibold text-foreground" role="status" aria-live="polite">
+            {answeredCount} of {totalQuestions} answered
+          </div>
+          {countdown}
+        </div>
+        <div
+          role={schedulingDenial === null && (draftStatus === "not-saved" || draftStatus === "conflict") ? "alert" : "status"}
+          aria-live="polite"
+          data-draft-status={draftStatus}
+          data-saved-at={lastSavedAt ?? undefined}
+          className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground"
+        >
+          <span>
+            {draftStatus === "loading"
+              ? "Loading saved answers..."
+              : draftStatus === "saving"
+                ? "Saving..."
+                : draftStatus === "saved"
+                  ? "Saved"
+                  : draftStatus === "conflict"
+                    ? "Draft changed elsewhere"
+                    : "Not saved"}
+          </span>
+          {draftRetry ? (
+            <Button type="button" variant="outline" size="sm" onClick={retryDraft} disabled={isSubmitting}>
+              {draftRetry === "conflict" ? "Reload saved draft" : "Retry"}
+            </Button>
+          ) : null}
+        </div>
+        <label className="min-w-0 min-[1200px]:hidden">
+          <span className="sr-only">Jump to question</span>
+          <select value="" onChange={(event) => goToQuestion(Number(event.target.value))}
+            className="min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:w-auto">
+            <option value="" disabled>Jump to question</option>
+            {assessment.questions.map((question) => (
+              <option key={question.id} value={question.id}>
+                Question {question.position} ({questionStatus(question.id)})
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>{totalQuestions} {totalQuestions === 1 ? "question" : "questions"}</span>
+        {assessment.duration_minutes !== null ? (
+          <span>Duration: {assessment.duration_minutes} {assessment.duration_minutes === 1 ? "minute" : "minutes"}</span>
+        ) : null}
+      </div>
       <StudentIntegrityDisclosure assignmentId={assignmentId} canRecord={canRecordIntegrity}
         active={draftReady && !isSubmitting && !submissionResolved && schedulingDenial === null
           && resultRecoveryStatus === "idle" && assessment.status === "PUBLISHED"} />
-      <dl className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-        <div>
-          <dt className="sr-only">Questions</dt>
-          <dd>
-            {totalQuestions} {totalQuestions === 1 ? "question" : "questions"}
-          </dd>
-        </div>
-        {assessment.duration_minutes !== null ? (
-          <div>
-            <dt className="sr-only">Duration</dt>
-            <dd>
-              Duration: {assessment.duration_minutes} {assessment.duration_minutes === 1 ? "minute" : "minutes"}
-            </dd>
-          </div>
-        ) : null}
-      </dl>
-      <div
-        role="status"
-        aria-live="polite"
-        className="mb-6 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200"
-      >
-        {answeredCount} of {totalQuestions} answered
-      </div>
-
-      <div
-        role={
-          schedulingDenial !== null
-            ? "status"
-            : draftStatus === "not-saved" || draftStatus === "conflict"
-              ? "alert"
-              : "status"
-        }
-        aria-live="polite"
-        data-draft-status={draftStatus}
-        data-saved-at={lastSavedAt ?? undefined}
-        className="mb-6 flex min-h-11 flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-200"
-      >
-        <span>
-          {draftStatus === "loading"
-            ? "Loading saved answers..."
-            : draftStatus === "saving"
-              ? "Saving..."
-              : draftStatus === "saved"
-                ? "Saved"
-                : draftStatus === "conflict"
-                  ? "Draft changed elsewhere"
-                  : "Not saved"}
-        </span>
-        {draftRetry ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={retryDraft}
-            disabled={isSubmitting}
-          >
-            {draftRetry === "conflict" ? "Reload saved draft" : "Retry"}
-          </Button>
-        ) : null}
-      </div>
 
       {resultRecoveryStatus === "loading" ? (
         <p role="status" aria-live="polite" className="mb-6 text-sm text-muted-foreground">
@@ -1006,248 +1005,252 @@ export function StudentAssessmentTakeForm({
         </div>
       ) : null}
 
-      <div className="space-y-6">
-        {assessment.questions.map((question, index) => (
-          <fieldset
-            key={question.id}
-            ref={(element) => { questionElements.current[question.id] = element; }}
-            tabIndex={-1}
-            className="min-w-0 scroll-mt-32 rounded-2xl border border-sky-100 bg-card p-5 focus-visible:outline-2 focus-visible:outline-sky-500 sm:p-6 dark:border-sky-900/40"
-          >
-            <legend className="sr-only">
-              Question {question.position}
-            </legend>
-            <nav aria-label={`Navigation for question ${question.position}`} className="mb-3 flex flex-wrap items-center gap-3">
-              <Button type="button" variant="outline" size="sm" disabled={index === 0}
-                onClick={() => goToQuestion(assessment.questions[index - 1].id)}>Previous question</Button>
-              <Button type="button" variant="outline" size="sm" disabled={index === assessment.questions.length - 1}
-                onClick={() => goToQuestion(assessment.questions[index + 1].id)}>Next question</Button>
-              <span className="text-xs text-muted-foreground">{(() => {
-                const answer = answers[question.id];
-                const answered = typeof answer === "number" || (typeof answer === "string" && answer.trim().length > 0)
-                  || (Array.isArray(answer) && answer.some((item) => item.trim().length > 0));
-                return answered ? "Answered" : "Unanswered";
-              })()}</span>
-            </nav>
-            <div className="space-y-2 text-foreground">
-              <p
-                aria-hidden="true"
-                className="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-              >
-                Question {question.position}
-              </p>
-              {question.question_type === "TRUE_FALSE" ? (
-                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
-                  True / False
-                </p>
-              ) : question.question_type === "SHORT_ANSWER" ? (
-                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
-                  Short Answer
-                </p>
-              ) : question.question_type === "ENUMERATION" ? (
-                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
-                  Enumeration
-                </p>
-              ) : question.question_type === "ESSAY" ? (
-                <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">
-                  Essay
-                </p>
-              ) : null}
-              <h2 className="break-words text-base leading-7 font-semibold">
-                {question.prompt}
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                ({question.points} {question.points === 1 ? "point" : "points"})
-              </p>
-            </div>
-            <div className="mt-5 space-y-2">
-              {question.question_type === "SHORT_ANSWER" ||
-              question.question_type === "ESSAY" ? (
-                <label className="block text-sm font-medium text-foreground">
-                  Your answer
-                  <textarea
-                    value={
-                      typeof answers[question.id] === "string"
-                        ? (answers[question.id] as string)
-                        : ""
-                    }
-                    disabled={
-                      isSubmitting || submissionResolved || schedulingDenial !== null
-                    }
-                    onChange={(event) =>
-                      handleTextAnswerChange(
-                        question.id,
-                        question.position,
-                        event.target.value,
-                      )
-                    }
-                    className={`mt-2 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70 ${
-                      question.question_type === "ESSAY" ? "min-h-48" : "min-h-24"
-                    }`}
-                  />
-                </label>
-              ) : question.question_type === "ENUMERATION" ? (
-                Array.from(
-                  { length: question.response_item_count ?? 1 },
-                  (_, index) => {
-                    const current = Array.isArray(answers[question.id])
-                      ? (answers[question.id] as string[])
-                      : [];
+      <div className="grid min-w-0 items-start gap-4 min-[1200px]:grid-cols-[minmax(0,1fr)_17rem]">
+        <nav aria-label="Question navigator"
+          className="hidden rounded-xl border border-border bg-card p-4 min-[1200px]:sticky min-[1200px]:top-[var(--assessment-tools-height,8rem)] min-[1200px]:col-start-2 min-[1200px]:row-start-1 min-[1200px]:block min-[1200px]:max-h-[calc(100dvh-var(--assessment-tools-height,8rem)-1rem)] min-[1200px]:overflow-y-auto">
+          <h2 className="text-sm font-semibold text-foreground">Questions</h2>
+          <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1"><Check aria-hidden="true" className="size-3" /> Answered</span>
+            <span className="inline-flex items-center gap-1"><Circle aria-hidden="true" className="size-3" /> Unanswered</span>
+          </div>
+          <div className="mt-3 grid grid-cols-4 gap-2">
+            {assessment.questions.map((question) => {
+              const answered = answeredQuestionIds.has(question.id);
+              const Indicator = answered ? Check : Circle;
+              return (
+                <Button key={question.id} type="button" variant={answered ? "secondary" : "outline"} size="sm"
+                  className="min-h-11 gap-1 px-1 tabular-nums"
+                  aria-label={`Question ${question.position}: ${questionStatus(question.id)}`}
+                  onClick={() => goToQuestion(question.id)}>
+                  <Indicator aria-hidden="true" className="size-3" />{question.position}
+                </Button>
+              );
+            })}
+          </div>
+        </nav>
+        <div className="min-w-0 space-y-4 min-[1200px]:col-start-1 min-[1200px]:row-start-1">
+          {assessment.questions.map((question) => (
+            <fieldset
+              key={question.id}
+              ref={(element) => { questionElements.current[question.id] = element; }}
+              tabIndex={-1}
+              className="min-w-0 scroll-mt-[var(--assessment-tools-height,8rem)] rounded-xl border border-border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring sm:p-5"
+            >
+              <legend className="sr-only">Question {question.position}</legend>
+              <div className="space-y-2 text-foreground">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
+                  <p aria-hidden="true" className="font-semibold text-muted-foreground uppercase">Question {question.position}</p>
+                  <span className="font-semibold text-primary">{{
+                    MCQ: "Multiple Choice",
+                    TRUE_FALSE: "True / False",
+                    SHORT_ANSWER: "Short Answer",
+                    ENUMERATION: "Enumeration",
+                    ESSAY: "Essay",
+                  }[question.question_type]}</span>
+                  <span className="text-muted-foreground">({question.points} {question.points === 1 ? "point" : "points"})</span>
+                </div>
+                <h2 className="[overflow-wrap:anywhere] text-base leading-6 font-semibold">
+                  {question.prompt}
+                </h2>
+              </div>
+              <div className="mt-3 space-y-2">
+                {question.question_type === "SHORT_ANSWER" ||
+                question.question_type === "ESSAY" ? (
+                  <label className="block text-sm font-medium text-foreground">
+                    Your answer
+                    <textarea
+                      value={
+                        typeof answers[question.id] === "string"
+                          ? (answers[question.id] as string)
+                          : ""
+                      }
+                      disabled={
+                        isSubmitting || submissionResolved || schedulingDenial !== null
+                      }
+                      onChange={(event) =>
+                        updateAnswer(
+                          question.id,
+                          question.position,
+                          event.target.value,
+                        )
+                      }
+                      className={`mt-2 w-full resize-y rounded-xl border border-input bg-transparent px-3 py-2.5 text-sm leading-6 outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70 ${
+                        question.question_type === "ESSAY" ? "min-h-48" : "min-h-24"
+                      }`}
+                    />
+                  </label>
+                ) : question.question_type === "ENUMERATION" ? (
+                  Array.from(
+                    { length: question.response_item_count ?? 1 },
+                    (_, index) => {
+                      const current = Array.isArray(answers[question.id])
+                        ? (answers[question.id] as string[])
+                        : [];
+                      return (
+                        <label
+                          key={index}
+                          className="block text-sm font-medium text-foreground"
+                        >
+                          Item {index + 1}
+                          <input
+                            type="text"
+                            value={current[index] ?? ""}
+                            disabled={
+                              isSubmitting ||
+                              submissionResolved ||
+                              schedulingDenial !== null
+                            }
+                            onChange={(event) => {
+                              const next = Array.from(
+                                { length: question.response_item_count ?? 1 },
+                                (_, itemIndex) => current[itemIndex] ?? "",
+                              );
+                              next[index] = event.target.value;
+                              updateAnswer(
+                                question.id,
+                                question.position,
+                                next,
+                              );
+                            }}
+                            className="mt-2 h-11 w-full rounded-xl border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+                          />
+                        </label>
+                      );
+                    },
+                  )
+                ) : <>
+                  <p id={`choice-help-${question.id}`} className="text-xs text-muted-foreground">
+                    Select one answer. Activate it again to clear it.
+                  </p>
+                  {question.choices.map((choice) => {
+                    const isSelected = answers[question.id] === choice.id;
                     return (
                       <label
-                        key={index}
-                        className="block text-sm font-medium text-foreground"
+                        key={choice.id}
+                        className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition ${
+                          isSelected
+                            ? "border-primary bg-accent font-semibold text-accent-foreground"
+                            : "border-input bg-card text-card-foreground hover:bg-accent"
+                        }`}
                       >
-                        Item {index + 1}
                         <input
-                          type="text"
-                          value={current[index] ?? ""}
+                          type="radio"
+                          name={`question-${question.id}`}
+                          value={choice.id}
+                          checked={isSelected}
                           disabled={
                             isSubmitting ||
                             submissionResolved ||
                             schedulingDenial !== null
                           }
-                          onChange={(event) => {
-                            const next = Array.from(
-                              { length: question.response_item_count ?? 1 },
-                              (_, itemIndex) => current[itemIndex] ?? "",
-                            );
-                            next[index] = event.target.value;
-                            handleTextAnswerChange(
-                              question.id,
-                              question.position,
-                              next,
-                            );
+                          readOnly
+                          aria-describedby={`choice-help-${question.id}`}
+                          onClick={() => activateChoice(question.id, question.position, choice.id)}
+                          onKeyDown={(event) => {
+                            if (event.key !== " ") return;
+                            event.preventDefault();
+                            if (!event.repeat) activateChoice(question.id, question.position, choice.id);
                           }}
-                          className="mt-2 h-11 w-full rounded-xl border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-sky-500 focus-visible:ring-3 focus-visible:ring-sky-500/20 disabled:cursor-not-allowed disabled:opacity-70"
+                          onKeyUp={(event) => {
+                            if (event.key === " ") event.preventDefault();
+                          }}
+                          className="size-4 shrink-0 accent-primary"
                         />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{choice.text}</span>
                       </label>
                     );
-                  },
-                )
-              ) : question.choices.map((choice) => {
-                const isSelected = answers[question.id] === choice.id;
-                return (
-                  <label
-                    key={choice.id}
-                    className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition ${
-                      isSelected
-                        ? "border-sky-400 bg-sky-50 font-semibold text-sky-950 dark:border-sky-500/60 dark:bg-sky-950/30 dark:text-sky-100"
-                        : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-input dark:bg-input/10 dark:text-foreground dark:hover:bg-input/30"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={`question-${question.id}`}
-                      value={choice.id}
-                      checked={isSelected}
-                      disabled={
-                        isSubmitting ||
-                        submissionResolved ||
-                        schedulingDenial !== null
-                      }
-                      onChange={() =>
-                        handleAnswerChange(
-                          question.id,
-                          question.position,
-                          choice.id,
-                        )
-                      }
-                      className="size-4 shrink-0 accent-sky-700"
-                    />
-                    <span className="min-w-0 break-words">{choice.text}</span>
-                  </label>
-                );
-              })}
+                  })}
+                </>}
+              </div>
+            </fieldset>
+          ))}
+
+        {incompleteQuestions ? (
+          <div
+            ref={errorRef}
+            role="alert"
+            tabIndex={-1}
+            className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950 outline-none dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
+          >
+            <div className="flex items-start gap-3">
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <div>
+                <h2 className="font-semibold">Answer every question</h2>
+                <p className="mt-1 text-sm leading-6">
+                  Question{incompleteQuestions.length === 1 ? "" : "s"}{" "}
+                  {incompleteQuestions.join(", ")} still need
+                  {incompleteQuestions.length === 1 ? "s" : ""} an answer before
+                  you can submit.
+                </p>
+              </div>
             </div>
-          </fieldset>
-        ))}
+          </div>
+        ) : null}
+
+        {failure ? (
+          <div
+            ref={errorRef}
+            role="alert"
+            tabIndex={-1}
+            className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+          >
+            <div className="flex items-start gap-3">
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <p className="text-sm leading-6">{failure}</p>
+            </div>
+          </div>
+        ) : null}
+
+        {schedulingDenial ? (
+          <div
+            ref={errorRef}
+            role="alert"
+            tabIndex={-1}
+            className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+          >
+            <div className="flex items-start gap-3">
+              <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <div>
+                <h2 className="font-semibold">Submission rejected</h2>
+                <p className="mt-1 text-sm leading-6">
+                  {SCHEDULING_DENIAL_MESSAGES[schedulingDenial]}
+                </p>
+                <p className="mt-1 text-sm leading-6">
+                  Your selected answers remain on this page, but they were not
+                  submitted.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        <Button
+          type="submit"
+          size="lg"
+          disabled={
+            !isComplete ||
+            isSubmitting ||
+            submissionResolved ||
+            schedulingDenial !== null
+          }
+          className="mt-4 min-h-11 w-full rounded-xl sm:w-auto"
+        >
+          {isSubmitting ? (
+            <>
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+              Submitting
+            </>
+          ) : schedulingDenial ? (
+            "Submission unavailable"
+          ) : (
+            "Submit assessment"
+          )}
+        </Button>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
+          Once submitted, your answers cannot be changed.
+        </p>
+        </div>
       </div>
-
-      {incompleteQuestions ? (
-        <div
-          ref={errorRef}
-          role="alert"
-          tabIndex={-1}
-          className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950 outline-none dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-        >
-          <div className="flex items-start gap-3">
-            <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-            <div>
-              <h2 className="font-semibold">Answer every question</h2>
-              <p className="mt-1 text-sm leading-6">
-                Question{incompleteQuestions.length === 1 ? "" : "s"}{" "}
-                {incompleteQuestions.join(", ")} still need
-                {incompleteQuestions.length === 1 ? "s" : ""} an answer before
-                you can submit.
-              </p>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {failure ? (
-        <div
-          ref={errorRef}
-          role="alert"
-          tabIndex={-1}
-          className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
-        >
-          <div className="flex items-start gap-3">
-            <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-            <p className="text-sm leading-6">{failure}</p>
-          </div>
-        </div>
-      ) : null}
-
-      {schedulingDenial ? (
-        <div
-          ref={errorRef}
-          role="alert"
-          tabIndex={-1}
-          className="mt-6 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-900 outline-none dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
-        >
-          <div className="flex items-start gap-3">
-            <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-            <div>
-              <h2 className="font-semibold">Submission rejected</h2>
-              <p className="mt-1 text-sm leading-6">
-                {SCHEDULING_DENIAL_MESSAGES[schedulingDenial]}
-              </p>
-              <p className="mt-1 text-sm leading-6">
-                Your selected answers remain on this page, but they were not
-                submitted.
-              </p>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      <Button
-        type="submit"
-        size="lg"
-        disabled={
-          !isComplete ||
-          isSubmitting ||
-          submissionResolved ||
-          schedulingDenial !== null
-        }
-        className="mt-6 h-11 w-full rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white hover:bg-sky-800 sm:w-auto dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-      >
-        {isSubmitting ? (
-          <>
-            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-            Submitting
-          </>
-        ) : schedulingDenial ? (
-          "Submission unavailable"
-        ) : (
-          "Submit assessment"
-        )}
-      </Button>
-      <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        Once submitted, your answers cannot be changed.
-      </p>
 
       <Dialog
         open={conflictConfirmationOpen}
