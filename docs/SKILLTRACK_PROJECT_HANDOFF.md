@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint.** UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is application-secured at `ee2017f2a8c70b083baead2bf56c7024ce23af9c`. Formal closure awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation)
+**Current verified source checkpoint.** UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 is application-secured at `179687d2db917666a42fa61a6bd967971f2c5b9e`. One of three Parent implementation milestones is formally closed. The second awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -6070,7 +6070,7 @@ The completed UI-P-P0 inspection verified the three Parent-facing routes below. 
 | `/workspace/reports` | Learner Reports retains adaptive records, exact learner and assessment identity and submission dates, server order, four request statuses, ten-record pagination, and exact request and report links. Synchronous request locking, duplicate prevention and GET-only reconciliation after an uncertain response remain in place. |
 | `/workspace/reports/[requestId]` | Request detail retains status-only pending and rejected views and an approved report with exact learner, dates, scores, skills, official Skill Level Guide, and complete Teacher Recommendation. Printing and PDF download retain their existing controls, cancellation, error recovery and object-URL cleanup. |
 
-The P0 inspection did not assign identifiers to its individual findings. It recorded misleading generic 403 copy at low severity, duplicate Back navigation at low severity, a presentation opportunity around the legacy report shell and support panels, and a same-role actor isolation verification gap. UI-P1 corrected contextual permission wording for Dashboard, list, detail and PDF errors, retained distinct genuine wrong-role admission denial, and replaced the duplicated detail navigation with one outline Back action. Teacher-aligned operational headers and the new shared Parent report status component cover loading, empty, pending, rejected and unavailable states. Existing skill bars remain for the UI-P2 visualization slice.
+The P0 inspection did not assign identifiers to its individual findings. It recorded misleading generic 403 copy at low severity, duplicate Back navigation at low severity, a presentation opportunity around the legacy report shell and support panels, and a same-role actor isolation verification gap. UI-P1 corrected contextual permission wording for Dashboard, list, detail and PDF errors, retained distinct genuine wrong-role admission denial, and replaced the duplicated detail navigation with one outline Back action. Teacher-aligned operational headers and the new shared Parent report status component cover loading, empty, pending, rejected and unavailable states. UI-P1 retained the existing skill bars. UI-P2 subsequently replaced them. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization)
 
 The Parent admission subtree resets by authenticated actor identity. On the same request route, an actor change removes the previous report, aborts stale detail and PDF requests, and discards delayed responses before they can populate the view or trigger a download. Request-ID navigation, unmount and changes to a non-Parent role retain isolation. Pending and rejected results remain confidential. These frontend safeguards complement the unchanged server checks for Parent role, exact request ownership, a currently verified linked learner, result visibility, and report approval for PDF access. P0 did not demonstrate a new cross-owner server authorization failure. The separate shared UI-T4-P0-03 cross-tab session freshness concern remains open.
 
@@ -6119,11 +6119,59 @@ Evidence is retained under `%TEMP%/SkillTrack-UI-P-P0-20261213`, `%TEMP%/SkillTr
 #### Parent roadmap and closure
 
 - **UI-P-P0** is the completed planning and coverage inspection. It is outside the implementation milestone count.
-- **UI-P1 + FIX1** is application-secured. Formal closure awaits owner documentation commit, push and verification. That checkpoint will bring the bounded Parent program to one of three formally closed implementation milestones.
-- **UI-P2** retains the approved report visualization scope, including the authoritative score donut, proficiency-count pie, compact skill table, complete Teacher Recommendation, and report-specific metadata and export controls. The approved Parent Dashboard design stays frozen.
+- **UI-P1 + FIX1** was formally closed by the owner documentation commit `502a1ea4fb369f59ab55c3c0e73923439639922d`.
+- **UI-P2** is application-secured. Its owner documentation checkpoint remains pending. The approved Parent Dashboard design stays frozen. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization)
 - **UI-P3** retains final Parent coverage and report-export verification, including fresh backend-generated PDF verification.
 
 Previously accepted Administrator interfaces require final coverage reconciliation. Shared interfaces, cross-tab session freshness, production, specialized accessibility and existing academic alignment work remain open. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+
+### 12.86 UI-P2 — Approved Parent Report Visualization
+
+The owner approved the design and accepted the implementation after visual review. UI-P2-IR1 independently cleared the candidate with zero new findings. The owner secured it on `main` at `179687d2db917666a42fa61a6bd967971f2c5b9e` (`refactor(parent): enhance approved report visualizations and print layout`). Its parent, `502a1ea4fb369f59ab55c3c0e73923439639922d`, formally closed [UI-P1 + FIX1](#1285-ui-p1--parent-report-interfaces-and-identity-isolation). The owner verified all three working-tree SHA-256 hashes before staging. UI-P2-DOCS matched all three committed blobs to the independent-review snapshot after Git path filtering.
+
+The recovered approved interactive HTML and secured Student Results were the design references. Separate concept screenshots were unavailable to the implementation and independent review.
+
+#### Accepted presentation and scope
+
+- The overall score donut uses the authoritative assessment percentage and displays exact earned and possible points. The visualization handles zero and full scores and omits unusable geometry while retaining reported values.
+- The proficiency pie counts valid returned skills in their authoritative classifications and displays each category label and count, including zeros. Mixed, single-category and empty cases retain their appropriate presentation. The distribution describes this assessment's skill counts. It does not sum percentages or represent lifetime mastery.
+- The compact responsive skill table preserves every valid returned skill in its existing order with exact name, earned and possible points, percentage and classification. The complete official Skill Level Guide is expandable on screen. The complete available Teacher Recommendation retains its summary, strengths, focus areas, recommended actions and review indicator. It sits beside the table at suitable widths and stacks on narrower screens. The table uses the full available width when the recommendation is absent.
+- `parent-report-results.tsx` presents the reported score, proficiency distribution, validated skill records and guide, and lays out the optional recommendation supplied by its caller. The detail page retains report admission and loading, learner and assessment identity, exact submission and approval dates with existing time semantics, the approved status, operational header, single outline Back action and export controls. UI-P2 leaves scoring, classification, proficiency thresholds and backend contracts intact.
+
+The Parent Dashboard, Learner Reports list and secured UI-P1 supporting states were preserved. Same-route Parent identity changes clear previous-actor content and cancel stale report and PDF work to prevent delayed downloads. Pending, rejected and unavailable reports keep protected content and export controls undisclosed. The frontend reset complements existing server ownership, verified-link, visibility and approval checks. No backend authorization or PDF download lifecycle changes were made.
+
+#### Cross-role layout and browser printing
+
+| Viewport width | Parent workspace width |
+| --- | ---: |
+| 1920 px | 1600 px |
+| 1440 px | 1121 px |
+| 768 px | 705 px |
+| 360 px | 313 px |
+
+All four widths matched secured Student Results. Independent sampling confirmed visible outlines, actual rendered Geist, keyboard access and zero horizontal page overflow. The UI-P1-FIX1 cross-role verification requirement remains in force. Previously accepted interfaces remain protected from unnecessary redesign.
+
+The independent reviewer generated a fresh three-page Chromium print sample with background printing disabled and the on-screen guide collapsed. It preserved all 24 skill records in order, exact learner and assessment identity, scores and dates, the complete available Teacher Recommendation and official Skill Level Guide. Navigation and interactive controls were excluded. Visual inspection found no clipped or overlapping text. Browser printing is verified. Fresh backend-generated PDF download and final export verification remain assigned to UI-P3.
+
+#### Verification attribution and exact secured inventory
+
+| Stage | Recorded evidence |
+| --- | --- |
+| Implementation | 190 passing repository tests across six suites, 12 Parent browser samples, zero horizontal overflow and successful browser-print inspection. |
+| Independent UI-P2-IR1 | 190 passing repository tests across six suites, plus two supplemental academic checks in an isolated copy. Eight fresh browser samples, zero new findings, fresh three-page Chromium print inspection and all 873 path records preserved. |
+
+The repository test selections overlap. The supplemental checks were executed outside the repository. TypeScript, targeted ESLint and whitespace checks passed. Build `96YrRH6ve8kGy2OqjIpFm` matched 615 source inputs, 15 served JS/CSS assets and two valid font files. Chrome verified actual Geist rendering. Evidence is retained under `%TEMP%/SkillTrack-UI-P2-20261213`, `%TEMP%/SkillTrack-UI-P2-IR1-20261214` and `%TEMP%/SkillTrack-UI-P1-IR1-20261213`.
+
+| Path under `frontend/src/components/parent-portal/` | Status | Added | Removed |
+| --- | --- | ---: | ---: |
+| `parent-report-detail-page.test.tsx` | Modified | 67 | 24 |
+| `parent-report-detail-page.tsx` | Modified | 63 | 135 |
+| `parent-report-results.tsx` | Added | 166 | 0 |
+| **Total** | **3 paths** | **296** | **159** |
+
+#### Closure and next milestone
+
+UI-P-P0 remains completed planning, outside the implementation count. UI-P1 + FIX1 is formally closed. UI-P2 is application-secured and awaits owner documentation commit, push and verification. That checkpoint will bring the bounded Parent program to two of three formally closed implementation milestones. UI-P3 retains final Parent coverage and report-export verification. The Student program remains six of six formally closed. Previously accepted Administrator interfaces remain in final coverage reconciliation. UI-T4-P0-03 cross-tab session freshness, shared authentication, navigation, notifications, forms and dialogs, specialized accessibility, production and existing academic alignment work remain open. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 ---
 
@@ -6133,7 +6181,7 @@ Previously accepted Administrator interfaces require final coverage reconciliati
 
 #### Current state
 
-UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is application-secured at `ee2017f2a8c70b083baead2bf56c7024ce23af9c`. Formal closure awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation)
+UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 is application-secured at `179687d2db917666a42fa61a6bd967971f2c5b9e`. One of three Parent implementation milestones is formally closed. The second awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization)
 
 The bounded sequence covers Teacher My Classes (R1), Class Roster (R2), Class Assessment Performance (R3), Teacher Assessments List (R4), View Assessment (R5), Create Assessment (R6), Edit Assessment Shell and Metadata (R7-A), Question Navigator and Focused Editor (R7-B), Review and Publish (R7-C), Question Bank Integration (R7-D), AI Generation Integration (R7-E), Assignment Management (R8), Teacher Assessment Results (R9), Individual Result (R10-A), Shared Constructed-response Grading (R10-B), Teacher Review Queue (R10-C), and Evidence-first Teacher Recommendation Review (R11). Sections 12.58–12.74 preserve the checkpoint records.
 
@@ -6204,7 +6252,7 @@ The historical deployment remains live at the recorded Vercel and Render URLs. E
 
 The separate Teacher program is four of four formally closed. UI-S0 supports UI-T3 within that denominator. The historical R1–R11 program remains 17 of 17.
 
-System-wide coverage also includes Student, Administrator and Parent interfaces and shared navigation, authentication, notifications, forms and dialogs. Carry unresolved UI-T4-P0-03 into shared authentication before the Complete Interface Coverage Gate. Specialized Gate D and production and academic verification remain separate. UI-ST-P0, UI-ST1 and UI-ST2 are complete. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is application-secured at `ee2017f2a8c70b083baead2bf56c7024ce23af9c`. Formal closure awaits owner documentation commit, push and verification. Previously accepted Administrator interfaces require final coverage reconciliation. [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation) Follow UI-P1 documentation verification with UI-P2 report visualization and UI-P3 final Parent coverage and report-export verification.
+System-wide coverage also includes Student, Administrator and Parent interfaces and shared navigation, authentication, notifications, forms and dialogs. Carry unresolved UI-T4-P0-03 into shared authentication before the Complete Interface Coverage Gate. Specialized Gate D and production and academic verification remain separate. UI-ST-P0, UI-ST1 and UI-ST2 are complete. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 is application-secured at `179687d2db917666a42fa61a6bd967971f2c5b9e`. One of three Parent implementation milestones is formally closed. The second awaits owner documentation commit, push and verification. Previously accepted Administrator interfaces require final coverage reconciliation. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization) UI-P3 retains final Parent coverage and report-export verification after UI-P2 documentation verification.
 
 #### Historical roadmap through Section 12.39
 
@@ -7352,6 +7400,8 @@ The [UI-ST5 checkpoint](#1284-ui-st5--supporting-interface-reconciliation-and-st
 
 The [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation) records the distinct Parent planning, initial implementation, FIX1 and independent verification evidence.
 
+The [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization) records UI-P2 implementation and independent verification, including browser printing and build correspondence.
+
 UI-ST3-B implementation and independent IR1 each passed 307 tests across five focused files. IR1 recorded zero failures or skips. These selections overlap. The [UI-ST3-B checkpoint](#1282-ui-st3-b--active-assessment-experience-and-answer-deselection) records the browser, font and build verification.
 
 UI-ST3-A implementation passed 254 tests across three files. Final FIX1 passed 188 focused tests. Independent IR1 passed 255 tests across four focused suites with zero failures or skips and completed eight Chrome samples. These are overlapping selections. Static checks and build correspondence are recorded in the [UI-ST3-A checkpoint](#1281-ui-st3-a--student-assessment-preparation-and-header-consistency).
@@ -7734,7 +7784,7 @@ docs/SKILLTRACK_PROJECT_HANDOFF.md
 This handoff records the latest explicit project decisions and the verified JWT backend, frontend authentication transport, visual login, React session, protected-route, role-aware workspace-shell, assessment data/API/BFF foundation, metadata UI, committed Phase 1 question/answer-choice authoring and structural-validation UI, completed question/answer-choice removal with contiguous position repair and partial-failure recovery, committed owned-DRAFT assessment deletion, browser/runtime QA and cleanup, and the independent bare-login fallback correction. It is second in authority only to the actual repository and Git history. Update it after confirmed milestones without overwriting the original master specification.
 The current milestone also records the completed academic-reference foundation: `GradeLevel`, `AcademicYear`, the academics migration, the atomic activation service, and the Django-admin workflows that implement the first bounded academic-data layer.
 
-Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the closed UI-T1 checkpoint. Section 12.76 preserves the UI-T2 application record, formally closed by `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. Section 12.77 records UI-T3 and UI-S0, formally closed by `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Section 12.78 records the secured UI-T4 application, formally closed by `0d13a7677e163f230d9d41f5bc27b2b57f5314d8`. Section 12.79 records the secured UI-ST1 application, formally closed by `90872a0011926084e6437ebc54aa978042ea2392`. Section 12.80 records the secured UI-ST2 application, formally closed by `88d40521066cdd4539773b39d1b70886973898d6`. Section 12.81 records UI-ST3-A and FIX1, formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. Section 12.82 records UI-ST3-B, formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. Section 12.83 records the secured UI-ST4 application and its verified owner documentation closure. Section 12.84 records the secured UI-ST5 application and the verified final Student documentation closure. Section 12.85 records the completed Parent coverage inspection, secured UI-P1 + FIX1 application and pending owner documentation checkpoint.
+Sections 12.71–12.73 preserve the independently cleared R10-A, R10-B, and R10-C checkpoints. Their owner handoffs are secured at `0d00f4fc0fa8039091674bc8c503f2e1e0a5101b`, `8b0d731174ec42cb804003d67170a47e74f3728b`, and `46e9caa73229268f0b56e2c2e668909dc1faa6ad` respectively. Section 12.74 records the closed R11 checkpoint. Section 12.75 records the closed UI-T1 checkpoint. Section 12.76 preserves the UI-T2 application record, formally closed by `a2ccc6e4ce6ed360bee944b5c686b7b46e649c12`. Section 12.77 records UI-T3 and UI-S0, formally closed by `9518d69de2b27a8ef3cc66bfb5fcbabeead4009d`. Section 12.78 records the secured UI-T4 application, formally closed by `0d13a7677e163f230d9d41f5bc27b2b57f5314d8`. Section 12.79 records the secured UI-ST1 application, formally closed by `90872a0011926084e6437ebc54aa978042ea2392`. Section 12.80 records the secured UI-ST2 application, formally closed by `88d40521066cdd4539773b39d1b70886973898d6`. Section 12.81 records UI-ST3-A and FIX1, formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. Section 12.82 records UI-ST3-B, formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. Section 12.83 records the secured UI-ST4 application and its verified owner documentation closure. Section 12.84 records the secured UI-ST5 application and the verified final Student documentation closure. Section 12.85 records the completed Parent coverage inspection, secured UI-P1 + FIX1 application and verified owner documentation closure. Section 12.86 records the secured UI-P2 application and pending owner documentation checkpoint.
 
 ### 21.4 Documents still needed
 
@@ -7769,7 +7819,7 @@ Partially covered by the master specification and this handoff. No generated API
 
 ### 22.1 What was completed most recently?
 
-UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is application-secured at `ee2017f2a8c70b083baead2bf56c7024ce23af9c`. Formal closure awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation) Before this documentation edit, HEAD, local `origin/main` and GitHub `main` matched. The tracked tree and index were clean, with only `.vscode/settings.json` untracked.
+UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 is application-secured at `179687d2db917666a42fa61a6bd967971f2c5b9e`. One of three Parent implementation milestones is formally closed. The second awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization) Before this documentation edit, HEAD, local `origin/main` and GitHub `main` matched. The tracked tree and index were clean, with only `.vscode/settings.json` untracked.
 
 For historical reference, an earlier completed milestone was Phase 2 Area 12 Question Bank and Assessment Reuse, recorded in Section 12.46 and implemented through `ccc41cb feat: duplicate assessments as drafts`. The six-slice path adds the owner-scoped Question Bank foundation; strict CRUD, search, and filtering; Teacher management UI; copy-to-Draft reuse; explicit saving of approved AI questions; and independent assessment duplication. The final completion correction keeps the long Question Bank editor usable on shorter viewports. Section 12.46 records the exact contracts, verification, and deferred scope. Section 12.75 records the later standalone interface reconstruction.
 
@@ -7919,7 +7969,7 @@ Verification completed:
 
 ### 22.2 What is currently being worked on?
 
-UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is application-secured at `ee2017f2a8c70b083baead2bf56c7024ce23af9c`. Formal closure awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation)
+UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 is application-secured at `179687d2db917666a42fa61a6bd967971f2c5b9e`. One of three Parent implementation milestones is formally closed. The second awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization)
 
 The Parent Dashboard UI remains frozen unless a confirmed defect requires correction.
 
@@ -7929,7 +7979,7 @@ Before Section 12.40, the completed academic, delivery, assignment, results, rec
 
 ### 22.3 What is the exact next task?
 
-Review the [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation) for the owner documentation checkpoint. After verification, UI-P2 is the next approved Parent implementation slice. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Review the [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization) for the owner documentation checkpoint. After verification, UI-P3 retains final Parent coverage reconciliation and report-export verification, including fresh backend-generated PDF verification. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical next-task guidance before Section 12.40
 
@@ -7974,7 +8024,7 @@ Use the authoritative hierarchy and review Sections 14, 16, 17, 22, and 25 befor
 
 ### 22.6 Which commands must be executed now?
 
-Confirm the UI-P1 application SHA and review this handoff diff before the owner-controlled documentation checkpoint. [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Confirm the UI-P2 application SHA and review this handoff diff before the owner-controlled documentation checkpoint. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization) · [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 ```cmd
 cd /d C:\Users\ADMIN\Projects\SkillTrack
@@ -8073,7 +8123,7 @@ Then inspect this handoff and the roadmap. Treat the JWT backend, frontend authe
 
 ### 23.3 Historical inspection prompt
 
-For a new session, begin with Sections 12.85, 14.1, 18 and 22. Sections 12.57–12.84 preserve provider policy and earlier checkpoints. Verify the owner UI-P1 documentation checkpoint before recording formal closure. The historical prompt below retains its original assumptions.
+For a new session, begin with Sections 12.86, 14.1, 18 and 22. Sections 12.57–12.85 preserve provider policy and earlier checkpoints. Verify the owner UI-P2 documentation checkpoint before recording formal closure. The historical prompt below retains its original assumptions.
 
 ```text
 You are continuing an existing SkillTrack project.
@@ -8421,7 +8471,7 @@ C:\Users\ADMIN\Projects\SkillTrack
 
 ### Current status
 
-UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is application-secured at `ee2017f2a8c70b083baead2bf56c7024ce23af9c`. Formal closure awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation)
+UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 is application-secured at `179687d2db917666a42fa61a6bd967971f2c5b9e`. One of three Parent implementation milestones is formally closed. The second awaits owner documentation commit, push and verification. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 and UI-S0 are formally closed. [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization)
 
 #### Historical quick-reference status through Section 12.39
 
@@ -8509,7 +8559,7 @@ Deadline-first roadmap: August 3-4 Teacher Results Review v1 (complete); August 
 
 ### Immediate next step
 
-Review the [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation) for the owner documentation checkpoint. After verification, UI-P2 is the next approved Parent implementation slice. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Review the [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization) for the owner documentation checkpoint. After verification, UI-P3 retains final Parent coverage reconciliation and report-export verification, including fresh backend-generated PDF verification. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 #### Historical immediate-next-step guidance through Section 12.39
 
@@ -8619,7 +8669,7 @@ git diff -- docs/SKILLTRACK_PROJECT_HANDOFF.md
 git diff --check
 ```
 
-Review the [UI-P1 checkpoint](#1285-ui-p1--parent-report-interfaces-and-identity-isolation) for the owner documentation checkpoint. After verification, UI-P2 is the next approved Parent implementation slice. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+Review the [UI-P2 checkpoint](#1286-ui-p2--approved-parent-report-visualization) for the owner documentation checkpoint. After verification, UI-P3 retains final Parent coverage reconciliation and report-export verification, including fresh backend-generated PDF verification. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 ### Critical rules
 
