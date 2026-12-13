@@ -14,9 +14,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { ParentReportStatus } from "@/components/parent-portal/parent-report-status";
 import { OperationalPage } from "@/components/workspace/operational-page";
-import { SkillLevelGuide } from "@/components/assessments/skill-level-guide";
+import { ParentReportResults } from "@/components/parent-portal/parent-report-results";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import type { SkillBreakdownEntry } from "@/lib/assessments/types";
 import {
   downloadParentReportPdf,
@@ -252,12 +251,19 @@ export function ParentReportDetailPage({
     content = (
       <article data-parent-approved-report aria-label="Approved learner report">
         <style>{`
+          [data-parent-approved-report] [data-parent-print-guide] { display: none; }
           @media print {
+            [data-parent-approved-report] [data-parent-print-guide] { display: block; }
             body:has([data-parent-approved-report]) *:not(:has([data-parent-approved-report])):not([data-parent-approved-report]):not([data-parent-approved-report] *) { display: none !important; }
             body:has([data-parent-approved-report]) *:has([data-parent-approved-report]) { display: block !important; padding: 0 !important; margin: 0 !important; width: auto !important; max-width: none !important; min-height: 0 !important; overflow: visible !important; }
             [data-parent-approved-report] { width: 100%; background: white !important; }
             [data-parent-approved-report] * { color: black !important; box-shadow: none !important; }
             [data-parent-approved-report] [data-report-controls] { display: none !important; }
+            [data-parent-approved-report] [data-parent-skill-table] { display: table; }
+            [data-parent-approved-report] [data-parent-skill-table] thead { display: table-header-group; position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
+            [data-parent-approved-report] [data-parent-skill-table] tbody { display: table-row-group; }
+            [data-parent-approved-report] [data-parent-skill-table] tr { display: table-row; break-inside: avoid; }
+            [data-parent-approved-report] [data-parent-skill-table] :is(th, td) { display: table-cell; padding: 0.25rem; }
           }
         `}</style>
         <div className="op-surface p-4 sm:p-6">
@@ -314,156 +320,78 @@ export function ParentReportDetailPage({
             <div><dt className="text-muted-foreground">Submitted</dt><dd><time dateTime={report.submitted_at}>{formatDate(report.submitted_at)}</time></dd></div>
             <div><dt className="text-muted-foreground">Report approved</dt><dd>{report.approved_at ? <time dateTime={report.approved_at}>{new Date(report.approved_at).toISOString().slice(0, 16).replace("T", " ")} UTC</time> : "Approval date unavailable"}</dd></div>
           </dl>
-          <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-border pt-4">
-            <div>
-              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Earned
-              </dt>
-              <dd className="mt-1 text-2xl font-semibold text-foreground">
-                {report.earned_points}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Possible
-              </dt>
-              <dd className="mt-1 text-2xl font-semibold text-foreground">
-                {report.total_points}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Percentage
-              </dt>
-              <dd className="mt-1 text-2xl font-semibold text-foreground">
-                {report.percentage}%
-              </dd>
-            </div>
-          </dl>
         </div>
 
-        {validSkillBreakdown.length > 0 ? (
-          <section aria-labelledby="skill-breakdown-heading" className="mt-6">
-            <h2
-              id="skill-breakdown-heading"
-              className="flex items-center gap-2 text-lg font-semibold text-foreground"
-            >
-              <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
-              Skill breakdown
-            </h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              Performance in this assessment only; this does not represent lifetime mastery or progress over time.
-            </p>
-            <ul aria-label="Skill performance in this assessment" className="mt-4 space-y-3">
-              {validSkillBreakdown.map((entry) => (
-                <li
-                  key={entry.skill_id}
-                  className="rounded-2xl border border-sky-100 bg-card p-4 dark:border-sky-900/40 sm:p-5"
+        <ParentReportResults
+          earned={report.earned_points}
+          total={report.total_points}
+          percentage={report.percentage}
+          skills={validSkillBreakdown}
+          recommendation={report.recommendation ? (
+            <section aria-labelledby="recommendation-heading" className="op-surface min-w-0 p-4 sm:p-5 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2
+                  id="recommendation-heading"
+                  className="flex items-center gap-2 text-lg font-semibold text-foreground"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                    <h3 className="min-w-0 break-words font-semibold text-foreground [overflow-wrap:anywhere]">
-                      {entry.skill_name}
-                    </h3>
-                    <span className="shrink-0 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200">
-                      {entry.level}
-                    </span>
-                  </div>
-                  <div className="mt-3 flex items-center gap-3">
-                    <div
-                      role="progressbar"
-                      aria-label={`Performance for ${entry.skill_name}`}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={entry.percentage}
-                      aria-valuetext={`${entry.earned} of ${entry.possible} points, ${entry.percentage}%`}
-                      className="h-3 min-w-0 flex-1 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950/70"
-                    >
-                      <div
-                        aria-hidden="true"
-                        className="h-full rounded-full bg-sky-700 transition-[width] dark:bg-sky-400"
-                        style={{ width: `${entry.percentage}%` }}
-                      />
-                    </div>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
-                      {entry.percentage}%
-                    </span>
-                  </div>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {entry.earned} of {entry.possible} points
+                  <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
+                  Teacher recommendation
+                </h2>
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  {report.recommendation.is_teacher_revised
+                    ? "Teacher revised"
+                    : "Teacher reviewed"}
+                </span>
+              </div>
+              <div className="mt-3">
+                  <p className="text-sm leading-6 text-foreground">
+                    {report.recommendation.content.summary}
                   </p>
-                </li>
-              ))}
-            </ul>
-            <SkillLevelGuide />
-          </section>
-        ) : null}
 
-        {report.recommendation ? (
-          <section aria-labelledby="recommendation-heading" className="mt-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                id="recommendation-heading"
-                className="flex items-center gap-2 text-lg font-semibold text-foreground"
-              >
-                <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
-                Teacher recommendation
-              </h2>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200">
-                {report.recommendation.is_teacher_revised
-                  ? "Teacher revised"
-                  : "Teacher reviewed"}
-              </span>
-            </div>
-            <Card className="mt-4 gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40">
-              <CardContent className="p-5 sm:p-6">
-                <p className="text-sm leading-6 text-foreground">
-                  {report.recommendation.content.summary}
-                </p>
+                  {report.recommendation.content.strengths.length > 0 ? (
+                    <div className="mt-4">
+                      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                        Strengths
+                      </h3>
+                      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
+                        {report.recommendation.content.strengths.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
 
-                {report.recommendation.content.strengths.length > 0 ? (
+                  {report.recommendation.content.focus_areas.length > 0 ? (
+                    <div className="mt-4">
+                      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                        Focus areas
+                      </h3>
+                      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
+                        {report.recommendation.content.focus_areas.map(
+                          (item) => (
+                            <li key={item}>{item}</li>
+                          ),
+                        )}
+                      </ul>
+                    </div>
+                  ) : null}
+
                   <div className="mt-4">
                     <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                      Strengths
+                      Recommended actions
                     </h3>
                     <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
-                      {report.recommendation.content.strengths.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-
-                {report.recommendation.content.focus_areas.length > 0 ? (
-                  <div className="mt-4">
-                    <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                      Focus areas
-                    </h3>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
-                      {report.recommendation.content.focus_areas.map(
+                      {report.recommendation.content.recommended_actions.map(
                         (item) => (
                           <li key={item}>{item}</li>
                         ),
                       )}
                     </ul>
                   </div>
-                ) : null}
-
-                <div className="mt-4">
-                  <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Recommended actions
-                  </h3>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
-                    {report.recommendation.content.recommended_actions.map(
-                      (item) => (
-                        <li key={item}>{item}</li>
-                      ),
-                    )}
-                  </ul>
-                </div>
-              </CardContent>
-            </Card>
-          </section>
-        ) : null}
+              </div>
+            </section>
+          ) : null}
+        />
       </article>
     );
   }

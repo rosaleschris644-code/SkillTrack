@@ -133,16 +133,19 @@ describe("ParentReportDetailPage", () => {
     detail.report.skill_breakdown.push({ skill_id: 2, skill_name: longName, earned: 1, possible: 8, percentage: 12, level: "Needs Improvement" });
     mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
     render(<ParentReportDetailPage requestId="41" />);
-    const guide = await screen.findByRole("region", { name: "Skill level guide" });
-    const list = screen.getByRole("list", { name: "Skill performance in this assessment" });
+    const disclosure = await screen.findByText("How skill levels are assigned");
+    expect(disclosure.closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(disclosure);
+    const guide = screen.getByRole("region", { name: "Skill level guide" });
+    const list = screen.getByRole("table", { name: "Individual skill performance" });
     expect(guide).toBeVisible();
-    expect(guide.previousElementSibling).toBe(list);
+    expect(guide.closest("details")?.previousElementSibling).toBe(list);
     expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
     expect(within(list).getByText("Developing")).toBeInTheDocument();
     expect(within(list).getByText("80%")).toBeInTheDocument();
     expect(within(list).getByText("12%")).toBeInTheDocument();
-    expect(within(list).getByText("1 of 8 points")).toBeInTheDocument();
-    expect(within(list).getByRole("heading", { name: longName })).toHaveClass("[overflow-wrap:anywhere]");
+    expect(within(list).getByText("1 / 8")).toBeInTheDocument();
+    expect(within(list).getByRole("rowheader", { name: longName })).toHaveClass("[overflow-wrap:anywhere]");
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
     expect(mockDownloadPdf).not.toHaveBeenCalled();
   });
@@ -171,12 +174,13 @@ describe("ParentReportDetailPage", () => {
     mockLoadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: approvedDetail() })
       .mockResolvedValueOnce({ ok: true, status: 200, data: { ...BASE_DETAIL, id: 42, status: "PENDING", report: null } });
     const view = render(<ParentReportDetailPage requestId="41" />);
-    await screen.findByRole("region", { name: "Skill level guide" });
+    await userEvent.click(await screen.findByText("How skill levels are assigned"));
+    expect(screen.getByRole("region", { name: "Skill level guide" })).toBeVisible();
     view.rerender(<ParentReportDetailPage requestId="42" />);
     expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
     await screen.findByText("Waiting for teacher review");
     expect(screen.queryByRole("region", { name: "Skill level guide" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skill distribution" })).not.toBeInTheDocument();
   });
 
   it("shows only status for a PENDING request, never report contents", async () => {
@@ -227,8 +231,7 @@ describe("ParentReportDetailPage", () => {
     render(<ParentReportDetailPage requestId="41" />);
 
     expect(await screen.findByText("Sam Student · @student.user")).toBeInTheDocument();
-    expect(screen.getByText("8")).toBeInTheDocument();
-    expect(screen.getByText("10")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Overall score" })).getByText("8 / 10")).toBeInTheDocument();
     expect(screen.getAllByText("80%")).toHaveLength(2);
     expect(screen.getByText("Fractions")).toBeInTheDocument();
     expect(
@@ -246,7 +249,7 @@ describe("ParentReportDetailPage", () => {
       .toBe(true);
   });
 
-  it("renders valid zero and full skill scores as accessible assessment bars", async () => {
+  it("renders valid zero and full skill scores in the exact assessment table", async () => {
     const detail = approvedDetail();
     detail.report.skill_breakdown = [
       {
@@ -270,22 +273,19 @@ describe("ParentReportDetailPage", () => {
 
     render(<ParentReportDetailPage requestId="41" />);
 
-    expect(await screen.findByRole("list", { name: "Skill performance in this assessment" })).toBeInTheDocument();
-    const zeroBar = screen.getByRole("progressbar", { name: "Performance for Fractions" });
-    expect(zeroBar).toHaveAttribute("aria-valuenow", "0");
-    expect(zeroBar).toHaveAttribute("aria-valuetext", "0 of 5 points, 0%");
-    expect(screen.getByText("0 of 5 points")).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Skill performance in this assessment" })).getByText("Needs Improvement")).toBeInTheDocument();
-
-    const fullBar = screen.getByRole("progressbar", { name: "Performance for Equivalent values" });
-    expect(fullBar).toHaveAttribute("aria-valuenow", "100");
-    expect(fullBar).toHaveAttribute("aria-valuetext", "5 of 5 points, 100%");
-    expect(screen.getByText("5 of 5 points")).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Skill performance in this assessment" })).getByText("Proficient")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Individual skill performance" })).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Individual skill performance" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual(["Fractions", "Equivalent values"]);
+    expect(rows[0]).toHaveTextContent("0 / 50%Needs Improvement");
+    expect(rows[1]).toHaveTextContent("5 / 5100%Proficient");
+    const distribution = screen.getByRole("region", { name: "Skill distribution" });
+    expect(within(distribution).getAllByRole("definition").map((item) => item.textContent)).toEqual(["1", "0", "1"]);
+    expect(distribution.querySelector("[data-parent-skill-pie]")).toHaveStyle({ background: "conic-gradient(var(--success) 0% 50%, var(--destructive) 50% 100%)" });
     expect(screen.getByText(/does not represent lifetime mastery or progress over time/)).toBeInTheDocument();
   });
 
-  it("omits malformed skill scores rather than rendering impossible bars", async () => {
+  it("omits malformed skill scores from the table and distribution", async () => {
     const detail = approvedDetail();
     detail.report.skill_breakdown = [
       { skill_id: 1, skill_name: "Over-scored", earned: 11, possible: 10, percentage: 110, level: "Proficient" },
@@ -297,7 +297,7 @@ describe("ParentReportDetailPage", () => {
     render(<ParentReportDetailPage requestId="41" />);
 
     expect(await screen.findByText("Sam Student · @student.user")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Skill performance in this assessment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Individual skill performance" })).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.queryByText("Over-scored")).not.toBeInTheDocument();
     expect(screen.queryByText("Mismatched percentage")).not.toBeInTheDocument();
@@ -332,6 +332,49 @@ describe("ParentReportDetailPage", () => {
     expect(
       screen.queryByText(/teacher recommendation/i),
     ).not.toBeInTheDocument();
+  });
+
+
+  it.each([
+    { earned: 0, total: 40, percentage: 0 },
+    { earned: 40, total: 40, percentage: 100 },
+    { earned: 1, total: 3, percentage: 29 },
+  ])("plots the reported percentage $percentage without changing exact points", async ({ earned, total, percentage }) => {
+    const detail = approvedDetail();
+    detail.report = { ...detail.report, earned_points: earned, total_points: total, percentage };
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+    render(<ParentReportDetailPage requestId="41" />);
+    const score = await screen.findByRole("region", { name: "Overall score" });
+    expect(within(score).getByText(`${earned} / ${total}`)).toBeInTheDocument();
+    expect(score.querySelector("[data-parent-score-donut]")).toHaveStyle({ background: `conic-gradient(var(--primary) 0% ${percentage}%, var(--raised) ${percentage}% 100%)` });
+  });
+
+  it("keeps the reported values but omits unusable geometry and empty sections", async () => {
+    const base = approvedDetail();
+    const detail = { ...base, report: { ...base.report, earned_points: 0, total_points: 0, percentage: 105, skill_breakdown: [], recommendation: null } };
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+    render(<ParentReportDetailPage requestId="41" />);
+    expect(await screen.findByText("Score chart unavailable for this result.")).toBeInTheDocument();
+    expect(screen.getByText("105%")).toBeInTheDocument();
+    expect(screen.getByText("0 / 0")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skill distribution" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Teacher recommendation" })).not.toBeInTheDocument();
+  });
+
+  it("keeps all ordered valid skills and shows a solid category with zero counts", async () => {
+    const detail = approvedDetail();
+    detail.report.skill_breakdown = Array.from({ length: 24 }, (_, i) => ({
+      skill_id: i + 1, skill_name: i === 12 ? "LongUnbrokenSkillName".repeat(12) : `Fictional skill ${i + 1}`,
+      earned: 4, possible: 5, percentage: 80, level: "Developing",
+    }));
+    mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
+    render(<ParentReportDetailPage requestId="41" />);
+    const table = await screen.findByRole("table", { name: "Individual skill performance" });
+    expect(within(table).getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(detail.report.skill_breakdown.map((skill) => skill.skill_name));
+    const distribution = screen.getByRole("region", { name: "Skill distribution" });
+    expect(within(distribution).getAllByRole("definition").map((item) => item.textContent)).toEqual(["0", "24", "0"]);
+    expect(distribution.querySelector("[data-parent-skill-pie]")).toHaveStyle({ background: "var(--warning)" });
   });
 
   it("shows an error state for a failed load", async () => {
