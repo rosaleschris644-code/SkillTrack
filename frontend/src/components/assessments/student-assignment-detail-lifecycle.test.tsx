@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StudentSubmissionResponse, SubmissionResult } from "@/lib/assessments/types";
 
@@ -203,10 +203,10 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(mocks.recommendationPanelRendered).not.toHaveBeenCalled();
   });
 
-  it("keeps timed questions behind an explicit Start action and uses its authoritative result", async () => {
+  it.each([true, false])("keeps timed questions behind explicit Start with visibility recording set to %s", async (recordVisibility) => {
     const notStarted = {
       pre_start: { title: "Lifecycle quiz", question_count: 7, total_points: 21, duration_minutes: 20,
-        attempts_allowed: 2, instructions: "Read the supplied instructions.", track_focus_changes: true },
+        attempts_allowed: 2, attempt_limit_override: 2, instructions: "Read the supplied instructions.\nCheck each answer.", track_focus_changes: recordVisibility },
       status: "NOT_STARTED" as const,
       availability_code: null,
       available_from: null,
@@ -240,9 +240,16 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(introduction).toHaveTextContent("21");
     expect(introduction).toHaveTextContent("20 minutes");
     expect(introduction).toHaveTextContent("Attempts currently allowed");
-    expect(introduction).toHaveTextContent("Read the supplied instructions.");
-    expect(introduction).toHaveTextContent("not proof of cheating");
+    expect(introduction).toHaveTextContent("A second attempt requires an explicit Teacher grant.");
+    expect(within(introduction).getByText(/Read the supplied instructions/).textContent)
+      .toBe("Read the supplied instructions.\nCheck each answer.");
+    if (recordVisibility) expect(introduction).toHaveTextContent("not proof of cheating");
+    else expect(within(introduction).queryByRole("heading", { name: "Page-visibility recording" })).not.toBeInTheDocument();
+    expect(introduction.querySelector("time")).toHaveAttribute("datetime", notStarted.due_at);
+    expect(within(introduction).queryByText("Opens:")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to assigned assessments" })).toHaveAttribute("href", "/workspace/assigned");
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(mocks.startAssessment).not.toHaveBeenCalled();
     const start = screen.getByRole("button", { name: "Start assessment" });
     fireEvent.click(start);
     fireEvent.click(start);
@@ -633,6 +640,8 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
 
     expect(await screen.findByRole("heading", { name: "Ready to start?" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start assessment" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Before you start" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Time limit")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Finalization needs another try" })).not.toBeInTheDocument();
     expect(mocks.finalizeExpired).toHaveBeenCalledTimes(1);
     expect(mocks.loadTiming).toHaveBeenCalledTimes(2);

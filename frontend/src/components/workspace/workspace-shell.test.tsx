@@ -690,6 +690,19 @@ describe("WorkspaceShell removed status banners", () => {
   });
 
   it.each([
+    ["STUDENT", "/workspace/assigned/51", true],
+    ["STUDENT", "/workspace/assigned", false],
+    ["TEACHER", "/workspace/assigned/51", false],
+  ] as const)("scopes the preparation layout selector for %s at %s", (role, path, preparationLayout) => {
+    navigationMocks.pathname = path;
+    const { container } = renderWithAuth(<WorkspaceShell><div>Assessment content</div></WorkspaceShell>, {
+      user: MOCK_USERS[role],
+    });
+    expect(container.querySelector("[data-workspace-content]")?.className.includes(":has([data-assessment-pre-start])"))
+      .toBe(preparationLayout);
+  });
+
+  it.each([
     "/workspace/assessments/new/other",
     "/workspace/assessments/0",
     "/workspace/assessments/08",
@@ -848,7 +861,12 @@ describe("WorkspaceShell dashboard terminology and current navigation", () => {
     ).toHaveClass("uppercase");
     expect(
       screen.getByRole("heading", { name: `Welcome back, ${firstName}.` }),
-    ).toHaveClass(role === "STUDENT" ? "text-xl" : "text-welcome-heading", "[overflow-wrap:anywhere]");
+    ).toHaveClass("text-welcome-heading", "[overflow-wrap:anywhere]");
+    if (role === "STUDENT") {
+      const welcome = screen.getByRole("heading", { name: `Welcome back, ${firstName}.` });
+      expect(welcome).toHaveClass("mt-2", "max-lg:mt-1", "max-sm:text-xl", "sm:max-lg:text-2xl");
+      expect(screen.getByText(description)).toHaveClass("text-sm", "lg:text-base", "max-lg:leading-5");
+    }
     expect(screen.getByText(description)).toBeInTheDocument();
     expect(container).not.toHaveTextContent(/\bworkspace\b/i);
   });

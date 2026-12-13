@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
+import { ArrowLeft, CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -8,7 +8,8 @@ import { AssessmentPageShell } from "@/components/assessments/assessment-page-sh
 import { StudentAssessmentResult } from "@/components/assessments/student-assessment-result";
 import { StudentAssessmentTakeForm } from "@/components/assessments/student-assessment-take-form";
 import { StudentRecommendationPanel } from "@/components/assessments/student-recommendation-panel";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { OperationalPage } from "@/components/workspace/operational-page";
 import {
   finalizeExpiredStudentAssessment,
   loadAssignedAssessmentDetail,
@@ -451,6 +452,10 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
     else setPhase({ kind: "scheduling-denied", reason: code === "assignment.not_open" ? "not-open" : "deadline-passed" });
   }
 
+  if (assignmentId && phase.kind === "pre-start") {
+    return <AssessmentPreparation title={phase.title} timing={phase.timing} pending={startPending} onStart={() => void handleStart()} />;
+  }
+
   let content: React.ReactNode;
   if (!assignmentId) content = <UnavailableState message="This assessment is unavailable or was not assigned to you." />;
   else if (phase.kind === "loading") content = <LoadingState />;
@@ -460,7 +465,6 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
   else if (phase.kind === "finalization-error") content = <FinalizationErrorState message={phase.message} retry={() => void finalizeExpired(phase.title)} />;
   else if (phase.kind === "result") content = <><StudentAssessmentResult result={phase.result} /><StudentRecommendationPanel assignmentId={assignmentId} /></>;
   else if (phase.kind === "withheld-result") content = <WithheldResultState gradingPending={phase.gradingPending} />;
-  else if (phase.kind === "pre-start") content = <section data-assessment-pre-start className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"><h2 className="text-lg font-semibold text-foreground">Ready to start?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">This is a timed assessment. The timer begins after you start.</p><dl className="mt-5 space-y-2 text-sm text-muted-foreground">{phase.timing.available_from ? <div><dt className="inline font-semibold text-foreground">Opens: </dt><dd className="inline"><time dateTime={phase.timing.available_from}>{formatLocalDateTime(phase.timing.available_from)}</time></dd></div> : null}{phase.timing.due_at ? <div><dt className="inline font-semibold text-foreground">Due: </dt><dd className="inline"><time dateTime={phase.timing.due_at}>{formatLocalDateTime(phase.timing.due_at)}</time></dd></div> : null}</dl><Button type="button" size="lg" onClick={() => void handleStart()} disabled={startPending} className="mt-6 min-h-11 rounded-xl bg-sky-900 px-5 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400">{startPending ? <><LoaderCircle aria-hidden="true" className="size-4 animate-spin" />Starting assessment</> : "Start assessment"}</Button></section>;
   else if (phase.kind === "take") content = <>
     {timingCheckFailed ? (
       <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
@@ -474,33 +478,78 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
     if ("assessment_id" in result) setPhase({ kind: "result", result });
     else setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending: result.grading_pending });
   }} onResultWithheld={(gradingPending = false) => setPhase({ kind: "withheld-result", title: phase.assessment.title, gradingPending })} onTimerGate={handleTimerGate} /></>;
-  else {
+  else if (phase.kind !== "pre-start") {
     const isClosed = phase.kind === "closed";
     const isArchived = phase.assessment.status === "ARCHIVED";
     content = <section data-assignment-lifecycle={phase.assessment.status} role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100"><div className="flex items-start gap-3"><CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><div><h2 className="font-semibold">{isArchived ? "Assessment archived" : isClosed ? "Assessment closed" : "Assessment not available to take"}</h2><p className="mt-1 text-sm leading-6">{isArchived ? "This assessment is archived and can no longer be started or submitted." : isClosed ? "This assessment is closed and can no longer be started or submitted." : "This assessment is not currently available to start or submit."}</p></div></div><BackToAssignments /></section>;
   }
 
   const title = phase.kind === "take" || phase.kind === "closed" || phase.kind === "unavailable-lifecycle" ? phase.assessment.title : phase.kind === "pre-start" || phase.kind === "finalizing-expired" || phase.kind === "finalization-error" || phase.kind === "withheld-result" ? phase.title : phase.kind === "result" ? phase.result.assessment_title : "Assigned assessment";
-  const description = phase.kind === "take" ? phase.assessment.instructions || "Answer each question, then submit." : phase.kind === "pre-start" ? "Start when you are ready. Your teacher set the time limit." : phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "withheld-result" ? phase.gradingPending ? "Your assessment is awaiting teacher review." : "Your result is awaiting teacher release." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
-  const summary = phase.kind === "pre-start" ? phase.timing.pre_start : null;
+  const description = phase.kind === "take" ? phase.assessment.instructions || "Answer each question, then submit." : phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "withheld-result" ? phase.gradingPending ? "Your assessment is awaiting teacher review." : "Your result is awaiting teacher release." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
   return <AssessmentPageShell eyebrow="Assigned assessment" title={phase.kind === "scheduling-denied" ? phase.metadata?.assessment_title ?? title : title} description={phase.kind === "scheduling-denied" ? "This assessment is not currently available to start or submit." : description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">
     {phase.kind === "scheduling-denied" && phase.metadata ? <dl aria-label="Assignment schedule" className="mb-5 space-y-2 text-sm text-muted-foreground">
       {phase.metadata.available_from ? <div><dt className="inline font-semibold">Opens: </dt><dd className="inline"><time dateTime={phase.metadata.available_from}>{formatLocalDateTime(phase.metadata.available_from)}</time></dd></div> : null}
       {phase.metadata.due_at ? <div><dt className="inline font-semibold">Due: </dt><dd className="inline"><time dateTime={phase.metadata.due_at}>{formatLocalDateTime(phase.metadata.due_at)}</time></dd></div> : null}
     </dl> : null}
-    {summary ? <section aria-label="Before you start" className="mb-5 space-y-3 rounded-2xl border border-sky-100 bg-card p-5 text-sm dark:border-sky-900/40">
-      <h2 className="font-semibold">Before you start</h2>
-      <dl className="flex flex-wrap gap-5">
-        <div><dt className="font-semibold">Questions</dt><dd>{summary.question_count}</dd></div>
-        <div><dt className="font-semibold">Total points</dt><dd>{summary.total_points}</dd></div>
-        <div><dt className="font-semibold">Time limit</dt><dd>{summary.duration_minutes} minutes</dd></div>
-        <div><dt className="font-semibold">Attempts currently allowed</dt><dd>{summary.attempts_allowed}</dd></div>
-        {summary.attempt_limit_override ? <div><dt className="font-semibold">Attempt limit</dt><dd>{summary.attempt_limit_override} total. A second attempt requires an explicit Teacher grant.</dd></div> : null}
-      </dl>
-      {summary.instructions ? <div><h3 className="font-semibold">Instructions</h3><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{summary.instructions}</p></div> : null}
-      {summary.track_focus_changes ? <p>Your Teacher enabled page-visibility recording. Normal browser behavior may generate signals. These contextual signals are not proof of cheating, do not affect scores and do not automatically submit your work. Recording begins only while you are answering; delivery is best-effort.</p> : null}
-    </section> : null}
     {content}</AssessmentPageShell>;
+}
+
+function AssessmentPreparation({ title, timing, pending, onStart }: {
+  title: string;
+  timing: StudentAssessmentTiming;
+  pending: boolean;
+  onStart: () => void;
+}) {
+  const summary = timing.pre_start;
+  return (
+    <OperationalPage headingId="assessment-preparation-heading" title={title}
+      description="Start when you are ready. Your teacher set the time limit."
+      actions={<Link href="/workspace/assigned" className={buttonVariants({ variant: "outline", className: "max-sm:min-h-touch" })}>
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        Back to assigned assessments
+      </Link>}>
+      <section data-assessment-pre-start aria-labelledby={summary ? "before-start-heading" : "ready-heading"}
+        className="op-surface @container p-4 sm:p-5">
+        <div className={summary ? "grid items-start gap-4 @min-[48rem]:grid-cols-[minmax(0,2fr)_minmax(15rem,1fr)]" : ""}>
+          {summary ? (
+            <div className="min-w-0 space-y-4">
+              <h2 id="before-start-heading" className="text-lg font-semibold">Before you start</h2>
+              <dl className="grid grid-cols-2 gap-2 @min-[40rem]:grid-cols-4">
+                {[
+                  ["Questions", summary.question_count],
+                  ["Total points", summary.total_points],
+                  ["Time limit", `${summary.duration_minutes} minutes`],
+                  ["Attempts currently allowed", summary.attempts_allowed],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-border bg-raised p-2.5">
+                    <dt className="text-xs leading-4 text-muted-foreground">{label}</dt>
+                    <dd className="text-sm font-semibold text-foreground tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {summary.attempt_limit_override ? <p className="text-sm text-muted-foreground"><strong className="font-semibold text-foreground">Attempt limit:</strong> {summary.attempt_limit_override} total. A second attempt requires an explicit Teacher grant.</p> : null}
+              {summary.instructions ? <div><h3 className="text-sm font-semibold">Instructions</h3><p className="mt-1 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{summary.instructions}</p></div> : null}
+              {summary.track_focus_changes ? <div className="rounded-lg border border-border bg-muted/50 p-3 text-sm leading-5 text-muted-foreground">
+                <h3 className="mb-1 font-semibold text-foreground">Page-visibility recording</h3>
+                <p>Your Teacher enabled page-visibility recording. Normal browser behavior may generate signals. These contextual signals are not proof of cheating, do not affect scores and do not automatically submit your work. Recording begins only while you are answering; delivery is best-effort.</p>
+              </div> : null}
+            </div>
+          ) : null}
+          <div className="min-w-0 rounded-xl border border-border bg-raised p-4">
+            <h2 id="ready-heading" className="font-semibold">Ready to start?</h2>
+            {timing.available_from || timing.due_at ? <dl aria-label="Assignment schedule" className="mt-3 space-y-1 text-sm text-muted-foreground">
+              {timing.available_from ? <div className="flex flex-wrap gap-x-2"><dt className="font-medium text-foreground">Opens:</dt><dd><time dateTime={timing.available_from}>{formatLocalDateTime(timing.available_from)}</time></dd></div> : null}
+              {timing.due_at ? <div className="flex flex-wrap gap-x-2"><dt className="font-medium text-foreground">Due:</dt><dd><time dateTime={timing.due_at}>{formatLocalDateTime(timing.due_at)}</time></dd></div> : null}
+            </dl> : null}
+            <p className="mt-3 text-sm leading-5 text-muted-foreground">This is a timed assessment. The timer begins after you start.</p>
+            <Button type="button" variant="default" size="lg" onClick={onStart} disabled={pending} className="mt-4 min-h-11 w-full @min-[48rem]:w-auto">
+              {pending ? <><LoaderCircle aria-hidden="true" className="size-4 animate-spin" />Starting assessment</> : "Start assessment"}
+            </Button>
+          </div>
+        </div>
+      </section>
+    </OperationalPage>
+  );
 }
 
 function LoadingState() { return <div role="status" aria-live="polite" className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"><LoaderCircle aria-hidden="true" className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300" />Loading assessment.</div>; }

@@ -316,6 +316,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   );
   const questionBankIsCurrent = pathname.startsWith("/workspace/question-bank");
   const assignedAreCurrent = pathname.startsWith("/workspace/assigned");
+  const isStudentAssignmentDetail =
+    user.role === "STUDENT" && /^\/workspace\/assigned\/[1-9]\d*$/.test(pathname);
   const curriculumIsCurrent = pathname.startsWith("/workspace/curriculum");
   const schoolSetupIsCurrent = pathname.startsWith("/workspace/school-setup");
   const usersAreCurrent = pathname.startsWith("/workspace/users");
@@ -693,12 +695,12 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         <main
           className={`min-w-0 px-4 sm:px-6 ${isTeacherDashboardLanding
             ? "py-6 lg:px-7"
-            : isStudentDashboardLanding ? "py-3 sm:py-4 lg:px-7"
+            : isStudentDashboardLanding ? "py-3 sm:py-4 lg:px-7 lg:py-6"
               : isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
             isOperationalDashboardLanding
               ? "bg-canvas"
               : ""
-          }`}
+          } ${isStudentAssignmentDetail ? "[&:has([data-assessment-pre-start])]:py-4 [&:has([data-assessment-pre-start])]:sm:py-6 [&:has([data-assessment-pre-start])]:lg:px-8" : ""}`}
         >
           <div
             data-workspace-content
@@ -706,21 +708,21 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               ? "op-layout-wide"
               : isOperationalDashboardLanding
                 ? isTeacherDashboardLanding || isStudentDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
-                : "op-layout-standard"}`}
+                : "op-layout-standard"} ${isStudentAssignmentDetail ? "[&:has([data-assessment-pre-start])]:mx-0 [&:has([data-assessment-pre-start])]:max-w-[100rem]" : ""}`}
           >
             {children === undefined ? (
               <>
-            <section className={`border-b border-sky-100 dark:border-sky-900/40 ${isStudentDashboardLanding ? "pb-2 sm:pb-3" : "pb-5 sm:pb-6"} ${
+            <section className={`border-b border-sky-100 dark:border-sky-900/40 ${isStudentDashboardLanding ? "pb-2 sm:pb-3 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-4 lg:pb-6" : "pb-5 sm:pb-6"} ${
               isTeacherDashboardLanding ? "flex flex-wrap items-start justify-between gap-4" : ""
             }`}>
-              <div className={isTeacherDashboardLanding ? "min-w-0 max-w-3xl flex-1 basis-72" : "max-w-3xl"}>
+              <div className={isTeacherDashboardLanding ? "min-w-0 max-w-3xl flex-1 basis-72" : isStudentDashboardLanding ? "min-w-0 max-w-3xl lg:flex-1 lg:basis-72" : "max-w-3xl"}>
                 <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
                   {config.eyebrow}
                 </p>
-                <h1 className={`${isStudentDashboardLanding ? "mt-1 text-xl font-semibold tracking-tight sm:text-2xl" : "mt-2 text-welcome-heading"} text-balance [overflow-wrap:anywhere]`}>
+                <h1 className={`mt-2 text-welcome-heading text-balance [overflow-wrap:anywhere] ${isStudentDashboardLanding ? "max-lg:mt-1 max-lg:tracking-tight max-sm:text-xl sm:max-lg:text-2xl" : ""}`}>
                   Welcome back, {greetingName}.
                 </h1>
-                <p className={`${isStudentDashboardLanding ? "mt-1 leading-5" : "mt-3 leading-6 sm:text-base"} max-w-2xl text-sm text-muted-foreground`}>
+                <p className={`mt-3 max-w-2xl text-sm leading-6 text-muted-foreground ${isStudentDashboardLanding ? "max-lg:mt-1 max-lg:leading-5 lg:text-base" : "sm:text-base"}`}>
                   {config.description}
                 </p>
               </div>

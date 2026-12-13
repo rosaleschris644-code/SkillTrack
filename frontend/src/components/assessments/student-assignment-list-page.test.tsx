@@ -22,9 +22,11 @@ describe("StudentAssignmentListPage", () => {
         "Complete assigned assessments and review submitted results.",
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Back to dashboard" }),
-    ).toHaveAttribute("href", "/workspace");
+    const back = screen.getByRole("link", { name: "Back to dashboard" });
+    expect(back).toHaveAttribute("href", "/workspace");
+    expect(back).toHaveClass("border-input", "bg-control");
+    expect(heading.closest("header")).toContainElement(back);
+    expect(heading).toHaveClass("text-page-heading");
     expect(screen.queryByText("Assigned assessments")).not.toBeInTheDocument();
     expect(screen.getByText("Assigned assessment list content")).toBeInTheDocument();
   });
