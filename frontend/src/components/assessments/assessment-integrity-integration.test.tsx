@@ -6,6 +6,7 @@ import { AuthContext, type AuthContextValue } from "@/components/auth/auth-provi
 import { AssessmentMetadataForm } from "./assessment-metadata-form";
 import { StudentAssessmentTakeForm } from "./student-assessment-take-form";
 import { StudentAssignmentDetailPage } from "./student-assignment-detail-page";
+import { StudentDeliveryGate } from "./student-delivery-gate";
 import { AssessmentResultDetailPage } from "./assessment-result-detail-page";
 import type { AssessmentDetail, StudentAssessmentDetail, TeacherResultDetail } from "@/lib/assessments/types";
 
@@ -86,6 +87,19 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Area 20C integration boundaries", () => {
+  it("keeps the denied Student route's protected detail unmounted", async () => {
+    render(session(
+      <StudentDeliveryGate><StudentAssignmentDetailPage assignmentId="9" /></StudentDeliveryGate>,
+      "TEACHER",
+    ));
+    expect(screen.getByRole("heading", { level: 1, name: "Assigned assessments are unavailable." })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Return to workspace" })).toHaveAttribute("href", "/workspace");
+    expect(mocks.loadAssignedAssessmentResult).not.toHaveBeenCalled();
+    expect(mocks.loadAssignedAssessments).not.toHaveBeenCalled();
+    expect(mocks.loadAssignedAssessmentDetail).not.toHaveBeenCalled();
+    expect(mocks.loadStudentAssessmentTiming).not.toHaveBeenCalled();
+    expect(mocks.loadStudentAssessmentDraft).not.toHaveBeenCalled();
+  });
   it("saves opt-in separately without changing or submitting metadata", async () => {
     const onSaved = vi.fn();
     render(session(<AssessmentMetadataForm mode="edit" assessmentId={8} initialAssessment={draft} onSaved={onSaved} />, "TEACHER"));

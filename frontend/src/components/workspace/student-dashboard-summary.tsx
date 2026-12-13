@@ -165,7 +165,7 @@ function PerformanceTrend({ results }: { results: StudentDashboardResult[] }) {
 function summaryError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
   if (status === 403) {
-    return "This dashboard is available only to students.";
+    return "Your account does not have permission to access this dashboard.";
   }
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";

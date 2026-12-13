@@ -325,7 +325,7 @@ describe("Student focus recovery with the real take form", () => {
     await focus();
     await act(async () => { pending.resolve({ ok: true, status: 200, data: timing }); });
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Assigned assessments are available only to students.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Your account does not have permission to access this assessment.");
   });
 
   it("keeps countdown finalization active during a warning and aborts pending timing checks on departure", async () => {

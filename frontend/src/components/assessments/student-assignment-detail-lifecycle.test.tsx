@@ -913,7 +913,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     render(<StudentAssignmentDetailPage assignmentId="4" />);
 
     expect(await screen.findByRole("heading", { name: "Assessment closed" })).toBeInTheDocument();
-    expect(screen.getByText(/can no longer be started or submitted/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to assigned assessments" })).toHaveAttribute("href", "/workspace/assigned");
     expect(screen.getByText(/closed and no longer accepts submissions/i)).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
@@ -976,9 +976,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(await screen.findByRole("heading", { name: "Assessment archived" })).toBeInTheDocument();
     expect(screen.getByText(/archived and can no longer be started or submitted/i)).toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
-    screen
-      .getAllByRole("link", { name: /back to assigned assessments/i })
-      .forEach((link) => expect(link).toHaveAttribute("href", "/workspace/assigned"));
+    expect(screen.getByRole("link", { name: /back to assigned assessments/i })).toHaveAttribute("href", "/workspace/assigned");
   });
 
   it.each([
@@ -1023,8 +1021,9 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
           expect(link).toHaveAttribute("href", "/workspace/assigned"),
         );
       expect(
-        screen.getByRole("button", { name: "Try again" }),
+        screen.getByRole("button", { name: "Refresh status" }),
       ).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Assignment schedule" })).not.toBeInTheDocument();
     },
   );
 
@@ -1044,7 +1043,9 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     const view = render(<StudentAssignmentDetailPage assignmentId="16" />);
     expect(await screen.findByRole("heading", { name: "Deadline passed" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: metadata.assessment_title })).toBeInTheDocument();
-    const times = Array.from(view.container.querySelectorAll("time")).map((time) => time.getAttribute("datetime"));
+    expect(screen.getByRole("heading", { name: "Assignment schedule" })).toBeInTheDocument();
+    expect(screen.getByText("Refreshing checks availability. The deadline still applies.")).toBeInTheDocument();
+    const times = Array.from(view.container.querySelectorAll("[aria-label=\"Assignment schedule\"] time")).map((time) => time.getAttribute("datetime"));
     expect(times).toContain(metadata.available_from);
     expect(times).toContain(metadata.due_at);
     expect(screen.queryByText("Another assessment")).not.toBeInTheDocument();
@@ -1067,10 +1068,14 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
       await screen.findByRole("heading", { name: "Assessment unavailable" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Assigned assessments are available only to students."),
+      screen.getByText("Your account does not have permission to access this assessment."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Private backend policy.")).not.toBeInTheDocument();
     expect(screen.queryByText("Take form rendered")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to assigned assessments" })).toHaveClass("border-input");
+    mocks.loadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: detail("PUBLISHED") });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Take form rendered")).toBeInTheDocument();
   });
 
   it("does not treat a scheduling code on the wrong HTTP status as scheduling denial", async () => {
@@ -1173,7 +1178,7 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     expect(
       await screen.findByRole("heading", { name: "Not available yet" }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading assessment.");
     expect(await screen.findByText("Take form rendered")).toBeInTheDocument();

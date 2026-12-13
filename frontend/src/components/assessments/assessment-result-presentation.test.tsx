@@ -44,26 +44,33 @@ describe("assessment result presentation", () => {
     const summary = screen.getByText("How skill levels are assigned");
     const details = summary.closest("details")!;
     expect(details).not.toHaveAttribute("open");
-    expect(details.previousElementSibling).toContainElement(screen.getByRole("heading", { name: longName }));
+    expect(details.previousElementSibling).toContainElement(screen.getByRole("rowheader", { name: longName }));
     summary.focus();
     expect(summary).toHaveFocus();
     await userEvent.setup().click(summary);
     expect(details).toHaveAttribute("open");
     expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
     expect(screen.getByRole("region", { name: "Skill level guide" })).toBeVisible();
-    expect(screen.getByRole("meter", { name: longName })).toHaveAttribute("aria-valuenow", "80");
-    expect(screen.getByText("1 of 8 points (12%)")).toBeInTheDocument();
-    expect(screen.getByText("8 of 10 points (80%)")).toBeInTheDocument();
-    const heading = screen.getByRole("heading", { name: longName });
-    expect(heading).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    const table = screen.getByRole("table", { name: "Individual skill performance" });
+    const header = within(table).getByRole("rowheader", { name: longName });
+    const row = within(header.closest("tr")!);
+    expect(header).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
+    expect(row.getByText("8 / 10")).toBeInTheDocument();
+    expect(row.getByText("80%")).toBeInTheDocument();
     // Deliberately preserve the supplied label rather than deriving it from 80%.
-    expect(within(heading.parentElement!).getByText("Developing")).toBeInTheDocument();
+    expect(row.getByText("Developing")).toBeInTheDocument();
+    const other = within(screen.getByRole("rowheader", { name: "Evidence" }).closest("tr")!);
+    expect(other.getByText("1 / 8")).toBeInTheDocument();
+    expect(other.getByText("12%")).toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
   });
 
   it("omits the Student guide when no skill results exist", () => {
     render(<StudentAssessmentResult result={{ ...studentResult(), skill_breakdown: [] }} />);
     expect(screen.queryByRole("region", { name: "Skill level guide" })).not.toBeInTheDocument();
     expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skill distribution" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Individual skill performance" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Back to assigned assessments" })).not.toBeInTheDocument();
   });
 
@@ -116,7 +123,7 @@ describe("assessment result presentation", () => {
     expect(within(essaySection).getByText("4 / 5")).toBeInTheDocument();
     expect(within(essaySection).getByText("Support your conclusion with an example.")).toBeInTheDocument();
     expect(within(essaySection).queryByText("Skill level guide")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: longName })).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByRole(role === "Student" ? "rowheader" : "heading", { name: longName })).toHaveClass("[overflow-wrap:anywhere]");
     await userEvent.setup().click(screen.getByText("How skill levels are assigned"));
     expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
     expect(screen.getByRole("region", { name: "Skill level guide" })).toBeVisible();
@@ -139,12 +146,41 @@ describe("assessment result presentation", () => {
       />,
     );
 
-    expect(screen.getByText("Score")).toBeInTheDocument();
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
-    expect(screen.getByText("Percentage", { selector: "dt" })).toBeInTheDocument();
-    expect(screen.getByText("67%")).toBeInTheDocument();
+    const summary = within(screen.getByRole("region", { name: "Overall score" }));
+    expect(summary.getByText("2 / 3")).toBeInTheDocument();
+    expect(summary.getByText("Points earned")).toBeInTheDocument();
+    expect(summary.getByText("67%")).toBeInTheDocument();
+    expect(screen.getByText("Submitted").nextElementSibling).toHaveAttribute("datetime", "2026-01-01T00:00:00Z");
     expect(screen.getByText("Evidence")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Essay grading" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [0, 0],
+    [3, 100],
+    [2, 66.67],
+  ])("displays supplied points and exact overall percentage (%s points, %s percent)", (points, percentage) => {
+    render(<StudentAssessmentResult result={{ ...studentResult(), earned_points: points, percentage }} />);
+    const overall = within(screen.getByRole("region", { name: "Overall score" }));
+    expect(overall.getByText(points + " / 3")).toBeInTheDocument();
+    expect(overall.getByText(percentage + "%")).toBeInTheDocument();
+  });
+
+  it.each([true, false])("counts only authoritative levels and preserves all rows (mixed=%s)", (mixed) => {
+    const skills = Array.from({ length: 24 }, (_, i) => ({
+      ...skillBreakdown[0], skill_id: i + 20, skill_name: "Fictional skill " + i,
+      percentage: 80,
+      level: mixed && i % 3 !== 0 ? (i % 3 === 1 ? "Developing" as const : "Needs Improvement" as const) : "Proficient" as const,
+    }));
+    render(<StudentAssessmentResult result={{ ...studentResult(), skill_breakdown: skills }}
+      recommendation={mixed ? <section aria-label="Teacher recommendation">Approved feedback</section> : null} />);
+    const distribution = within(screen.getByRole("region", { name: "Skill distribution" }));
+    for (const [level, count] of [["Proficient", mixed ? 8 : 24], ["Developing", mixed ? 8 : 0], ["Needs Improvement", mixed ? 8 : 0]]) {
+      expect(distribution.getByText(level).parentElement).toHaveTextContent(count + " / 24");
+    }
+    const table = within(screen.getByRole("table", { name: "Individual skill performance" }));
+    expect(table.getAllByRole("rowheader").map(node => node.textContent)).toEqual(skills.map(skill => skill.skill_name));
+    expect(Boolean(screen.queryByRole("region", { name: "Teacher recommendation" }))).toBe(mixed);
   });
 
   it("shows finalized Essay rubric points and Teacher feedback", () => {

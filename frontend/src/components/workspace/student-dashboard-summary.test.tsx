@@ -348,7 +348,7 @@ describe("Student Operational Dashboard", () => {
 
   it.each([
     [401, "Your session has expired. Sign in again."],
-    [403, "This dashboard is available only to students."],
+    [403, "Your account does not have permission to access this dashboard."],
     [503, "SkillTrack is temporarily unavailable. Please try again."],
     [502, "We could not load your dashboard summary. Please try again."],
   ])("shows safe HTTP %s feedback without scores", async (status, message) => {

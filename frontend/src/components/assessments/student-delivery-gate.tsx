@@ -4,6 +4,8 @@ import { ShieldX } from "lucide-react";
 import Link from "next/link";
 
 import { useAuth } from "@/components/auth/use-auth";
+import { buttonVariants } from "@/components/ui/button";
+import { OperationalPage } from "@/components/workspace/operational-page";
 
 export function StudentDeliveryGate({
   children,
@@ -18,26 +20,19 @@ export function StudentDeliveryGate({
   }
 
   return (
-    <section
-      data-student-delivery-unavailable
-      className="rounded-[2rem] border border-sky-100 bg-card px-6 py-12 text-center shadow-[0_28px_70px_-42px_rgba(8,47,73,0.45)] sm:px-10 dark:border-sky-900/40 dark:shadow-none"
+    <OperationalPage
+      headingId="student-delivery-denial-title"
+      title="Assigned assessments are unavailable."
+      actions={<Link href="/workspace" className={buttonVariants({ variant: "outline" })}>Return to workspace</Link>}
     >
-      <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
-        <ShieldX aria-hidden="true" className="size-6" />
-      </span>
-      <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-        Assigned assessments are unavailable.
-      </h1>
-      <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-        Assigned assessments are available only to students. Your account
-        remains protected by the server&apos;s authorization rules.
-      </p>
-      <Link
-        href="/workspace"
-        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl bg-sky-900 px-5 text-sm font-semibold text-white outline-none transition hover:bg-sky-800 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-      >
-        Return to workspace
-      </Link>
-    </section>
+      <div data-student-delivery-unavailable className="op-surface flex items-center gap-3 p-4 sm:gap-4 sm:p-6">
+        <span className="grid size-9 shrink-0 place-items-center rounded-control bg-muted text-primary sm:size-11">
+          <ShieldX aria-hidden="true" className="size-5" />
+        </span>
+        <p className="text-sm leading-6 text-muted-foreground">
+          Assigned assessments are available only to students.
+        </p>
+      </div>
+    </OperationalPage>
   );
 }
