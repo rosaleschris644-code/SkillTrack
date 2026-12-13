@@ -700,7 +700,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             isOperationalDashboardLanding
               ? "bg-canvas"
               : ""
-          } ${isStudentAssignmentDetail ? "[&:has(:is([data-assessment-pre-start],[data-assessment-active]))]:py-4 [&:has(:is([data-assessment-pre-start],[data-assessment-active]))]:sm:py-6 [&:has(:is([data-assessment-pre-start],[data-assessment-active]))]:lg:px-8" : ""}`}
+          } ${isStudentAssignmentDetail ? "[&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results]))]:py-4 [&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results]))]:sm:py-6 [&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results]))]:lg:px-8" : ""}`}
         >
           <div
             data-workspace-content
@@ -708,7 +708,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
               ? "op-layout-wide"
               : isOperationalDashboardLanding
                 ? isTeacherDashboardLanding || isStudentDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
-                : "op-layout-standard"} ${isStudentAssignmentDetail ? "[&:has(:is([data-assessment-pre-start],[data-assessment-active]))]:mx-0 [&:has(:is([data-assessment-pre-start],[data-assessment-active]))]:max-w-[100rem]" : ""}`}
+                : "op-layout-standard"} ${isStudentAssignmentDetail ? "[&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results]))]:mx-0 [&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results]))]:max-w-[100rem]" : ""}`}
           >
             {children === undefined ? (
               <>

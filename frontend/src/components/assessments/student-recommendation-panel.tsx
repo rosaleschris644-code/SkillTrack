@@ -3,7 +3,6 @@
 import { Award } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Card, CardContent } from "@/components/ui/card";
 import { loadStudentRecommendation } from "@/lib/assessments/client";
 import type { StudentRecommendation } from "@/lib/assessments/types";
 
@@ -58,61 +57,59 @@ export function StudentRecommendationPanel({
   const { content, is_teacher_revised } = phase.recommendation;
 
   return (
-    <section aria-labelledby="recommendation-heading" className="mt-6">
+    <section aria-labelledby="recommendation-heading" className="min-w-0 rounded-xl border border-border bg-card p-4 [overflow-wrap:anywhere] sm:p-5">
       <div className="flex flex-wrap items-center gap-2">
         <h2
           id="recommendation-heading"
           className="flex items-center gap-2 text-lg font-semibold text-foreground"
         >
-          <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
+          <Award aria-hidden="true" className="size-5 shrink-0 text-primary" />
           Teacher recommendation
         </h2>
         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200">
           {is_teacher_revised ? "Teacher revised" : "Teacher reviewed"}
         </span>
       </div>
-      <Card className="mt-4 gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40">
-        <CardContent className="p-5 sm:p-6">
-          <p className="text-sm leading-6 text-foreground">{content.summary}</p>
+      <div className="mt-3 space-y-3">
+        <p className="text-sm leading-6 whitespace-pre-wrap text-foreground">{content.summary}</p>
 
-          {content.strengths.length > 0 ? (
-            <div className="mt-4">
-              <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Strengths
-              </h3>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
-                {content.strengths.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {content.focus_areas.length > 0 ? (
-            <div className="mt-4">
-              <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                Focus areas
-              </h3>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
-                {content.focus_areas.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <div className="mt-4">
+        {content.strengths.length > 0 ? (
+          <div className="border-t border-border pt-3">
             <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Recommended actions
+              Strengths
             </h3>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
-              {content.recommended_actions.map((item) => (
-                <li key={item}>{item}</li>
+              {content.strengths.map((item) => (
+                <li key={item} className="whitespace-pre-wrap">{item}</li>
               ))}
             </ul>
           </div>
-        </CardContent>
-      </Card>
+        ) : null}
+
+        {content.focus_areas.length > 0 ? (
+          <div className="border-t border-border pt-3">
+            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              Focus areas
+            </h3>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
+              {content.focus_areas.map((item) => (
+                <li key={item} className="whitespace-pre-wrap">{item}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="border-t border-border pt-3">
+          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            Recommended actions
+          </h3>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground">
+            {content.recommended_actions.map((item) => (
+              <li key={item} className="whitespace-pre-wrap">{item}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </section>
   );
 }

@@ -698,7 +698,7 @@ describe("WorkspaceShell removed status banners", () => {
     const { container } = renderWithAuth(<WorkspaceShell><div>Assessment content</div></WorkspaceShell>, {
       user: MOCK_USERS[role],
     });
-    expect(container.querySelector("[data-workspace-content]")?.className.includes(":has(:is([data-assessment-pre-start],[data-assessment-active]))"))
+    expect(container.querySelector("[data-workspace-content]")?.className.includes(":has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results]))"))
       .toBe(preparationLayout);
   });
 

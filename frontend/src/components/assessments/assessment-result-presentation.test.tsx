@@ -35,16 +35,23 @@ function teacherResult(): TeacherResultDetail {
 }
 
 describe("assessment result presentation", () => {
-  it("shows one visible Student guide below multiple skills without recalculating backend percentages or labels", () => {
+  it("puts the Student guide in a keyboard-focusable disclosure without recalculating percentages or labels", async () => {
     const longName = "LongUnbrokenSkillName".repeat(20);
     render(<StudentAssessmentResult result={{ ...studentResult(), skill_breakdown: [
       { ...skillBreakdown[0], earned: 1, possible: 8, percentage: 12, level: "Needs Improvement" },
       { ...skillBreakdown[0], skill_id: 9, skill_name: longName, earned: 8, possible: 10, percentage: 80, level: "Developing" },
     ] }} />);
-    const guide = screen.getByRole("region", { name: "Skill level guide" });
-    expect(guide).toBeVisible();
+    const summary = screen.getByText("How skill levels are assigned");
+    const details = summary.closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(details.previousElementSibling).toContainElement(screen.getByRole("heading", { name: longName }));
+    summary.focus();
+    expect(summary).toHaveFocus();
+    await userEvent.setup().click(summary);
+    expect(details).toHaveAttribute("open");
     expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
-    expect(guide.previousElementSibling).toContainElement(screen.getByRole("heading", { name: longName }));
+    expect(screen.getByRole("region", { name: "Skill level guide" })).toBeVisible();
+    expect(screen.getByRole("meter", { name: longName })).toHaveAttribute("aria-valuenow", "80");
     expect(screen.getByText("1 of 8 points (12%)")).toBeInTheDocument();
     expect(screen.getByText("8 of 10 points (80%)")).toBeInTheDocument();
     const heading = screen.getByRole("heading", { name: longName });
@@ -57,7 +64,7 @@ describe("assessment result presentation", () => {
     render(<StudentAssessmentResult result={{ ...studentResult(), skill_breakdown: [] }} />);
     expect(screen.queryByRole("region", { name: "Skill level guide" })).not.toBeInTheDocument();
     expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to assigned assessments" })).toHaveAttribute("href", "/workspace/assigned");
+    expect(screen.queryByRole("link", { name: "Back to assigned assessments" })).not.toBeInTheDocument();
   });
 
   it("keeps the Teacher guide in a default-collapsed native disclosure below finalized skills", async () => {
@@ -110,7 +117,7 @@ describe("assessment result presentation", () => {
     expect(within(essaySection).getByText("Support your conclusion with an example.")).toBeInTheDocument();
     expect(within(essaySection).queryByText("Skill level guide")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: longName })).toHaveClass("[overflow-wrap:anywhere]");
-    if (role === "Teacher") await userEvent.setup().click(screen.getByText("How skill levels are assigned"));
+    await userEvent.setup().click(screen.getByText("How skill levels are assigned"));
     expect(screen.getAllByRole("region", { name: "Skill level guide" })).toHaveLength(1);
     expect(screen.getByRole("region", { name: "Skill level guide" })).toBeVisible();
   });

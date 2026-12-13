@@ -31,9 +31,9 @@ vi.mock("@/components/assessments/student-assessment-take-form", () => ({
   StudentAssessmentTakeForm: ({ onSubmitted, onResultWithheld, onTimerGate, countdown }: { countdown?: React.ReactNode; onSubmitted?: (result: StudentSubmissionResponse) => void; onResultWithheld?: (gradingPending?: boolean) => void; onTimerGate?: (code: "assignment.expired") => void }) => <div>{countdown}Take form rendered<label>Local answer<input /></label><button type="button" onClick={() => onSubmitted?.({ assignment_id: 4, submitted_at: "2026-10-02T10:00:00Z", result_available: false, grading_pending: false })}>Report withheld receipt</button><button type="button" onClick={() => onResultWithheld?.()}>Report already-submitted recovery</button><button type="button" onClick={() => onResultWithheld?.(true)}>Report grading-pending recovery</button><button type="button" onClick={() => onTimerGate?.("assignment.expired")}>Report expired timer gate</button></div>,
 }));
 vi.mock("@/components/assessments/student-assessment-result", () => ({
-  StudentAssessmentResult: ({ result }: { result: SubmissionResult }) => {
+  StudentAssessmentResult: ({ result, recommendation }: { result: SubmissionResult; recommendation?: React.ReactNode }) => {
     mocks.resultRendered(result);
-    return <div>Result rendered</div>;
+    return <div>Result rendered{recommendation}</div>;
   },
 }));
 vi.mock("@/components/assessments/student-recommendation-panel", () => ({
@@ -122,10 +122,11 @@ describe("StudentAssignmentDetailPage lifecycle gate", () => {
     mocks.loadAssignments.mockResolvedValueOnce({ ok: true, status: 200, data: [{ id: 4, assessment_id: 9, assessment_title: "Lifecycle quiz", assessment_status: "CLOSED", available_from: null, due_at: null, assigned_at: "2026-10-01T00:00:00Z", is_submitted: true, submitted_at: "2026-10-01T00:30:00Z", result_available: false }] });
     render(<StudentAssignmentDetailPage assignmentId="4" />);
     expect(await screen.findByText(/submitted.*awaiting teacher release/i)).toBeInTheDocument();
-    expect(screen.getByText(/your result is not available yet/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Back to assigned assessments" })).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Your result will be available after your teacher releases it.");
     expect(screen.queryByText("Result rendered")).not.toBeInTheDocument();
     expect(screen.queryByText("Recommendation rendered")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /back to assigned assessments/i })).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /back to assigned assessments/i })).toHaveAttribute("href", "/workspace/assigned");
   });
 
   it("renders pending grading as a distinct withheld result without recommendation content", async () => {

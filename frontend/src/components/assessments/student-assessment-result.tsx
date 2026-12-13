@@ -1,9 +1,8 @@
 import { Award, CircleCheck } from "lucide-react";
-import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { SkillLevelGuide } from "@/components/assessments/skill-level-guide";
 import { StudentAnswerReview } from "@/components/assessments/student-answer-review";
-import { Card, CardContent } from "@/components/ui/card";
 import type { SkillLevel, SubmissionResult } from "@/lib/assessments/types";
 
 function levelStyles(level: SkillLevel): string {
@@ -27,58 +26,87 @@ function formatSubmittedAt(value: string): string {
 
 export function StudentAssessmentResult({
   result,
+  recommendation,
 }: {
   result: SubmissionResult;
+  recommendation?: ReactNode;
 }) {
   return (
-    <div>
-      <div className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
-        <div className="flex items-center gap-3 text-emerald-800 dark:text-emerald-300">
-          <CircleCheck aria-hidden="true" className="size-6 shrink-0" />
-          <p className="font-semibold">Submitted</p>
+    <div className="space-y-4">
+      <section aria-label="Score summary" className="rounded-xl border border-border bg-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <CircleCheck aria-hidden="true" className="size-5 shrink-0 text-primary" />
+            Submitted
+          </p>
+          <time dateTime={result.submitted_at} className="text-sm text-muted-foreground">
+            {formatSubmittedAt(result.submitted_at)}
+          </time>
         </div>
-        <h2 className="mt-3 text-2xl font-semibold tracking-tight text-foreground">
-          {result.assessment_title}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Submitted {formatSubmittedAt(result.submitted_at)}
-        </p>
-
-        <dl className="mt-6 grid gap-4 border-t border-border pt-6 sm:grid-cols-2">
+        <dl className="mt-3 grid grid-cols-2 gap-4 border-t border-border pt-3">
           <div>
-            <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Score
-            </dt>
-            <dd className="mt-1 text-2xl font-semibold text-foreground">
+            <dt className="text-xs font-medium text-muted-foreground">Score</dt>
+            <dd className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
               {result.earned_points} / {result.total_points}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              Percentage
-            </dt>
-            <dd className="mt-1 text-2xl font-semibold text-foreground">
-              {result.percentage}%
-            </dd>
+            <dt className="text-xs font-medium text-muted-foreground">Percentage</dt>
+            <dd className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{result.percentage}%</dd>
           </div>
         </dl>
+      </section>
+
+      <div className="flex min-w-0 flex-col items-stretch gap-4 empty:hidden min-[1200px]:flex-row min-[1200px]:items-start min-[1200px]:[&>*]:flex-1">
+        {result.skill_breakdown.length > 0 ? (
+          <section aria-labelledby="skill-breakdown-heading" className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <h2 id="skill-breakdown-heading" className="flex items-center gap-2 text-lg font-semibold text-foreground">
+              <Award aria-hidden="true" className="size-5 shrink-0 text-primary" />
+              Skill breakdown
+            </h2>
+            <ul className="mt-2 divide-y divide-border">
+              {result.skill_breakdown.map((entry) => (
+                <li key={entry.skill_id} className="min-w-0 py-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="min-w-0 flex-1 font-semibold text-foreground [overflow-wrap:anywhere]">{entry.skill_name}</h3>
+                    <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${levelStyles(entry.level)}`}>{entry.level}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {entry.earned} of {entry.possible} points ({entry.percentage}%)
+                  </p>
+                  <div role="meter" aria-label={entry.skill_name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={entry.percentage}
+                    className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${entry.percentage}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <details className="mt-1 rounded-lg border border-border bg-muted/20">
+              <summary className="min-h-11 cursor-pointer rounded-lg px-3 py-3 text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                How skill levels are assigned
+              </summary>
+              <div className="px-3 pb-3"><SkillLevelGuide /></div>
+            </details>
+          </section>
+        ) : null}
+        {recommendation}
       </div>
 
       {result.graded_essays.length > 0 ? (
-        <section aria-labelledby="essay-grading-heading" className="mt-6">
+        <section aria-labelledby="essay-grading-heading" className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
           <h2
             id="essay-grading-heading"
             className="text-lg font-semibold text-foreground"
           >
             Essay grading
           </h2>
-          <div className="mt-4 space-y-4">
+          <div className="mt-3 divide-y divide-border">
             {result.graded_essays.map((essay) => (
               <article
                 key={essay.id}
-                className="rounded-2xl border border-sky-100 bg-card p-5 sm:p-6 dark:border-sky-900/40"
+                className="min-w-0 py-3 first:pt-0 last:pb-0"
               >
-                <h3 className="font-semibold text-foreground">
+                <h3 className="font-semibold whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
                   {essay.question_prompt}
                 </h3>
                 <p className="mt-1 text-sm font-medium text-muted-foreground">
@@ -87,14 +115,17 @@ export function StudentAssessmentResult({
                 <h4 className="mt-4 text-sm font-semibold text-foreground">
                   Rubric scores
                 </h4>
-                <dl className="mt-2 divide-y divide-border rounded-lg border border-border">
+                <dl className="mt-2 divide-y divide-border rounded-lg border border-border bg-muted/20">
                   {essay.rubric_scores.map((criterion) => (
                     <div
                       key={criterion.criterion_id}
                       className="flex flex-wrap items-start justify-between gap-3 p-3"
                     >
-                      <dt className="min-w-0 flex-1 text-sm font-medium text-foreground">
+                      <dt className="min-w-0 flex-1 text-sm font-medium whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
                         {criterion.title}
+                        {criterion.description ? (
+                          <span className="mt-1 block font-normal text-muted-foreground">{criterion.description}</span>
+                        ) : null}
                       </dt>
                       <dd className="shrink-0 text-sm font-semibold text-foreground">
                         {criterion.points_awarded} / {criterion.max_points}
@@ -106,7 +137,7 @@ export function StudentAssessmentResult({
                   <h4 className="text-sm font-semibold text-foreground">
                     Teacher feedback
                   </h4>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">
+                  <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-foreground">
                     {essay.teacher_feedback.trim() ||
                       "No written feedback was provided."}
                   </p>
@@ -117,53 +148,7 @@ export function StudentAssessmentResult({
         </section>
       ) : null}
 
-      {result.skill_breakdown.length > 0 ? (
-        <section aria-labelledby="skill-breakdown-heading" className="mt-6">
-          <h2
-            id="skill-breakdown-heading"
-            className="flex items-center gap-2 text-lg font-semibold text-foreground"
-          >
-            <Award aria-hidden="true" className="size-5 text-sky-800 dark:text-sky-300" />
-            Skill breakdown
-          </h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {result.skill_breakdown.map((entry) => (
-              <Card
-                key={entry.skill_id}
-                className="gap-0 rounded-2xl border border-sky-100 bg-card py-0 dark:border-sky-900/40"
-              >
-                <CardContent className="p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <h3 className="min-w-0 flex-1 break-words font-semibold text-foreground [overflow-wrap:anywhere]">
-                      {entry.skill_name}
-                    </h3>
-                    <span
-                      className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${levelStyles(
-                        entry.level,
-                      )}`}
-                    >
-                      {entry.level}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-sm text-muted-foreground">
-                    {entry.earned} of {entry.possible} points (
-                    {entry.percentage}%)
-                  </p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          <SkillLevelGuide />
-        </section>
-      ) : null}
-
       <StudentAnswerReview assignmentId={result.assignment_id} submissionId={result.id} />
-      <Link
-        href="/workspace/assigned"
-        className="mt-8 inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
-      >
-        Back to assigned assessments
-      </Link>
     </div>
   );
 }

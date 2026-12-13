@@ -24,6 +24,27 @@ describe("Student answer review", () => {
     expect(screen.getByText("Right")).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith("/api/assessments/assigned/4/answer-review", expect.objectContaining({ cache: "no-store", credentials: "same-origin" }));
   });
+  it("preserves review order, multiline answers and accepted alternatives", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      ...data,
+      questions: [
+        { question_id: 22, prompt: "First delivered question", submitted: ["First line\nSecond line", "Third answer"],
+          correct: [["Option A", "Option B"], ["Option C"]] },
+        { question_id: 3, prompt: "Second delivered question", submitted: [""], correct: [] },
+      ],
+    }));
+    render(<StudentAnswerReview assignmentId={4} submissionId={8} />);
+    fireEvent.click(screen.getByRole("button", { name: "View answer review" }));
+    await screen.findByText("First delivered question");
+    expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent))
+      .toEqual(["First delivered question", "Second delivered question"]);
+    expect(screen.getByText("First line Second line").textContent).toBe("First line\nSecond line");
+    expect(screen.getByText("Third answer")).toBeInTheDocument();
+    expect(screen.getByText("Option A / Option B")).toBeInTheDocument();
+    expect(screen.getByText("Option C")).toBeInTheDocument();
+    expect(screen.getByText("No answer")).toBeInTheDocument();
+    expect(screen.getByText(/No single answer key/)).toBeInTheDocument();
+  });
   it("shows unavailable without keys, and aborts on unmount", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ assignment_id: 4, submission_id: null, available: false, questions: [] }));
     const view = render(<StudentAnswerReview assignmentId={4} submissionId={8} />);

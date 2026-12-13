@@ -487,6 +487,32 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
     </div>;
   }
 
+  if (assignmentId && (phase.kind === "result" || phase.kind === "withheld-result")) {
+    return (
+      <div data-assessment-results>
+        <OperationalPage
+          headingId="student-result-title"
+          title={phase.kind === "result" ? phase.result.assessment_title : phase.title}
+          actions={
+            <Link href="/workspace/assigned" className={buttonVariants({ variant: "outline" })}>
+              <ArrowLeft aria-hidden="true" className="size-4" />
+              Back to assigned assessments
+            </Link>
+          }
+        >
+          {phase.kind === "result" ? (
+            <StudentAssessmentResult
+              result={phase.result}
+              recommendation={<StudentRecommendationPanel key={assignmentId} assignmentId={assignmentId} />}
+            />
+          ) : (
+            <WithheldResultState gradingPending={phase.gradingPending} />
+          )}
+        </OperationalPage>
+      </div>
+    );
+  }
+
   let content: React.ReactNode;
   if (!assignmentId) content = <UnavailableState message="This assessment is unavailable or was not assigned to you." />;
   else if (phase.kind === "loading") content = <LoadingState />;
@@ -494,16 +520,14 @@ export function StudentAssignmentDetailPage({ assignmentId: rawAssignmentId }: S
   else if (phase.kind === "scheduling-denied") content = <UnavailableState heading={phase.reason === "not-open" ? "Not available yet" : "Deadline passed"} message={phase.reason === "not-open" ? "This assessment is not available yet. Try again after it opens." : "The deadline for this assessment has passed. You can no longer submit answers."} retry={reload} />;
   else if (phase.kind === "finalizing-expired") content = <FinalizingExpiredState />;
   else if (phase.kind === "finalization-error") content = <FinalizationErrorState message={phase.message} retry={() => void finalizeExpired(phase.title)} />;
-  else if (phase.kind === "result") content = <><StudentAssessmentResult result={phase.result} /><StudentRecommendationPanel assignmentId={assignmentId} /></>;
-  else if (phase.kind === "withheld-result") content = <WithheldResultState gradingPending={phase.gradingPending} />;
-  else if (phase.kind !== "pre-start" && phase.kind !== "take") {
+  else if (phase.kind !== "pre-start" && phase.kind !== "take" && phase.kind !== "result" && phase.kind !== "withheld-result") {
     const isClosed = phase.kind === "closed";
     const isArchived = phase.assessment.status === "ARCHIVED";
     content = <section data-assignment-lifecycle={phase.assessment.status} role="status" className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100"><div className="flex items-start gap-3"><CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><div><h2 className="font-semibold">{isArchived ? "Assessment archived" : isClosed ? "Assessment closed" : "Assessment not available to take"}</h2><p className="mt-1 text-sm leading-6">{isArchived ? "This assessment is archived and can no longer be started or submitted." : isClosed ? "This assessment is closed and can no longer be started or submitted." : "This assessment is not currently available to start or submit."}</p></div></div><BackToAssignments /></section>;
   }
 
   const title = phase.kind === "closed" || phase.kind === "unavailable-lifecycle" ? phase.assessment.title : phase.kind === "pre-start" || phase.kind === "finalizing-expired" || phase.kind === "finalization-error" || phase.kind === "withheld-result" ? phase.title : phase.kind === "result" ? phase.result.assessment_title : "Assigned assessment";
-  const description = phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "withheld-result" ? phase.gradingPending ? "Your assessment is awaiting teacher review." : "Your result is awaiting teacher release." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
+  const description = phase.kind === "finalizing-expired" || phase.kind === "finalization-error" ? "The time limit has ended. SkillTrack is finalizing the answers saved before the cutoff." : phase.kind === "closed" ? "This assigned assessment is closed and no longer accepts submissions." : phase.kind === "unavailable-lifecycle" ? phase.assessment.status === "ARCHIVED" ? "This assigned assessment is archived and no longer available to take." : "This assigned assessment is not currently available to take." : "Complete the assessment your teacher assigned to you.";
   return <AssessmentPageShell eyebrow="Assigned assessment" title={phase.kind === "scheduling-denied" ? phase.metadata?.assessment_title ?? title : title} description={phase.kind === "scheduling-denied" ? "This assessment is not currently available to start or submit." : description} backHref="/workspace/assigned" backLabel="Back to assigned assessments">
     {phase.kind === "scheduling-denied" && phase.metadata ? <dl aria-label="Assignment schedule" className="mb-5 space-y-2 text-sm text-muted-foreground">
       {phase.metadata.available_from ? <div><dt className="inline font-semibold">Opens: </dt><dd className="inline"><time dateTime={phase.metadata.available_from}>{formatLocalDateTime(phase.metadata.available_from)}</time></dd></div> : null}
@@ -583,7 +607,21 @@ function FinalizationErrorState({ message, retry }: { message: string; retry: ()
 }
 
 function WithheldResultState({ gradingPending }: { gradingPending: boolean }) {
-  return <section data-assignment-result-withheld role="status" className="rounded-2xl border border-sky-200 bg-sky-50 p-6 text-sky-950 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100"><div className="flex items-start gap-3"><CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><div><h2 className="font-semibold">{gradingPending ? "Submitted — awaiting teacher review" : "Submitted — awaiting teacher release"}</h2><p className="mt-1 text-sm leading-6">{gradingPending ? "Your work was submitted successfully. Your result will be available after your teacher reviews the responses that need grading." : "Your work was submitted successfully. Your result will be available after your teacher releases it."}</p>{gradingPending ? null : <p className="mt-2 text-sm leading-6">Your result is not available yet. Your teacher will release it after the assessment is closed.</p>}</div></div><BackToAssignments /></section>;
+  return (
+    <section data-assignment-result-withheld role="status" className="flex items-start gap-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+      <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
+      <div>
+        <h2 className="font-semibold text-foreground">
+          {gradingPending ? "Submitted — awaiting teacher review" : "Submitted — awaiting teacher release"}
+        </h2>
+        <p className="mt-1 max-w-prose text-sm leading-6 text-muted-foreground">
+          {gradingPending
+            ? "Your work was submitted successfully. Your result will be available after your teacher reviews the responses that need grading."
+            : "Your work was submitted successfully. Your result will be available after your teacher releases it."}
+        </p>
+      </div>
+    </section>
+  );
 }
 
 function UnavailableState({ heading = "Assessment unavailable", message, retry }: { heading?: string; message: string; retry?: () => void }) { return <section data-assignment-unavailable role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"><div className="flex items-start gap-3"><CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><div><h2 className="font-semibold">{heading}</h2><p className="mt-1 text-sm leading-6">{message}</p></div></div><div className="mt-5 flex flex-wrap gap-3">{retry ? <Button type="button" variant="outline" size="lg" onClick={retry} className="h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"><RotateCw aria-hidden="true" className="size-4" />Try again</Button> : null}<Link href="/workspace/assigned" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 outline-none transition hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40">Back to assigned assessments</Link></div></section>; }
