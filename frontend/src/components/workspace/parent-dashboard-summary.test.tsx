@@ -263,7 +263,7 @@ describe("Parent operational dashboard", () => {
     expect(screen.getByRole("link", { name: "View reports" })).toHaveClass("min-h-11", "focus-visible:ring-3");
   });
 
-  it.each([[401, "Your session has expired. Sign in again."], [403, "This dashboard is available only to parents."],
+  it.each([[401, "Your session has expired. Sign in again."], [403, "Your account does not have permission to access this dashboard."],
     [503, "SkillTrack is temporarily unavailable. Please try again."], [502, "We could not load your dashboard summary. Please try again."]])("shows safe HTTP %s feedback and report navigation", async (status, message) => {
     mocks.loadParentLearnerDashboard.mockResolvedValue({ ok: false, status, error: { detail: "PRIVATE" } });
     render(<ParentDashboardSummaryPanel />);

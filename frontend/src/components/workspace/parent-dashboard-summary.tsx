@@ -24,7 +24,7 @@ function formatDate(value: string): string {
 
 function summaryError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
-  if (status === 403) return "This dashboard is available only to parents.";
+  if (status === 403) return "Your account does not have permission to access this dashboard.";
   if (status === 404) return "This learner is unavailable or your access has changed.";
   if (status === 503) return "SkillTrack is temporarily unavailable. Please try again.";
   return "We could not load your dashboard summary. Please try again.";

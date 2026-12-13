@@ -2,17 +2,20 @@
 
 import {
   Award,
-  CircleAlert,
+  ArrowLeft,
   Download,
   LoaderCircle,
   RotateCw,
 } from "lucide-react";
 import Link from "next/link";
+
+import { cn } from "@/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
-import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { ParentReportStatus } from "@/components/parent-portal/parent-report-status";
+import { OperationalPage } from "@/components/workspace/operational-page";
 import { SkillLevelGuide } from "@/components/assessments/skill-level-guide";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { SkillBreakdownEntry } from "@/lib/assessments/types";
 import {
@@ -69,7 +72,7 @@ function isValidSkillChartEntry(entry: unknown): entry is SkillBreakdownEntry {
 
 function describeError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
-  if (status === 403) return "Reports are available only to parents.";
+  if (status === 403) return "Your account does not have permission to access this report.";
   if (status === 404) {
     return "This report request is unavailable or does not belong to you.";
   }
@@ -81,7 +84,7 @@ function describeError(status: number): string {
 
 function describeDownloadError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
-  if (status === 403) return "Reports are available only to parents.";
+  if (status === 403) return "Your account does not have permission to download this report.";
   if (status === 404) {
     return "This report is unavailable or your access has changed.";
   }
@@ -226,85 +229,20 @@ export function ParentReportDetailPage({
 
   let content: React.ReactNode;
   if (!requestId) {
-    content = (
-      <section
-        data-report-request-unavailable
-        role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-      >
-        <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="font-semibold">Report request unavailable</h2>
-            <p className="mt-1 text-sm leading-6">
-              This report request is unavailable or does not belong to you.
-            </p>
-          </div>
-        </div>
-      </section>
-    );
+    content = <ParentReportStatus kind="error" title="Report request unavailable" message="This report request is unavailable or does not belong to you." marker={{ "data-report-request-unavailable": true }} />;
   } else if (phase.kind === "loading") {
-    content = (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
-      >
-        <LoaderCircle
-          aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
-        />
-        Loading report request.
-      </div>
-    );
+    content = <ParentReportStatus kind="loading" title="Loading report request." message="Retrieving your report request." />;
   } else if (phase.kind === "error") {
-    content = (
-      <section
-        data-report-request-unavailable
-        role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-      >
-        <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="font-semibold">Report request unavailable</h2>
-            <p className="mt-1 text-sm leading-6">{phase.message}</p>
-          </div>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          onClick={() => setReloadKey((value) => value + 1)}
-          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
-        >
-          <RotateCw aria-hidden="true" className="size-4" />
-          Try again
-        </Button>
-      </section>
-    );
+    content = <ParentReportStatus kind="error" title="Report request unavailable" message={phase.message} marker={{ "data-report-request-unavailable": true }} action={<Button type="button" variant="outline" onClick={() => setReloadKey((value) => value + 1)}><RotateCw aria-hidden="true" className="size-4" />Try again</Button>} />;
   } else if (phase.detail.status !== "APPROVED" || !phase.detail.report) {
     const isPending = phase.detail.status === "PENDING";
     content = (
-      <div
-        data-report-request-status={phase.detail.status}
-        className="rounded-2xl border border-sky-100 bg-card p-8 text-center dark:border-sky-900/40"
-      >
-        <span
-          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${
-            isPending
-              ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
-              : "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
-          }`}
-        >
-          {isPending ? "Waiting for teacher review" : "Report not available"}
-        </span>
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">
-          {isPending
-            ? "Your teacher has not yet reviewed this request. Check back later."
-            : "This request was not approved. The report is not available."}
-        </p>
-      </div>
+      <ParentReportStatus
+        kind={isPending ? "pending" : "info"}
+        title={isPending ? "Waiting for teacher review" : "Report not available"}
+        message={isPending ? "Your teacher has not yet reviewed this request. Check back later." : "This request was not approved. The report is not available."}
+        marker={{ "data-report-request-status": phase.detail.status }}
+      />
     );
   } else {
     const { report } = phase.detail;
@@ -322,61 +260,61 @@ export function ParentReportDetailPage({
             [data-parent-approved-report] [data-report-controls] { display: none !important; }
           }
         `}</style>
-        <div className="rounded-2xl border border-sky-100 bg-card p-5 shadow-[0_18px_42px_-34px_rgba(15,23,42,0.35)] sm:p-7 dark:border-sky-900/40 dark:shadow-none">
-          <p className="text-sm text-muted-foreground">
-            {report.learner.first_name} {report.learner.last_name}
-          </p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
-            {report.assessment_title}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Submitted {formatDate(report.submitted_at)}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">Report approved: {report.approved_at
-            ? <time dateTime={report.approved_at}>{new Date(report.approved_at).toISOString().slice(0, 16).replace("T", " ")} UTC</time>
-            : "Approval date unavailable"}</p>
-
-          <div data-report-controls className="mt-5 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-            <Button type="button" size="lg" variant="outline" onClick={() => window.print()}>Print</Button>
-            <Button
-              type="button"
-              size="lg"
-              disabled={currentDownloadState.kind === "pending"}
-              aria-busy={currentDownloadState.kind === "pending"}
-              aria-describedby={
-                currentDownloadState.kind === "error"
-                  ? "report-pdf-download-error"
-                  : undefined
-              }
-              onClick={() => void handleDownloadPdf()}
-              className="h-11 w-full rounded-xl bg-sky-800 px-4 text-white hover:bg-sky-900 focus-visible:ring-sky-500/40 disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto dark:bg-sky-700 dark:hover:bg-sky-600"
-            >
-              {currentDownloadState.kind === "pending" ? (
-                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-              ) : (
-                <Download aria-hidden="true" className="size-4" />
-              )}
-              {currentDownloadState.kind === "pending"
-                ? "Preparing PDF..."
-                : "Download PDF"}
-            </Button>
-            {currentDownloadState.kind === "pending" ? (
-              <span role="status" aria-live="polite" className="sr-only">
-                Preparing PDF...
-              </span>
-            ) : null}
-            {currentDownloadState.kind === "error" ? (
-              <p
-                id="report-pdf-download-error"
-                role="alert"
-                className="text-sm leading-6 text-red-700 dark:text-red-300"
-              >
-                {currentDownloadState.message}
+        <div className="op-surface p-4 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                {[report.learner.first_name, report.learner.last_name].filter(Boolean).join(" ") || report.learner.username} · @{report.learner.username}
               </p>
-            ) : null}
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
+                {report.assessment_title}
+              </h2>
+              <span className="mt-2 inline-flex rounded-control bg-success-surface px-2 py-1 text-xs font-semibold text-success">Report ready</span>
+            </div>
+            <div data-report-controls className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="lg" variant="outline" onClick={() => window.print()}>Print</Button>
+              <Button
+                type="button"
+                size="lg"
+                disabled={currentDownloadState.kind === "pending"}
+                aria-busy={currentDownloadState.kind === "pending"}
+                aria-describedby={
+                  currentDownloadState.kind === "error"
+                    ? "report-pdf-download-error"
+                    : undefined
+                }
+                onClick={() => void handleDownloadPdf()}
+              >
+                {currentDownloadState.kind === "pending" ? (
+                  <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                ) : (
+                  <Download aria-hidden="true" className="size-4" />
+                )}
+                {currentDownloadState.kind === "pending"
+                  ? "Preparing PDF..."
+                  : "Download PDF"}
+              </Button>
+              {currentDownloadState.kind === "pending" ? (
+                <span role="status" aria-live="polite" className="sr-only">
+                  Preparing PDF...
+                </span>
+              ) : null}
+              {currentDownloadState.kind === "error" ? (
+                <p
+                  id="report-pdf-download-error"
+                  role="alert"
+                  className="text-sm leading-6 text-red-700 dark:text-red-300"
+                >
+                  {currentDownloadState.message}
+                </p>
+              ) : null}
+            </div>
           </div>
-
-          <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-border pt-6">
+          <dl className="mt-4 grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-2">
+            <div><dt className="text-muted-foreground">Submitted</dt><dd><time dateTime={report.submitted_at}>{formatDate(report.submitted_at)}</time></dd></div>
+            <div><dt className="text-muted-foreground">Report approved</dt><dd>{report.approved_at ? <time dateTime={report.approved_at}>{new Date(report.approved_at).toISOString().slice(0, 16).replace("T", " ")} UTC</time> : "Approval date unavailable"}</dd></div>
+          </dl>
+          <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-border pt-4">
             <div>
               <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 Earned
@@ -531,24 +469,13 @@ export function ParentReportDetailPage({
   }
 
   return (
-    <AssessmentPageShell
-      eyebrow="Report request"
-      title={
-        phase.kind === "loaded"
-          ? phase.detail.assessment_title
-          : "Report request"
-      }
-      description="Review your report request and, once approved, the learner's teacher-reviewed result."
-      backHref="/workspace/reports"
-      backLabel="Back to reports"
+    <OperationalPage
+      headingId="parent-report-request-heading"
+      title={phase.kind === "loaded" && phase.detail.status === "APPROVED" && phase.detail.report ? "Learner report" : phase.kind === "loaded" ? phase.detail.assessment_title : "Report request"}
+      description={phase.kind === "loaded" && phase.detail.status === "APPROVED" && phase.detail.report ? "Review the teacher-approved assessment report." : "Review your report request."}
+      actions={<Link href="/workspace/reports" className={cn(buttonVariants({ variant: "outline", className: "max-sm:min-h-touch" }))}><ArrowLeft aria-hidden="true" className="size-4" />Back to reports</Link>}
     >
       {content}
-      <Link
-        href="/workspace/reports"
-        className="mt-8 inline-flex min-h-11 items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-semibold text-sky-900 outline-none transition hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:border-sky-800/60 dark:bg-card dark:text-sky-200 dark:hover:bg-sky-950/40"
-      >
-        Back to reports
-      </Link>
-    </AssessmentPageShell>
+    </OperationalPage>
   );
 }

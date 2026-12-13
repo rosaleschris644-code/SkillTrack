@@ -289,7 +289,8 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const assessmentAssignmentId = /^\/workspace\/assessments\/assign\/([^/]+)$/.exec(pathname)?.[1] ?? "";
   const assessmentResultsId = /^\/workspace\/assessments\/assign\/([^/]+)\/results$/.exec(pathname)?.[1] ?? "";
   const individualResult = /^\/workspace\/assessments\/assign\/([^/]+)\/results\/([^/]+)$/.exec(pathname);
-  const isWideOperationalPage = [
+  const isParentReportsRoute = /^\/workspace\/reports(?:\/[^/]+)?$/.test(pathname);
+  const isWideOperationalPage = isParentReportsRoute || [
     "/workspace/users",
     "/workspace/school-setup",
     "/workspace/curriculum",

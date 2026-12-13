@@ -102,6 +102,17 @@ describe("Parent report compact table and pagination", () => {
     const user = userEvent.setup();
     render(<ParentReportsListPage />);
     const table = await screen.findByRole("table");
+    expect(table.closest(".adaptive-records")).not.toHaveClass("op-surface");
+    expect(screen.getByRole("navigation", { name: "Learner report pages" })).not.toHaveClass("mt-3");
+    const outlineActions = [
+      screen.getByRole("link", { name: "Back to dashboard" }),
+      screen.getByRole("link", { name: /View report for Fractions Quiz/ }),
+      ...screen.getAllByRole("link", { name: /View request for Fractions Quiz/ }),
+    ];
+    for (const action of outlineActions) {
+      expect(action).toHaveClass("border-input");
+      expect(action).not.toHaveClass("border-transparent");
+    }
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Assessment", "Learner", "Submitted", "Status", "Action"]);
     within(table).getAllByRole("columnheader").forEach((header) => expect(header).toHaveAttribute("scope", "col"));
     expect(table.querySelector("caption")).toHaveTextContent("Ten records per page");
@@ -479,7 +490,7 @@ describe("ParentReportsListPage", () => {
     render(<ParentReportsListPage />);
 
     const heading = screen.getByRole("heading", { name: "Learner reports" });
-    expect(heading.closest("section")).toHaveClass("border-b", "py-5");
+    expect(heading.closest("header")).toHaveClass("op-page-header");
     expect(
       screen.getByText(
         "Request teacher-approved reports for submitted learner results and track each request.",
@@ -508,7 +519,7 @@ describe("ParentReportsListPage", () => {
     render(<ParentReportsListPage />);
 
     expect(
-      await screen.findByText(/no verified linked learner/i),
+      await screen.findByRole("heading", { name: "No verified linked learner" }),
     ).toBeInTheDocument();
   });
 
@@ -703,7 +714,7 @@ describe("ParentReportsListPage", () => {
 
   it.each([
     [401, "Your session has expired. Sign in again."],
-    [403, "Reports are available only to parents."],
+    [403, "Your account does not have permission to access these reports."],
   ])("preserves safe HTTP %s errors without report actions", async (status, message) => {
     mockLoadLinkedStudents.mockResolvedValue({ ok: true, status: 200, data: [STUDENT] });
     mockLoadReportableResults.mockResolvedValue({ ok: false, status });

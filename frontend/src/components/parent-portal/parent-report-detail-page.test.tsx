@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+
+const mockAuth = vi.hoisted(() => ({ user: { id: 1, role: "PARENT" } }));
+vi.mock("@/components/auth/use-auth", () => ({ useAuth: () => mockAuth }));
 
 const mockLoadDetail = vi.fn();
 const mockDownloadPdf = vi.fn();
@@ -15,6 +18,7 @@ vi.mock("@/lib/parent-portal/client", () => ({
 }));
 
 import { ParentReportDetailPage } from "@/components/parent-portal/parent-report-detail-page";
+import { ParentReportsGate } from "@/components/parent-portal/parent-reports-gate";
 import { parseApprovedParentReport } from "@/lib/parent-portal/types";
 
 const STUDENT = {
@@ -72,6 +76,7 @@ function approvedDetail() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  mockAuth.user = { id: 1, role: "PARENT" };
   mockLoadDetail.mockReset();
   mockDownloadPdf.mockReset();
   mockCreateObjectURL.mockReset();
@@ -157,7 +162,7 @@ describe("ParentReportDetailPage", () => {
     detail.report.skill_breakdown = [];
     mockLoadDetail.mockResolvedValue({ ok: true, status: 200, data: detail });
     render(<ParentReportDetailPage requestId="41" />);
-    await screen.findByText("Sam Student");
+    await screen.findByText("Sam Student · @student.user");
     expect(screen.queryByText("Skill level guide")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
   });
@@ -221,7 +226,7 @@ describe("ParentReportDetailPage", () => {
 
     render(<ParentReportDetailPage requestId="41" />);
 
-    expect(await screen.findByText("Sam Student")).toBeInTheDocument();
+    expect(await screen.findByText("Sam Student · @student.user")).toBeInTheDocument();
     expect(screen.getByText("8")).toBeInTheDocument();
     expect(screen.getByText("10")).toBeInTheDocument();
     expect(screen.getAllByText("80%")).toHaveLength(2);
@@ -234,7 +239,9 @@ describe("ParentReportDetailPage", () => {
       screen.getByRole("button", { name: "Download PDF" }),
     ).toBeEnabled();
     const backLinks = screen.getAllByRole("link", { name: "Back to reports" });
-    expect(backLinks).toHaveLength(2);
+    expect(backLinks).toHaveLength(1);
+    expect(backLinks[0]).toHaveClass("border-input");
+    expect(backLinks[0]).not.toHaveClass("border-transparent");
     expect(backLinks.every((link) => link.getAttribute("href") === "/workspace/reports"))
       .toBe(true);
   });
@@ -289,7 +296,7 @@ describe("ParentReportDetailPage", () => {
 
     render(<ParentReportDetailPage requestId="41" />);
 
-    expect(await screen.findByText("Sam Student")).toBeInTheDocument();
+    expect(await screen.findByText("Sam Student · @student.user")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Skill performance in this assessment" })).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.queryByText("Over-scored")).not.toBeInTheDocument();
@@ -321,7 +328,7 @@ describe("ParentReportDetailPage", () => {
 
     render(<ParentReportDetailPage requestId="41" />);
 
-    expect(await screen.findByText("Sam Student")).toBeInTheDocument();
+    expect(await screen.findByText("Sam Student · @student.user")).toBeInTheDocument();
     expect(
       screen.queryByText(/teacher recommendation/i),
     ).not.toBeInTheDocument();
@@ -435,7 +442,7 @@ describe("ParentReportDetailPage", () => {
 
   it.each([
     [401, "Your session has expired. Sign in again."],
-    [403, "Reports are available only to parents."],
+    [403, "Your account does not have permission to download this report."],
     [404, "This report is unavailable or your access has changed."],
     [503, "SkillTrack is temporarily unavailable. Please try again."],
     [502, "We could not download this report. Please try again."],
@@ -455,5 +462,69 @@ describe("ParentReportDetailPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(mockCreateObjectURL).not.toHaveBeenCalled();
+  });
+});
+
+function controlledPromise<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe("report detail admission and actor ownership", () => {
+  const detail = () => (
+    <ParentReportsGate>
+      <ParentReportDetailPage requestId="41" />
+    </ParentReportsGate>
+  );
+
+  it("clears a previously approved report and ignores its pending PDF on a same-role actor change", async () => {
+    const download = controlledPromise<{ ok: true; status: number; data: Blob }>();
+    mockLoadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: approvedDetail() })
+      .mockResolvedValueOnce({ ok: false, status: 403 });
+    mockDownloadPdf.mockReturnValueOnce(download.promise);
+    const view = render(detail());
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
+    const signal = mockDownloadPdf.mock.calls[0][1] as AbortSignal;
+
+    mockAuth.user = { id: 2, role: "PARENT" };
+    view.rerender(detail());
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByRole("article", { name: "Approved learner report" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Your account does not have permission to access this report.")).toBeInTheDocument();
+    await act(async () => download.resolve({ ok: true, status: 200, data: new Blob(["%PDF-1.7"]) }));
+    expect(mockCreateObjectURL).not.toHaveBeenCalled();
+    expect(mockLoadDetail).toHaveBeenCalledTimes(2);
+
+    mockAuth.user = { id: 3, role: "TEACHER" };
+    view.rerender(detail());
+    expect(screen.getByRole("heading", { name: "Parent access required" })).toBeInTheDocument();
+    expect(mockLoadDetail).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes the currently displayed report when an authenticated actor loses Parent admission", async () => {
+    mockLoadDetail.mockResolvedValueOnce({ ok: true, status: 200, data: approvedDetail() });
+    const view = render(detail());
+    await screen.findByRole("article", { name: "Approved learner report" });
+    mockAuth.user = { id: 1, role: "TEACHER" };
+    view.rerender(detail());
+    expect(screen.getByRole("heading", { name: "Parent access required" })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Approved learner report" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download PDF" })).not.toBeInTheDocument();
+    expect(mockLoadDetail).toHaveBeenCalledTimes(1);
+  });
+
+
+  it("abandons an actor's late detail response on the same route", async () => {
+    const previous = controlledPromise<{ ok: true; status: number; data: ReturnType<typeof approvedDetail> }>();
+    mockLoadDetail.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({ ok: false, status: 404 });
+    const view = render(detail());
+    const signal = mockLoadDetail.mock.calls[0][1] as AbortSignal;
+    mockAuth.user = { id: 2, role: "PARENT" };
+    view.rerender(detail());
+    await screen.findByText("This report request is unavailable or does not belong to you.");
+    expect(signal.aborted).toBe(true);
+    await act(async () => previous.resolve({ ok: true, status: 200, data: approvedDetail() }));
+    expect(screen.queryByRole("article", { name: "Approved learner report" })).not.toBeInTheDocument();
   });
 });

@@ -1,10 +1,13 @@
 "use client";
 
-import { CircleAlert, FileText, LoaderCircle, RotateCw } from "lucide-react";
+import { ArrowLeft, FileText, RotateCw } from "lucide-react";
 import Link from "next/link";
+
+import { cn } from "@/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
-import { AssessmentPageShell } from "@/components/assessments/assessment-page-shell";
+import { ParentReportStatus } from "@/components/parent-portal/parent-report-status";
+import { OperationalPage } from "@/components/workspace/operational-page";
 import { useAuth } from "@/components/auth/use-auth";
 import { Badge } from "@/components/ui/badge";
 import { AdaptiveRecords, RecordField } from "@/components/ui/adaptive-records";
@@ -22,7 +25,7 @@ import type {
 
 function describeError(status: number): string {
   if (status === 401) return "Your session has expired. Sign in again.";
-  if (status === 403) return "Reports are available only to parents.";
+  if (status === 403) return "Your account does not have permission to access these reports.";
   if (status === 503) {
     return "SkillTrack is temporarily unavailable. Please try again.";
   }
@@ -177,68 +180,21 @@ function ParentReportsListContent() {
 
   let content: React.ReactNode;
   if (phase.kind === "loading") {
-    content = (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-48 items-center justify-center rounded-2xl border border-sky-100 bg-card text-sm text-muted-foreground dark:border-sky-900/40"
-      >
-        <LoaderCircle
-          aria-hidden="true"
-          className="mr-2 size-5 animate-spin text-sky-700 dark:text-sky-300"
-        />
-        {isReconciling ? "Checking report request status." : "Loading your reports."}
-      </div>
-    );
+    content = <ParentReportStatus kind="loading" title={isReconciling ? "Checking report request status." : "Loading your reports."} />;
   } else if (phase.kind === "error") {
-    content = (
-      <section
-        data-parent-reports-error
-        role="alert"
-        className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-      >
-        <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-          <div>
-            <h2 className="font-semibold">Reports unavailable</h2>
-            <p className="mt-1 text-sm leading-6">{phase.message}</p>
-          </div>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          onClick={() => setReloadKey((value) => value + 1)}
-          className="mt-5 h-11 rounded-xl border-amber-300 bg-white px-4 text-amber-950 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-card dark:text-amber-200 dark:hover:bg-amber-950/40"
-        >
-          <RotateCw aria-hidden="true" className="size-4" />
-          {isReconciling ? "Refresh status" : "Try again"}
-        </Button>
-      </section>
-    );
+    content = <ParentReportStatus kind="error" title="Reports unavailable" message={phase.message} marker={{ "data-parent-reports-error": true }} action={<Button type="button" variant="outline" onClick={() => setReloadKey((value) => value + 1)}><RotateCw aria-hidden="true" className="size-4" />{isReconciling ? "Refresh status" : "Try again"}</Button>} />;
   } else if (phase.students.length === 0) {
-    content = (
-      <div
-        data-no-linked-children
-        className="rounded-2xl border border-sky-100 bg-card p-8 text-center text-sm text-muted-foreground dark:border-sky-900/40"
-      >
-        No verified linked learner is connected to your account yet. Contact
-        your school administrator to set up a verified link.
-      </div>
-    );
+    content = <ParentReportStatus title="No verified linked learner" message="No verified linked learner is connected to your account yet. Contact your school administrator to set up a verified link." marker={{ "data-no-linked-children": true }} />;
   } else if (phase.results.length === 0) {
-    content = (
-      <div
-        data-no-reportable-results
-        className="rounded-2xl border border-sky-100 bg-card p-8 text-center text-sm text-muted-foreground dark:border-sky-900/40"
-      >
-        No submitted results are available to request yet.
-      </div>
-    );
+    content = <ParentReportStatus title="No reportable results" message="No submitted results are available to request yet." marker={{ "data-no-reportable-results": true }} />;
   } else {
     content = (
-      <div className="min-w-0 max-w-full">
-        <AdaptiveRecords label="Learner reports table">
+      <section className="op-surface min-w-0 max-w-full" aria-labelledby="parent-report-records">
+        <div className="border-b border-border px-3 py-3 sm:px-4">
+          <h2 id="parent-report-records" className="text-base font-semibold text-foreground">Submitted learner results</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Reports require Teacher approval.</p>
+        </div>
+        <AdaptiveRecords embedded label="Learner reports table">
             <caption className="sr-only">Learner reports in the provided order. Ten records per page. Reports require Teacher approval.</caption>
             <thead role="rowgroup" className="op-table-head border-b border-border">
               <tr role="row">
@@ -246,7 +202,7 @@ function ParentReportsListContent() {
                 <th scope="col" role="columnheader" className="w-[22%] px-3 py-3">Learner</th>
                 <th scope="col" role="columnheader" className="w-[18%] px-3 py-3">Submitted</th>
                 <th scope="col" role="columnheader" className="w-[18%] px-3 py-3">Status</th>
-                <th scope="col" role="columnheader" className="w-[14%] px-3 py-3">Action</th>
+                <th scope="col" role="columnheader" className="w-[12.5rem] px-3 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody role="rowgroup" className="divide-y divide-border">
@@ -274,12 +230,13 @@ function ParentReportsListContent() {
                       role="group"
                       aria-label={`Actions for ${result.assessment_title}`}
                       aria-describedby={`parent-report-learner-${result.id}`}
-                      className="flex min-w-0 flex-wrap items-start gap-2"
+                      className="op-actions @min-[47rem]/records:justify-end"
                     >
                       {result.request_status === null ? (
                         <Button
                           type="button"
                           size="lg"
+                          className="w-full @min-[47rem]/records:w-auto"
                           disabled={pendingSubmissionId !== null || isReconciling}
                           onClick={() => void handleRequest(result.id)}
                           aria-label={`Request report for ${result.assessment_title}`}
@@ -293,7 +250,7 @@ function ParentReportsListContent() {
                           href={`/workspace/reports/${result.request_id}`}
                           aria-label={`${STATUS_ACTION[result.request_status]} for ${result.assessment_title} (${[result.student.first_name, result.student.last_name].filter(Boolean).join(" ") || result.student.username})`}
                           aria-describedby={`parent-report-learner-${result.id}`}
-                          className={buttonVariants({ variant: "outline", size: "lg" })}
+                          className={cn(buttonVariants({ variant: "outline", size: "lg", className: "w-full @min-[47rem]/records:w-auto" }))}
                         >
                           {STATUS_ACTION[result.request_status]}
                         </Link>
@@ -304,7 +261,7 @@ function ParentReportsListContent() {
               ))}
             </tbody>
           </AdaptiveRecords>
-        <nav aria-label="Learner report pages" className="op-pager mt-3">
+        <nav aria-label="Learner report pages" className="op-pager">
           <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">
             Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, total)} of {total} {total === 1 ? "record" : "records"} · Page {currentPage} of {totalPages}
           </p>
@@ -313,18 +270,16 @@ function ParentReportsListContent() {
             <Button type="button" variant="outline" className="min-h-11" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
           </div>
         </nav>
-      </div>
+      </section>
     );
   }
 
   return (
-    <AssessmentPageShell
-      eyebrow="Reports"
+    <OperationalPage
+      headingId="parent-reports-heading"
       title="Learner reports"
       description="Request teacher-approved reports for submitted learner results and track each request."
-      backHref="/workspace"
-      backLabel="Back to dashboard"
-      compactHeader
+      actions={<Link href="/workspace" className={cn(buttonVariants({ variant: "outline", className: "max-sm:min-h-touch" }))}><ArrowLeft aria-hidden="true" className="size-4" />Back to dashboard</Link>}
     >
       {requestError ? (
         <p
@@ -341,6 +296,6 @@ function ParentReportsListContent() {
         </p>
       ) : null}
       {content}
-    </AssessmentPageShell>
+    </OperationalPage>
   );
 }

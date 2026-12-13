@@ -690,6 +690,20 @@ describe("WorkspaceShell removed status banners", () => {
   });
 
   it.each([
+    ["PARENT", "/workspace/reports", "op-layout-wide"],
+    ["PARENT", "/workspace/reports/41", "op-layout-wide"],
+    ["TEACHER", "/workspace/reports/not-valid", "op-layout-wide"],
+    ["PARENT", "/workspace/reports-old", "op-layout-standard"],
+  ] as const)("scopes Parent report spacing for %s at %s", (role, path, layout) => {
+    navigationMocks.pathname = path;
+    const { container } = renderWithAuth(<WorkspaceShell><div>Report content</div></WorkspaceShell>, {
+      user: MOCK_USERS[role],
+    });
+    expect(container.querySelector("[data-workspace-content]")).toHaveClass(layout);
+    expect(screen.getByRole("main")).toHaveClass(layout === "op-layout-wide" ? "lg:px-8" : "lg:px-10");
+  });
+
+  it.each([
     ["STUDENT", "/workspace/assigned/51", true],
     ["STUDENT", "/workspace/assigned", false],
     ["TEACHER", "/workspace/assigned/51", false],
