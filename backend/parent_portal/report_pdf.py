@@ -3,6 +3,8 @@ import re
 from datetime import timezone
 from django.utils.dateparse import parse_datetime
 from io import BytesIO
+from pathlib import Path
+from threading import Lock
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -11,6 +13,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import KeepTogether
 from reportlab.platypus import LongTable
 from reportlab.platypus import Paragraph
@@ -40,10 +44,27 @@ MAX_REPORT_SKILL_ROWS = 1_000
 MAX_REPORT_PDF_BYTES = 5 * 1024 * 1024
 
 _INVALID_XML_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_FONT_DIRECTORY = Path(__file__).with_name("fonts")
+_REGULAR_FONT = "SkillTrackReportRegular"
+_BOLD_FONT = "SkillTrackReportBold"
+_FONT_REGISTRATION_LOCK = Lock()
 
 
 class ParentReportPdfRenderError(Exception):
     """A deliberately detail-free PDF rendering failure."""
+
+
+def _register_report_fonts():
+    # Register lazily so missing or invalid assets use the usual PDF error
+    # response. Each document embeds only the TrueType subsets it uses.
+    with _FONT_REGISTRATION_LOCK:
+        registered = pdfmetrics.getRegisteredFontNames()
+        for name, filename in (
+            (_REGULAR_FONT, "NotoSansJP-Regular.ttf"),
+            (_BOLD_FONT, "NotoSansJP-Bold.ttf"),
+        ):
+            if name not in registered:
+                pdfmetrics.registerFont(TTFont(name, str(_FONT_DIRECTORY / filename)))
 
 
 def _safe_paragraph_text(value):
@@ -97,6 +118,7 @@ def _bullet_section(story, heading, items, styles):
 
 def _build_report_pdf(report):
     _validate_report_bounds(report)
+    _register_report_fonts()
     output = BytesIO()
     document = SimpleDocTemplate(
         output,
@@ -116,7 +138,7 @@ def _build_report_pdf(report):
         "Title": ParagraphStyle(
             "ReportTitle",
             parent=base_styles["Title"],
-            fontName="Helvetica-Bold",
+            fontName=_BOLD_FONT,
             fontSize=18,
             leading=22,
             textColor=colors.HexColor("#0c4a6e"),
@@ -127,7 +149,7 @@ def _build_report_pdf(report):
         "Subtitle": ParagraphStyle(
             "ReportSubtitle",
             parent=base_styles["BodyText"],
-            fontName="Helvetica",
+            fontName=_REGULAR_FONT,
             fontSize=10,
             leading=14,
             textColor=colors.HexColor("#475569"),
@@ -138,7 +160,7 @@ def _build_report_pdf(report):
         "SectionHeading": ParagraphStyle(
             "SectionHeading",
             parent=base_styles["Heading2"],
-            fontName="Helvetica-Bold",
+            fontName=_BOLD_FONT,
             fontSize=12,
             leading=15,
             textColor=colors.HexColor("#0f172a"),
@@ -149,7 +171,8 @@ def _build_report_pdf(report):
         "Body": ParagraphStyle(
             "ReportBody",
             parent=base_styles["BodyText"],
-            fontName="Helvetica",
+            fontName=_REGULAR_FONT,
+            bulletFontName=_REGULAR_FONT,
             fontSize=9.5,
             leading=14,
             textColor=colors.HexColor("#1e293b"),
@@ -161,7 +184,7 @@ def _build_report_pdf(report):
         "Cell": ParagraphStyle(
             "TableCell",
             parent=base_styles["BodyText"],
-            fontName="Helvetica",
+            fontName=_REGULAR_FONT,
             fontSize=8.5,
             leading=11,
             textColor=colors.HexColor("#1e293b"),
@@ -170,7 +193,7 @@ def _build_report_pdf(report):
         "CellHeader": ParagraphStyle(
             "TableCellHeader",
             parent=base_styles["BodyText"],
-            fontName="Helvetica-Bold",
+            fontName=_BOLD_FONT,
             fontSize=8.5,
             leading=11,
             textColor=colors.white,
@@ -210,8 +233,8 @@ def _build_report_pdf(report):
     summary.setStyle(
         TableStyle(
             [
-                ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-                ("FONTNAME", (1, 0), (1, -1), "Helvetica"),
+                ("FONTNAME", (0, 0), (0, -1), _BOLD_FONT),
+                ("FONTNAME", (1, 0), (1, -1), _REGULAR_FONT),
                 ("FONTSIZE", (0, 0), (-1, -1), 9),
                 ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#334155")),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -252,7 +275,7 @@ def _build_report_pdf(report):
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0369a1")),
-                    ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                    ("FONTNAME", (0, 1), (-1, -1), _REGULAR_FONT),
                     ("FONTSIZE", (0, 1), (-1, -1), 8.5),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
