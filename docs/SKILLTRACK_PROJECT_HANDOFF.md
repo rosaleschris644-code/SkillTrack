@@ -6,7 +6,7 @@
 **SSD recovery documentation updated:** 2 December 2026
 **Local project root:** `C:\Users\ADMIN\Projects\SkillTrack`
 **Current Git branch:** `main`
-**Current verified source checkpoint.** UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 formally closed at `ffa0b39aae2754a90da256bc31e65efde0c7f9e8`. The original bounded Parent program is three of three formally closed by `c980bbe3e27ff4021caf7e23f07007dfcb1c05af`. The additional UI-P4 milestone is application-secured at `97214595d8b14d342e5d635dc8c4f381b55c4d86` and awaits the owner's documentation checkpoint. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 is four of four formally closed. UI-S0 is formally closed. [UI-P4 checkpoint](#1288-ui-p4--parent-dashboard-reconstruction-and-shared-skill-proficiency-visualization)
+**Current verified source checkpoint.** UI-ST-P0 is complete. UI-ST1 and UI-ST2 are formally closed by `90872a0011926084e6437ebc54aa978042ea2392` and `88d40521066cdd4539773b39d1b70886973898d6` respectively. UI-ST3-A and FIX1 are formally closed by `35201ca055e219d25cb5fa524151975ca9c87c5e`. UI-ST3-B is formally closed by `c53966575336778dbff7dbaabde5bc2fd3dd6492`. UI-ST4 is formally closed by `6c5f755fea0aac5e7d79d05d9973f4f30f3c144c`. The bounded Student program is six of six formally closed by `8cae95bf3bc42c6f0cd6f18fbd9d025d22948489`. UI-P-P0 is complete. UI-P1 + FIX1 is formally closed by `502a1ea4fb369f59ab55c3c0e73923439639922d`. UI-P2 formally closed at `ffa0b39aae2754a90da256bc31e65efde0c7f9e8`. The original bounded Parent program is three of three formally closed by `c980bbe3e27ff4021caf7e23f07007dfcb1c05af`. The additional UI-P4 milestone is application-secured at `97214595d8b14d342e5d635dc8c4f381b55c4d86` and awaits the owner's documentation checkpoint. R1–R11 remains 17 of 17 formally closed. Teacher UI-T1–T4 is four of four formally closed. UI-S0 is formally closed. [UI-P4 checkpoint](#1288-ui-p4--parent-dashboard-reconstruction-and-shared-skill-proficiency-visualization) The additional Admin Dashboard milestone is application-secured and awaits the owner documentation checkpoint. [UI-A1 checkpoint](#1289-ui-a1--administrator-dashboard-layout-and-recent-activity)
 **Authoritative source-of-truth hierarchy:**
 1. Actual current repository and Git history
 2. Latest explicit decisions in `docs/SKILLTRACK_PROJECT_HANDOFF.md`
@@ -6320,6 +6320,48 @@ The test selections overlap. Browser runs used fictional fixtures. Screen-reader
 | **Total** | **12 paths** | **329** | **227** |
 
 The original Parent program remains formally closed. The additional UI-P4 documentation checkpoint precedes further system-wide work, which retains separate scope and approval. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
+
+---
+
+### 12.89 UI-A1 — Administrator Dashboard Layout and Recent Activity
+
+UI-A1 and FIX1 are an additional bounded Administrator Dashboard consistency milestone. The owner approved the final rendered implementation. UI-A1-IR1 cleared the candidate independently, and the application is secured on `main` at `47defee9fc6e280b067f14df926d21dbaeaefe60` (`feat(workspace): align Admin dashboard layout and activity placement`), with parent `467b6ef3ab9732807fd1c3a1c9d1d2766a8e063f`. Formal documentation closure awaits the owner checkpoint.
+
+UI-A1 aligned workspace padding and card density with the Teacher Dashboard and raised the maximum content width from 90rem to 101rem. At a 1920 px viewport, Admin content widened from 1440 to 1609 px. Existing metrics, academic-year readiness rules, coverage bars and action destinations were preserved.
+
+FIX1 placed Needs Attention and Academic Setup in the left column and Quick Actions, Curriculum & Account Readiness and Recent Activity in the right column. Account Details spans both columns below them. Cards size to their content and stack on narrower screens. The existing Recent Activity component moved into the dashboard without filler, duplicate requests or new functionality.
+
+| Secured application path under `frontend/src/components/workspace/` | Added | Removed |
+| --- | ---: | ---: |
+| `admin-dashboard-summary.test.tsx` | 33 | 3 |
+| `admin-dashboard-summary.tsx` | 53 | 67 |
+| `admin-recent-activity.test.tsx` | 2 | 1 |
+| `admin-recent-activity.tsx` | 6 | 6 |
+| `workspace-shell.test.tsx` | 10 | 5 |
+| `workspace-shell.tsx` | 4 | 7 |
+| Total | 108 | 89 |
+
+The six reviewed snapshot files matched the independent SHA-256 inventory. Applying Git's path-specific filters to those bytes produced the six committed blob IDs.
+
+| Verification stage | Result |
+| --- | --- |
+| Initial UI-A1 | 308 tests passed. |
+| FIX1 | 246 fresh targeted tests passed across three suites. Production-mode build `5CkLsaTksmOWLf90qxkhO` matched 618 source inputs and 28 served assets. |
+| Independent UI-A1-IR1 | 353 fresh tests passed across nine suites, with zero failures, skips or actionable findings. TypeScript, targeted ESLint and whitespace checks passed. The reused FIX1 build matched 618 source inputs and 42 assets served during the fresh Chrome review. |
+
+Test selections overlap. Chrome verified valid Geist font bytes and actual rendered Geist, both themes, and representative widths from 360 to 1920 px without observed horizontal overflow or clipping. Sampled Teacher, Student, Parent and Admin Audit Logs layouts were preserved. Recent Activity retained its records and made one request through summary failure and retry. An activity-specific failure retried only after explicit activation.
+
+| Viewport and fixture | Scroll distance before FIX1 | Scroll distance after FIX1 |
+| --- | ---: | ---: |
+| 1920 px, populated | 971 px | 607 px |
+| 1440 px, populated | 1277 px | 991 px |
+| 1920 px, empty | 631 px | 453 px |
+
+At 1920 px, unused space below the right-column panels fell from 368 px to zero with populated activity and to 166 px with empty activity. Remaining space depends on the content.
+
+Evidence is retained under `%TEMP%/SkillTrack-UI-A1-20261218`, `%TEMP%/SkillTrack-UI-A1-FIX1-20261218` and `%TEMP%/SkillTrack-UI-A1-IR1-20261218`. Browser checks used fictional data. Physical-device, screen-reader and production runtime verification remain unverified.
+
+The secured Teacher, Student and Parent completion counts remain unchanged. Administrator coverage reconciliation, Shared Authentication including UI-T4-P0-03 cross-tab session freshness, Shared Navigation, Shared Notifications, Shared Forms and Dialogs, the Complete Interface Coverage Gate, specialized accessibility, production verification and academic alignment remain open under separate scope. [Phase 2 roadmap](#141-current-phase-2-status-and-next-task)
 
 ---
 
