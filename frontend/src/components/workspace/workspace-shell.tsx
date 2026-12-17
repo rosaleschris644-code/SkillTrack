@@ -414,6 +414,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
     user.role === "ADMIN" && children === undefined;
   const isStudentDashboardLanding =
     user.role === "STUDENT" && pathname === "/workspace" && children === undefined;
+  const isParentDashboardLanding = user.role === "PARENT" && children === undefined && pathname === "/workspace";
   const isOperationalDashboardLanding =
     isTeacherDashboardLanding || isAdminDashboardLanding || ((user.role === "STUDENT" || user.role === "PARENT") && children === undefined);
 
@@ -694,7 +695,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         </aside>
 
         <main
-          className={`min-w-0 px-4 sm:px-6 ${isTeacherDashboardLanding
+          className={`min-w-0 px-4 sm:px-6 ${(isTeacherDashboardLanding || isParentDashboardLanding)
             ? "py-6 lg:px-7"
             : isStudentDashboardLanding ? "py-3 sm:py-4 lg:px-7 lg:py-6"
               : isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
@@ -708,22 +709,22 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             className={`op-layout ${isWideOperationalPage
               ? "op-layout-wide"
               : isOperationalDashboardLanding
-                ? isTeacherDashboardLanding || isStudentDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
+                ? isTeacherDashboardLanding || isStudentDashboardLanding || isParentDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
                 : "op-layout-standard"} ${isStudentAssignmentDetail ? "[&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results],[data-assessment-support]))]:mx-0 [&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results],[data-assessment-support]))]:max-w-[100rem]" : ""}`}
           >
             {children === undefined ? (
               <>
-            <section className={`border-b border-sky-100 dark:border-sky-900/40 ${isStudentDashboardLanding ? "pb-2 sm:pb-3 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-4 lg:pb-6" : "pb-5 sm:pb-6"} ${
+            <section className={`border-b border-sky-100 dark:border-sky-900/40 ${isStudentDashboardLanding ? "pb-2 sm:pb-3 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-4 lg:pb-6" : isParentDashboardLanding ? "pb-3 sm:pb-4" : "pb-5 sm:pb-6"} ${
               isTeacherDashboardLanding ? "flex flex-wrap items-start justify-between gap-4" : ""
             }`}>
               <div className={isTeacherDashboardLanding ? "min-w-0 max-w-3xl flex-1 basis-72" : isStudentDashboardLanding ? "min-w-0 max-w-3xl lg:flex-1 lg:basis-72" : "max-w-3xl"}>
                 <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
                   {config.eyebrow}
                 </p>
-                <h1 className={`mt-2 text-welcome-heading text-balance [overflow-wrap:anywhere] ${isStudentDashboardLanding ? "max-lg:mt-1 max-lg:tracking-tight max-sm:text-xl sm:max-lg:text-2xl" : ""}`}>
+                <h1 className={`mt-2 text-welcome-heading text-balance [overflow-wrap:anywhere] ${isStudentDashboardLanding || isParentDashboardLanding ? "max-lg:mt-1 max-lg:tracking-tight max-sm:text-xl sm:max-lg:text-2xl" : ""}`}>
                   Welcome back, {greetingName}.
                 </h1>
-                <p className={`mt-3 max-w-2xl text-sm leading-6 text-muted-foreground ${isStudentDashboardLanding ? "max-lg:mt-1 max-lg:leading-5 lg:text-base" : "sm:text-base"}`}>
+                <p className={`mt-3 max-w-2xl text-sm leading-6 text-muted-foreground ${isStudentDashboardLanding || isParentDashboardLanding ? "max-lg:mt-1 max-lg:leading-5 lg:text-base" : "sm:text-base"}`}>
                   {config.description}
                 </p>
               </div>
@@ -763,7 +764,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
 
             <section
               aria-labelledby="identity-heading"
-              className={`border-t border-border/80 ${isStudentDashboardLanding ? "mt-4 pt-3" : "mt-10 pt-6"}`}
+              className={`border-t border-border/80 ${isStudentDashboardLanding || isParentDashboardLanding ? "mt-4 pt-3" : "mt-10 pt-6"}`}
             >
               <div className="flex items-center gap-3">
                 <Avatar
@@ -787,7 +788,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
                 </div>
               </div>
 
-              <dl className={`grid sm:grid-cols-3 ${isStudentDashboardLanding ? "mt-2 gap-x-5 gap-y-2" : "mt-4 gap-x-8 gap-y-3"}`}>
+              <dl className={`grid sm:grid-cols-3 ${isStudentDashboardLanding || isParentDashboardLanding ? "mt-2 gap-x-5 gap-y-2" : "mt-4 gap-x-8 gap-y-3"}`}>
                 {fullName ? (
                   <div>
                     <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">

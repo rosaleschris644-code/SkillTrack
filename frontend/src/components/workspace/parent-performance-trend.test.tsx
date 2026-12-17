@@ -61,8 +61,8 @@ describe("Parent performance trend", () => {
     render(<ParentPerformanceTrend />);
     const chart = await screen.findByRole("img", { name: /Recent approved percentages for Sam Learner/ });
     expect(chart).toHaveAttribute("viewBox", "0 0 600 160");
-    expect(chart).toHaveClass("w-full", "h-[180px]", "lg:h-[200px]", "dark:text-sky-400");
-    expect(chart.querySelectorAll("circle")).toHaveLength(count);
+    expect(chart).toHaveClass("w-full", "h-[144px]", "sm:h-[168px]", "dark:text-sky-400");
+    expect(chart.querySelectorAll('line[stroke-linecap="round"]')).toHaveLength(count);
     expect(chart.querySelectorAll("polyline")).toHaveLength(1);
     expect(screen.queryByRole("list", { name: "Approved assessment results, oldest to newest" })).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: `View assessment scores (${count})` }));

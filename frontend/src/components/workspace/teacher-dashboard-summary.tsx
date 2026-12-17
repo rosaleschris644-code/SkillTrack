@@ -9,6 +9,8 @@ import {
   UsersRound,
 } from "lucide-react";
 import Link from "next/link";
+import { SkillProficiencyDonut } from "@/components/workspace/skill-proficiency-donut";
+
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +22,6 @@ import type {
   TeacherDashboardAnalyticsSummary,
   TeacherDashboardActivitySummary,
   TeacherDashboardExpandedSummary,
-  TeacherDashboardSkillPerformance,
   TeacherDashboardSummary,
 } from "@/lib/assessments/types";
 
@@ -585,27 +586,6 @@ function PerformanceTrends({ summary }: { summary: TeacherDashboardAnalyticsSumm
   );
 }
 
-function SkillPerformanceItems({ skills }: { skills: TeacherDashboardSkillPerformance[] }) {
-  return (
-    <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-      {skills.map((skill) => (
-        <li key={skill.skill_id} className="min-w-0 py-3">
-          <p className="break-words [overflow-wrap:anywhere] text-sm font-semibold text-foreground">{skill.skill_name}</p>
-          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
-            <p className="tabular-nums text-muted-foreground">{skill.earned}/{skill.possible} points · {skill.percentage}%</p>
-            <span className="text-xs font-medium text-foreground">{skill.level}</span>
-          </div>
-          <div role="meter" aria-label={`Sampled performance for ${skill.skill_name}`} aria-valuemin={0} aria-valuemax={100}
-            aria-valuenow={skill.percentage} aria-valuetext={`${skill.earned} of ${skill.possible} points, ${skill.percentage}%, ${skill.level}`}
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950">
-            <div className="h-full rounded-full bg-sky-700 dark:bg-sky-400" style={{ width: `${skill.percentage}%` }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSummary }) {
   const activityLabels = { SUBMITTED: "Submitted", SCORED: "Scored", RESULT_PUBLISHED: "Result published" };
   const hasEvents = (value: TeacherDashboardAnalyticsSummary): value is TeacherDashboardActivitySummary => "activity_events" in value;
@@ -639,17 +619,10 @@ function TeacherAnalytics({ summary }: { summary: TeacherDashboardAnalyticsSumma
         <section aria-labelledby="teacher-skill-performance-heading" className={analyticsPanelClass}>
           <h3 id="teacher-skill-performance-heading" className="text-xl font-semibold tracking-tight text-foreground">Skill performance</h3>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">Active skills ranked by possible points in the same result sample.</p>
-          {summary.skill_performance.length > 0 ? (
-            <div className="mt-2">
-              <SkillPerformanceItems skills={summary.skill_performance.slice(0, 5)} />
-              {summary.skill_performance.length > 5 ? (
-                <details className="border-t border-slate-200 dark:border-slate-800">
-                  <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-semibold text-sky-800 outline-none focus-visible:ring-3 focus-visible:ring-sky-500/30 dark:text-sky-300">Show {summary.skill_performance.length - 5} more skills</summary>
-                  <SkillPerformanceItems skills={summary.skill_performance.slice(5)} />
-                </details>
-              ) : null}
-            </div>
-          ) : <p className="mt-5 text-sm leading-6 text-muted-foreground">{summary.results_sampled === 0 ? "Skill performance will appear when scored results are available for this sample." : "No active tagged skills in this sample."}</p>}
+          <SkillProficiencyDonut
+            skills={summary.skill_performance}
+            emptyMessage={summary.results_sampled === 0 ? "Skill performance will appear when scored results are available for this sample." : "No active tagged skills in this sample."}
+          />
         </section>
         <section aria-labelledby="teacher-recent-activity-heading" className={`${analyticsPanelClass} @container md:col-span-2 2xl:col-span-1`}>
           <h3 id="teacher-recent-activity-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent activity</h3>

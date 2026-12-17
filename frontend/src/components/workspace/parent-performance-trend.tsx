@@ -61,7 +61,7 @@ export function ParentPerformanceChart({ learner, results }: { learner: UserIden
   return (
     <>
       {results.length >= 2 ? (
-        <figure className="mt-4">
+        <figure className="mt-3">
           <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-2">
             <div aria-hidden="true" className="relative w-10 text-xs text-muted-foreground">
               {[100, 50, 0].map((value) => <span key={value} className="absolute left-0 -translate-y-1/2" style={{ top: `${((136 - value * 1.2) / 160) * 100}%` }}>{value}%</span>)}
@@ -70,10 +70,10 @@ export function ParentPerformanceChart({ learner, results }: { learner: UserIden
               aria-label={`Recent approved percentages for ${learnerName(learner)}, oldest to newest: ${results.map((r) => `${r.percentage}%`).join(", ")}.`}
               aria-describedby="parent-performance-description"
               preserveAspectRatio="none"
-              className="block h-[180px] w-full text-sky-700 lg:h-[200px] dark:text-sky-400">
-              {[0, 50, 100].map((value) => <line key={value} x1="16" x2="584" y1={136 - value * 1.2} y2={136 - value * 1.2} className="stroke-slate-200 dark:stroke-slate-800" />)}
-              <polyline points={points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-              {points.map(({ x, y }, index) => <circle key={results[index].request_id} cx={x} cy={y} r="3" fill="currentColor" />)}
+              className="block h-[144px] w-full text-sky-700 sm:h-[168px] dark:text-sky-400">
+              {[0, 50, 100].map((value) => <line key={value} x1="16" x2="584" y1={136 - value * 1.2} y2={136 - value * 1.2} vectorEffect="non-scaling-stroke" className="stroke-border" />)}
+              <polyline points={points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              {points.map(({ x, y }, index) => <line key={results[index].request_id} x1={x} x2={x} y1={y} y2={y} stroke="currentColor" strokeWidth="6" strokeLinecap="round" vectorEffect="non-scaling-stroke" />)}
             </svg>
           </div>
           <figcaption className="mt-1 flex justify-between gap-4 text-xs text-muted-foreground"><span>Oldest result</span><span>Newest result</span></figcaption>

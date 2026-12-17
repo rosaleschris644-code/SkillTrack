@@ -628,7 +628,7 @@ describe("WorkspaceShell removed status banners", () => {
 
       expect(container.querySelector("[data-workspace-content]")).toHaveClass(
         "op-layout",
-        role === "TEACHER" || role === "STUDENT" ? "max-w-[101rem]" : "max-w-[90rem]",
+        role === "ADMIN" ? "max-w-[90rem]" : "max-w-[101rem]",
       );
       expect(container.querySelector("main")).toHaveClass("bg-canvas");
       if (role === "STUDENT") expect(container.querySelector("main")).toHaveClass("py-3", "lg:px-7");

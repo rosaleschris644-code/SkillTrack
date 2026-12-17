@@ -246,14 +246,13 @@ describe("Teacher dashboard sampled analytics", () => {
     resolveSummary(analyticsSummary());
     render(<TeacherDashboardSummaryPanel />);
     const skills = await screen.findByRole("region", { name: "Skill performance" });
-    expect(skills).toHaveTextContent("2/5 points · 40%");
-    expect(skills).toHaveTextContent("3/5 points · 60%");
-    expect(skills).toHaveTextContent("5/5 points · 100%");
-    for (const item of analyticsSummary().skill_performance) {
-      const meter = within(skills).getByRole("meter", { name: `Sampled performance for ${item.skill_name}` });
-      expect(meter).toHaveAttribute("aria-valuenow", String(item.percentage));
-      expect(meter).toHaveAttribute("aria-valuetext", `${item.earned} of ${item.possible} points, ${item.percentage}%, ${item.level}`);
-      expect(within(skills).getByText(item.level)).toBeInTheDocument();
+    await userEvent.click(within(skills).getByText("View individual skills (3)"));
+    const rows = within(skills).getAllByRole("listitem");
+    for (const [index, item] of analyticsSummary().skill_performance.entries()) {
+      expect(rows[index]).toHaveTextContent(item.skill_name);
+      expect(rows[index]).toHaveTextContent(`${item.earned} / ${item.possible} points`);
+      expect(rows[index]).toHaveTextContent(`${item.percentage}%`);
+      expect(rows[index]).toHaveTextContent(item.level);
     }
   });
 
@@ -293,7 +292,9 @@ describe("Teacher dashboard sampled analytics", () => {
     render(<TeacherDashboardSummaryPanel />);
     expect(await screen.findByText("At least two sampled scored results are needed to show a trend.")).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("meter")).toHaveLength(3);
+    const skills = screen.getByRole("region", { name: "Skill performance" });
+    expect(within(skills).getByText("View individual skills (3)")).toBeInTheDocument();
+    expect(skills.querySelectorAll("li")).toHaveLength(3);
     expect(screen.getByText(/1 official scored result sampled/)).toBeInTheDocument();
   });
 
@@ -340,12 +341,12 @@ describe("Teacher dashboard sampled analytics", () => {
     expect(trend).toHaveClass("min-w-0");
     const skills = screen.getByRole("region", { name: "Skill performance" });
     expect(skills).toHaveClass("min-w-0");
-    expect(within(skills.querySelector("ul")!).getAllByRole("meter")).toHaveLength(5);
+    expect(skills.querySelector("[data-skill-ring]")).toBeInTheDocument();
     expect(skills.querySelector("details")).not.toHaveAttribute("open");
-    await user.click(within(skills).getByText("Show 15 more skills"));
+    await user.click(within(skills).getByText("View individual skills (20)"));
     expect(skills.querySelector("details")).toHaveAttribute("open");
-    expect(within(skills).getAllByRole("meter")).toHaveLength(20);
-    expect(within(skills).getByText(`${longName} 19`)).toHaveClass("break-words");
+    expect(within(skills).getAllByRole("listitem")).toHaveLength(20);
+    expect(within(skills).getByText(`${longName} 19`)).toHaveClass("[overflow-wrap:anywhere]");
     const activity = screen.getByRole("region", { name: "Recent activity" });
     expect(within(activity).getAllByRole("listitem")).toHaveLength(5);
     expect(within(activity).getAllByText(longName)[0]).toHaveClass("break-words");

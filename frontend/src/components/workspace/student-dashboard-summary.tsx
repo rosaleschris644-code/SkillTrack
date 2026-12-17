@@ -2,6 +2,8 @@
 
 import { ArrowRight, RotateCw } from "lucide-react";
 import Link from "next/link";
+import { SkillProficiencyDonut } from "@/components/workspace/skill-proficiency-donut";
+
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -44,16 +46,6 @@ function Schedule({ item, featured = false }: { item: StudentDashboardAssessment
         </div>
       ) : null)}
     </dl>
-  );
-}
-
-function ScoreMeter({ label, value }: { label: string; value: number }) {
-  return (
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100}
-      aria-valuenow={value} aria-valuetext={`${value}%`}
-      className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sky-100 dark:bg-sky-950">
-      <div className="h-full rounded-full bg-sky-600 dark:bg-sky-400" style={{ width: `${value}%` }} />
-    </div>
   );
 }
 
@@ -219,7 +211,6 @@ export function StudentDashboardSummaryPanel({ learningTools }: { learningTools?
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
   const generationRef = useRef(0);
-  const [skillsExpanded, setSkillsExpanded] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -339,21 +330,10 @@ export function StudentDashboardSummaryPanel({ learningTools }: { learningTools?
               ? `Based on your ${summary.results_sampled} most recent released assessment${summary.results_sampled === 1 ? "" : "s"} (up to 20), not lifetime mastery.`
               : "Skill progress uses your most recent released assessments (up to 20), not lifetime mastery."}
           </p>
-          {summary.skill_progress.length > 0 ? (
-            <ul id="student-skills-list" className="mt-2 space-y-2.5">
-              {(skillsExpanded ? summary.skill_progress : summary.skill_progress.slice(0, 5)).map((skill) => (
-                <li key={skill.skill_id}>
-                  <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5 text-sm">
-                    <h4 className="min-w-0 flex-1 font-medium text-foreground [overflow-wrap:anywhere]">{skill.skill_name}</h4>
-                    <span className="shrink-0 font-semibold tabular-nums text-foreground">{skill.percentage}%</span>
-                  </div>
-                  <ScoreMeter label={`Performance for ${skill.skill_name}`} value={skill.percentage} />
-                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{skill.earned} of {skill.possible} points · {skill.level}</p>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="mt-2 text-sm leading-5 text-muted-foreground">No skill breakdown is available for the released results in this sample.</p>}
-          {summary.skill_progress.length > 5 ? <Button type="button" variant="outline" className="mt-2 min-h-11" aria-expanded={skillsExpanded} aria-controls="student-skills-list" onClick={() => setSkillsExpanded((value) => !value)}>{skillsExpanded ? "Show less" : "Show more"}</Button> : null}
+          <SkillProficiencyDonut
+            skills={summary.skill_progress}
+            emptyMessage="No skill breakdown is available for the released results in this sample."
+          />
         </section>
       </div>
     </div>

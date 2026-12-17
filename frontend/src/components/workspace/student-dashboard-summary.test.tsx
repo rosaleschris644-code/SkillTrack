@@ -54,7 +54,7 @@ describe("Student Operational Dashboard", () => {
     const trend = screen.getByRole("region", { name: "Performance Trend" });
     const skills = screen.getByRole("region", { name: "Skill Progress" });
     expect(within(trend).queryAllByRole("listitem")).toHaveLength(count < 2 ? 0 : Math.min(count, 5));
-    expect(within(skills).queryAllByRole("meter")).toHaveLength(Math.min(count, 5));
+    expect(skills.querySelector("[data-skill-ring]") !== null).toBe(count > 0);
     if (count >= 2) {
       const rows = within(trend).getAllByRole("listitem");
       data.performance_trend.slice(-5).forEach((result, index) => {
@@ -63,10 +63,18 @@ describe("Student Operational Dashboard", () => {
         expect(rows[index].querySelector("time")).toHaveAttribute("datetime", result.submitted_at);
       });
     }
-    data.skill_progress.slice(0, 5).forEach((skill, index) => {
-      expect(within(skills).getAllByRole("listitem")[index]).toHaveTextContent(skill.skill_name);
-    });
-    for (const section of [trend, skills]) {
+    if (count > 0) {
+      const toggle = within(skills).getByText(`View individual skills (${count})`);
+      expect(toggle.closest("details")).not.toHaveAttribute("open");
+      await user.click(toggle);
+      expect(toggle.closest("details")).toHaveAttribute("open");
+      const rows = within(skills).getAllByRole("listitem");
+      expect(rows).toHaveLength(count);
+      data.skill_progress.forEach((skill, index) => expect(rows[index]).toHaveTextContent(skill.skill_name));
+      await user.click(toggle);
+      expect(toggle.closest("details")).not.toHaveAttribute("open");
+    }
+    for (const section of [trend]) {
       if (count <= 5) {
         expect(within(section).queryByRole("button")).not.toBeInTheDocument();
       } else {
@@ -282,9 +290,9 @@ describe("Student Operational Dashboard", () => {
     const skills = screen.getByRole("region", { name: "Skill Progress" });
     expect(skills).toHaveTextContent("2 most recent released assessments (up to 20), not lifetime mastery");
     expect(skills).toHaveTextContent("Number sense");
-    expect(skills).toHaveTextContent("3 of 4 points");
+    expect(skills).toHaveTextContent("3 / 4 points");
     expect(skills).toHaveTextContent("Developing");
-    expect(within(skills).getByRole("meter", { name: "Performance for Number sense" })).toHaveAttribute("aria-valuenow", "75");
+    expect(within(skills).getByText("75%")).toBeInTheDocument();
   });
 
   it("handles no assignments with empty sections and zero counts only", async () => {
@@ -342,7 +350,9 @@ describe("Student Operational Dashboard", () => {
     expect(within(screen.getByRole("region", { name: "Upcoming Assessments" })).getAllByRole("listitem")).toHaveLength(5);
     expect(within(screen.getByRole("region", { name: "Recent Results" })).getAllByRole("listitem")).toHaveLength(5);
     expect(within(screen.getByRole("region", { name: "Performance Trend" })).getAllByRole("listitem")).toHaveLength(5);
-    expect(within(screen.getByRole("region", { name: "Skill Progress" })).getAllByRole("meter")).toHaveLength(5);
+    const skills = screen.getByRole("region", { name: "Skill Progress" });
+    expect(within(skills).getByText("View individual skills (20)")).toBeInTheDocument();
+    expect(skills.querySelectorAll("li")).toHaveLength(20);
     expect(mocks.loadStudentDashboardSummary).toHaveBeenCalledTimes(1);
   });
 
