@@ -411,7 +411,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
   const isTeacherDashboardLanding =
     user.role === "TEACHER" && children === undefined;
   const isAdminDashboardLanding =
-    user.role === "ADMIN" && children === undefined;
+    user.role === "ADMIN" && pathname === "/workspace" && children === undefined;
   const isStudentDashboardLanding =
     user.role === "STUDENT" && pathname === "/workspace" && children === undefined;
   const isParentDashboardLanding = user.role === "PARENT" && children === undefined && pathname === "/workspace";
@@ -695,7 +695,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
         </aside>
 
         <main
-          className={`min-w-0 px-4 sm:px-6 ${(isTeacherDashboardLanding || isParentDashboardLanding)
+          className={`min-w-0 px-4 sm:px-6 ${(isTeacherDashboardLanding || isParentDashboardLanding || isAdminDashboardLanding)
             ? "py-6 lg:px-7"
             : isStudentDashboardLanding ? "py-3 sm:py-4 lg:px-7 lg:py-6"
               : isWideOperationalPage ? "py-4 sm:py-6 lg:px-8" : "py-6 sm:py-8 lg:px-10 lg:py-10"} ${
@@ -709,7 +709,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             className={`op-layout ${isWideOperationalPage
               ? "op-layout-wide"
               : isOperationalDashboardLanding
-                ? isTeacherDashboardLanding || isStudentDashboardLanding || isParentDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
+                ? isTeacherDashboardLanding || isStudentDashboardLanding || isParentDashboardLanding || isAdminDashboardLanding ? "mx-auto max-w-[101rem]" : "mx-auto max-w-[90rem]"
                 : "op-layout-standard"} ${isStudentAssignmentDetail ? "[&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results],[data-assessment-support]))]:mx-0 [&:has(:is([data-assessment-pre-start],[data-assessment-active],[data-assessment-results],[data-assessment-support]))]:max-w-[100rem]" : ""}`}
           >
             {children === undefined ? (
@@ -736,10 +736,7 @@ export function WorkspaceShell({ children }: { children?: React.ReactNode }) {
             ) : null}
 
             {user.role === "ADMIN" ? (
-              <>
-                <AdminDashboardSummaryPanel />
-                <AdminRecentActivity />
-              </>
+              <AdminDashboardSummaryPanel recentActivity={<AdminRecentActivity />} />
             ) : null}
 
             {user.role === "STUDENT" ? (

@@ -39,10 +39,10 @@ function ActivityPreview() {
     return () => controller.abort();
   }, [version]);
 
-  return <section aria-labelledby="admin-recent-activity-heading" className="mt-5 min-w-0 max-w-full rounded-2xl border border-sky-100 bg-card p-5 dark:border-border sm:p-6">
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 id="admin-recent-activity-heading" className="text-lg font-semibold text-foreground">Recent Activity</h2>
-      <Link href="/workspace/audit-logs" className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-sky-800 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-sky-300">View audit logs</Link>
+  return <section aria-labelledby="admin-recent-activity-heading" className="@container min-w-0 max-w-full rounded-2xl border border-[#bdcddd] bg-card p-5 dark:border-sky-900/60 sm:p-6">
+    <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <h2 id="admin-recent-activity-heading" className="text-xl font-semibold tracking-tight text-foreground">Recent Activity</h2>
+      <Link href="/workspace/audit-logs" className="inline-flex min-h-11 max-w-full items-center rounded-lg px-2 text-sm font-semibold text-sky-800 [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-sky-300">View audit logs</Link>
     </header>
     <p className="mt-1 text-sm leading-6 text-muted-foreground">Latest successful recorded changes. Includes authorized Teacher activity; historical IDs do not identify names.</p>
     {state.kind === "loading" ? <p role="status" className="mt-4 text-sm text-muted-foreground">Loading recent activity.</p>
@@ -56,12 +56,12 @@ function ActivityPreview() {
       </div>
       : state.records.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">No successful recorded activity yet.</p>
       : <ul aria-label="Recent recorded changes" className="mt-3 divide-y divide-border">
-        {state.records.map((record) => <li key={record.event_id} className="flex min-w-0 flex-col gap-1 py-3 sm:flex-row sm:justify-between sm:gap-4">
+        {state.records.map((record) => <li key={record.event_id} className="grid min-w-0 items-start gap-x-4 gap-y-1 py-2.5 @min-[28rem]:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0 text-sm leading-6 [overflow-wrap:anywhere]">
             <p className="font-medium text-foreground">{descriptions[record.action] ?? "Recorded operational change"}</p>
             <p className="text-muted-foreground">Record #{record.target_id} · {record.actor_role === "ADMIN" ? "Admin" : record.actor_role === "TEACHER" ? "Teacher" : "User"} #{record.actor_id}</p>
           </div>
-          <time dateTime={record.recorded_at} className="shrink-0 text-xs leading-6 text-muted-foreground">{date.format(new Date(record.recorded_at))}</time>
+          <time dateTime={record.recorded_at} className="min-w-0 text-xs leading-6 text-muted-foreground [overflow-wrap:anywhere]">{date.format(new Date(record.recorded_at))}</time>
         </li>)}
       </ul>}
   </section>;

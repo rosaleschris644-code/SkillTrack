@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,7 +18,11 @@ import { loadAdminDashboardSummary } from "@/lib/academics/client";
 import type { AdminDashboardSummary } from "@/lib/academics/types";
 
 const panelClass =
-  "rounded-2xl border border-[#bdcddd] bg-[#f7fafd] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_rgba(15,23,42,0.06)] sm:p-6 dark:border-sky-900/60 dark:bg-sky-950/20 dark:shadow-none";
+  "min-w-0 rounded-2xl border border-[#bdcddd] bg-[#f7fafd] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_rgba(15,23,42,0.06)] sm:p-6 dark:border-sky-900/60 dark:bg-sky-950/20 dark:shadow-none";
+
+const dashboardGridClass = "mt-6 grid min-w-0 items-start gap-5 lg:grid-cols-12";
+const dashboardColumnClass = "grid min-w-0 gap-5 lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:row-span-2";
+const lowerPanelClass = "lg:col-span-7 lg:col-start-1 lg:row-start-2";
 
 const actionLinkClass =
   "group flex min-h-18 items-center gap-3 rounded-xl border border-[#d1deea] bg-white p-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_rgba(15,23,42,0.05)] outline-none transition hover:border-[#aebfd0] hover:bg-sky-50 focus-visible:ring-3 focus-visible:ring-sky-500/35 dark:border-sky-900/60 dark:bg-sky-950/25 dark:shadow-none dark:hover:border-sky-700 dark:hover:bg-sky-950/45";
@@ -69,20 +74,20 @@ function QuickActions() {
     <section
       aria-labelledby="admin-quick-actions-heading"
       data-admin-quick-actions
-      className={`${panelClass} lg:col-span-5`}
+      className={`${panelClass} @container`}
     >
       <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
         Core workflows
       </p>
       <h2
         id="admin-quick-actions-heading"
-        className="mt-1 text-section-heading text-foreground"
+        className="mt-1 text-xl font-semibold tracking-tight text-foreground"
       >
         Quick actions
       </h2>
       <nav
         aria-label="Admin dashboard quick actions"
-        className="mt-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-1"
+        className="mt-4 grid items-start gap-3 @min-[30rem]:grid-cols-2"
       >
         {quickActions.map((action) => {
           const Icon = action.icon;
@@ -91,7 +96,7 @@ function QuickActions() {
               key={action.href}
               href={action.href}
               data-primary-action={action.primary ? "true" : undefined}
-              className={actionLinkClass}
+              className={`${actionLinkClass} @min-[30rem]:last:col-span-2`}
             >
               <span
                 className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${
@@ -103,10 +108,10 @@ function QuickActions() {
                 <Icon aria-hidden="true" className="size-5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm leading-5 font-medium text-foreground">
+                <span className="block text-sm leading-5 font-semibold text-foreground [overflow-wrap:anywhere]">
                   {action.label}
                 </span>
-                <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">
+                <span className="mt-0.5 block text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
                   {action.detail}
                 </span>
               </span>
@@ -252,7 +257,7 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
     <section
       aria-labelledby="admin-needs-attention-heading"
       data-admin-needs-attention
-      className="relative overflow-hidden rounded-2xl border border-[#0b4569] bg-[#073452] p-5 text-white shadow-[0_2px_4px_rgba(8,47,73,0.14),0_18px_42px_rgba(8,47,73,0.18)] sm:p-7 lg:col-span-7 dark:border-sky-700 dark:bg-sky-950"
+      className="relative min-w-0 overflow-hidden rounded-2xl border border-[#0b4569] bg-[#073452] p-5 text-white shadow-[0_2px_4px_rgba(8,47,73,0.14),0_18px_42px_rgba(8,47,73,0.18)] sm:p-6 lg:col-span-7 dark:border-sky-700 dark:bg-sky-950"
     >
       <div
         aria-hidden="true"
@@ -264,7 +269,7 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
         </p>
         <h2
           id="admin-needs-attention-heading"
-          className="mt-1 text-section-heading"
+          className="mt-1 text-2xl font-semibold tracking-tight"
         >
           Needs attention
         </h2>
@@ -273,28 +278,28 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
         </p>
 
         {year?.state === "UPCOMING" ? (
-          <p className="mt-5 rounded-xl bg-sky-800/55 p-4 text-sm leading-6 text-sky-100 ring-1 ring-white/20">
+          <p className="mt-4 rounded-xl bg-sky-800/55 p-4 text-sm leading-6 text-sky-100 ring-1 ring-white/20">
             Readiness is evaluated for the upcoming start date, {year.starts_on},
             rather than today&apos;s operational state.
           </p>
         ) : null}
 
         {!hasUsableYear ? (
-          <p role="status" className="mt-5 text-sm leading-6 text-sky-100/80">
+          <p role="status" className="mt-4 text-sm leading-6 text-sky-100/80">
             Academic-year-dependent readiness counts are unavailable. Global
             curriculum and account readiness remain available below.
           </p>
         ) : null}
 
         {items.length > 0 ? (
-          <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+          <ul className="mt-4 grid items-start gap-3 sm:grid-cols-2">
             {items.map((item) => (
               <li
                 key={item.title}
-                className="rounded-xl bg-sky-800/65 p-4 ring-1 ring-white/20"
+                className="min-w-0 rounded-xl bg-sky-800/65 p-3 ring-1 ring-white/20 sm:p-4"
               >
-                <CircleAlert aria-hidden="true" className="size-5 text-sky-200" />
-                <h3 className="mt-3 card-heading text-white [overflow-wrap:anywhere]">
+                <h3 className="card-heading flex items-start gap-2 text-white [overflow-wrap:anywhere]">
+                  <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-sky-200" />
                   {item.title}
                 </h3>
                 <p className="mt-1 text-sm leading-5 text-sky-100/80">
@@ -302,7 +307,7 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
                 </p>
                 <Link
                   href={item.href}
-                  className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm leading-5 font-medium text-sky-100 outline-none transition hover:text-white focus-visible:ring-3 focus-visible:ring-sky-300/50"
+                  className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-sm leading-5 font-medium text-sky-100 outline-none transition hover:text-white focus-visible:ring-3 focus-visible:ring-sky-300/50"
                 >
                   {item.linkLabel}
                   <ArrowRight aria-hidden="true" className="size-4" />
@@ -311,7 +316,7 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
             ))}
           </ul>
         ) : (
-          <div className="mt-5 rounded-xl bg-sky-800/55 p-5 ring-1 ring-white/20">
+          <div className="mt-4 rounded-xl bg-sky-800/55 p-4 ring-1 ring-white/20">
             <p className="font-semibold">No tracked setup exceptions.</p>
             <p className="mt-1 text-sm leading-6 text-sky-100/80">
               The current readiness snapshot has no issues in the categories
@@ -326,8 +331,8 @@ function AttentionPanel({ summary }: { summary: AdminDashboardSummary }) {
 
 function Metric({ label, value }: { label: string; value: number | null }) {
   return (
-    <div className="flex min-h-16 items-center justify-between gap-4 border-b border-sky-100 py-3 last:border-b-0 dark:border-sky-900/50">
-      <dt className="text-sm leading-5 text-muted-foreground">{label}</dt>
+    <div className="flex items-center justify-between gap-3 border-b border-sky-100 py-2.5 last:border-b-0 dark:border-sky-900/50">
+      <dt className="min-w-0 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{label}</dt>
       <dd className="shrink-0 text-right text-lg font-semibold tabular-nums text-foreground">
         {value === null ? (
           <span className="text-sm font-medium text-muted-foreground">
@@ -348,7 +353,7 @@ function Coverage({ label, total, missing }: { label: string; total: number | nu
   // Floor displayed percentages so incomplete coverage can never round to 100%.
   const percentage = valid && total > 0 ? Math.floor((covered! / total) * 100) : null;
   return (
-    <div className="min-w-0 py-3">
+    <div className="min-w-0 py-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p className="text-sm font-medium text-foreground">{label}</p>
         <p className="text-sm tabular-nums text-muted-foreground">
@@ -371,7 +376,7 @@ function AcademicSetup({ summary }: { summary: AdminDashboardSummary }) {
   return (
     <section
       aria-labelledby="admin-academic-setup-heading"
-      className={`${panelClass} lg:col-span-7`}
+      className={`${panelClass} ${lowerPanelClass}`}
     >
       <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
         School operations
@@ -380,11 +385,11 @@ function AcademicSetup({ summary }: { summary: AdminDashboardSummary }) {
         <div className="min-w-0">
           <h2
             id="admin-academic-setup-heading"
-            className="text-section-heading text-foreground"
+            className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
           >
             Academic setup
           </h2>
-          <p className="mt-1 break-words text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             {year ? year.name : "No active academic year configured"}
           </p>
         </div>
@@ -436,14 +441,14 @@ function Readiness({ summary }: { summary: AdminDashboardSummary }) {
   return (
     <section
       aria-labelledby="admin-readiness-heading"
-      className={`${panelClass} self-start lg:col-span-5`}
+      className={panelClass}
     >
       <p className="text-xs font-semibold tracking-[0.14em] text-sky-800 uppercase dark:text-sky-300">
         Configuration coverage
       </p>
       <h2
         id="admin-readiness-heading"
-        className="mt-1 text-section-heading text-foreground"
+        className="mt-1 text-xl font-semibold tracking-tight text-foreground"
       >
         Curriculum &amp; account readiness
       </h2>
@@ -479,30 +484,21 @@ function Readiness({ summary }: { summary: AdminDashboardSummary }) {
   );
 }
 
-function LoadingDashboard() {
+function LoadingAttention() {
   return (
-    <section
-      data-admin-operational-dashboard
-      aria-label="Admin operational dashboard"
-      className="mt-8 grid items-start gap-5 lg:grid-cols-12"
+    <div
+      role="status"
+      aria-live="polite"
+      data-admin-dashboard-loading
+      className="min-h-72 lg:col-span-7"
     >
-      <div
-        role="status"
-        aria-live="polite"
-        data-admin-dashboard-loading
-        className="min-h-72 lg:col-span-7"
-      >
-        <span className="sr-only">Loading the Admin operational dashboard.</span>
-        <Skeleton className="h-full min-h-72 rounded-2xl" />
-      </div>
-      <QuickActions />
-      <Skeleton className="min-h-64 rounded-2xl lg:col-span-7" />
-      <Skeleton className="min-h-64 self-start rounded-2xl lg:col-span-5" />
-    </section>
+      <span className="sr-only">Loading the Admin operational dashboard.</span>
+      <Skeleton className="h-full min-h-72 rounded-2xl" />
+    </div>
   );
 }
 
-export function AdminDashboardSummaryPanel() {
+export function AdminDashboardSummaryPanel({ recentActivity }: { recentActivity?: ReactNode }) {
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [requestVersion, setRequestVersion] = useState(0);
@@ -541,13 +537,13 @@ export function AdminDashboardSummaryPanel() {
     return () => controller.abort();
   }, [requestVersion]);
 
-  if (error) {
-    return (
-      <section
-        data-admin-operational-dashboard
-        aria-label="Admin operational dashboard"
-        className="mt-8 grid items-start gap-5 lg:grid-cols-12"
-      >
+  return (
+    <section
+      data-admin-operational-dashboard
+      aria-label="Admin operational dashboard"
+      className={`${dashboardGridClass} lg:grid-rows-[auto_1fr]`}
+    >
+      {error ? (
         <section
           role="alert"
           className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900 lg:col-span-7 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
@@ -569,23 +565,13 @@ export function AdminDashboardSummaryPanel() {
             Try again
           </Button>
         </section>
+      ) : summary ? <AttentionPanel summary={summary} /> : <LoadingAttention />}
+      <div className={dashboardColumnClass}>
         <QuickActions />
-      </section>
-    );
-  }
-
-  if (summary === null) return <LoadingDashboard />;
-
-  return (
-    <section
-      data-admin-operational-dashboard
-      aria-label="Admin operational dashboard"
-      className="mt-8 grid items-start gap-5 lg:grid-cols-12"
-    >
-      <AttentionPanel summary={summary} />
-      <QuickActions />
-      <AcademicSetup summary={summary} />
-      <Readiness summary={summary} />
+        {summary ? <Readiness summary={summary} /> : !error && <Skeleton className="min-h-64 rounded-2xl" />}
+        {recentActivity}
+      </div>
+      {summary ? <AcademicSetup summary={summary} /> : !error && <Skeleton className={`min-h-64 rounded-2xl ${lowerPanelClass}`} />}
     </section>
   );
 }

@@ -83,7 +83,8 @@ describe("Admin recent activity", () => {
     render(view());
     const label = await screen.findByText(`Record #${Number.MAX_SAFE_INTEGER} · Admin #${Number.MAX_SAFE_INTEGER}`);
     expect(label.parentElement).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
-    expect(label.closest("li")).toHaveClass("flex-col", "sm:flex-row");
+    expect(label.closest("li")).toHaveClass("grid", "@min-[28rem]:grid-cols-[minmax(0,1fr)_auto]");
+    expect(label.closest("li")?.querySelector("time")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
     expect(screen.queryByText("ADMIN_UI")).not.toBeInTheDocument();
   });
 

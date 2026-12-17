@@ -4,15 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadAdminDashboardSummary: vi.fn(),
+  loadAuditLogs: vi.fn(),
 }));
 
+vi.mock("@/lib/audit-logs/client", () => ({ loadAuditLogs: mocks.loadAuditLogs }));
 vi.mock("@/lib/academics/client", () => ({
   loadAdminDashboardSummary: (...args: unknown[]) =>
     mocks.loadAdminDashboardSummary(...args),
 }));
 
 import { AdminDashboardSummaryPanel } from "@/components/workspace/admin-dashboard-summary";
+import { AdminRecentActivity } from "@/components/workspace/admin-recent-activity";
 import type { AdminDashboardSummary } from "@/lib/academics/types";
+import { MOCK_USERS, renderWithAuth } from "@/test/test-utils";
 
 const currentSummary: AdminDashboardSummary = {
   active_academic_year: {
@@ -164,9 +168,15 @@ describe("AdminDashboardSummaryPanel", () => {
     resolveSummary();
     render(<AdminDashboardSummaryPanel />);
 
-    expect(
-      await screen.findByRole("heading", { name: "Needs attention" }),
-    ).toBeInTheDocument();
+    const priority = await screen.findByRole("region", { name: "Needs attention" });
+    expect(priority).toHaveClass("sm:p-6");
+    const dashboard = screen.getByRole("region", { name: "Admin operational dashboard" });
+    expect(dashboard).toHaveClass("mt-6", "items-start");
+    const actions = within(dashboard).getByRole("region", { name: "Quick actions" });
+    expect(within(actions).getByRole("navigation")).toHaveClass("mt-4");
+    expect(actions.parentElement).toContainElement(
+      within(dashboard).getByRole("region", { name: "Curriculum & account readiness" }),
+    );
     expect(mocks.loadAdminDashboardSummary).toHaveBeenCalledOnce();
     expect(
       screen.getByRole("heading", { name: "Sections without operational classes" }),
@@ -341,6 +351,7 @@ describe("AdminDashboardSummaryPanel", () => {
   it("keeps exactly three Quick Actions accessible while loading", () => {
     mocks.loadAdminDashboardSummary.mockReturnValue(new Promise(() => {}));
     const { container } = render(<AdminDashboardSummaryPanel />);
+    expect(screen.getByRole("region", { name: "Admin operational dashboard" })).toHaveClass("mt-6", "items-start");
 
     const actions = screen.getByRole("navigation", {
       name: "Admin dashboard quick actions",
@@ -385,6 +396,7 @@ describe("AdminDashboardSummaryPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /temporarily unavailable/i,
     );
+    expect(screen.getByRole("region", { name: "Admin operational dashboard" })).toHaveClass("mt-6", "items-start");
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(
@@ -392,6 +404,24 @@ describe("AdminDashboardSummaryPanel", () => {
     ).toBeInTheDocument();
     expect(mocks.loadAdminDashboardSummary).toHaveBeenCalledTimes(2);
     expect(container.querySelectorAll("[data-admin-quick-actions]")).toHaveLength(1);
+  });
+
+  it("keeps one Recent Activity request and instance through summary loading, failure and recovery", async () => {
+    mocks.loadAdminDashboardSummary
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, status: 200, data: currentSummary });
+    mocks.loadAuditLogs.mockReset().mockResolvedValue({ ok: true, status: 200, data: { results: [], next_cursor: null } });
+    const user = userEvent.setup();
+    renderWithAuth(<AdminDashboardSummaryPanel recentActivity={<AdminRecentActivity />} />, { user: MOCK_USERS.ADMIN });
+
+    const activity = screen.getByRole("region", { name: "Recent Activity" });
+    await screen.findByRole("alert");
+    expect(screen.getByRole("region", { name: "Recent Activity" })).toBe(activity);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    const readiness = await screen.findByRole("region", { name: "Curriculum & account readiness" });
+    expect(screen.getAllByRole("region", { name: "Recent Activity" })).toEqual([activity]);
+    expect(readiness.nextElementSibling).toBe(activity);
+    expect(mocks.loadAuditLogs).toHaveBeenCalledTimes(1);
   });
 
   it("aborts its request when the dashboard unmounts", async () => {

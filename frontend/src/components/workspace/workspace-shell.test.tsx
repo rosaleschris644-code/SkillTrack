@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
+import type { ReactNode } from "react";
 
 const navigationMocks = vi.hoisted(() => ({ pathname: "/workspace" }));
 const parentMocks = vi.hoisted(() => ({ loadParentDashboardSummary: vi.fn(), loadLinkedStudents: vi.fn() }));
@@ -29,8 +30,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/components/workspace/admin-dashboard-summary", () => ({
-  AdminDashboardSummaryPanel: () => (
-    <section data-admin-operational-dashboard>Admin operational dashboard</section>
+  AdminDashboardSummaryPanel: ({ recentActivity }: { recentActivity?: ReactNode }) => (
+    <section data-admin-operational-dashboard>Admin operational dashboard{recentActivity}</section>
   ),
 }));
 
@@ -57,6 +58,9 @@ describe("Workspace notification entry", () => {
     expect(await screen.findByText("Recent activity could not be loaded. No records are shown.")).toBeInTheDocument();
     expect(screen.getByText("Admin operational dashboard")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View audit logs" })).toHaveAttribute("href", "/workspace/audit-logs");
+    expect(screen.getAllByRole("region", { name: "Recent Activity" })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Recent Activity" }).closest("[data-admin-operational-dashboard]")).not.toBeNull();
+    expect(auditMocks.loadAuditLogs).toHaveBeenCalledTimes(1);
   });
 
   it.each(["TEACHER", "STUDENT", "PARENT"] as const)("does not mount Admin activity for %s", (role) => {
@@ -379,8 +383,9 @@ describe("WorkspaceShell administrator workspace overview", () => {
     });
 
     expect(container.querySelector("[data-workspace-content]")).toHaveClass(
-      "max-w-[90rem]",
+      "max-w-[101rem]",
     );
+    expect(container.querySelector("main")).toHaveClass("py-6", "lg:px-7");
   });
 
   it.each(["TEACHER", "STUDENT", "PARENT"] as const)(
@@ -628,14 +633,14 @@ describe("WorkspaceShell removed status banners", () => {
 
       expect(container.querySelector("[data-workspace-content]")).toHaveClass(
         "op-layout",
-        role === "ADMIN" ? "max-w-[90rem]" : "max-w-[101rem]",
+        "max-w-[101rem]",
       );
       expect(container.querySelector("main")).toHaveClass("bg-canvas");
       if (role === "STUDENT") expect(container.querySelector("main")).toHaveClass("py-3", "lg:px-7");
     },
   );
 
-  it.each(["TEACHER", "STUDENT", "PARENT"] as const)("preserves the normal content width on non-dashboard %s pages", (role) => {
+  it.each(["ADMIN", "TEACHER", "STUDENT", "PARENT"] as const)("preserves the normal content width on non-dashboard %s pages", (role) => {
     const { container } = renderWithAuth(
       <WorkspaceShell>
         <div>Teacher page</div>
