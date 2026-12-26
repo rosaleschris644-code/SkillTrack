@@ -11,7 +11,25 @@ const ACCESS_COOKIE_PATH = "/";
 const REFRESH_COOKIE_PATH = "/api";
 const LEGACY_REFRESH_COOKIE_PATH = "/api/auth";
 
+function isHostedIframePreview(): boolean {
+  const appUrl = process.env.APP_URL?.trim();
+  if (!appUrl) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(appUrl);
+    return parsed.protocol === "https:" && parsed.hostname.endsWith(".run.app");
+  } catch {
+    return false;
+  }
+}
+
 function cookieSecurityAttributes(): string[] {
+  if (isHostedIframePreview()) {
+    return ["Secure", "HttpOnly", "SameSite=None", "Partitioned"];
+  }
+
   return [
     ...(process.env.NODE_ENV === "production" ? ["Secure"] : []),
     "HttpOnly",
