@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   ArrowRight,
@@ -82,6 +82,14 @@ export function LoginForm({
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
+
+  const destinationPath = returnPath ?? "/workspace";
+
+  useEffect(() => {
+    if (status === "authenticated" && authenticatedUser && !isLoggingOut) {
+      router.replace(destinationPath);
+    }
+  }, [authenticatedUser, destinationPath, isLoggingOut, router, status]);
 
   function focusFeedback() {
     requestAnimationFrame(() => feedbackRef.current?.focus());
@@ -228,8 +236,7 @@ export function LoginForm({
               Welcome, {fullName || authenticatedUser.username}.
             </h2>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              Your role workspace will be connected in the next development
-              milestone.
+              You are already signed in. Opening your SkillTrack dashboard…
             </p>
 
             <dl className="mt-6 divide-y divide-border rounded-2xl border border-border bg-muted/50 px-4">
@@ -256,17 +263,15 @@ export function LoginForm({
               </p>
             ) : null}
 
-            {returnPath ? (
-              <Button
-                type="button"
-                size="lg"
-                onClick={() => router.replace(returnPath)}
-                className="mt-6 h-12 w-full rounded-xl bg-sky-800 text-white hover:bg-sky-700 focus-visible:ring-sky-600/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
-              >
-                Continue to workspace
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              size="lg"
+              onClick={() => router.replace(destinationPath)}
+              className="mt-6 h-12 w-full rounded-xl bg-sky-800 text-white hover:bg-sky-700 focus-visible:ring-sky-600/30 dark:bg-sky-500 dark:text-sky-950 dark:hover:bg-sky-400"
+            >
+              Continue to dashboard
+              <ArrowRight aria-hidden="true" className="size-4" />
+            </Button>
 
             <Button
               type="button"
@@ -274,7 +279,7 @@ export function LoginForm({
               size="lg"
               disabled={isLoggingOut}
               onClick={() => void logout()}
-              className={`${returnPath ? "mt-3" : "mt-6"} h-12 w-full rounded-xl`}
+              className="mt-3 h-12 w-full rounded-xl"
             >
               {isLoggingOut ? "Signing out…" : "Sign out"}
               {!isLoggingOut ? (
