@@ -53,14 +53,11 @@ beforeEach(() => {
 });
 
 describe("Workspace notification entry", () => {
-  it("keeps the Admin operational dashboard visible when activity fails", async () => {
+  it("renders the Admin operational dashboard without the duplicate Recent Activity section", () => {
     renderWithAuth(<WorkspaceShell />, { user: MOCK_USERS.ADMIN });
-    expect(await screen.findByText("Recent activity could not be loaded. No records are shown.")).toBeInTheDocument();
     expect(screen.getByText("Admin operational dashboard")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View audit logs" })).toHaveAttribute("href", "/workspace/audit-logs");
-    expect(screen.getAllByRole("region", { name: "Recent Activity" })).toHaveLength(1);
-    expect(screen.getByRole("region", { name: "Recent Activity" }).closest("[data-admin-operational-dashboard]")).not.toBeNull();
-    expect(auditMocks.loadAuditLogs).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("region", { name: "Recent Activity" })).not.toBeInTheDocument();
+    expect(auditMocks.loadAuditLogs).not.toHaveBeenCalled();
   });
 
   it.each(["TEACHER", "STUDENT", "PARENT"] as const)("does not mount Admin activity for %s", (role) => {
